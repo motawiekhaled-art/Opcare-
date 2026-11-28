@@ -159,6 +159,14 @@ def test_end_to_end_against_real_database(name):
             h.config(conf)
             await h.wait_for(lambda: h.rt.state == "running", timeout=30, what="running")
             await h.wait_for(lambda: len(h.mq.latest()) == 11, timeout=30, what="11 tags")
+            # Oracle refuses a read-only transaction on a table created moments before (ORA-01466) until its
+            # snapshot is newer than the table: the first scan can fail; the next ones read normally
+            rejected = lambda: [e["message"] for e in h.mq.msgs("event") if e["type"] == "config.rejected"]  # noqa: E731
+            try:
+                await h.wait_for(lambda: h.mq.latest()["hq-cairo.db.level"].get("v") == 3.25
+                                 and h.mq.latest()["hq-cairo.db.fic"].get("v") == 42.5, timeout=30, what="good values")
+            except AssertionError:
+                raise AssertionError((h.mq.latest()["hq-cairo.db.level"], h.mq.latest()["hq-cairo.db.fic"], rejected())) from None
             v = h.mq.latest()
             assert v["hq-cairo.db.level"]["v"] == 3.25 and v["hq-cairo.db.temp"]["v"] == 21.5
             assert v["hq-cairo.db.running"]["v"] is True and v["hq-cairo.db.name"]["v"] == "Tank 1"
