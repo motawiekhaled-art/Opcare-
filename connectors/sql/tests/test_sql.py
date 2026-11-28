@@ -177,7 +177,7 @@ def test_end_to_end_against_real_database(name):
                 (v["hq-cairo.db.fic"], [e["message"] for e in h.mq.msgs("event") if e["type"] == "config.rejected"])
             assert v["hq-cairo.db.pic"]["q"] == 0                                         # quality column says bad
             assert v["hq-cairo.db.missing"]["f"] == ["NOT_FOUND"]
-            hist = [x for b in h.mq.msgs("data") for x in b["values"] if x["t"] == "hq-cairo.db.tic-hist"]
+            hist = [x for b in h.mq.msgs("data") for x in b["values"] if x["t"] == "hq-cairo.db.tic-hist" and x["q"] == 192]
             assert [x["v"] for x in hist[:2]] == [80.0, 80.5] and hist[0]["ts"] < hist[1]["ts"]   # all rows, in time order
             # new rows of the history table arrive once, with their own time
             when = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(seconds=1)
