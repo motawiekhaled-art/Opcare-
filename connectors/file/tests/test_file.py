@@ -126,6 +126,8 @@ async def exercise(h, root: pathlib.Path, conf: dict, remote: bool = False) -> N
 
     res = (await h.admin("read_now", {"tag_ids": ["hq-cairo.files.ph", "hq-cairo.files.temp"]}))["result"]
     assert [(x["v"], x["q"]) for x in res["values"]] == [(7.4, 192), (18.4, 192)]
+    unsaved = (await h.admin("read_now", {"addresses": [{"address": {"file": "weather", "pointer": "/station"}, "data_type": "string"}]}))["result"]
+    assert unsaved["values"][0]["v"] == "WS-1" and unsaved["values"][0]["address"]["file"] == "weather"
     t = (await h.admin("test_connection", {}))["result"]["devices"][0]
     assert not t["ok"] and "none: no file matches" in t["error"]["message"]
     assert any(x.startswith("lab: 3 file(s), newest lab/results_20260106.csv") for x in t["info"]["files"])
@@ -142,13 +144,13 @@ async def exercise(h, root: pathlib.Path, conf: dict, remote: bool = False) -> N
 
 
 def assert_untouched(root: pathlib.Path, before: dict) -> None:
-    after = {str(p.relative_to(root)) for p in root.rglob("*")}
+    after = {p.relative_to(root).as_posix() for p in root.rglob("*")}
     assert after == set(before) | {"lab/results_20260106.csv"}, after ^ set(before)
 
 
 def test_local_folder_and_restart_without_repeats():
     root = make_root()
-    before = {str(p.relative_to(root)): p.stat().st_size for p in root.rglob("*")}
+    before = {p.relative_to(root).as_posix(): p.stat().st_size for p in root.rglob("*")}
 
     async def run():
         conf = cfg({"kind": "local", "root": str(root)})

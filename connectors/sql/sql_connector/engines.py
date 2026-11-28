@@ -22,6 +22,16 @@ AUTH_MARKERS = ("28P01", "28000", "(1045", "1045,", "18456", "ORA-01017", "passw
                 "Login failed", "Access denied", "invalid username/password")
 
 
+def driver(module: str, package: str):
+    """The engine's driver module; a clear error when this installation does not have it."""
+    import importlib
+    try:
+        return importlib.import_module(module)
+    except ImportError:
+        raise ConnectorError("INTERNAL", f"the database driver {package} is not installed here "
+                                         f"(the connector image has it; for a local run: pip install {package})") from None
+
+
 def tls_context(ca_pem: str | None, insecure: bool) -> ssl.SSLContext:
     ctx = ssl.create_default_context(ssl.Purpose.SERVER_AUTH)
     if ca_pem:
@@ -135,7 +145,7 @@ class Postgres(Engine):
     name = "postgresql"
 
     def connect(self) -> None:
-        import pg8000.native as pg
+        pg = driver("pg8000.native", "pg8000")
         self.guard.check("CONNECT")
         ctx = tls_context(self.ca_pem, self.tls.get("insecure_skip_verify", False)) if self.tls.get("enabled") else None
         self.con = pg.Connection(self.user, host=self.host, port=self.port, database=self.database, password=self.password,
@@ -172,7 +182,7 @@ class MySql(Engine):
     quote_open = quote_close = "`"
 
     def connect(self) -> None:
-        import pymysql
+        pymysql = driver("pymysql", "PyMySQL")
         self.guard.check("CONNECT")
         ssl_arg = None
         if self.tls.get("enabled"):
@@ -222,7 +232,7 @@ class SqlServer(Engine):
     quote_open, quote_close = "[", "]"
 
     def connect(self) -> None:
-        import pytds
+        pytds = driver("pytds", "python-tds")
         self.guard.check("CONNECT")
         kw = {}
         if self.tls.get("enabled"):
@@ -279,7 +289,7 @@ class Oracle(Engine):
     name = "oracle"
 
     def connect(self) -> None:
-        import oracledb
+        oracledb = driver("oracledb", "oracledb")
         self.guard.check("CONNECT")
         params = dict(user=self.user, password=self.password, host=self.host, port=self.port,
                       service_name=self.database, tcp_connect_timeout=self.login_timeout)

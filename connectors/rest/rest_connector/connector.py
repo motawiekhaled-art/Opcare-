@@ -8,6 +8,8 @@ optionally its time stamp with a second pointer. CSV answers become a list of ro
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import asyncio
 import random
 import time
@@ -306,7 +308,7 @@ class RestConnector(Connector):
                 raise ConnectorError("ADDR_INVALID", err[2])
             items = []
             for ptr, v in leaves(doc, max_items=max_items):
-                items.append({"path": f"{r['id']}{ptr}", "name": ptr.rsplit("/", 1)[-1] or ptr, "kind": "variable",
+                items.append({"path": f"{r['id']}{ptr}", "name": ptr.lstrip("/") or "/", "kind": "variable",
                               "has_children": False, "address": {"request": r["id"], "pointer": ptr},
                               "data_type": guess_type(v), "info": {"sample": "" if v is None else str(v)[:60]},
                               **({"request": suggested} if suggested else {})})
@@ -320,13 +322,18 @@ class RestConnector(Connector):
             if p is None:
                 raise ConnectorError("POINT_NOT_FOUND", f"no point {t}")
             wanted.append((t, p))
+        for a in args.get("addresses") or []:                    # the GUI's "Read" button, before saving
+            wanted.append((None, SimpleNamespace(address=a["address"], data_type=a.get("data_type", "float"))))
         if len(wanted) > 100:
             raise ConnectorError("CFG_INVALID", "read_now takes at most 100 points")
         if self.client is None:
             raise ConnectorError("CONN_CLOSED", "the API client is not running")
         out, cache = [], {}
         for tag, p in wanted:
-            rid = p.address["request"]
+            rid = p.address.get("request")
+            if rid not in self.requests:
+                out.append({**({"t": tag} if tag else {"address": p.address}), "v": None, "q": Q.BAD_CONFIG_ERROR, "ts": now_iso()})
+                continue
             if rid not in cache:
                 try:
                     cache[rid] = await self._fetch(self.client, self.requests[rid])
@@ -334,10 +341,10 @@ class RestConnector(Connector):
                     cache[rid] = (None, (Q.BAD_COMM_FAILURE, exc.code, exc.message))
             doc, err = cache[rid]
             if err:
-                out.append({"t": tag, "v": None, "q": err[0], "ts": now_iso()})
+                out.append({**({"t": tag} if tag else {"address": p.address}), "v": None, "q": err[0], "ts": now_iso()})
                 continue
             v, code, _, ts = self._value_of(doc, p, self.requests[rid].get("decimal", "."))
-            out.append({"t": tag, "v": v, "q": code, "ts": ts or now_iso()})
+            out.append({**({"t": tag} if tag else {"address": p.address}), "v": v, "q": code, "ts": ts or now_iso()})
         return {"values": out}
 
     async def diagnostics(self) -> dict:

@@ -14,6 +14,8 @@ account.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import asyncio
 import json
 import random
@@ -204,9 +206,9 @@ class SqlConnector(Connector):
     def _tz(self, config: dict | None = None):
         return zone((config or self.config)["connection"].get("time_zone"))
 
-    async def _execute(self, eng: engines.Engine, q: dict, since: datetime | None, max_rows: int | None = None):
+    async def _execute(self, eng: engines.Engine, q: dict, since: datetime | None, max_rows: int | None = None, tz=None):
         sqlcheck.check(q["sql"], eng.name)                      # again at run time: nothing unchecked reaches the database
-        sql, params = eng.bind_since(q["sql"], since, self._tz())
+        sql, params = eng.bind_since(q["sql"], since, tz or self._tz())
         t0 = time.monotonic()
         try:
             cols, rows = await asyncio.wait_for(self._call(eng, eng.run, sql, params, max_rows or q.get("max_rows", 10000)),
@@ -382,7 +384,7 @@ class SqlConnector(Connector):
                 try:
                     sqlcheck.check(q["sql"], conn["engine"])
                     since = datetime.now(timezone.utc) - timedelta(seconds=60) if q.get("shape") == "history" else None
-                    rows = await self._execute(eng, q, since, 5)
+                    rows = await self._execute(eng, q, since, 5, zone(conn.get("time_zone")))
                     checked.append(f"{q['id']}: {len(rows)} row(s)")
                 except sqlcheck.SqlRejected as exc:
                     checked.append(f"{q['id']}: refused ({exc.reason})")
@@ -457,13 +459,18 @@ class SqlConnector(Connector):
             if p is None:
                 raise ConnectorError("POINT_NOT_FOUND", f"no point {t}")
             wanted.append((t, p))
+        for a in args.get("addresses") or []:                    # the GUI's "Read" button, before saving
+            wanted.append((None, SimpleNamespace(address=a["address"], data_type=a.get("data_type", "float"))))
         if len(wanted) > 100:
             raise ConnectorError("CFG_INVALID", "read_now takes at most 100 points")
         if self.engine is None:
             raise ConnectorError("CONN_CLOSED", "not connected to the database")
         out, cache = [], {}
         for tag, p in wanted:
-            q = self.queries[p.address["query"]]
+            q = self.queries.get(p.address.get("query"))
+            if q is None:
+                out.append({**({"t": tag} if tag else {"address": p.address}), "v": None, "q": Q.BAD_CONFIG_ERROR, "ts": now_iso()})
+                continue
             if q["id"] not in cache:
                 since = datetime.now(timezone.utc) - timedelta(seconds=q.get("history_backfill_s", 3600)) if q.get("shape") == "history" else None
                 try:
@@ -472,13 +479,13 @@ class SqlConnector(Connector):
                     cache[q["id"]] = None
             rows = cache[q["id"]]
             if rows is None:
-                out.append({"t": tag, "v": None, "q": Q.BAD_CONFIG_ERROR, "ts": now_iso()})
+                out.append({**({"t": tag} if tag else {"address": p.address}), "v": None, "q": Q.BAD_CONFIG_ERROR, "ts": now_iso()})
                 continue
             key = p.address.get("key")
             row = (select(rows, q["key_column"], key) if key and q.get("key_column") else
                    (rows[-1] if q.get("shape") == "history" and rows else rows[0] if rows else None))
             v, code, _, ts = self._value_of(q, p, row)
-            out.append({"t": tag, "v": v, "q": code, "ts": ts or now_iso()})
+            out.append({**({"t": tag} if tag else {"address": p.address}), "v": v, "q": code, "ts": ts or now_iso()})
         return {"values": out}
 
     async def diagnostics(self) -> dict:

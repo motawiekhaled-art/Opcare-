@@ -735,8 +735,8 @@
     if (dt === "string") return {v: String(val), q: 192};
     return {v: scale(p, val), q: 192};
   }
-  const devOfPoint = (cfg, p) => cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : p.address.device;
-  const devicesOf = (cfg) => cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : cfg.connection.devices;
+  const devOfPoint = (cfg, p) => cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
+  const devicesOf = (cfg) => cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
   function walk(cfg, path, maxItems) {
     const [devId, rest = "1.3.6.1.2.1"] = String(path || "").split(/\/(.*)/s);
     const dev = cfg.connection.devices.find((d) => d.id === (devId || cfg.connection.devices[0].id));
@@ -773,12 +773,353 @@
     ["severity", "facility", "message", "app_name", "hostname"].forEach((k) => v(k, sl[k], {format: "syslog", field: k}, k === "severity" || k === "facility" ? "int" : "string"));
     return {items};
   }
+  // ---- record sources (as run_demo.py): plant historian on SQL Server, tank farm portal (REST), lab and logger exports
+  const REC = {
+    sql: {engine: "sqlserver", host: "127.0.0.1", port: 1433, database: "PlantHistory", user: "opcare_reader", password: "Reader@2026"},
+    rest: {base: "http://127.0.0.1:18088", key: "opcare-demo-key"},
+    files: {root: "/srv/exports", sftp: {host: "127.0.0.1", port: 2222, user: "opcare", password: "Sftp@2026", root: "/exports",
+      fingerprint: "SHA256:Zr0pW9cKq2m8nB1xT5vY7dE3fH6jL4aS0uG2iO9pQwM"}},
+  };
+  const recT = (ms) => (ms - t0) / 1000;
+  const cairo = (ms) => { const d = new Date(ms + 2 * 3600e3), p = (n) => String(n).padStart(2, "0");      // the LIMS writes Cairo time (UTC+2)
+    return `${p(d.getUTCDate())}.${p(d.getUTCMonth() + 1)}.${d.getUTCFullYear()} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`; };
+  const comma = (x, d = 2) => x.toFixed(d).replace(".", ",");
+  // the portal's documents
+  function plantDoc(ms) {
+    const k = recT(ms), running = Math.floor(k / 240) % 2 === 0, stamp = iso(Math.floor(ms / 5000) * 5000);
+    return {site: "Cairo plant", tanks: [{id: "T1", level_m: r(3.2 + 0.6 * Math.sin(k / 120), 3), temp_c: r(21.5 + Math.sin(k / 300), 2), updated: stamp},
+      {id: "T2", level_m: r(1.8 + 0.4 * Math.cos(k / 150), 3), temp_c: 22.0, updated: stamp}],
+      pumps: {P101: {running: true, speed_rpm: 1480}, P102: {running, speed_rpm: running ? 1450 : 0}},
+      meter: {energy_kwh: r(125034.5 + k * 0.012, 2), power_kw: r(42 + 6 * Math.sin(k / 60), 2), ts: Math.floor(ms / 5000) * 5000}, note: null};
+  }
+  const portalTags = (ms) => { const k = recT(ms), stamp = iso(Math.floor(ms / 5000) * 5000);
+    return [{tag: "FIC101.PV", value: comma(42.5 + 3 * Math.sin(k / 90)), quality: "good", ts: stamp}, {tag: "TIC102.PV", value: comma(81.25 + Math.sin(k / 200)), quality: "good", ts: stamp},
+      {tag: "PIC103.PV", value: comma(6.1 + 0.2 * Math.cos(k / 70)), quality: Math.floor(k / 300) % 3 === 2 ? "bad" : "good", ts: stamp}]; };
+  const portalAlarms = (ms) => { const n = 1 + Math.floor(recT(ms) / 180);
+    return Array.from({length: Math.min(n, 20)}, (_, i) => ({id: n - i, ts: iso(t0 + (n - i - 1) * 180e3), tag: i % 2 ? "PIC103" : "TIC102", text: i % 2 ? "Low pressure" : "High temperature", priority: 2 + (i % 2)})).reverse(); };
+  // the historian's tables
+  const SQL_TABLES = {
+    "dbo.TankFarm": [["UpdatedAt", "datetime2"], ["T101_Level", "float"], ["T102_Level", "float"], ["T101_Temp", "decimal"], ["Pump1_Running", "bit"], ["Note", "nvarchar"]],
+    "dbo.LiveValues": [["TagName", "nvarchar"], ["Value", "float"], ["Quality", "int"], ["SampleTime", "datetime2"]],
+    "dbo.AlarmLog": [["EventTime", "datetime2"], ["TagName", "nvarchar"], ["Value", "float"], ["Message", "nvarchar"]],
+    "lims.Results": [["SampleId", "nvarchar"], ["Parameter", "nvarchar"], ["Result", "decimal"], ["Unit", "nvarchar"], ["SampledAt", "datetime2"]],
+  };
+  function sqlRows(table, ms) {
+    const k = recT(ms), stamp = iso(Math.floor(ms / 10000) * 10000), d = plantDoc(ms);
+    if (table === "dbo.TankFarm") return [{UpdatedAt: stamp, T101_Level: d.tanks[0].level_m, T102_Level: d.tanks[1].level_m, T101_Temp: d.tanks[0].temp_c, Pump1_Running: true, Note: null}];
+    if (table === "dbo.LiveValues") return portalTags(ms).map((x) => ({TagName: x.tag, Value: Number(x.value.replace(",", ".")), Quality: x.quality === "good" ? 192 : 0, SampleTime: x.ts}));
+    if (table === "dbo.AlarmLog") return portalAlarms(ms).map((a) => ({EventTime: a.ts, TagName: `${a.tag}.PV`, Value: a.tag === "TIC102" ? r(88 + (a.id % 4), 1) : r(4.2 - (a.id % 3) * 0.1, 1), Message: a.text}));
+    const n = 1 + Math.floor(k / 300), at = iso(t0 + (n - 1) * 300e3);
+    return [["pH", 7.1 + 0.05 * (n % 7), "-"], ["turbidity", 0.6 + 0.07 * (n % 5), "NTU"], ["chlorine", 0.45 + 0.03 * (n % 4), "mg/l"]].map(([p, v, u]) => ({SampleId: `S-${n}`, Parameter: p, Result: r(v, 2), Unit: u, SampledAt: at}));
+  }
+  // the exports folder (local share or SFTP): newest lab file every 5 min, logger rows every 10 s, weather JSON
+  function exportFiles(ms) {
+    const k = recT(ms), n = 1 + Math.floor(k / 300), out = [];
+    for (let i = Math.max(1, n - 3); i <= n; i++) {
+      const at = t0 + (i - 1) * 300e3, name = new Date(at + 2 * 3600e3).toISOString().replace(/[-:]/g, "").replace("T", "_").slice(0, 15);
+      const rows = [["pH", 7.1 + 0.05 * (i % 7), "-"], ["turbidity", 0.6 + 0.07 * (i % 5), "NTU"], ["chlorine", 0.45 + 0.03 * (i % 4), "mg/l"]]
+        .map(([p, v, u]) => ({sample: `S-${i}`, parameter: p, result: comma(v), unit: u, time: cairo(at)}));
+      out.push({path: `lims/results_${name}.csv`, mtime: at, size: 120 + rows.length * 38, rows, header: ["sample", "parameter", "result", "unit", "time"], skip: 2});
+    }
+    const lines = Math.min(400, 1 + Math.floor(k / 10)), logRows = [];
+    for (let i = Math.max(0, lines - 40); i < lines; i++) { const t = t0 + i * 10e3, kk = i * 10;
+      logRows.push({ts: iso(t), tag: "FIC101", value: (40 + 4 * Math.sin(kk / 50)).toFixed(2)}, {ts: iso(t), tag: "LIT201", value: (62 + 10 * Math.cos(kk / 400)).toFixed(1)}); }
+    out.push({path: "logger/plc.log", mtime: t0 + (lines - 1) * 10e3, size: 14 + lines * 70, rows: logRows, header: ["ts", "tag", "value"], skip: 0});
+    const wt = Math.floor(ms / 60000) * 60000, wk = recT(wt);
+    out.push({path: "weather.json", mtime: wt, size: 260, doc: {station: "WS-1 roof", time: iso(wt), obs: [{name: "temp", value: r(24 + 5 * Math.sin(wk / 900), 1), unit: "degC"},
+      {name: "humidity", value: r(45 + 10 * Math.cos(wk / 700), 1), unit: "%"}, {name: "wind", value: r(3 + 2 * Math.abs(Math.sin(wk / 300)), 1), unit: "m/s"}]}});
+    return out;
+  }
+  // RFC 6901 pointers with [key=value] filters, as opcare_connector_sdk.records
+  function pointerGet(doc, ptr) {
+    let cur = doc;
+    for (const raw of String(ptr || "").split("/").slice(1)) {
+      const seg = raw.replace(/~1/g, "/").replace(/~0/g, "~"), m = /^\[(.+)\]$/.exec(seg);
+      if (m && Array.isArray(cur)) { const conds = m[1].split(",").map((c) => c.split("=").map((x) => x.trim()));
+        cur = cur.find((x) => x && typeof x === "object" && conds.every(([kk, v]) => String(x[kk]) === v)); }
+      else if (Array.isArray(cur)) { const i = Number(seg); cur = Number.isInteger(i) ? cur[i < 0 ? cur.length + i : i] : undefined; }
+      else cur = cur && typeof cur === "object" && Object.prototype.hasOwnProperty.call(cur, seg) ? cur[seg] : undefined;
+      if (cur === undefined) return undefined;
+    }
+    return cur;
+  }
+  function leavesOf(doc, max = 400) {
+    const out = [], hint = ["id", "name", "tag", "key", "code"];
+    const walk = (x, p) => { if (out.length >= max) return;
+      if (Array.isArray(x)) x.slice(0, 200).forEach((v, i) => { const kk = hint.find((h) => v && typeof v === "object" && ["string", "number"].includes(typeof v[h]) && x.filter((y) => y?.[h] === v[h]).length === 1);
+        walk(v, `${p}/${kk ? `[${kk}=${v[kk]}]` : i}`); });
+      else if (x && typeof x === "object") Object.entries(x).forEach(([kk, v]) => walk(v, `${p}/${kk.replace(/~/g, "~0").replace(/\//g, "~1")}`));
+      else out.push([p || "/", x]); };
+    walk(doc, "");
+    return out;
+  }
+  const guessType = (v) => typeof v === "boolean" ? "bool" : Number.isInteger(v) ? "int" : typeof v === "number" ? "float"
+    : v !== null && v !== "" && Number.isFinite(Number(String(v).replace(",", "."))) ? "float" : "string";
+  const colOf = (row, name) => { if (!row || !name) return [false]; const kk = Object.keys(row).find((x) => x.toLowerCase() === String(name).toLowerCase()); return kk === undefined ? [false] : [true, row[kk]]; };
+  function coerceRec(raw, p, decimal = ".") {
+    if (raw === null || raw === undefined || raw === "") return {v: null, q: 0, f: ["NULL"]};
+    const dt = p.data_type;
+    if (dt === "string") return {v: typeof raw === "object" ? JSON.stringify(raw) : typeof raw === "boolean" ? String(raw) : String(raw), q: 192};
+    if (typeof raw === "object") return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    if (dt === "bool") { const s = String(raw).trim().toLowerCase();
+      if (raw === true || raw === 1 || ["1", "true", "on", "yes", "running"].includes(s)) return {v: true, q: 192};
+      if (raw === false || raw === 0 || ["0", "false", "off", "no", "stopped"].includes(s)) return {v: false, q: 192};
+      return {v: null, q: 4, f: ["TYPE_MISMATCH"]}; }
+    const n = typeof raw === "number" ? raw : Number(decimal === "," ? String(raw).replace(/\./g, "").replace(",", ".") : String(raw));
+    if (!Number.isFinite(n) || (dt === "int" && !Number.isInteger(n))) return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    return {v: scale(p, n), q: 192};
+  }
+  // read-only SQL check, as connectors/sql/sql_connector/sqlcheck.py
+  const SQL_FORBIDDEN = new Set(["INSERT", "UPDATE", "DELETE", "MERGE", "UPSERT", "INTO", "OUTFILE", "DUMPFILE", "DROP", "ALTER", "CREATE", "TRUNCATE", "GRANT", "REVOKE",
+    "EXEC", "EXECUTE", "CALL", "WAITFOR", "OPENROWSET", "OPENQUERY", "OPENDATASOURCE", "SHUTDOWN", "KILL", "NEXTVAL", "SETVAL", "PG_SLEEP", "SLEEP", "BENCHMARK", "LOAD_FILE", "DBLINK", "GET_LOCK"]);
+  function sqlProblem(sql) {
+    const body = String(sql || "").replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ").replace(/'(?:[^']|'')*'/g, "''").replace(/"[^"]*"|\[[^\]]*\]|`[^`]*`/g, " IDENT ").trim().replace(/;+\s*$/, "");
+    if (body.includes(";")) return "only one statement is allowed (remove the ';')";
+    const words = body.match(/[A-Za-z_][A-Za-z0-9_$#@]*/g) || [];
+    if (!words.length || !["SELECT", "WITH"].includes(words[0].toUpperCase())) return `only SELECT queries are allowed (this starts with ${words[0]?.toUpperCase() || "nothing"})`;
+    const lock = /\bFOR\s+(NO\s+KEY\s+)?UPDATE\b|\bFOR\s+(KEY\s+)?SHARE\b|\bLOCK\s+IN\s+SHARE\s+MODE\b/i.exec(body);
+    if (lock) return `'${lock[0].toUpperCase().replace(/\s+/g, " ")}' locks rows: not allowed`;
+    const bad = words.find((w) => SQL_FORBIDDEN.has(w.toUpperCase()) || /^(XP_|SP_|DBMS_|UTL_)/i.test(w));
+    return bad ? `'${bad}' is not allowed in a read-only query (quote it if it is a column name)` : null;
+  }
+  function sqlAccess(cfg) {
+    const c = cfg.connection, pw = c.password_ref ? secrets.get(c.password_ref) : undefined, port = Number(c.port || ({sqlserver: 1433, postgresql: 5432, mysql: 3306, oracle: 1521})[c.engine]);
+    if (c.host !== REC.sql.host || port !== REC.sql.port) return {error: {code: "CONN_TIMEOUT", message: `no answer from ${c.host}:${port} within ${c.login_timeout_s ?? 15} s (in this demo the historian is SQL Server at ${REC.sql.host}:${REC.sql.port})`}};
+    if (c.engine !== "sqlserver") return {error: {code: "CONN_REFUSED", message: `cannot use the database connection: the server at ${c.host}:${port} speaks Microsoft SQL Server (TDS), not ${c.engine}`}};
+    if (c.username !== REC.sql.user || pw !== REC.sql.password) return {error: {code: "AUTH_FAILED", message: `the database refused the user name or password: Login failed for user '${c.username}'. (18456)`}, auth: true};
+    if (c.database !== REC.sql.database) return {error: {code: "AUTH_FAILED", message: `the database refused the user name or password: Cannot open database "${c.database}" requested by the login. (4060)`}, auth: true};
+    return {};
+  }
+  function sqlRun(q, ms) {
+    const why = sqlProblem(q.sql);
+    if (why) return {error: `refused: ${why}`};
+    const m = /\bFROM\s+((?:\[?\w+\]?\.)?\[?\w+\]?)/i.exec(q.sql), name = m ? m[1].replace(/[[\]]/g, "") : "";
+    const table = Object.keys(SQL_TABLES).find((t) => t.toLowerCase() === name.toLowerCase() || t.split(".")[1].toLowerCase() === name.toLowerCase());
+    if (!table) return {error: `Invalid object name '${name || "?"}'. (208)`};
+    const cols = SQL_TABLES[table].map(([n]) => n), list = /^\s*(?:WITH[\s\S]*?\)\s*)?SELECT\s+(?:TOP\s+\d+\s+)?([\s\S]*?)\s+FROM\s/i.exec(q.sql)?.[1] || "*";
+    let pick = cols;
+    if (list.trim() !== "*") {
+      pick = list.split(",").map((x) => x.trim().split(/\s+/).pop().replace(/[[\]"`]/g, ""));
+      const unknown = pick.find((x) => !cols.some((c) => c.toLowerCase() === x.toLowerCase()));
+      if (unknown) return {error: `Invalid column name '${unknown}'. (207)`};
+    }
+    let rows = sqlRows(table, ms).map((row) => Object.fromEntries(pick.map((x) => { const c = cols.find((cc) => cc.toLowerCase() === x.toLowerCase()); return [c, row[c]]; })));
+    if (q.shape === "history" && q.time_column) {
+      const since = ms - (q.history_backfill_s ?? 3600) * 1000;
+      rows = rows.filter((row) => Date.parse(colOf(row, q.time_column)[1]) > since).sort((a, b) => Date.parse(colOf(a, q.time_column)[1]) - Date.parse(colOf(b, q.time_column)[1]));
+    }
+    return {rows};
+  }
+  function sqlValue(cfg, p, ms) {
+    const acc = sqlAccess(cfg);
+    if (acc.error) return {v: null, q: acc.auth ? 0 : 24};
+    const q = (cfg.acquisition?.queries || []).find((x) => x.id === p.address?.query);
+    if (!q) return {v: null, q: 4, f: ["NOT_FOUND"]};
+    const res = sqlRun(q, ms);
+    if (res.error) return {v: null, q: 4, f: ["QUERY_ERROR"]};
+    const key = p.address.key, kc = q.key_column;
+    const row = key && kc ? [...res.rows].reverse().find((x) => String(colOf(x, kc)[1]).trim() === String(key)) : q.shape === "history" ? res.rows[res.rows.length - 1] : res.rows[0];
+    if (!row) return {v: null, q: 4, f: ["NOT_FOUND"]};
+    const [ok, raw] = colOf(row, p.address.column || q.value_column);
+    if (!ok) return {v: null, q: 4, f: ["NO_COLUMN"]};
+    if (q.quality_column) { const [hasQ, qv] = colOf(row, q.quality_column); if (hasQ && (qv === 0 || String(qv).toLowerCase() === "bad")) return {v: null, q: 0}; }
+    return coerceRec(raw, p);
+  }
+  function sqlBrowse(cfg, path) {
+    const acc = sqlAccess(cfg);
+    if (acc.error) return {error: acc.error};
+    const tables = Object.keys(SQL_TABLES);
+    if (!path) return {items: [...new Set(tables.map((t) => t.split(".")[0]))].map((sc) => ({path: sc, name: sc, kind: "folder", has_children: true, info: {tables: tables.filter((t) => t.startsWith(sc + ".")).length}}))};
+    const [sc, tb] = path.split("/");
+    if (!tb) return {items: tables.filter((t) => t.startsWith(sc + ".")).map((t) => ({path: `${sc}/${t.split(".")[1]}`, name: t.split(".")[1], kind: "object", has_children: true, info: {type: "table"}}))};
+    const t = `${sc}.${tb}`;
+    if (!SQL_TABLES[t]) return {error: {code: "ADDR_INVALID", message: `no table ${sc}.${tb}`}};
+    const timeCol = SQL_TABLES[t].find(([, ty]) => /time|date/.test(ty))?.[0], qid = tb.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    const query = {id: qid, sql: `SELECT TOP 1 * FROM [${sc}].[${tb}]${timeCol ? ` ORDER BY [${timeCol}] DESC` : ""}`, shape: "wide", ...(timeCol ? {time_column: timeCol} : {})};
+    const sample = sqlRows(t, now())[0] || {};
+    return {items: SQL_TABLES[t].map(([cn, ty]) => ({path: `${path}/${cn}`, name: cn, kind: "variable", has_children: false, address: {query: qid, column: cn},
+      data_type: /float|decimal|numeric|real/.test(ty) ? "float" : /int/.test(ty) ? "int" : ty === "bit" ? "bool" : "string", query,
+      info: {type: ty, sample: sample[cn] === null || sample[cn] === undefined ? "" : String(sample[cn]).slice(0, 60), ...(cn === timeCol ? {time_column: true} : {})}}))};
+  }
+  function restAccess(cfg) {
+    const c = cfg.connection, base = String(c.base_url || "").replace(/\/+$/, ""), auth = c.auth || "none";
+    if (base !== REC.rest.base) return {error: {code: "CONN_REFUSED", message: `${base.replace(/^https?:\/\//, "").split("/")[0] || "?"}: connection refused (in this demo the portal is ${REC.rest.base})`}};
+    const key = auth === "api_key" && c.api_key_in !== "query" && String(c.api_key_name || "").toLowerCase() === "x-api-key" ? secrets.get(c.api_key_ref) : undefined;
+    if (key !== REC.rest.key) return {error: {code: "AUTH_FAILED", message: `HTTP 401 from ${base}: check the credentials (the demo portal wants an API key in the X-API-Key header)`}, auth: true};
+    return {};
+  }
+  function restAnswer(r0, ms) {
+    const path = String(r0.path || "/").split("?")[0], q = r0.query || {};
+    if (path === "/api/v1/plant") return {status: 200, doc: plantDoc(ms), size: 520};
+    if (path === "/api/v1/tags.csv") return {status: 200, doc: portalTags(ms), size: 190, csv: true};
+    if (path === "/api/v1/alarms") return {status: 200, doc: portalAlarms(ms).slice(-Number(q.limit || 100)), size: 90 * Math.min(20, Number(q.limit || 100))};
+    if (path === "/" || path === "") return {status: 200, doc: {name: "Plant API", version: "1.0"}, size: 36};
+    return {status: 404, doc: {error: "not found"}, size: 21};
+  }
+  function restValue(cfg, p, ms) {
+    const acc = restAccess(cfg);
+    if (acc.error) return {v: null, q: 24};
+    const r0 = (cfg.acquisition?.requests || []).find((x) => x.id === p.address?.request);
+    if (!r0) return {v: null, q: 4, f: ["NOT_FOUND"]};
+    const ans = restAnswer(r0, ms);
+    if (ans.status !== 200) return {v: null, q: 4, f: [`HTTP_${ans.status}`]};
+    if (Boolean(ans.csv) !== (r0.format === "csv")) return {v: null, q: 12, f: ["PARSE_ERROR"]};
+    const raw = pointerGet(ans.doc, p.address.pointer);
+    return raw === undefined ? {v: null, q: 4, f: ["NOT_FOUND"]} : coerceRec(raw, p, r0.decimal || ".");
+  }
+  function restBrowse(cfg, args) {
+    const acc = restAccess(cfg);
+    if (acc.error) return {error: acc.error};
+    const reqs = cfg.acquisition?.requests || [];
+    if (!args.path && !args.address) return {items: reqs.map((x) => ({path: x.id, name: x.id, kind: "folder", has_children: true, info: {path: x.path, format: x.format || "json"}}))};
+    let r0 = reqs.find((x) => x.id === args.path), suggested = null;
+    if (args.address) {
+      const [pth, qs] = String(args.address).split("?"), id = (pth.split("/").filter(Boolean).pop() || "request").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 50);
+      r0 = suggested = {id, path: pth.startsWith("/") ? pth : "/" + pth, format: /\.csv$/i.test(pth) ? "csv" : "json", ...(qs ? {query: Object.fromEntries(new URLSearchParams(qs))} : {})};
+    }
+    if (!r0) return {error: {code: "ADDR_INVALID", message: `no request '${args.path}'`}};
+    const ans = restAnswer(r0, now());
+    if (ans.status !== 200) return {error: {code: "ADDR_INVALID", message: `HTTP ${ans.status} for ${r0.path}`}};
+    return {items: leavesOf(ans.doc).map(([ptr, v]) => ({path: `${r0.id}${ptr}`, name: ptr.replace(/^\//, "") || "/", kind: "variable", has_children: false,
+      address: {request: r0.id, pointer: ptr}, data_type: guessType(v), info: {sample: v === null ? "" : String(v).slice(0, 60)}, ...(suggested ? {request: suggested} : {})}))};
+  }
+  function fileAccess(cfg) {
+    const c = cfg.connection, kind = c.kind || "local";
+    if (kind === "local") return String(c.root || "").replace(/\/+$/, "") === REC.files.root ? {} : {error: {code: "CONN_REFUSED", message: `folder ${c.root} does not exist or is not mounted (in this demo the exports are in ${REC.files.root}, or on SFTP ${REC.files.sftp.host}:${REC.files.sftp.port})`}};
+    const s = REC.files.sftp;
+    if (kind !== "sftp" || c.host !== s.host || Number(c.port || 22) !== s.port) return {error: {code: "CONN_TIMEOUT", message: `no answer from ${c.host}:${c.port || (kind === "sftp" ? 22 : 21)} (in this demo the exports are on SFTP ${s.host}:${s.port})`}};
+    if (c.host_key_fingerprint && c.host_key_fingerprint.replace(/=$/, "") !== s.fingerprint) return {error: {code: "TLS_FAILED", message: `SSH host key ${s.fingerprint} does not match the pinned ${c.host_key_fingerprint}`}};
+    if (c.username !== s.user || secrets.get(c.password_ref) !== s.password) return {error: {code: "AUTH_FAILED", message: `SFTP login refused for ${c.username}`}, auth: true};
+    if (String(c.root || "").replace(/\/+$/, "") !== s.root) return {error: {code: "CONN_CLOSED", message: `no such folder ${c.root} on the server (the exports are in ${s.root})`}};
+    return {};
+  }
+  const globRe = (pat) => new RegExp("^" + pat.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]") + "$");
+  const filesFor = (pattern, ms) => exportFiles(ms).filter((f) => globRe(String(pattern || "").replace(/^\/+/, "")).test(f.path));
+  function fileValue(cfg, p, ms) {
+    const acc = fileAccess(cfg);
+    if (acc.error) return {v: null, q: acc.auth ? 0 : 24};
+    const f = (cfg.acquisition?.files || []).find((x) => x.id === p.address?.file);
+    if (!f) return {v: null, q: 4, f: ["NOT_FOUND"]};
+    const found = filesFor(f.pattern, ms).sort((a, b) => a.mtime - b.mtime), file = found[found.length - 1];
+    if (!file) return {v: null, q: 4, f: ["NO_FILE"]};
+    if ((f.format || "csv") === "json") {
+      if (!file.doc) return {v: null, q: 12, f: ["PARSE_ERROR"]};
+      const raw = pointerGet(file.doc, p.address.pointer);
+      return raw === undefined ? {v: null, q: 4, f: ["NOT_FOUND"]} : coerceRec(raw, p, f.decimal || ".");
+    }
+    if (!file.rows) return {v: null, q: 12, f: ["PARSE_ERROR"]};
+    if ((f.skip_rows || 0) !== file.skip && f.header !== false) return {v: null, q: 4, f: ["NO_COLUMN"]};      // the header line was not found
+    const key = p.address.key, row = key && f.key_column ? [...file.rows].reverse().find((x) => String(colOf(x, f.key_column)[1]) === String(key)) : file.rows[file.rows.length - 1];
+    if (!row) return {v: null, q: 4, f: ["NOT_FOUND"]};
+    const [ok, raw] = colOf(row, p.address.column || f.value_column);
+    return ok ? coerceRec(raw, p, f.decimal || ".") : {v: null, q: 4, f: ["NO_COLUMN"]};
+  }
+  function fileBrowse(cfg, args) {
+    const acc = fileAccess(cfg);
+    if (acc.error) return {error: acc.error};
+    const fs = cfg.acquisition?.files || [], ms = now();
+    if (args.address) {
+      const low = String(args.address).toLowerCase(), fmt = /\.jsonl$|\.ndjson$/.test(low) ? "jsonl" : /\.json$/.test(low) ? "json" : "csv";
+      const id = (String(args.address).split("/").pop().replace(/\*/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "file").slice(0, 50);
+      return {items: filesFor(args.address, ms).sort((a, b) => b.mtime - a.mtime).map((x) => ({path: x.path, name: x.path.split("/").pop(), kind: "object", has_children: false,
+        file: {id, pattern: args.address, format: fmt}, info: {size: x.size, modified: iso(x.mtime)}}))};
+    }
+    if (!args.path) return {items: fs.map((x) => ({path: x.id, name: x.id, kind: "folder", has_children: true, info: {pattern: x.pattern, format: x.format || "csv", mode: x.mode || "latest"}}))};
+    const f = fs.find((x) => x.id === args.path);
+    if (!f) return {error: {code: "ADDR_INVALID", message: `no file entry '${args.path}'`}};
+    const found = filesFor(f.pattern, ms).sort((a, b) => a.mtime - b.mtime), file = found[found.length - 1];
+    if (!file) return {error: {code: "ADDR_INVALID", message: `no file matches ${f.pattern}`}};
+    if (file.doc) return {items: leavesOf(file.doc).map(([ptr, v]) => ({path: `${f.id}${ptr}`, name: ptr.replace(/^\//, ""), kind: "variable", has_children: false,
+      address: {file: f.id, pointer: ptr}, data_type: guessType(v), info: {sample: String(v).slice(0, 60), file: file.path}}))};
+    const last = file.rows[file.rows.length - 1];
+    return {items: file.header.map((cn) => ({path: `${f.id}/${cn}`, name: cn, kind: "variable", has_children: false, address: {file: f.id, column: cn},
+      data_type: guessType(last[cn]), info: {sample: String(last[cn] ?? ""), file: file.path, rows: file.rows.length, ...(cn === f.time_column ? {time_column: true} : {})}}))};
+  }
+  async function recordsTest(cfg) {
+    const ms = now();
+    if (cfg.type === "sql") {
+      await sleep(rnd(300, 600));
+      const acc = sqlAccess(cfg);
+      if (acc.error) { await sleep(acc.error.code === "CONN_TIMEOUT" ? 900 : 100); return {devices: [{id: "database", ok: false, latency_ms: acc.error.code === "CONN_TIMEOUT" ? 15000 : r(rnd(20, 40), 1), error: acc.error}]}; }
+      const queries = (cfg.acquisition?.queries || []).map((q) => { const x = sqlRun(q, ms); return x.error ? `${q.id}: ${x.error.startsWith("refused") ? x.error.replace(/^refused: (.*)$/, "refused ($1)") : `error (${x.error})`}` : `${q.id}: ${Math.min(5, x.rows.length)} row(s)`; });
+      const bad = queries.filter((x) => /: (error|refused)/.test(x));
+      return {devices: [{id: "database", ok: !bad.length, latency_ms: r(rnd(25, 60), 1), info: {engine: "Microsoft SQL Server", version: "Microsoft SQL Server 2022 (RTM-CU14) 16.0.4135.4 (X64)",
+        database: cfg.connection.database, user: cfg.connection.username, tables: Object.keys(SQL_TABLES).length, read_only_transactions: false, ...(queries.length ? {queries} : {})},
+        ...(bad.length ? {error: {code: "CFG_INVALID", message: bad.join("; ")}} : {})}]};
+    }
+    if (cfg.type === "rest") {
+      await sleep(rnd(200, 500));
+      const acc = restAccess(cfg);
+      if (acc.error) return {devices: [{id: "api", ok: false, latency_ms: r(rnd(5, 30), 1), error: acc.error}]};
+      const reqs = (cfg.acquisition?.requests || []).length ? cfg.acquisition.requests : [{id: "base", path: "/"}];
+      const lines = reqs.map((x) => { const a = restAnswer(x, ms); return `${x.id}: HTTP ${a.status}, ${a.size >= 1024 ? (a.size / 1024).toFixed(1) + " kB" : a.size + " B"}, ${Math.round(rnd(8, 30))} ms${a.status === 200 ? "" : " (error)"}`; });
+      const bad = lines.filter((x) => x.includes("(error)"));
+      return {devices: [{id: "api", ok: !bad.length, latency_ms: r(rnd(20, 60), 1), info: {base_url: cfg.connection.base_url, auth: cfg.connection.auth, requests: lines, server: "PlantAPI-Sim/1.0"},
+        ...(bad.length ? {error: {code: "CFG_INVALID", message: bad.join("; ")}} : {})}]};
+    }
+    await sleep(rnd(200, 500));
+    const acc = fileAccess(cfg), c = cfg.connection;
+    if (acc.error) return {devices: [{id: "files", ok: false, latency_ms: r(rnd(5, 40), 1), error: acc.error}]};
+    const lines = (cfg.acquisition?.files || []).map((f) => { const found = filesFor(f.pattern, ms).sort((a, b) => b.mtime - a.mtime);
+      return found.length ? `${f.id}: ${found.length} file(s), newest ${found[0].path} (${(found[0].size / 1024).toFixed(1)} kB, ${iso(found[0].mtime)})` : `${f.id}: no file matches ${f.pattern} (error)`; });
+    const bad = lines.filter((x) => x.includes("(error)"));
+    return {devices: [{id: "files", ok: !bad.length, latency_ms: r(rnd(3, 30), 1), info: {kind: c.kind || "local", root: c.root, ...(c.kind === "sftp" ? {host: c.host, host_key: REC.files.sftp.fingerprint,
+      host_key_pinned: Boolean(c.host_key_fingerprint)} : {}), files: lines}, ...(bad.length ? {error: {code: "CFG_INVALID", message: bad.join("; ")}} : {})}]};
+  }
+  function validateRecords(cfg, e) {
+    const c = cfg.connection || {}, acq = cfg.acquisition || {}, idOk = (x) => /^[a-z0-9][a-z0-9_-]{0,62}$/.test(x || "");
+    const zoneOk = (z) => { try { new Intl.DateTimeFormat("en", {timeZone: z || "UTC"}); return true; } catch (x) { return false; } };
+    if (!zoneOk(c.time_zone)) e.push(`connection/time_zone: '${c.time_zone}' is not an IANA time zone`);
+    const list = cfg.type === "sql" ? acq.queries || [] : cfg.type === "rest" ? acq.requests || [] : acq.files || [];
+    const what = cfg.type === "sql" ? "queries" : cfg.type === "rest" ? "requests" : "files", ids = new Set();
+    if (!list.length) e.push(`acquisition/${what}: at least one is needed`);
+    list.forEach((x, i) => { if (!idOk(x.id)) e.push(`acquisition/${what}/${i}/id: '${x.id}' does not match the ID pattern`); if (ids.has(x.id)) e.push(`acquisition/${what}: the id '${x.id}' is used twice`); ids.add(x.id); });
+    if (cfg.type === "sql") {
+      ["host", "database", "username", "password_ref"].forEach((k) => { if (!c[k]) e.push(`connection: '${k}' is a required property`); });
+      list.forEach((q) => { const why = sqlProblem(q.sql);
+        if (why) { e.push(`acquisition/queries/${q.id}: ${why}`); return; }
+        if (q.shape === "narrow" && !q.key_column) e.push(`acquisition/queries/${q.id}: a narrow query needs key_column`);
+        if (q.shape === "history" && !q.time_column) e.push(`acquisition/queries/${q.id}: a history query needs time_column`);
+        if (q.shape === "history" && !/(^|[^:\w]):since\b/.test(String(q.sql).replace(/'(?:[^']|'')*'/g, "''"))) e.push(`acquisition/queries/${q.id}: a history query needs :since in its WHERE clause (e.g. WHERE ts > :since)`); });
+    }
+    if (cfg.type === "rest") {
+      if (!/^https?:\/\/[^\s?#]+$/.test(c.base_url || "")) e.push("connection/base_url: must be http(s)://host[:port][/prefix], without ?query");
+      ({basic: ["username", "password_ref"], bearer: ["token_ref"], api_key: ["api_key_name", "api_key_ref"], oauth2: ["token_url", "client_id", "client_secret_ref"]}[c.auth || "none"] || [])
+        .forEach((k) => { if (!c[k]) e.push(`connection/${k}: needed for ${c.auth} authentication`); });
+      list.forEach((x, i) => { if (!/^(\/[^\s]*)?$/.test(x.path || "")) e.push(`acquisition/requests/${i}/path: must start with /`); });
+    }
+    if (cfg.type === "file") {
+      if (!c.root) e.push("connection: 'root' is a required property");
+      if (c.kind && c.kind !== "local" && !c.host) e.push("connection: 'host' is a required property");
+      if (c.kind === "sftp" && !(c.password_ref || c.private_key_ref)) e.push("connection: SFTP needs password_ref or private_key_ref");
+      list.forEach((f) => {
+        if (/[*?[]/.test(String(f.pattern || "").split("/").slice(0, -1).join("/"))) e.push(`acquisition/files/${f.id}: pattern '${f.pattern}': wildcards are allowed in the file name only`);
+        if ((f.format || "csv") === "json" && f.mode === "new_rows") e.push(`acquisition/files/${f.id}: new_rows works with csv and jsonl files (one record per line)`);
+        if ((f.format || "csv") === "csv" && f.header === false && !(f.columns || []).length) e.push(`acquisition/files/${f.id}: a CSV without a header line needs columns`); });
+    }
+    const byId = Object.fromEntries(list.map((x) => [x.id, x])), key = cfg.type === "sql" ? "query" : cfg.type === "rest" ? "request" : "file";
+    (cfg.points || []).forEach((p, i) => {
+      const a = p.address || {}, x = byId[a[key]];
+      if (!x) { e.push(`${p.tag_id}: unknown ${key} '${a[key]}'`); return; }
+      if (cfg.type === "sql" && x.shape === "narrow" && !a.key) e.push(`${p.tag_id}: query '${x.id}' reads rows by ${x.key_column}: set the point's key`);
+      if (cfg.type === "sql" && !a.column && !x.value_column) e.push(`${p.tag_id}: set the point's column (or the query's value_column)`);
+      if (cfg.type === "rest" && !/^(\/.*)?$/.test(a.pointer ?? "x")) e.push(`points/${i}/address/pointer: must start with /`);
+      if (cfg.type === "file" && (x.format || "csv") === "json" && a.pointer === undefined) e.push(`${p.tag_id}: a JSON file needs the point's pointer`);
+      if (cfg.type === "file" && (x.format || "csv") !== "json" && !a.column && !x.value_column) e.push(`${p.tag_id}: set the point's column (or the file's value_column)`);
+      if (cfg.type === "file" && a.key && !x.key_column) e.push(`${p.tag_id}: the point has a key, so file '${x.id}' needs key_column`);
+    });
+  }
+  const RECORD_TYPES = ["sql", "rest", "file"];
+  const recordDevice = {sql: "database", rest: "api", file: "files"};
+  const recordAccess = (cfg) => cfg.type === "sql" ? sqlAccess(cfg) : cfg.type === "rest" ? restAccess(cfg) : fileAccess(cfg);
+
   function validateOther(cfg) {
     const e = [], c = cfg.connection || {};
     if (!cfg.name) e.push("name: 'name' is a required property");
     if (!ID_RE.test(cfg.source_id || "")) e.push(`source_id: '${cfg.source_id || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
     if (!ID_RE.test(cfg.site || "")) e.push(`site: '${cfg.site || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
-    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : c.devices) || [], what = cfg.type === "udp" ? "senders" : "devices";
+    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : c.devices) || [], what = cfg.type === "udp" ? "senders" : "devices";
+    if (RECORD_TYPES.includes(cfg.type)) validateRecords(cfg, e);
     if (!devs.length) e.push(`connection/${what}: at least one is required`);
     if (cfg.type === "mqtt") {
       if (!/^mqtts?:\/\/[^/:]+(:\d+)?\/?$/.test(c.broker_url || "")) e.push("connection/broker_url: must be mqtt://host[:port] or mqtts://host[:port]");
@@ -884,7 +1225,7 @@
       if (!TAG_RE.test(p.tag_id || "")) e.push(`points/${i}/tag_id: '${p.tag_id}' does not match the tag pattern (lower case, dot-separated)`);
       if (seen.has(p.tag_id)) e.push(`points/${i}/tag_id: duplicate tag_id '${p.tag_id}'`);
       seen.add(p.tag_id);
-      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera"].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
+      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
       if (cfg.type === "snmp" && !/^\.?[0-2](\.(0|[1-9]\d{0,9}))+$/.test(a.oid || "")) e.push(`points/${i}/address/oid: '${a.oid || ""}' is not a numeric OID`);
       if (cfg.type === "udp" && a.format === "json" && !/^(\/[^/]*)*$/.test(a.value_pointer || "x")) e.push(`points/${i}/address/value_pointer: must start with /`);
       if (cfg.type === "udp" && a.format === "nmea" && !(a.sentence && a.field >= 1)) e.push(`points/${i}/address: NMEA needs a sentence and a field from 1`);
@@ -917,6 +1258,7 @@
     if (cfg.type === "iec104") return !gwAccess(cfg).error;
     if (cfg.type === "bacnet") return (cfg.connection.devices || []).some((d) => !bmsDevice(d).error);
     if (cfg.type === "camera") return !camWhich(cfg).error;
+    if (RECORD_TYPES.includes(cfg.type)) return !recordAccess(cfg).error;
     if (cfg.type === "snmp") return !snmpAccess(cfg, dev).error;
     if (cfg.source_id === "modbus-mcc-01") return !(dev.id === "feeder-2" && feeder2Down(ms));
     return isPump(cfg.connection) && Number(dev.unit_id) === PUMP.unit;
@@ -930,6 +1272,9 @@
     if (cfg.type === "iec104") return gwValue(cfg, p, ms);
     if (cfg.type === "bacnet") return bmsValue(cfg, p, ms);
     if (cfg.type === "camera") return camValue(cfg, p, ms);
+    if (cfg.type === "sql") return sqlValue(cfg, p, ms);
+    if (cfg.type === "rest") return restValue(cfg, p, ms);
+    if (cfg.type === "file") return fileValue(cfg, p, ms);
     if (cfg.type === "snmp") {
       const dev = cfg.connection.devices.find((d) => d.id === p.address.device), acc = dev ? snmpAccess(cfg, dev) : {};
       return acc.kind ? snmpConvert(p, mib(acc.kind, ms)[String(p.address.oid).replace(/^\./, "")], s, ms) : null;
@@ -955,7 +1300,7 @@
         }
         s.devState[d.id] = up ? "connected" : "unreachable";
         if (up) s.lastOk[d.id] = iso(ms);
-        const e = up ? null : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
+        const e = up ? null : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
           : cfg.type === "snmp" ? snmpAccess(cfg, d).error : cfg.type === "udp"
           ? {code: "CONN_TIMEOUT", message: `no datagram from sender ${d.id} for ${cfg.connection.silence_timeout_s ?? 60} s`}
           : {code: "CONN_TIMEOUT", message: `No response from unit ${d.unit_id} within ${cfg.acquisition?.request_timeout_ms ?? 1000} ms`};
@@ -1050,7 +1395,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -1062,10 +1407,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["bacnet", "camera", "dnp3", "iec104", "iec61850", "modbus", "mqtt", "opcua", "snmp", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["bacnet", "camera", "dnp3", "file", "iec104", "iec61850", "modbus", "mqtt", "opcua", "rest", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -1087,6 +1432,24 @@
         description: "11 kV feeder: currents, voltages, power, breaker, alarms, counters; trips every 3 min"},
       {type: "opcua", name: "Bottling line 1 PLC", endpoint_url: UA.url, security_policy: "Basic256Sha256", security_mode: "SignAndEncrypt",
         thumbprint: UA.thumb, username: UA.user, password: UA.password},
+      {type: "sql", name: "Plant historian (SQL Server)", engine: "sqlserver", engine_label: "SQL Server", host: REC.sql.host, port: REC.sql.port,
+        database: REC.sql.database, username: REC.sql.user, password: REC.sql.password,
+        queries: [{id: "live-values", sql: "SELECT TagName, Value, Quality, SampleTime FROM dbo.LiveValues", shape: "narrow", key_column: "TagName",
+          value_column: "Value", quality_column: "Quality", time_column: "SampleTime", scan_ms: 5000}],
+        description: "password Reader@2026; tables dbo.TankFarm, dbo.LiveValues, dbo.AlarmLog, lims.Results (read-only login)"},
+      {type: "rest", name: "Tank farm portal (REST API)", base_url: REC.rest.base, auth: "api_key", connection: {api_key_name: "X-API-Key", api_key_in: "header"},
+        secrets: {"api-key": REC.rest.key}, requests: [{id: "plant", path: "/api/v1/plant", scan_ms: 10000}, {id: "tags", path: "/api/v1/tags.csv", format: "csv", decimal: ",", scan_ms: 10000}],
+        description: `API key ${REC.rest.key}; tanks, pumps and meter as JSON, lab tags as CSV, alarms at /api/v1/alarms`},
+      {type: "file", name: "Lab and logger exports (folder)", kind: "local", root: REC.files.root, time_zone: "Africa/Cairo",
+        files: [{id: "lab", pattern: "lims/results_*.csv", delimiter: ";", decimal: ",", skip_rows: 2, encoding: "utf-8-sig", key_column: "parameter", value_column: "result",
+          time_column: "time", time_format: "%d.%m.%Y %H:%M:%S", scan_ms: 30000}, {id: "logger", pattern: "logger/*.log", mode: "new_rows", key_column: "tag", value_column: "value", time_column: "ts", scan_ms: 10000},
+          {id: "weather", pattern: "weather.json", format: "json", time_column: "/time", scan_ms: 30000}],
+        description: "new lab results file (Cairo time, decimal commas) every 5 min; logger rows every 10 s; weather JSON"},
+      {type: "file", name: "The same exports on SFTP", kind: "sftp", host: REC.files.sftp.host, port: REC.files.sftp.port, username: REC.files.sftp.user,
+        password: REC.files.sftp.password, root: REC.files.sftp.root, time_zone: "Africa/Cairo",
+        files: [{id: "lab", pattern: "lims/results_*.csv", delimiter: ";", decimal: ",", skip_rows: 2, encoding: "utf-8-sig", key_column: "parameter", value_column: "result",
+          time_column: "time", time_format: "%d.%m.%Y %H:%M:%S", scan_ms: 30000}],
+        description: `password ${REC.files.sftp.password}; Test shows the server key to pin`},
       {type: "udp", name: "GNSS and weather station", bind_port: STATION.port, senders: [{id: "station", host: "127.0.0.1", name: "GNSS + weather station"}]}]}};
   }
 
@@ -1101,7 +1464,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['bacnet', 'camera', 'dnp3', 'iec104', 'iec61850', 'modbus', 'mqtt', 'opcua', 'snmp', 'udp']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['bacnet', 'camera', 'dnp3', 'file', 'iec104', 'iec61850', 'modbus', 'mqtt', 'opcua', 'rest', 'snmp', 'sql', 'udp']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -1124,6 +1487,7 @@
     return pointValue(cfg, {tag_id: "adhoc", address: {...address, transform: "none"}, data_type}, now()) || {v: null, q: 4};
   }
   async function testConnection(cfg) {
+    if (RECORD_TYPES.includes(cfg.type)) return recordsTest(cfg);
     if (cfg.type === "camera") {
       await sleep(rnd(400, 800));
       const w = camWhich(cfg);
@@ -1444,6 +1808,11 @@
     if (doc.type === "camera") {
       await sleep(args.path ? rnd(400, 700) : Math.min(4, args.listen_s || 5) * 500);
       const out = camBrowse(doc, args);
+      return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
+    }
+    if (RECORD_TYPES.includes(doc.type)) {
+      await sleep(rnd(250, 600));
+      const out = doc.type === "sql" ? sqlBrowse(doc, args.path) : doc.type === "rest" ? restBrowse(doc, args) : fileBrowse(doc, args);
       return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (doc.type === "bacnet") {

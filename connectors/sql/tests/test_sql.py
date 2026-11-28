@@ -165,7 +165,8 @@ def test_end_to_end_against_real_database(name):
             assert v["hq-cairo.db.level"]["ts"].startswith(dbsetup.NOW.strftime("%Y-%m-%dT%H:%M:%S"))
             assert v["hq-cairo.db.note"]["q"] == 0 and v["hq-cairo.db.note"]["f"] == ["NULL"]
             assert v["hq-cairo.db.nocol"]["q"] == 4 and v["hq-cairo.db.nocol"]["f"] == ["NO_COLUMN"]
-            assert v["hq-cairo.db.fic"]["v"] == 42.5 and v["hq-cairo.db.fic"]["q"] == 192
+            assert v["hq-cairo.db.fic"]["v"] == 42.5 and v["hq-cairo.db.fic"]["q"] == 192, \
+                (v["hq-cairo.db.fic"], [e["message"] for e in h.mq.msgs("event") if e["type"] == "config.rejected"])
             assert v["hq-cairo.db.pic"]["q"] == 0                                         # quality column says bad
             assert v["hq-cairo.db.missing"]["f"] == ["NOT_FOUND"]
             hist = [x for b in h.mq.msgs("data") for x in b["values"] if x["t"] == "hq-cairo.db.tic-hist"]
@@ -183,6 +184,8 @@ def test_end_to_end_against_real_database(name):
 
             res = (await h.admin("read_now", {"tag_ids": ["hq-cairo.db.fic", "hq-cairo.db.level"]}))["result"]
             assert [(x["v"], x["q"]) for x in res["values"]] == [(42.5, 192), (3.5, 192)]
+            unsaved = (await h.admin("read_now", {"addresses": [{"address": {"query": "tags", "key": "TIC102.PV"}, "data_type": "float"}]}))["result"]
+            assert unsaved["values"][0]["v"] == 81.25 and "address" in unsaved["values"][0]
             t = (await h.admin("test_connection", {}))["result"]["devices"][0]
             assert t["ok"] and t["info"]["tables"] >= 3 and len(t["info"]["queries"]) == 3, t
             schemas = (await h.admin("browse", {}))["result"]["items"]

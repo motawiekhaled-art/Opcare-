@@ -187,6 +187,8 @@ def test_rtsp_only_in_band_parameter_sets_http_digest_auth_errors_and_validation
         async with Harness(CameraConnector(), site=SITE, secrets={"cam-pw": "admin"}) as h:
             h.config(cfg(cam, onvif_on=False, points=pts))
             await h.wait_for(lambda: len(h.mq.latest()) == 5, timeout=10, what="5 tags without ONVIF")
+            # a slow machine (Windows CI) can miss the first stream sample: wait for a complete one
+            await h.wait_for(lambda: h.mq.latest()["hq-cairo.gate1.res"].get("v") == "1280x720", timeout=20, what="stream details")
             v = h.mq.latest()
             assert v["hq-cairo.gate1.res"]["v"] == "1280x720" and v["hq-cairo.gate1.fps"]["v"] == pytest.approx(30)
             assert h.schema_errors() == []

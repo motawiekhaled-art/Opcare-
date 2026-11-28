@@ -14,6 +14,8 @@ exporting system keeps full control of its folder.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import asyncio
 import csv
 import io
@@ -528,7 +530,7 @@ class FileConnector(Connector):
                 except ValueError:
                     raise ConnectorError("PROTOCOL_ERROR", f"{e.path} is not valid JSON") from None
                 for ptr, v in leaves(doc, max_items=max_items):
-                    items.append({"path": f"{path}{ptr}", "name": ptr.rsplit("/", 1)[-1] or ptr, "kind": "variable",
+                    items.append({"path": f"{path}{ptr}", "name": ptr.lstrip("/") or "/", "kind": "variable",
                                   "has_children": False, "address": {"file": path, "pointer": ptr},
                                   "data_type": guess_type(v), "info": {"sample": "" if v is None else str(v)[:60], "file": e.path}})
                 return {"items": items}
@@ -551,14 +553,19 @@ class FileConnector(Connector):
             if p is None:
                 raise ConnectorError("POINT_NOT_FOUND", f"no point {t}")
             wanted.append((t, p))
+        for a in args.get("addresses") or []:                    # the GUI's "Read" button, before saving
+            wanted.append((None, SimpleNamespace(address=a["address"], data_type=a.get("data_type", "float"))))
         if len(wanted) > 100:
             raise ConnectorError("CFG_INVALID", "read_now takes at most 100 points")
         if self.fs is None:
             raise ConnectorError("CONN_CLOSED", "not connected to the file source")
         out, cache = [], {}
         for tag, p in wanted:
-            fid = p.address["file"]
-            f = self.files[fid]
+            fid = p.address.get("file")
+            f = self.files.get(fid)
+            if f is None:
+                out.append({**({"t": tag} if tag else {"address": p.address}), "v": None, "q": Q.BAD_CONFIG_ERROR, "ts": now_iso()})
+                continue
             if fid not in cache:
                 try:
                     e = await self.fs.newest(f["pattern"])
@@ -566,11 +573,11 @@ class FileConnector(Connector):
                 except ConnectorError:
                     cache[fid] = None
             if cache[fid] is None:
-                out.append({"t": tag, "v": None, "q": Q.BAD_CONFIG_ERROR, "ts": now_iso()})
+                out.append({**({"t": tag} if tag else {"address": p.address}), "v": None, "q": Q.BAD_CONFIG_ERROR, "ts": now_iso()})
                 continue
             e, data = cache[fid]
             _, v, code, _, ts = self._values_latest(f, [p], data, e)[0]
-            out.append({"t": tag, "v": v, "q": code, "ts": ts or now_iso()})
+            out.append({**({"t": tag} if tag else {"address": p.address}), "v": v, "q": code, "ts": ts or now_iso()})
         return {"values": out}
 
     async def diagnostics(self) -> dict:

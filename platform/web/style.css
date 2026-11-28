@@ -302,3 +302,11 @@ details summary { cursor: pointer; color: var(--blue); font-weight: 600; }
 .roles b { color: var(--ink); text-transform: capitalize; }
 .audit td { font-size: 13px; }
 .you { font-size: 11px; color: var(--blue); font-weight: 600; margin-left: 6px; }
+
+/* record sources (SQL queries, REST requests, file entries): one card each */
+.records { display: grid; gap: 12px; margin-bottom: 16px; }
+.record-card { margin: 0; }
+.record-card textarea { width: 100%; min-height: 64px; }
+.record-card > .field { display: block; margin-top: 8px; }
+.step3 h3 { margin: 18px 0 8px; font-size: 15px; }
+.step3 h3:first-child { margin-top: 0; }

@@ -90,6 +90,9 @@ def test_end_to_end_with_oauth2(api):
 
             res = (await h.admin("read_now", {"tag_ids": ["hq-cairo.api.p101-speed", "hq-cairo.api.fic"]}))["result"]
             assert [(x["v"], x["q"]) for x in res["values"]] == [(1480, 192), (42.5, 192)]
+            unsaved = (await h.admin("read_now", {"addresses": [{"address": {"request": "plant", "pointer": "/site"}, "data_type": "string"},
+                                                                {"address": {"request": "zz", "pointer": "/x"}, "data_type": "float"}]}))["result"]
+            assert [(x["v"], x["q"], "address" in x) for x in unsaved["values"]] == [("Cairo plant", 192, True), (None, 4, True)]
             t = (await h.admin("test_connection", {}))["result"]["devices"][0]
             assert not t["ok"] and "broken: HTTP 500" in t["error"]["message"] and t["info"]["server"].startswith("PlantAPI")
             reqs = (await h.admin("browse", {}))["result"]["items"]
@@ -156,6 +159,7 @@ def test_guard_validation_and_unreachable(api):
                 "connection": {"base_url": "http://127.0.0.1:1", "timeout_ms": 500}})
             await h.wait_for(lambda: "hq-cairo.api.x" in h.mq.latest(), timeout=10, what="value")
             assert h.mq.latest()["hq-cairo.api.x"]["q"] == 24
-            assert any(e["type"] == "conn.lost" and e["attrs"]["error"] == "CONN_REFUSED" for e in h.mq.msgs("event"))
+            # Linux refuses at once; Windows retries the connection and times out first
+            assert any(e["type"] == "conn.lost" and e["attrs"]["error"] in ("CONN_REFUSED", "CONN_TIMEOUT") for e in h.mq.msgs("event"))
             assert h.schema_errors() == []
     asyncio.run(down())
