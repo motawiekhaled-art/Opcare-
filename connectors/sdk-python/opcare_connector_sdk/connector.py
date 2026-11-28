@@ -43,6 +43,22 @@ class Connector(abc.ABC):
     version: str = "0.0.0"    # must equal manifest version
     capabilities = {"browse": False, "read_now": False}
     secrets_dir: pathlib.Path | None = None   # set by the Runtime (OPCARE_SECRETS_DIR) or the edge agent
+    data_dir: pathlib.Path | None = None      # set by the Runtime (OPCARE_DATA_DIR, the /data volume)
+
+    def state_file(self, name: str) -> pathlib.Path:
+        """A file for state that must survive restarts (e.g. which files or rows were already read), in the data
+        volume; a temporary folder when the volume is not writable (tests, development)."""
+        base = pathlib.Path(self.data_dir or os.environ.get("OPCARE_DATA_DIR", "/data"))
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+            probe = base / ".write-test"
+            probe.write_text("")
+            probe.unlink()
+        except OSError:
+            import tempfile
+            base = pathlib.Path(tempfile.gettempdir()) / f"opcare-{self.type or 'connector'}"
+            base.mkdir(parents=True, exist_ok=True)
+        return base / name
 
     def secret(self, ref: str) -> str:
         """Read a *_ref secret file (spec section 3). Raises ConnectorError SECRET_MISSING."""

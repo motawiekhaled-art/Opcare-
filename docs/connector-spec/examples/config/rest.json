@@ -1,0 +1,69 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "solar-portal",
+  "type": "rest",
+  "name": "Solar inverter portal",
+  "enabled": true,
+  "connection": {
+    "base_url": "https://portal.example.com/api",
+    "auth": "oauth2",
+    "token_url": "https://portal.example.com/oauth/token",
+    "client_id": "opcare-daq",
+    "client_secret_ref": "solar-portal-secret",
+    "scope": "read",
+    "time_zone": "UTC",
+    "timeout_ms": 10000
+  },
+  "acquisition": {
+    "default_scan_ms": 60000,
+    "requests": [
+      {
+        "id": "plant",
+        "path": "/v1/plants/cairo-1/realtime",
+        "scan_ms": 60000
+      },
+      {
+        "id": "meters",
+        "path": "/v1/meters/export.csv",
+        "query": {
+          "site": "cairo-1"
+        },
+        "format": "csv",
+        "decimal": ",",
+        "scan_ms": 300000
+      }
+    ]
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.solar.power",
+      "address": {
+        "request": "plant",
+        "pointer": "/data/power_kw",
+        "time_pointer": "/data/timestamp"
+      },
+      "data_type": "float",
+      "unit": "kW"
+    },
+    {
+      "tag_id": "hq-cairo.solar.inv1-state",
+      "address": {
+        "request": "plant",
+        "pointer": "/data/inverters/[serial=INV-0001]/state"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.solar.export-kwh",
+      "address": {
+        "request": "meters",
+        "pointer": "/[meter=EXPORT]/energy_kwh",
+        "time_pointer": "/[meter=EXPORT]/read_at"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    }
+  ]
+}

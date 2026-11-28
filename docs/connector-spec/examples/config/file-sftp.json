@@ -1,0 +1,76 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "lab-exports",
+  "type": "file",
+  "name": "LIMS and logger exports (SFTP)",
+  "enabled": true,
+  "connection": {
+    "kind": "sftp",
+    "root": "/exports",
+    "host": "10.20.0.40",
+    "port": 22,
+    "username": "opcare",
+    "private_key_ref": "lab-sftp-key",
+    "host_key_fingerprint": "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU",
+    "time_zone": "Africa/Cairo"
+  },
+  "acquisition": {
+    "default_scan_ms": 60000,
+    "files": [
+      {
+        "id": "lab",
+        "pattern": "lims/results_*.csv",
+        "format": "csv",
+        "mode": "latest",
+        "delimiter": ";",
+        "decimal": ",",
+        "skip_rows": 2,
+        "encoding": "utf-8-sig",
+        "key_column": "parameter",
+        "value_column": "result",
+        "time_column": "time",
+        "time_format": "%d.%m.%Y %H:%M:%S",
+        "scan_ms": 300000
+      },
+      {
+        "id": "logger",
+        "pattern": "logger/*.log",
+        "format": "csv",
+        "mode": "new_rows",
+        "key_column": "tag",
+        "value_column": "value",
+        "time_column": "ts",
+        "scan_ms": 10000
+      }
+    ]
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.lab.ph",
+      "address": {
+        "file": "lab",
+        "key": "pH"
+      },
+      "data_type": "float"
+    },
+    {
+      "tag_id": "hq-cairo.lab.turbidity",
+      "address": {
+        "file": "lab",
+        "key": "turbidity"
+      },
+      "data_type": "float",
+      "unit": "NTU"
+    },
+    {
+      "tag_id": "hq-cairo.logger.fic101",
+      "address": {
+        "file": "logger",
+        "key": "FIC101"
+      },
+      "data_type": "float"
+    }
+  ]
+}

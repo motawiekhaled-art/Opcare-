@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/rest.config.schema.json",
+  "title": "REST / HTTP JSON API client configuration (GET only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "rest"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "base_url": {
+              "type": "string",
+              "pattern": "^https?://[^\\s]+$",
+              "maxLength": 2048
+            },
+            "auth": {
+              "enum": [
+                "none",
+                "basic",
+                "bearer",
+                "api_key",
+                "oauth2"
+              ],
+              "default": "none"
+            },
+            "username": {
+              "type": "string"
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "token_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "api_key_name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+            },
+            "api_key_in": {
+              "enum": [
+                "header",
+                "query"
+              ],
+              "default": "header"
+            },
+            "api_key_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "token_url": {
+              "type": "string",
+              "pattern": "^https?://[^\\s]+$"
+            },
+            "client_id": {
+              "type": "string"
+            },
+            "client_secret_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "scope": {
+              "type": "string",
+              "maxLength": 512
+            },
+            "headers": {
+              "type": "object",
+              "maxProperties": 20,
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 1024
+              }
+            },
+            "tls": {
+              "$ref": "../common.schema.json#/$defs/tls"
+            },
+            "time_zone": {
+              "type": "string",
+              "default": "UTC",
+              "maxLength": 64
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 120000,
+              "default": 10000
+            }
+          },
+          "required": [
+            "base_url"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {
+            "requests": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "path": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "pattern": "^(/[^\\s]*)?$"
+                  },
+                  "query": {
+                    "type": "object",
+                    "maxProperties": 30,
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 1024
+                    }
+                  },
+                  "format": {
+                    "enum": [
+                      "json",
+                      "csv"
+                    ],
+                    "default": "json"
+                  },
+                  "decimal": {
+                    "enum": [
+                      ".",
+                      ","
+                    ],
+                    "default": "."
+                  },
+                  "scan_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 86400000
+                  }
+                },
+                "required": [
+                  "id",
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "request": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "pointer": {
+                    "type": "string",
+                    "pattern": "^(/.*)?$",
+                    "maxLength": 512
+                  },
+                  "time_pointer": {
+                    "type": "string",
+                    "pattern": "^(/.*)?$",
+                    "maxLength": 512
+                  }
+                },
+                "required": [
+                  "request",
+                  "pointer"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

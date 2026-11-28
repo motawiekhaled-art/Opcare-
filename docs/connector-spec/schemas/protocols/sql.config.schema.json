@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/sql.config.schema.json",
+  "title": "SQL database client configuration (read-only queries)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "sql"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "engine": {
+              "enum": [
+                "sqlserver",
+                "postgresql",
+                "mysql",
+                "oracle"
+              ]
+            },
+            "host": {
+              "$ref": "../common.schema.json#/$defs/host"
+            },
+            "port": {
+              "$ref": "../common.schema.json#/$defs/port"
+            },
+            "database": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "username": {
+              "type": "string",
+              "minLength": 1
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "tls": {
+              "$ref": "../common.schema.json#/$defs/tls"
+            },
+            "time_zone": {
+              "type": "string",
+              "default": "UTC",
+              "maxLength": 64
+            },
+            "login_timeout_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120,
+              "default": 15
+            },
+            "query_timeout_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600,
+              "default": 30
+            }
+          },
+          "required": [
+            "engine",
+            "host",
+            "database",
+            "username",
+            "password_ref"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {
+            "queries": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "sql": {
+                    "type": "string",
+                    "minLength": 6,
+                    "maxLength": 20000
+                  },
+                  "shape": {
+                    "enum": [
+                      "wide",
+                      "narrow",
+                      "history"
+                    ],
+                    "default": "wide"
+                  },
+                  "key_column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "value_column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "time_column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "quality_column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "scan_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 86400000
+                  },
+                  "history_backfill_s": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2592000,
+                    "default": 3600
+                  },
+                  "max_rows": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100000,
+                    "default": 10000
+                  }
+                },
+                "required": [
+                  "id",
+                  "sql"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "column": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "key": {
+                    "type": "string",
+                    "maxLength": 256
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

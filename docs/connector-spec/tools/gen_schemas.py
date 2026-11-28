@@ -56,7 +56,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
                "CONN_CLOSED", "TLS_FAILED", "AUTH_FAILED", "ADDR_INVALID", "POINT_NOT_FOUND", "TYPE_MISMATCH",
                "DEVICE_BUSY", "OP_UNSUPPORTED", "OP_FORBIDDEN", "TIMEOUT", "PROTOCOL_ERROR", "INTERNAL"]
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
-TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet"]
+TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -509,6 +509,66 @@ protocol("bacnet", "BACnet/IP client configuration",
          acq_extra={"cov": {"type": "boolean", "default": False}, "cov_lifetime_s": integer(60, 86400, 300),
                     "cov_confirmed": {"type": "boolean", "default": False},
                     "read_status_flags": {"type": "boolean", "default": True}})
+
+RECORD_ID = {"type": "string", "pattern": r"^[a-z0-9][a-z0-9_-]{0,62}$"}
+COLUMN = {"type": "string", "minLength": 1, "maxLength": 128}
+TIME_ZONE = {"type": "string", "default": "UTC", "maxLength": 64}
+SCAN = integer(1000, 86400000)
+
+protocol("sql", "SQL database client configuration (read-only queries)",
+         ({"engine": enum(["sqlserver", "postgresql", "mysql", "oracle"]), "host": P("host"), "port": P("port"),
+           "database": {"type": "string", "minLength": 1, "maxLength": 128}, "username": {"type": "string", "minLength": 1},
+           "password_ref": SECRET, "tls": TLS, "time_zone": TIME_ZONE,
+           "login_timeout_s": integer(1, 120, 15), "query_timeout_s": integer(1, 600, 30)},
+          ["engine", "host", "database", "username", "password_ref"]),
+         ({"query": RECORD_ID, "column": COLUMN, "key": {"type": "string", "maxLength": 256}},
+          ["query"]),
+         acq_extra={"queries": {"type": "array", "minItems": 1, "maxItems": 100, "items": obj(
+             {"id": RECORD_ID, "sql": {"type": "string", "minLength": 6, "maxLength": 20000},
+              "shape": enum(["wide", "narrow", "history"], "wide"), "key_column": COLUMN, "value_column": COLUMN,
+              "time_column": COLUMN, "quality_column": COLUMN, "scan_ms": SCAN,
+              "history_backfill_s": integer(0, 2592000, 3600), "max_rows": integer(1, 100000, 10000)},
+             ["id", "sql"])}})
+
+protocol("rest", "REST / HTTP JSON API client configuration (GET only)",
+         ({"base_url": {"type": "string", "pattern": r"^https?://[^\s]+$", "maxLength": 2048},
+           "auth": enum(["none", "basic", "bearer", "api_key", "oauth2"], "none"),
+           "username": {"type": "string"}, "password_ref": SECRET, "token_ref": SECRET,
+           "api_key_name": {"type": "string", "pattern": r"^[A-Za-z0-9_.-]{1,64}$"}, "api_key_in": enum(["header", "query"], "header"),
+           "api_key_ref": SECRET, "token_url": {"type": "string", "pattern": r"^https?://[^\s]+$"},
+           "client_id": {"type": "string"}, "client_secret_ref": SECRET, "scope": {"type": "string", "maxLength": 512},
+           "headers": {"type": "object", "maxProperties": 20, "additionalProperties": {"type": "string", "maxLength": 1024}},
+           "tls": TLS, "time_zone": TIME_ZONE, "timeout_ms": integer(100, 120000, 10000)},
+          ["base_url"]),
+         ({"request": RECORD_ID, "pointer": {"type": "string", "pattern": r"^(/.*)?$", "maxLength": 512},
+           "time_pointer": {"type": "string", "pattern": r"^(/.*)?$", "maxLength": 512}},
+          ["request", "pointer"]),
+         acq_extra={"requests": {"type": "array", "minItems": 1, "maxItems": 100, "items": obj(
+             {"id": RECORD_ID, "path": {"type": "string", "maxLength": 2048, "pattern": r"^(/[^\s]*)?$"},
+              "query": {"type": "object", "maxProperties": 30, "additionalProperties": {"type": "string", "maxLength": 1024}},
+              "format": enum(["json", "csv"], "json"), "decimal": enum([".", ","], "."), "scan_ms": SCAN},
+             ["id", "path"])}})
+
+protocol("file", "File reader configuration (CSV / JSON from folders, FTP, FTPS, SFTP; read-only)",
+         ({"kind": enum(["local", "ftp", "ftps", "sftp"], "local"), "root": {"type": "string", "minLength": 1, "maxLength": 1024},
+           "host": P("host"), "port": P("port"), "username": {"type": "string"}, "password_ref": SECRET,
+           "private_key_ref": SECRET, "host_key_fingerprint": {"type": "string", "pattern": r"^SHA256:[A-Za-z0-9+/]{43}=?$"},
+           "tls": TLS, "time_zone": TIME_ZONE, "timeout_ms": integer(100, 120000, 15000)},
+          ["kind", "root"]),
+         ({"file": RECORD_ID, "column": COLUMN, "key": {"type": "string", "maxLength": 256},
+           "pointer": {"type": "string", "pattern": r"^(/.*)?$", "maxLength": 512}},
+          ["file"]),
+         acq_extra={"files": {"type": "array", "minItems": 1, "maxItems": 100, "items": obj(
+             {"id": RECORD_ID, "pattern": {"type": "string", "minLength": 1, "maxLength": 512},
+              "format": enum(["csv", "json", "jsonl"], "csv"), "mode": enum(["latest", "new_rows"], "latest"),
+              "delimiter": {"type": "string", "enum": [",", ";", "\t", "|", " "], "default": ","},
+              "header": {"type": "boolean", "default": True},
+              "columns": {"type": "array", "maxItems": 500, "items": COLUMN},
+              "decimal": enum([".", ","], "."), "encoding": enum(["utf-8", "utf-8-sig", "latin-1", "cp1252", "utf-16"], "utf-8"),
+              "skip_rows": integer(0, 100, 0), "key_column": COLUMN, "value_column": COLUMN, "time_column": COLUMN,
+              "time_format": {"type": "string", "maxLength": 64}, "scan_ms": SCAN, "max_file_mb": integer(1, 1024, 64)},
+             ["id", "pattern"])}},
+         conn_rules=[{"if": {"properties": {"kind": {"enum": ["ftp", "ftps", "sftp"]}}}, "then": {"required": ["host"]}}])
 
 protocol("snmp", "SNMP manager configuration",
          ({"version": enum(["1", "2c", "3"], "2c"),

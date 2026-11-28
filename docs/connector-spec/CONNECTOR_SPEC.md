@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document | OSS-DAQ-CON-001 |
-| Spec version | **1.0.0-draft.6** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse) |
+| Spec version | **1.0.0-draft.7** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3) |
 | Date | 28 November 2026 |
 | Parent documents | MVP Scope OSS-DAQ-MVP-001 v0.2 · Architecture OSS-DAQ-ARC-001 v0.1 (section 7) |
 | Status | Draft for engineering review |
@@ -55,7 +55,7 @@ Where this text and a schema disagree, **the schema wins** and the text must be 
 1. A connector type **MUST** be delivered as an OCI container image named `opcare/connector-{type}:{semver}`.
 2. The image **MUST** contain `/opcare/manifest.json` that validates against `schemas/manifest.schema.json`, and the configuration schema it declares.
 3. The container **MUST** run as a non-root user (UID `10001`), **MUST** work with a read-only root file system, and **MAY** write only to:
-   - `/data` (persistent, per source; at most 100 MB)
+   - `/data` (persistent, per source; at most 100 MB) — e.g. the read positions of `sql` history queries and `file` logs (draft.7), which **MUST** survive a restart so rows are neither repeated nor lost
    - `/tmp` (tmpfs)
 4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8), `snmp` with traps enabled (section 15.9) and `bacnet` with `local_port` set (section 15.10) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
 5. **One container runs exactly one source.** Scaling is done by running more containers.
@@ -413,7 +413,7 @@ Rules:
 The MVP never changes anything on a field device.
 
 1. Every connector **MUST** implement a **guard** at the lowest layer that sends requests to devices. The guard holds an **allow-list** of request types (section 15, "Allowed requests" per protocol). Every outgoing request is checked; anything not on the list is **not sent**, the call fails with `OP_FORBIDDEN`, and the connector publishes event `guard.blocked`.
-2. Write, control, command, set-point, file-transfer, parameter, time-set and reboot services **MUST NOT** be implemented at all, even behind a flag.
+2. Write, control, command, set-point, file-transfer, parameter, time-set and reboot services **MUST NOT** be implemented at all, even behind a flag. (The `file` profile, 15.13, reads files that other systems export to a folder or file server; it is not a device file service and it can only list and read. The `sql` and `rest` profiles likewise only read: 15.11, 15.12.)
 3. Library features that send writes automatically (for example DNP3 time synchronisation, IEC 104 clock sync, OPC UA "write on reconnect") **MUST** be switched off explicitly in code, with a comment pointing to this section.
 4. The only writes allowed are the **reporting-setup** writes listed per protocol (IEC 61850 report control block attributes, DNP3 enable-unsolicited and IIN restart-bit clear). They change how the device reports, never a process value or setting.
 5. The conformance kit runs each connector against a simulator that records every request; any request outside the allow-list fails the build.
@@ -744,6 +744,99 @@ For building automation and facilities (ASHRAE 135 / ISO 16484-5): HVAC controll
 **Browse**: `path` = `""` → the configured devices (`device-id`, with object-name, vendor and model); `device-id` → the device's `object-list` read element by element (no segmentation needed), as variables with `object-name`, type, `units`, `description` and a sample `present-value` in `info`, `address` and `data_type` ready to add; the result carries `next_path` when the list is longer than `max_items`.
 
 **Allowed requests** (guard names): `ReadProperty`, `ReadPropertyMultiple`, `SubscribeCOV` (subscribe, renew and cancel: reporting setup, it changes no value), `SimpleACK` (only to acknowledge a received ConfirmedCOVNotification), `SegmentACK` (receiving segmented answers). **Forbidden**: WriteProperty, WritePropertyMultiple, SubscribeCOVProperty, ReinitializeDevice, DeviceCommunicationControl, TimeSynchronization, AcknowledgeAlarm, Create/DeleteObject, Add/RemoveListElement, AtomicWriteFile, ConfirmedPrivateTransfer, and BBMD registration (Register-Foreign-Device; spec 1.1).
+
+### 15.11 SQL databases — type `sql`
+
+For values kept in relational databases: historian and SCADA archive tables, MES and batch records, laboratory (LIMS) results, energy-management, ERP and maintenance (CMMS) tables. Engines: Microsoft SQL Server (2012 and later, Azure SQL), PostgreSQL (10 and later, TimescaleDB), MySQL (5.7, 8) / MariaDB (10.3 and later), Oracle (12c and later). Drivers **MUST** be free for commercial use (Opcare: pg8000, PyMySQL, python-tds, python-oracledb thin).
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `engine` | — | `sqlserver`, `postgresql`, `mysql` (also MariaDB), `oracle` |
+| `host`, `port` | engine port | 1433, 5432, 3306, 1521 |
+| `database` | — | Database name; for Oracle the service name |
+| `username`, `password_ref` | — | An account with **read rights only** (SQL Server `db_datareader` or `SELECT` grants; PostgreSQL / MySQL / Oracle `SELECT` grants on the needed tables or views) |
+| `tls` | off | `{enabled, ca_cert_ref, insecure_skip_verify}` |
+| `time_zone` | `UTC` | IANA zone of time stamps stored without a zone |
+| `login_timeout_s`, `query_timeout_s` | 15, 30 | Login and per-statement limits (set in the session where the engine has one) |
+
+**address**: `{query, column?, key?}` — `query` is a query `id`; `column` the result column (else the query's `value_column`); `key` the value of the query's `key_column` that selects the row. Column names match without regard to case.
+
+**acquisition** extras: `queries[]` (1–100): `{id, sql, shape ("wide"), key_column?, value_column?, time_column?, quality_column?, scan_ms?, history_backfill_s (3600), max_rows (10000)}`.
+
+- `wide`: one row — the first row, or the row whose `key_column` equals the point's `key`; each point reads a column.
+- `narrow`: tag / value tables; `key_column` **MUST** be set and every point **MUST** have a `key`.
+- `history`: the statement **MUST** contain `:since` (e.g. `WHERE ts > :since ORDER BY ts`) and `time_column` **MUST** be set. The connector binds `:since` to the newest time it published (kept in `/data`), or now minus `history_backfill_s` on the first run, and publishes **every** returned row in time order with its own time stamp. Points with a `key` take the rows whose `key_column` matches; points without a key take every row.
+
+**Read-only check of the SQL text** (at validation **and** before every execution): after removing comments, string literals and quoted identifiers (with each engine's quoting rules), the text **MUST** be one statement starting with `SELECT` or `WITH`, and **MUST NOT** contain: `INSERT UPDATE DELETE MERGE UPSERT INTO OUTFILE DUMPFILE DROP ALTER CREATE TRUNCATE GRANT REVOKE EXEC EXECUTE CALL WAITFOR OPENROWSET OPENQUERY OPENDATASOURCE SHUTDOWN KILL`, row locks (`FOR UPDATE`, `FOR [NO KEY] UPDATE`, `FOR [KEY] SHARE`, `LOCK IN SHARE MODE`), names starting with `XP_ SP_ DBMS_ UTL_`, or side-effect functions (`nextval setval pg_sleep sleep benchmark load_file dblink lo_* pg_read_file pg_advisory_lock get_lock …`, the list in `sqlcheck.py` is normative). A refused query → configuration error at validation; at run time its points → 4 `QUERY_ERROR`.
+
+**Execution**: PostgreSQL, MySQL / MariaDB and Oracle run every query inside a **read-only transaction** (`START TRANSACTION READ ONLY`, `SET TRANSACTION READ ONLY`), so even a function that writes fails; every engine **rolls back** after each query and the session never commits. Results are limited to `max_rows`.
+
+**Data mapping**: numeric types → `float` / `int`; `bit`, `boolean`, 0/1 → `bool`; date / time types → `string` (ISO 8601 UTC); binary → `string` (hex); others → `string`. `time_column`: date / time types, ISO text or Unix seconds / milliseconds. `quality_column`: OPC codes (0–255) or the words `good`, `bad`, `uncertain`.
+
+**Quality**: `NULL` → 0 `NULL` · no row for the key → 4 `NOT_FOUND` · no such column → 4 `NO_COLUMN` · value does not fit → 4 `TYPE_MISMATCH` · database error of one query → its points 4 `QUERY_ERROR` and event `config.rejected` (once per distinct error) · lost connection → 24, reconnect with back-off (at least 30 s after `AUTH_FAILED`).
+
+**Browse**: `path` = `""` → schemas; `schema` → tables and views; `schema/table` → columns with type and a sample from the newest row; each column carries `address` and `data_type`, and the item's `query` is a ready `wide` query (`{id, sql, shape, time_column?}`) the GUI adds with it.
+
+**Allowed requests** (guard names): `CONNECT`, `SESSION_READ_ONLY` (session settings: read-only characteristics, time-outs, time zone), `SELECT` (checked queries), `CATALOG` (version, tables, columns, sample rows), `ROLLBACK`. **Forbidden**: everything else — `COMMIT`, DML, DDL, procedures, bulk and file operations.
+
+### 15.12 REST / HTTP APIs — type `rest`
+
+For values offered by web APIs: vendor and cloud platforms, inverter, meter and charger portals, weather and energy-market feeds, building, fleet, laboratory and maintenance systems, and the REST interfaces of historians and gateways.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `base_url` | — | `http(s)://host[:port][/prefix]`, no query part |
+| `auth` | `none` | `basic` (`username`, `password_ref`), `bearer` (`token_ref`), `api_key` (`api_key_name`, `api_key_in` header / query, `api_key_ref`), `oauth2` client credentials (`token_url`, `client_id`, `client_secret_ref`, `scope?`) |
+| `headers` | — | Extra request headers (e.g. `Accept`, a tenant id); not secrets |
+| `tls` | — | `{ca_cert_ref, client_cert_ref, client_key_ref, insecure_skip_verify}` for `https` |
+| `time_zone` | `UTC` | Zone of time stamps without one |
+| `timeout_ms` | 10000 | Per request |
+
+**address**: `{request, pointer, time_pointer?}` — `pointer` is an RFC 6901 JSON pointer into the answer, extended with `[key=value]` (or `[k1=v1,k2=v2]`) segments that pick the first array element whose members match, and negative indexes counted from the end. `time_pointer` points at the value's time stamp (ISO 8601, or Unix seconds / milliseconds).
+
+**acquisition** extras: `requests[]` (1–100): `{id, path, query?, format ("json"), decimal ("."), scan_ms?}`. `format: "csv"` turns the answer into a list of rows keyed by the header line (delimiter detected), so pointers look like `/[tag=FIC101]/value`; `decimal: ","` reads decimal commas.
+
+**Behaviour**: each request is fetched on its own scan; redirects are followed for GET only and never carry credentials to another host; answers over 16 MB are refused; OAuth tokens are cached until 30 s before `expires_in` and renewed once on a 401.
+
+**Quality**: no value at the pointer → 4 `NOT_FOUND` · JSON `null` → 0 `NULL` · value does not fit → 4 `TYPE_MISMATCH` · HTTP 4xx (not 401/403) → 4 `HTTP_<code>` and event `config.rejected` · HTTP 5xx and 429 → 12 `HTTP_<code>` and event `device.error` · an answer that does not parse → 12 `PARSE_ERROR` · 401 / 403 → `AUTH_FAILED`, network errors (`CONN_REFUSED`, `CONN_TIMEOUT`, `TLS_FAILED`) → 24 (device `unreachable`).
+
+**Browse**: `path` = `""` → the configured requests; a request id → every scalar of its answer with its pointer (array elements named by an `id`, `name`, `tag`, `key` or `code` member when that is unique), `address` and `data_type` ready to add. `address` = a path with an optional query (`/api/v1/alarms?limit=5`) fetches that path once and lists its values; each item carries the suggested `request` `{id, path, format, query?}`.
+
+**Allowed requests** (guard names): `GET`, `HEAD`, `OAUTH_TOKEN` (the client-credentials POST to `token_url` only). **Forbidden**: POST, PUT, PATCH, DELETE and every other method to the API.
+
+### 15.13 Files (CSV, JSON) — type `file`
+
+For values exported to files: data loggers and weather stations, laboratory and quality exports, SCADA and historian reports, meter-reading files, PLC, robot and machine logs.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `kind` | `local` | `local` (a folder in the container: mount it **read-only**), `ftp`, `ftps` (explicit TLS, protected data channel), `sftp` |
+| `root` | — | Folder all patterns are relative to; a local path never leaves it |
+| `host`, `port` | 21 / 22 | `ftp`, `ftps`, `sftp` |
+| `username`, `password_ref`, `private_key_ref` | — | SFTP takes a password or an OpenSSH private key |
+| `host_key_fingerprint` | — | SFTP: `SHA256:…` of the server key; a different key → `TLS_FAILED`. Without it the key is shown by `test_connection` |
+| `tls` | — | `ftps`: `{ca_cert_ref, insecure_skip_verify}` |
+| `time_zone` | `UTC` | Zone of time stamps without one |
+| `timeout_ms` | 15000 | Per operation |
+
+**address**: `{file, column?, key?, pointer?}` — `file` is a file entry `id`; CSV and JSON Lines points name a `column` (else the entry's `value_column`) and optionally a `key` of the entry's `key_column`; JSON points use a `pointer` (15.12).
+
+**acquisition** extras: `files[]` (1–100): `{id, pattern, format ("csv"), mode ("latest"), delimiter (","), header (true), columns?, decimal ("."), encoding ("utf-8"), skip_rows (0), key_column?, value_column?, time_column?, time_format?, scan_ms?, max_file_mb (64)}`. `pattern` has wildcards (`*`, `?`, `[…]`) in the file name only (`lims/results_*.csv`); `..` is refused. `columns` names the columns of a file without a header line. `time_format` is a C `strptime` format; without it ISO 8601 and Unix times are read. For JSON files `time_column` is a pointer.
+
+- `latest`: the newest matching file (by modification time, then name), read again when its name, size or time changes. Points read the last row, or the newest row whose `key_column` equals the point's `key`. Without `time_column` values carry the file's modification time.
+- `new_rows` (CSV and JSON Lines, not UTF-16): only complete lines added since the last scan, in order, each with its own time stamp (else `rx`). A file shorter than its read position was replaced and is read from the start; new files are read from the start; the first run reads the newest file only. Read positions **MUST** be kept in `/data` so a restart neither repeats nor loses rows.
+
+**Quality**: no matching file → 4 `NO_FILE` (event `config.rejected` once) · file over `max_file_mb` → 4 `FILE_TOO_LARGE` · no row for the key → 4 `NOT_FOUND` · no such column → 4 `NO_COLUMN` · empty cell or `null` → 0 `NULL` · value does not fit → 4 `TYPE_MISMATCH` · invalid JSON → 12 `PARSE_ERROR` · server lost → 24, reconnect with back-off.
+
+**Browse**: `path` = `""` → the configured file entries; an entry id → the columns of its newest file (CSV, JSON Lines) with a sample from the last row, or every value of a JSON file with its pointer; `address` = a pattern → the matching files (newest first, with size and time), each carrying a suggested `file` entry `{id, pattern, format}`.
+
+**Allowed requests** (guard names): `CONNECT`, `LIST`, `STAT`, `READ` (open for reading, resume from an offset). **Forbidden**: writing, appending, creating, renaming, moving or deleting files or folders, changing permissions or times (FTP `STOR STOU APPE DELE RNFR RNTO MKD RMD SITE MFMT`; SFTP write, remove, rename, mkdir, rmdir, setstat). Connector images **MUST NOT** contain code for these operations.
 
 ## 16. Conformance kit
 

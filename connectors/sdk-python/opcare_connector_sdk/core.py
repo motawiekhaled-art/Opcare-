@@ -319,6 +319,13 @@ ALLOW = {
     # bacnet: reads, COV subscription setup (subscribe / renew / cancel), the SimpleACK of a received confirmed COV
     # notification and SegmentACKs for segmented answers (spec 15.10, draft.5)
     "bacnet": frozenset({"ReadProperty", "ReadPropertyMultiple", "SubscribeCOV", "SimpleACK", "SegmentACK"}),
+    # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
+    # rollbacks (spec 15.11)
+    "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),
+    # rest: GET (and HEAD) requests to the API, and fetching an OAuth 2.0 access token (spec 15.12)
+    "rest": frozenset({"GET", "HEAD", "OAUTH_TOKEN"}),
+    # file: listing folders, file details and reading files; never write, rename or delete (spec 15.13)
+    "file": frozenset({"CONNECT", "LIST", "STAT", "READ"}),
     # udp: receive-only listener; nothing may ever be sent (spec 15.8)
     "udp": frozenset(),
     # snmp: reads only; "Response(Inform)" is the acknowledgement of a received InformRequest (spec 15.9)

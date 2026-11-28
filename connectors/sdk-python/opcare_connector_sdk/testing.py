@@ -69,7 +69,7 @@ class Harness:
         self.env = Env({"OPCARE_SITE": site, "OPCARE_EDGE_ID": "edge-test", "OPCARE_SOURCE_ID": source_id,
                         "OPCARE_MQTT_URL": "mqtt://localhost:1883", "OPCARE_MQTT_USERNAME": "test",
                         "OPCARE_MQTT_PASSWORD_FILE": str(self.tmp / "mqtt_pw"),
-                        "OPCARE_SECRETS_DIR": str(self.tmp)})
+                        "OPCARE_SECRETS_DIR": str(self.tmp), "OPCARE_DATA_DIR": str(self.tmp / "data")})
         self.validate = SchemaValidator(find_schemas())
         self.mq = FakeMqtt()
         self.log = io.StringIO()
