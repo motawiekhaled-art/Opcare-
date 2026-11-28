@@ -35,7 +35,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "connectors/udp", "connectors/snmp", "connectors/mqtt",
-          "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "tools/simulators"):
+          "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "connectors/bacnet", "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
 import uvicorn  # noqa: E402
@@ -61,6 +61,8 @@ from iec61850_connector import Iec61850Connector  # noqa: E402
 from iec61850_server import Iec61850Server  # noqa: E402
 from dnp3_outstation import Dnp3Outstation  # noqa: E402
 from iec104_connector import Iec104Connector  # noqa: E402
+from bacnet_connector import BacnetConnector  # noqa: E402
+from bacnet_device import BacnetSite  # noqa: E402
 from iec104_station import Iec104Station  # noqa: E402
 from opcua_connector import OpcUaConnector  # noqa: E402
 from opcua_server import OpcUaServer  # noqa: E402
@@ -310,6 +312,52 @@ GATEWAY_104 = [  # (ioa, type, value, name) of the substation gateway, common ad
     (2201, "M_ST_NA_1", 9, "Transformer T1 tap position"), (3001, "M_IT_NA_1", 1_284_400, "Transformer T1 energy import (kWh)")]
 
 
+def building_bms(port: int) -> BacnetSite:
+    """Building A BMS: an AHU controller on BACnet/IP (device 1001) that is also the router to an MS/TP trunk
+    (network 5) with two VAV boxes (MAC 12 and 13, devices 3012 and 3013), and a chiller plant controller."""
+    site = BacnetSite(port=port, network=5)
+    ahu = site.add_device(1001, "AHU-1 controller", model="Opcare demo AHU controller")
+    ahu.add("analog-input", 1, "Supply air temperature", 14.2, units=62, cov_increment=0.2, description="AHU-1 supply air")
+    ahu.add("analog-input", 2, "Return air temperature", 23.8, units=62, cov_increment=0.2)
+    ahu.add("analog-input", 3, "Outside air temperature", 31.5, units=62, cov_increment=0.5)
+    ahu.add("analog-value", 1, "Supply air setpoint", 14.0, units=62)
+    ahu.add("analog-output", 1, "Chilled water valve", 42.0, units=98, cov_increment=1.0)
+    ahu.add("analog-output", 2, "Supply fan speed", 75.0, units=98, cov_increment=1.0)
+    ahu.add("binary-input", 1, "Supply fan status", 1, texts=("Running", "Stopped"))
+    ahu.add("binary-input", 2, "Filter dirty alarm", 0, texts=("Dirty", "Clean"))
+    ahu.add("multi-state-value", 1, "Operating mode", 2, states=["Off", "Occupied", "Unoccupied", "Night purge"])
+    ahu.add("analog-value", 10, "Chiller plant power", 182.0, units=48, cov_increment=2.0, description="Chillers 1+2")
+    for mac, inst, zone in ((12, 3012, 23.4), (13, 3013, 22.9)):
+        vav = site.add_device(inst, f"VAV 3-{mac}", routed_mac=mac, model="Opcare demo VAV controller", max_apdu=480)
+        vav.add("analog-input", 0, "Zone temperature", zone, units=62, cov_increment=0.2)
+        vav.add("analog-value", 0, "Zone setpoint", 23.0, units=62)
+        vav.add("analog-output", 0, "Damper position", 40.0, units=98, cov_increment=2.0)
+        vav.add("analog-input", 1, "Airflow", 310.0, units=87, cov_increment=5.0)
+    return site
+
+
+async def drive_bms(site: BacnetSite) -> None:
+    """Daily-like curve compressed into 10 minutes; the filter alarm comes every 7 minutes for 1 minute; every 9 minutes
+    an operator overrides the fan speed for 40 s (status flag overridden)."""
+    t0 = time.time()
+    while True:
+        await asyncio.sleep(2)
+        t = time.time() - t0
+        load = 0.5 + 0.5 * math.sin(t / 600 * 2 * math.pi)
+        site.set(1001, "analog-input", 3, round(29 + 6 * load + random.uniform(-0.1, 0.1), 1))
+        site.set(1001, "analog-output", 1, round(25 + 55 * load, 0))
+        site.set(1001, "analog-input", 1, round(14 + random.uniform(-0.3, 0.3) + 0.8 * (1 - load), 1))
+        site.set(1001, "analog-input", 2, round(23 + 1.5 * load + random.uniform(-0.1, 0.1), 1))
+        site.set(1001, "analog-value", 10, round(120 + 140 * load + random.uniform(-2, 2), 0))
+        site.set(1001, "binary-input", 2, 1 if t % 420 > 360 else 0, status=(t % 420 > 360, False, False, False))
+        overridden = t % 540 > 500
+        site.set(1001, "analog-output", 2, 100.0 if overridden else round(60 + 30 * load, 0), status=(False, False, overridden, False))
+        for inst, base in ((3012, 23.4), (3013, 22.9)):
+            site.set(inst, "analog-input", 0, round(base + 0.8 * load + random.uniform(-0.1, 0.1), 1))
+            site.set(inst, "analog-output", 0, round(30 + 50 * load, 0))
+            site.set(inst, "analog-input", 1, round(200 + 250 * load, 0))
+
+
 def substation_gateway(port: int) -> Iec104Station:
     """A 66/11 kV substation gateway (IEC 104 station, common address 1): busbar, transformer, breakers, alarms, tap."""
     st = Iec104Station(cas=(1,), port=port)
@@ -437,6 +485,18 @@ async def drive_bottling_line(srv: OpcUaServer) -> None:
         srv.set("Line1.Oven.Temperature", round(182 + 2.5 * math.sin(t / 70) + random.uniform(-0.3, 0.3), 2))
         srv.set("Line1.Energy.ActivePower", round(power, 2))
         srv.set("Line1.Energy.TotalEnergy", round(energy, 2))
+
+
+def pick_udp_port(host: str, wanted: int) -> int:
+    """Use the wanted UDP port, or a free one if something else already uses it."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.bind((host, wanted))
+            return wanted
+        except OSError:
+            s.bind((host, 0))
+            print(f"  UDP port {wanted} is busy; using {s.getsockname()[1]} instead.")
+            return s.getsockname()[1]
 
 
 def pick_port(host: str, wanted: int) -> int:
@@ -595,6 +655,9 @@ async def main() -> int:
     relay = feeder_relay(pick_port("127.0.0.1", 10102))
     await relay.start()
     relay_task = asyncio.create_task(drive_relay(relay))
+    bms = building_bms(pick_udp_port("127.0.0.1", 47808))
+    await bms.start()
+    bms_task = asyncio.create_task(drive_bms(bms))
     gateway = substation_gateway(pick_port("127.0.0.1", 12404))
     await gateway.start()
     gateway_task = asyncio.create_task(drive_gateway(gateway))
@@ -617,6 +680,11 @@ async def main() -> int:
          "subscriptions": [{"topic_filter": "meters/+/telemetry", "qos": 1}, {"topic_filter": "spBv1.0/solar/#", "qos": 0}]},
         {"type": "iec61850", "name": "Feeder 21 relay", "host": "127.0.0.1", "port": relay.port, "ied_name": "FDR21",
          "description": "protection relay: measurements, breaker, overcurrent; trips every 4 min; 2 reports"},
+        {"type": "bacnet", "name": "Building A BMS", "devices": [
+            {"id": "ahu-1", "host": "127.0.0.1", "port": bms.port, "name": "AHU-1 controller"},
+            {"id": "vav-3-12", "host": "127.0.0.1", "port": bms.port, "network": 5, "mac": "0c", "device_instance": 3012, "name": "VAV 3-12"},
+            {"id": "vav-3-13", "host": "127.0.0.1", "port": bms.port, "network": 5, "mac": "0d", "device_instance": 3013, "name": "VAV 3-13"}],
+         "description": "AHU, chiller plant power and two MS/TP VAV boxes behind the router; filter alarm every 7 min, fan override every 9 min"},
         {"type": "iec104", "name": "Substation 66/11 kV gateway", "host": "127.0.0.1", "port": gateway.port,
          "common_addresses": [1], "device_time_zone": "UTC",
          "description": "busbar, transformer, breakers, alarms, tap changer, energy counter; trips every 5 min"},
@@ -631,11 +699,11 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
-                                "iec61850": Iec61850Connector, "iec104": Iec104Connector}, validator,
+                                "iec61850": Iec61850Connector, "iec104": Iec104Connector, "bacnet": BacnetConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
 
@@ -685,6 +753,8 @@ async def main() -> int:
         await rtu.stop()
         gateway_task.cancel()
         await gateway.stop()
+        bms_task.cancel()
+        await bms.stop()
         relay_task.cancel()
         await relay.stop()
         await opcua.stop()

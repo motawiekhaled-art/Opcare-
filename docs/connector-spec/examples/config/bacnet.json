@@ -1,0 +1,37 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "bms-building-a",
+  "type": "bacnet",
+  "name": "Building A BMS",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {"id": "ahu-1", "host": "10.60.1.21", "device_instance": 1001, "name": "AHU 1 controller"},
+      {"id": "vav-3-12", "host": "10.60.1.10", "network": 5, "mac": "0c", "name": "VAV 3-12 (MS/TP behind router)"}
+    ],
+    "apdu_timeout_ms": 3000,
+    "retries": 2
+  },
+  "acquisition": {
+    "default_scan_ms": 10000,
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 3000,
+    "cov": true,
+    "cov_lifetime_s": 300,
+    "read_status_flags": true
+  },
+  "points": [
+    {"tag_id": "hq-cairo.ahu-1.supply-air-temp", "address": {"device": "ahu-1", "object_type": "analog-input", "instance": 1},
+     "data_type": "float", "unit": "°C", "deadband": {"mode": "abs", "value": 0.1}},
+    {"tag_id": "hq-cairo.ahu-1.fan-status", "address": {"device": "ahu-1", "object_type": "binary-input", "instance": 1},
+     "data_type": "bool"},
+    {"tag_id": "hq-cairo.ahu-1.mode", "address": {"device": "ahu-1", "object_type": "multi-state-value", "instance": 1},
+     "data_type": "string"},
+    {"tag_id": "hq-cairo.vav-3-12.zone-temp", "address": {"device": "vav-3-12", "object_type": "analog-input", "instance": 0,
+     "property": "present-value"}, "data_type": "float", "unit": "°C"}
+  ]
+}

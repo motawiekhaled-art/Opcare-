@@ -70,7 +70,8 @@
         "dnp3",
         "camera",
         "udp",
-        "snmp"
+        "snmp",
+        "bacnet"
       ]
     },
     "errorCode": {
