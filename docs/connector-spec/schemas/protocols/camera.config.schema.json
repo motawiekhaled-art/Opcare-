@@ -76,7 +76,14 @@
               "$ref": "../common.schema.json#/$defs/acquisitionCommon"
             }
           ],
-          "properties": {},
+          "properties": {
+            "stream_sample_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "default": 5
+            }
+          },
           "unevaluatedProperties": false
         },
         "points": {

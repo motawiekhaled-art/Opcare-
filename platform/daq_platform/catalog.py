@@ -57,6 +57,12 @@ IEC104_DEVICES = ["Substation RTUs and gateways: ABB RTU500 / RTU560, Siemens SI
                   "Wind, solar and battery plant controllers reporting to grid operators (TSO / DSO links)",
                   "Control-centre front ends and protocol gateways (Triangle MicroWorks SCADA Data Gateway, Kepware)"]
 IEC104 = P("IEC 60870-5-104", "IEC 60870-5-104 (over TCP, TLS per IEC 62351-3)", "iec104", {}, 2404, IEC104_DEVICES)
+CAMERA_ONVIF = ["ONVIF Profile S / T IP cameras: Axis, Hikvision, Dahua, Hanwha (Wisenet), Bosch, Uniview, Vivotek, Avigilon",
+                "Thermal and PTZ cameras with ONVIF (health and events only: the connector never moves a PTZ camera)",
+                "NVRs and video encoders that expose their channels over ONVIF",
+                "Camera events: motion, tampering, line crossing and other analytics rules, digital inputs"]
+CAMERA_RTSP = ["Any camera, encoder, NVR or video server with an RTSP stream URL (rtsp://…)",
+               "Older or budget cameras without ONVIF; media servers re-streaming cameras (mediamtx, Wowza, VLC)"]
 BACNET_DEVICES = ["Building management stations and supervisory controllers: Siemens Desigo PXC, Johnson Controls Metasys NAE / SNE,",
                   "Honeywell WEBs / Spyder, Schneider EcoStruxure Building (SmartX AS-P), Tridium Niagara JACE, Distech ECLYPSE, Delta Controls",
                   "Air-handling units, fan coils, VAV boxes and room controllers (MS/TP behind a BACnet router)",
@@ -98,8 +104,8 @@ CATALOG = [
     {"id": "cam", "name": "Video & Cameras", "short": "IP, PTZ, thermal cameras",
      "description": "IP and thermal cameras and NVRs, for live video and AI video analytics.",
      "standards": ["ONVIF Profile S / T", "RFC 7826 (RTSP 2.0)", "RFC 3550 (RTP)", "ITU-T H.264 / H.265"],
-     "protocols": [P("ONVIF", "ONVIF Profile S, T", "camera", {"onvif": True}, 80),
-                   P("RTSP / RTP", "RFC 2326 / 7826, RFC 3550", "camera", {"onvif": False}, 554),
+     "protocols": [P("ONVIF", "ONVIF Profile S, T", "camera", {"onvif": True}, 80, CAMERA_ONVIF),
+                   P("RTSP / RTP", "RFC 2326 / 7826, RFC 3550", "camera", {"onvif": False}, 554, CAMERA_RTSP),
                    P("SRT", "SRT Protocol"), P("WebRTC", "W3C WebRTC"), P("GigE Vision", "GigE Vision 2.x")]},
     {"id": "iot", "name": "IoT Sensors & Gateways", "short": "Edge devices, smart meters",
      "description": "Sensors, smart meters and gateways that publish telemetry over lightweight messaging.",
