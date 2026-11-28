@@ -282,6 +282,7 @@
     if (c.type === "dnp3") return h("div", {class: "step2"}, demoBoxFor("dnp3"), basics, ...dnp3Connection(), testPanel());
     if (c.type === "iec61850") return h("div", {class: "step2"}, demoBoxFor("iec61850"), basics, ...iecConnection(), testPanel());
     if (c.type === "iec104") return h("div", {class: "step2"}, demoBoxFor("iec104"), basics, ...iec104Connection(), testPanel());
+    if (c.type === "bacnet") return h("div", {class: "step2"}, demoBoxFor("bacnet"), basics, ...bacnetConnection(), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -336,6 +337,7 @@
   }
   function okText(d) {
     if (st.cfg.type === "iec61850") return `Connected · ${d.latency_ms} ms · ${(d.info?.logical_devices || []).join(", ")}${d.info?.vendor ? ` · ${d.info.vendor}${d.info.software ? " " + d.info.software : ""}` : ""} · ${d.info?.report_control_blocks ?? 0} report block(s), ${d.info?.datasets ?? 0} dataset(s)`;
+    if (st.cfg.type === "bacnet") return `Connected · ${d.latency_ms} ms · device ${d.info?.device_instance}${d.info?.name ? ` “${d.info.name}”` : ""}${d.info?.vendor ? ` · ${d.info.vendor}${d.info.model ? " " + d.info.model : ""}` : ""} · ${d.info?.objects ?? "?"} object(s)${d.info?.via ? ` · via router, ${d.info.via}` : ""}`;
     if (st.cfg.type === "iec104") return `Connected · ${d.latency_ms} ms · ${d.info?.host}${d.info?.tls ? " · TLS" : ""} · common address ${(d.info?.common_addresses || []).join(", ")} · ${Object.entries(d.info?.objects || {}).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(", ") || "no objects"}`;
     if (st.cfg.type === "dnp3") return `Connected · ${d.latency_ms} ms · outstation ${d.info?.outstation}${d.info?.tls ? " · TLS" : ""} · ${Object.entries(d.info?.points || {}).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(", ") || "no points"} · IIN ${(d.info?.iin || []).join(", ")}`;
     if (st.cfg.type === "opcua") return `Connected · ${d.latency_ms} ms · ${d.info?.security} · ${d.info?.product || d.info?.server || "server"} · ${d.info?.server_state}`;
@@ -362,6 +364,7 @@
     if (st.cfg.type === "dnp3") return step3dnp3();
     if (st.cfg.type === "iec61850") return step3iec();
     if (st.cfg.type === "iec104") return step3iec104();
+    if (st.cfg.type === "bacnet") return step3bacnet();
     const c = st.cfg, devs = c.connection.devices.map((d) => [d.id, d.id]);
     const prefix = `${c.site || "site"}.${c.source_id || "source"}.`;
     const rows = c.points.map((p, i) => {
@@ -478,6 +481,7 @@
     if (cfg.type === "modbus") return `Modbus ${(c.transport || "").toUpperCase()}`;
     if (cfg.type === "udp") return `${c.syslog ? "Syslog" : "UDP"} · port ${c.bind_port}`;
     if (cfg.type === "snmp") return `SNMP ${c.version === "3" ? "v3" : "v" + c.version}`;
+    if (cfg.type === "bacnet") return `BACnet/IP · ${(c.devices || []).length} device(s)`;
     if (cfg.type === "mqtt") return `MQTT · ${String(c.broker_url || "").replace(/^mqtts?:\/\//, "")}`;
     if (cfg.type === "iec61850") return `IEC 61850 · ${c.ied_name || "?"} · ${c.host || "?"}`;
     if (cfg.type === "iec104") return `IEC 104 · ${c.hosts?.[0]?.host || "?"}:${c.hosts?.[0]?.port || 2404} · CA ${(c.common_addresses || []).join(", ")}`;
@@ -492,6 +496,7 @@
       return c;
     }
     if (p.connector === "iec61850") return {host: "", port: p.port || 102, ied_name: "", timeout_ms: 10000};
+    if (p.connector === "bacnet") return {devices: [{id: "device-1", host: "", name: ""}], apdu_timeout_ms: 3000, retries: 2};
     if (p.connector === "iec104") return {hosts: [{host: "", port: p.port || 2404}], common_addresses: [1], originator_address: 0,
       k: 12, w: 8, t0_s: 30, t1_s: 15, t2_s: 10, t3_s: 20, device_time_zone: "UTC"};
     if (p.connector === "dnp3") return {host: "", port: p.port || 20000, master_address: 1, outstation_address: 10, response_timeout_ms: 5000, keep_alive_s: 60};
@@ -508,6 +513,7 @@
     if (type === "snmp") return {...base, default_scan_ms: 10000, request_timeout_ms: 2000};
     if (type === "mqtt") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
     if (type === "iec61850") return {...base, default_scan_ms: 1000, request_timeout_ms: 10000, reports: [], poll_unreported: true, gi_on_connect: true};
+    if (type === "bacnet") return {...base, default_scan_ms: 10000, request_timeout_ms: 3000, cov: true, cov_lifetime_s: 300, cov_confirmed: false, read_status_flags: true};
     if (type === "iec104") return {...base, default_scan_ms: 1000, request_timeout_ms: 15000, gi_on_connect: true, gi_period_s: 900, counter_interrogation_period_s: 0};
     if (type === "dnp3") return {...base, default_scan_ms: 5000, request_timeout_ms: 5000, integrity_on_connect: true, integrity_period_s: 3600,
       class_polls: {class1_ms: 5000, class2_ms: 5000, class3_ms: 5000}, unsolicited: false};
@@ -553,6 +559,12 @@
         && (auth !== "username" || (conn.username && hasSecret(conn.password_ref, "password")))
         && (auth !== "certificate" || (hasSecret(conn.user_cert_ref, "user-cert") && hasSecret(conn.user_key_ref, "user-key")));
     }
+    if (c.type === "bacnet") {
+      const ok = (x, lo, hi) => x === undefined || x === "" || (Number.isInteger(Number(x)) && Number(x) >= lo && Number(x) <= hi);
+      return conn.devices?.length > 0 && conn.devices.every((d) => d.id && d.host && ok(d.port, 1, 65535) && ok(d.device_instance, 0, 4194302)
+        && (d.network === undefined) === (d.mac === undefined) && ok(d.network, 1, 65534) && (d.mac === undefined || /^([0-9a-fA-F]{2}){1,7}$/.test(d.mac)))
+        && new Set(conn.devices.map((d) => d.id)).size === conn.devices.length;
+    }
     if (c.type === "snmp") {
       if (!conn.devices?.length || !conn.devices.every((d) => d.id && d.host)) return false;
       if (conn.version !== "3") return hasSecret(conn.community_ref, "community");
@@ -585,6 +597,11 @@
     }
     if (c.type === "opcua") return `${conn.endpoint_url} · ${secLabel(conn)} · sign-in ${conn.auth || "anonymous"}${(conn.trusted_server_thumbprints || []).length ? ` · trusts ${conn.trusted_server_thumbprints.length} server certificate(s)` : ""}`;
     if (c.type === "mqtt") return `${conn.broker_url} · MQTT ${conn.protocol_version === "3.1.1" ? "3.1.1" : "5.0"} · ${conn.auth || "anonymous"}`;
+    if (c.type === "bacnet") {
+      const a = c.acquisition;
+      return `BACnet/IP · ${a.cov ? `change-of-value subscriptions (renewed every ${Math.round((a.cov_lifetime_s || 300) * 2 / 3 / 60)} min), other values ` : ""}read every ${a.default_scan_ms / 1000} s`
+        + `${a.read_status_flags === false ? "" : " · status flags as quality"} · timeout ${conn.apdu_timeout_ms ?? 3000} ms, ${conn.retries ?? 2} retries${conn.local_port ? ` · UDP port ${conn.local_port}` : ""}`;
+    }
     if (c.type === "snmp") return `SNMP ${conn.version === "3" ? `v3 · user ${conn.v3?.username} · ${conn.v3?.security_level}` : "v" + conn.version + " · community"} · port ${conn.port || 161}${conn.traps ? ` · traps on UDP ${conn.traps.bind_port}` : ""}`;
     return conn.transport === "tcp" ? `${conn.host}:${conn.port}` : `${conn.serial?.device} · ${conn.serial?.baud} baud`;
   }
@@ -592,6 +609,7 @@
     const conn = c.connection;
     if (c.type === "udp") return conn.senders.map((x) => `${x.id} (${x.host})`).join(", ");
     if (c.type === "snmp") return conn.devices.map((d) => `${d.id} (${d.host}${d.port ? ":" + d.port : ""})`).join(", ");
+    if (c.type === "bacnet") return conn.devices.map((d) => `${d.id} (${d.host}${d.port ? ":" + d.port : ""}${d.device_instance !== undefined ? `, device ${d.device_instance}` : ""}${d.network ? `, network ${d.network} MAC ${d.mac}` : ""})`).join(", ");
     if (c.type === "opcua") return "OPC UA server";
     if (c.type === "dnp3") return `DNP3 outstation ${c.connection.outstation_address}`;
     if (c.type === "iec61850") return `IED ${c.connection.ied_name}`;
@@ -608,6 +626,7 @@
       : type === "snmp" ? `${d.devices.map((x) => `${x.host}:${x.port}`).join(", ")} · community "${d.community}"${d.v3 ? ` · v3 user ${d.v3.username}` : ""}`
       : type === "mqtt" ? `broker ${d.broker_url} · ${d.subscriptions.map((x) => x.topic_filter).join(", ")}`
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
+      : type === "bacnet" ? `${d.devices.map((x) => `${x.id} ${x.host}:${x.port}${x.network ? ` (network ${x.network}, MAC ${x.mac})` : ""}`).join(", ")} · ${d.description}`
       : type === "iec104" ? `${d.host}:${d.port} · common address ${d.common_addresses.join(", ")} · ${d.description}`
       : type === "dnp3" ? `${d.host}:${d.port} · outstation ${d.outstation_address}, master ${d.master_address} · ${d.description}`
       : type === "opcua" ? `${d.endpoint_url} · ${d.security_policy}/${d.security_mode} · user "${d.username}" — test, then trust the server certificate`
@@ -624,6 +643,8 @@
       Object.assign(conn, {bind_host: "127.0.0.1", bind_port: d.bind_port, senders: d.senders.map((x) => ({...x}))});
     } else if (d.type === "iec61850") {
       Object.assign(conn, {host: d.host, port: d.port, ied_name: d.ied_name});
+    } else if (d.type === "bacnet") {
+      conn.devices = d.devices.map((x) => ({...x}));
     } else if (d.type === "iec104") {
       Object.assign(conn, {hosts: [{host: d.host, port: d.port}], common_addresses: [...d.common_addresses], device_time_zone: d.device_time_zone || "UTC"});
     } else if (d.type === "dnp3") {
@@ -892,6 +913,11 @@
     if (st.cfg.type === "iec61850") {
       p.tag_id = uniqueTag(a.object_ref.split("/").pop().replace(/\.(mag|cVal|stVal|general|f|i)(?=\.|$)/g, "").replace(/\./g, "-"));
     }
+    if (st.cfg.type === "bacnet") {
+      p.tag_id = uniqueTag(`${a.device}-${item.name}`);
+      p.data_type = item.data_type || "float";
+      if (item.info?.unit) p.unit = item.info.unit;
+    }
     if (st.cfg.type === "iec104") {
       p.tag_id = uniqueTag(`${(IEC104_FAM[a.type] || "io").toLowerCase()}-${a.ca}-${a.ioa}`);
     }
@@ -907,7 +933,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -972,6 +998,75 @@
     const reps = (c.acquisition.reports || []).map((r) => r.rcb_ref.split("/").pop()).join(", ");
     return h("div", {class: "step3"}, tools, reps ? h("p", {class: "small"}, h("b", {}, "Reports in use: "), reps) : null, browsePanel(), errorList(),
       tagTable(["Tag ID", "Object reference", "FC", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [250, 360, 150, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+  }
+
+  // ---------------- step 2 and 3: BACnet/IP client (spec 15.10)
+  const BACNET_OBJECTS = [["analog-input", "Analog input (AI)"], ["analog-output", "Analog output (AO)"], ["analog-value", "Analog value (AV)"],
+    ["binary-input", "Binary input (BI)"], ["binary-output", "Binary output (BO)"], ["binary-value", "Binary value (BV)"],
+    ["multi-state-input", "Multi-state input (MI)"], ["multi-state-output", "Multi-state output (MO)"], ["multi-state-value", "Multi-state value (MV)"],
+    ["accumulator", "Accumulator"], ["pulse-converter", "Pulse converter"], ["integer-value", "Integer value"], ["positive-integer-value", "Positive integer value"],
+    ["large-analog-value", "Large analog value"], ["characterstring-value", "Text value"], ["loop", "Loop (PID)"], ["device", "Device"]];
+  const BACNET_PROPS = ["present-value", "units", "object-name", "description", "status-flags", "out-of-service", "event-state", "reliability",
+    "cov-increment", "relinquish-default", "system-status", "vendor-name", "model-name", "firmware-revision"].map((x) => [x, x]);
+  const bacnetDataType = (t) => /^binary/.test(t) ? "bool" : /^multi-state/.test(t) ? "string" : t === "characterstring-value" ? "string"
+    : /integer|accumulator/.test(t) ? "int" : "float";
+  function bacnetConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition;
+    const num = (id, val, set, attrs) => inp(id, val ?? "", (v) => set(v === "" ? undefined : Number(v)), {type: "number", ...attrs});
+    const rows = conn.devices.map((d, i) => h("tr", {},
+      h("td", {}, inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; }, {"aria-label": `Device ${i + 1} ID`})),
+      h("td", {}, inp(`d-host-${i}`, d.host, (v) => { d.host = v.trim(); }, {"aria-label": `Device ${i + 1} address`, placeholder: "10.60.1.21"})),
+      h("td", {}, num(`d-port-${i}`, d.port, (v) => { if (v === undefined || v === 47808) delete d.port; else d.port = v; }, {min: 1, max: 65535, "aria-label": `Device ${i + 1} UDP port`, placeholder: "47808"})),
+      h("td", {}, num(`d-inst-${i}`, d.device_instance, (v) => { if (v === undefined) delete d.device_instance; else d.device_instance = v; }, {min: 0, max: 4194302, "aria-label": `Device ${i + 1} instance`, placeholder: "auto"})),
+      h("td", {}, num(`d-net-${i}`, d.network, (v) => { if (v === undefined) { delete d.network; delete d.mac; } else { d.network = v; d.mac = d.mac || ""; } }, {min: 1, max: 65534, "aria-label": `Device ${i + 1} network number`, placeholder: "—"})),
+      h("td", {}, inp(`d-mac-${i}`, d.mac ?? "", (v) => { v = v.trim().replace(/^0x/i, ""); if (!v && d.network === undefined) delete d.mac; else d.mac = /^\d{1,3}$/.test(v) ? Number(v).toString(16).padStart(2, "0") : v; },
+        {"aria-label": `Device ${i + 1} MAC`, placeholder: d.network ? "e.g. 12" : "—", disabled: d.network === undefined, class: "mono"})),
+      h("td", {}, inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {"aria-label": `Device ${i + 1} name`, placeholder: "optional"})),
+      h("td", {}, conn.devices.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { conn.devices.splice(i, 1); render(); }}, "Remove") : null)));
+    const devices = h("fieldset", {}, h("legend", {}, "BACnet devices (controllers, plant, meters)"),
+      h("p", {class: "muted small"}, "Device instance: leave empty to ask the device for it (not every device answers; then enter it from the device's label or the BMS). "
+        + "MS/TP devices behind a BACnet router: enter the router's IP address, the MS/TP network number and the device's MAC address in hex (station 12 = 0c; typing 12 converts it)."),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Device ID", "IP address or host", "UDP port", "Device instance", "Network (router)", "MAC (hex)", "Name", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { const last = conn.devices[conn.devices.length - 1];
+        conn.devices.push({id: `device-${conn.devices.length + 1}`, host: last?.network ? last.host : "", ...(last?.network ? {network: last.network, mac: ""} : {}), name: ""}); render(); }}, "Add device"));
+    const timing = h("fieldset", {}, h("legend", {}, "How values are collected"), h("div", {class: "form-grid"},
+      field("Change of value (COV)", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-cov", checked: Boolean(acq.cov),
+        onchange: (e) => { acq.cov = e.target.checked; render(); }}), " Devices send changes themselves (values that do not support it are read instead)")),
+      acq.cov ? field("Renew subscriptions after (s)", num("f-cov-life", acq.cov_lifetime_s ?? 300, (v) => { acq.cov_lifetime_s = v; }, {min: 60, max: 86400}),
+        "Subscription lifetime; renewed at two thirds. Devices drop subscriptions when they restart.") : null,
+      acq.cov ? field("Confirmed notifications", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-cov-conf", checked: Boolean(acq.cov_confirmed),
+        onchange: (e) => { acq.cov_confirmed = e.target.checked; }}), " The device repeats a change until we acknowledge it")) : null,
+      field(acq.cov ? "Read the other values every (ms)" : "Read every (ms)", num("f-scan", acq.default_scan_ms, (v) => { acq.default_scan_ms = v; }, {min: 1000}), "10–60 s is usual for buildings."),
+      field("Status flags", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-sf", checked: acq.read_status_flags !== false,
+        onchange: (e) => { acq.read_status_flags = e.target.checked; }}), " Fault, out of service and overridden become the value's quality")),
+      field("Answer timeout (ms)", num("f-apdu-timeout", conn.apdu_timeout_ms ?? 3000, (v) => { conn.apdu_timeout_ms = v; }, {min: 100, max: 60000}), "Per attempt. MS/TP devices behind routers can need 5000."),
+      field("Retries", num("f-retries", conn.retries ?? 2, (v) => { conn.retries = v; }, {min: 0, max: 5})),
+      field("Local UDP port", num("f-local-port", conn.local_port ?? 0, (v) => { if (!v) delete conn.local_port; else conn.local_port = v; }, {min: 0, max: 65535}),
+        "0 = any free port (normal). 47808 only for devices that always answer to port 47808.")),
+      h("p", {class: "muted small"}, "Read-only: the connector only reads properties and subscribes to changes. It never writes values or priorities, never commands, "
+        + "and never restarts, time-syncs or disables a device."));
+    return [devices, timing];
+  }
+  function step3bacnet() {
+    const c = st.cfg, devs = c.connection.devices.map((d) => [d.id, d.id]), canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      h("td", {}, sel(`p-dev-${i}`, p.address.device, devs, (v) => { p.address.device = v; })),
+      h("td", {}, sel(`p-obj-${i}`, p.address.object_type, BACNET_OBJECTS, (v) => { p.address.object_type = v; p.data_type = bacnetDataType(v);
+        if (!numeric(p)) { delete p.scaling; delete p.deadband; delete p.unit; } })),
+      h("td", {}, inp(`p-inst-${i}`, p.address.instance, (v) => { p.address.instance = v === "" ? undefined : Number(v); }, {type: "number", min: 0, max: 4194303, "aria-label": "Instance"})),
+      h("td", {}, sel(`p-prop-${i}`, p.address.property || "present-value", BACNET_PROPS, (v) => { if (v === "present-value") delete p.address.property; else p.address.property = v; })),
+      typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => { const last = c.points[c.points.length - 1];
+        const a = last ? {...last.address, instance: Number(last.address.instance) + 1} : {device: devs[0]?.[0], object_type: "analog-input", instance: 1};
+        c.points.push({tag_id: uniqueTag(`point-${c.points.length + 1}`), address: a, data_type: bacnetDataType(a.object_type)}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : "Browse devices"),
+      h("span", {class: "muted small"}, "Browse lists each device's objects with their names, units and current values; open a device and add values one by one or all at once."));
+    return h("div", {class: "step3"}, tools, browsePanel(), errorList(),
+      tagTable(["Tag ID", "Device", "Object type", "Instance", "Property", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [250, 110, 190, 90, 150, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
   }
 
   // ---------------- step 2 and 3: IEC 60870-5-104 master (spec 15.5)
@@ -1372,11 +1467,13 @@
           h("td", {}, senderKnown ? null : h("button", {type: "button", class: "btn", onclick: () => { st.cfg.connection.senders.push({id: `sender-${st.cfg.connection.senders.length + 1}`, host: it.path, name: ""}); discover({listen_s: 4, depth: 2}); }}, "Allow sender")));
       }
       const added = have.has(JSON.stringify(it.address));
-      return h("tr", {}, h("td", {class: "mono"}, it.name), h("td", {}, it.info?.type || it.info?.data_type || it.data_type), h("td", {class: "mono small"}, it.info?.sample ?? ""),
+      const sampleText = `${it.info?.sample ?? ""}${it.info?.unit ? " " + it.info.unit : ""}${it.info?.flags ? ` (${it.info.flags})` : ""}`;
+      return h("tr", {}, h("td", {class: st.cfg.type === "bacnet" ? "" : "mono"}, it.name, it.info?.description ? h("div", {class: "muted small"}, it.info.description) : null),
+        h("td", {}, st.cfg.type === "bacnet" ? `${it.info?.type} ${it.address?.instance}` : it.info?.type || it.info?.data_type || it.data_type), h("td", {class: "mono small"}, sampleText),
         h("td", {}, it.address?.device === "?" ? h("span", {class: "muted small"}, "allow the sender first") :
           h("button", {type: "button", class: "btn", disabled: added, onclick: () => addFromBrowse(it)}, added ? "Added" : "Add")));
     });
-    const root = st.cfg.type === "iec61850" ? "IED" : "Objects";
+    const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : "Objects";
     const crumbs = NAV_TYPES.has(st.cfg.type) ? h("div", {class: "crumbs small"}, (st.uaPath || []).length ? [
       h("button", {type: "button", class: "linkish", onclick: () => { st.uaPath = []; discover({}); }}, root),
       ...st.uaPath.flatMap((x, i) => [" / ", h("button", {type: "button", class: "linkish", onclick: () => { st.uaPath = st.uaPath.slice(0, i + 1); discover({path: x.path}); }}, x.name)])] : root,
@@ -1385,7 +1482,7 @@
     return h("div", {class: "browse"}, crumbs, h("div", {class: "row"}, h("b", {}, b.busy ? "Reading…" : NAV_TYPES.has(st.cfg.type) && !items.some((i) => i.kind === "variable") ? `${items.length} item(s)` : `${items.filter((i) => i.kind === "variable").length} value(s) found`),
       b.next ? h("button", {type: "button", class: "btn", onclick: () => discover({path: b.next, max_items: 200, append: true})}, "More") : null, close),
       items.length ? h("div", {class: "table-wrap plain browse-list"}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Value", "Type", "Sample", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
-        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
+        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
   }
 
   // ------------------------------------------------------------------ step 4: review and save
@@ -1426,6 +1523,7 @@
       h("dt", {}, c.type === "udp" ? "Senders" : "Devices"), h("dd", {}, devicesSummary(c)),
       h("dt", {}, "Tags"), h("dd", {}, c.type === "udp" ? `${c.points.length} tag(s), updated whenever a datagram arrives`
         : c.type === "iec61850" ? `${c.points.length} tag(s): ${(c.acquisition.reports || []).length ? "values in the reports' datasets are sent by the IED on change (general interrogation on connect)" : "no reports"}${c.acquisition.poll_unreported === false ? "" : `, the others read every ${c.acquisition.default_scan_ms} ms`}`
+        : c.type === "bacnet" ? `${c.points.length} tag(s)${c.acquisition.cov ? ": changes sent by the devices (change of value), the rest" : ":"} read every ${c.acquisition.default_scan_ms / 1000} s with ReadPropertyMultiple`
         : c.type === "iec104" ? `${c.points.length} tag(s): general interrogation on connect${c.acquisition.gi_period_s ? ` and every ${c.acquisition.gi_period_s / 60} min` : ""}, changes sent spontaneously by the station with its time tags${c.acquisition.counter_interrogation_period_s ? `, counters read every ${c.acquisition.counter_interrogation_period_s / 60} min` : ""}`
         : c.type === "dnp3" ? `${c.points.length} tag(s): full read on connect${c.acquisition.integrity_period_s ? ` and every ${c.acquisition.integrity_period_s / 60} min` : ""}, changes ${c.acquisition.unsolicited ? "reported by the outstation" : "fetched by class polls"} with the outstation's time stamps`
         : c.type === "opcua" && (c.acquisition.mode || "subscribe") === "subscribe" ? `${c.points.length} tag(s), reported on change (server checks every ${c.acquisition.publishing_interval_ms || 1000} ms)`

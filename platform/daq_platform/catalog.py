@@ -57,6 +57,12 @@ IEC104_DEVICES = ["Substation RTUs and gateways: ABB RTU500 / RTU560, Siemens SI
                   "Wind, solar and battery plant controllers reporting to grid operators (TSO / DSO links)",
                   "Control-centre front ends and protocol gateways (Triangle MicroWorks SCADA Data Gateway, Kepware)"]
 IEC104 = P("IEC 60870-5-104", "IEC 60870-5-104 (over TCP, TLS per IEC 62351-3)", "iec104", {}, 2404, IEC104_DEVICES)
+BACNET_DEVICES = ["Building management stations and supervisory controllers: Siemens Desigo PXC, Johnson Controls Metasys NAE / SNE,",
+                  "Honeywell WEBs / Spyder, Schneider EcoStruxure Building (SmartX AS-P), Tridium Niagara JACE, Distech ECLYPSE, Delta Controls",
+                  "Air-handling units, fan coils, VAV boxes and room controllers (MS/TP behind a BACnet router)",
+                  "Chillers, boilers, heat pumps, cooling towers and variable-speed drives with BACnet cards (Trane, Carrier, York, Daikin, ABB, Danfoss)",
+                  "Lighting, access-control and fire panels with a BACnet interface; electricity, heat and water meters"]
+BACNET = P("BACnet/IP", "ASHRAE 135 / ISO 16484-5 (BACnet/IP, MS/TP via router)", "bacnet", {}, 47808, BACNET_DEVICES)
 MQTT = P("MQTT / Sparkplug B", "ISO/IEC 20922, OASIS MQTT 5.0, Eclipse Sparkplug 3.0", "mqtt", {}, 1883, MQTT_DEVICES)
 SNMP_V2C = P("SNMP v1 / v2c", "RFC 1157, RFC 3416 (community)", "snmp", {"version": "2c"}, 161, SNMP_DEVICES)
 SNMP_V3 = P("SNMPv3 (secure)", "RFC 3414 USM, RFC 3826 AES, RFC 7860", "snmp", {"version": "3"}, 161, SNMP_DEVICES)
@@ -112,7 +118,7 @@ CATALOG = [
     {"id": "bms", "name": "Building Automation", "short": "HVAC, lighting, access",
      "description": "Building management systems, HVAC and lighting controllers, sub-meters.",
      "standards": ["ISO 16484-5", "ASHRAE 135", "ISO/IEC 14543-3"],
-     "protocols": [P("BACnet/IP", "ASHRAE 135"), P("KNX IP", "ISO/IEC 14543-3"), P("LonWorks", "ISO/IEC 14908"),
+     "protocols": [BACNET, P("KNX IP", "ISO/IEC 14543-3"), P("LonWorks", "ISO/IEC 14908"),
                    P("SNMP (UPS, PDU, cooling)", "RFC 3416, RFC 1628 UPS-MIB", "snmp", {"version": "2c"}, 161,
                      ["UPSs and PDUs", "Precision cooling (CRAC) units", "Environmental monitors (temperature, humidity, leak)",
                       "Generator and transfer-switch controllers with SNMP cards"])]},

@@ -56,7 +56,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
                "CONN_CLOSED", "TLS_FAILED", "AUTH_FAILED", "ADDR_INVALID", "POINT_NOT_FOUND", "TYPE_MISMATCH",
                "DEVICE_BUSY", "OP_UNSUPPORTED", "OP_FORBIDDEN", "TIMEOUT", "PROTOCOL_ERROR", "INTERNAL"]
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
-TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp"]
+TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -481,6 +481,32 @@ protocol("udp", "UDP datagram listener configuration",
               "then": {"required": ["bit"]}},
              {"if": {"properties": {"encoding": {"const": "string"}}, "required": ["encoding"]},
               "then": {"required": ["length"]}}])
+
+BACNET_OBJECTS = ["analog-input", "analog-output", "analog-value", "binary-input", "binary-output", "binary-value",
+                  "multi-state-input", "multi-state-output", "multi-state-value", "accumulator", "pulse-converter",
+                  "integer-value", "positive-integer-value", "large-analog-value", "characterstring-value", "loop", "device"]
+protocol("bacnet", "BACnet/IP client configuration",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj(
+             {"id": DEVICE_ID, "host": P("host"), "port": {**P("port"), "default": 47808},
+              "device_instance": integer(0, 4194302), "network": integer(1, 65534),
+              "mac": {"type": "string", "pattern": "^([0-9a-fA-F]{2}){1,7}$"},
+              "name": {"type": "string", "maxLength": 100}}, ["id", "host"],
+             dependentRequired={"network": ["mac"], "mac": ["network"]})},
+           "local_port": integer(0, 65535, 0),
+           "apdu_timeout_ms": integer(100, 60000, 3000),
+           "retries": integer(0, 5, 2),
+           "max_properties_per_request": integer(1, 200, 50)},
+          ["devices"]),
+         ({"device": {"type": "string"},
+           "object_type": enum(BACNET_OBJECTS),
+           "instance": integer(0, 4194303),
+           "property": {"anyOf": [{"type": "string", "pattern": "^[a-z][a-z0-9-]{1,63}$"}, {"type": "integer", "minimum": 0, "maximum": 4194303}],
+                        "default": "present-value"},
+           "index": integer(0, 4294967295)},
+          ["device", "object_type", "instance"]),
+         acq_extra={"cov": {"type": "boolean", "default": False}, "cov_lifetime_s": integer(60, 86400, 300),
+                    "cov_confirmed": {"type": "boolean", "default": False},
+                    "read_status_flags": {"type": "boolean", "default": True}})
 
 protocol("snmp", "SNMP manager configuration",
          ({"version": enum(["1", "2c", "3"], "2c"),

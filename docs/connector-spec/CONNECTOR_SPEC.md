@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document | OSS-DAQ-CON-001 |
-| Spec version | **1.0.0-draft.4** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10) |
+| Spec version | **1.0.0-draft.5** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10) |
 | Date | 28 November 2026 |
 | Parent documents | MVP Scope OSS-DAQ-MVP-001 v0.2 · Architecture OSS-DAQ-ARC-001 v0.1 (section 7) |
 | Status | Draft for engineering review |
@@ -57,7 +57,7 @@ Where this text and a schema disagree, **the schema wins** and the text must be 
 3. The container **MUST** run as a non-root user (UID `10001`), **MUST** work with a read-only root file system, and **MAY** write only to:
    - `/data` (persistent, per source; at most 100 MB)
    - `/tmp` (tmpfs)
-4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8) and `snmp` with traps enabled (section 15.9) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
+4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8), `snmp` with traps enabled (section 15.9) and `bacnet` with `local_port` set (section 15.10) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
 5. **One container runs exactly one source.** Scaling is done by running more containers.
 6. The image **MUST** carry OCI labels `org.opencontainers.image.version` and `org.opencontainers.image.licenses` (SPDX expression).
 7. **GPL rule.** A connector that links GPL code (none today: `iec104` uses Opcare's own IEC 104 stack since draft.4) **MUST** live in its own repository with its own licence file, **MUST** depend on the platform only through this specification (MQTT messages), and **MUST NOT** import any code from the closed platform repositories, including `sdk-python`. Such a connector implements the generic behaviour of this spec itself (the C SDK is released with it under GPL).
@@ -712,6 +712,34 @@ For IT and network equipment: switches, routers, firewalls, wireless controllers
 **Browse**: `path` = `device-id` or `device-id/oid` (default subtree `1.3.6.1.2.1`, MIB-2). Walks with GetNext (v1) or GetBulk (v2c, v3), paced, at most `max_items`. When the subtree has more, the result carries `next_path` (`device-id/oid>last-oid`): browse again with that `path` to continue after the last OID. Items are variables with `name` (OID), `data_type` and a sample value in `info`, and `address: {device, oid}`.
 
 **Allowed requests**: **GetRequest, GetNextRequest, GetBulkRequest**, and **Response only as the acknowledgement of a received InformRequest**. **Forbidden**: SetRequest (not implemented at all), sending traps or informs.
+
+### 15.10 BACnet/IP client — type `bacnet`
+
+For building automation and facilities (ASHRAE 135 / ISO 16484-5): HVAC controllers, air-handling units, VAV boxes, chillers, boilers, heat pumps, lighting and access panels, energy meters, and supervisory controllers (Siemens Desigo PXC, Johnson Controls Metasys, Honeywell, Schneider EcoStruxure Building, Trane, Carrier, Distech, Delta Controls, Tridium Niagara ...). Devices on BACnet MS/TP or other networks are reached through a BACnet router by network number and MAC address.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `devices` | — | `[{id, host, port (47808), device_instance?, network?, mac?, name?}]`, 1–500. `device_instance` 0–4194302; when absent the connector learns it by reading the device object with the wildcard instance 4194303. `network` (1–65534) and `mac` (hex, 1–7 octets, e.g. `"0c"` for MS/TP station 12) address a device behind the BACnet router at `host:port` |
+| `local_port` | 0 | UDP port the connector sends from and receives answers on. 0 = any free port. 47808 only for devices that answer to 47808 regardless of the request's port (section 2 rule 4 exception) |
+| `apdu_timeout_ms` | 3000 | 100–60000, per attempt |
+| `retries` | 2 | 0–5 |
+| `max_properties_per_request` | 50 | 1–200 property references per ReadPropertyMultiple |
+
+**address**: `{device, object_type, instance, property ("present-value"), index?}`. `object_type` is the ASHRAE 135 name (`analog-input`, `analog-output`, `analog-value`, `binary-input`, `binary-output`, `binary-value`, `multi-state-input`, `multi-state-output`, `multi-state-value`, `accumulator`, `pulse-converter`, `integer-value`, `positive-integer-value`, `large-analog-value`, `characterstring-value`, `loop`, `device`); `property` is the property name (e.g. `present-value`, `units`, `object-name`) or its number; `index` is an array index.
+
+**acquisition** extras: `cov` (false) — subscribe to change-of-value notifications for the objects of present-value points (analog, binary, multi-state and the value objects), `cov_lifetime_s` (300, 60–86400; renewed at 2/3 of the lifetime), `cov_confirmed` (false: unconfirmed notifications), `read_status_flags` (true). Points not covered by COV (other properties, objects whose device rejects the subscription) are polled every `default_scan_ms` with ReadPropertyMultiple, or ReadProperty for devices that reject it.
+
+**Data mapping**: REAL, Double → `float`; Unsigned, Signed → `int` (`float` allowed); Enumerated → `int` or `enum`; binary present-value (inactive 0 / active 1) and BOOLEAN → `bool`; multi-state present-value (1…n) → `int` or `enum`, `string` → the object's `state-text` (`active-text` / `inactive-text` for binary objects); CharacterString → `string`; other types → `string` (text form). A value that does not fit `data_type` → 4 `TYPE_MISMATCH`.
+
+**Quality** (with `read_status_flags`, from the object's `status-flags`, read with present-value or carried by COV): none set → 192 · `fault` → 12, flag `FAULT` · `out-of-service` → 64, flag `OUT_OF_SERVICE` (the value no longer follows the field) · `overridden` → 216, flag `OVERRIDDEN` · `in-alarm` → flag `IN_ALARM` only. Error `unknown-object` → 4 `UNKNOWN_OBJECT` · `unknown-property` → 4 `UNKNOWN_PROPERTY` · `invalid-array-index` → 4 `INVALID_INDEX` · `read-access-denied` → 4 `ACCESS_DENIED` · other errors → 0 with flag `ERROR:<code>` (e.g. `ERROR:service-request-denied`) · no answer after `retries` → 24 (device `unreachable`).
+
+**Timestamps**: `rx` (BACnet values carry no time).
+
+**Browse**: `path` = `""` → the configured devices (`device-id`, with object-name, vendor and model); `device-id` → the device's `object-list` read element by element (no segmentation needed), as variables with `object-name`, type, `units`, `description` and a sample `present-value` in `info`, `address` and `data_type` ready to add; the result carries `next_path` when the list is longer than `max_items`.
+
+**Allowed requests** (guard names): `ReadProperty`, `ReadPropertyMultiple`, `SubscribeCOV` (subscribe, renew and cancel: reporting setup, it changes no value), `SimpleACK` (only to acknowledge a received ConfirmedCOVNotification), `SegmentACK` (receiving segmented answers). **Forbidden**: WriteProperty, WritePropertyMultiple, SubscribeCOVProperty, ReinitializeDevice, DeviceCommunicationControl, TimeSynchronization, AcknowledgeAlarm, Create/DeleteObject, Add/RemoveListElement, AtomicWriteFile, ConfirmedPrivateTransfer, and BBMD registration (Register-Foreign-Device; spec 1.1).
 
 ## 16. Conformance kit
 

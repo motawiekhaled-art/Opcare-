@@ -333,6 +333,92 @@
     return {items};
   }
 
+  // ---- BACnet building (as run_demo.py building_bms): AHU-1 on BACnet/IP, router to MS/TP network 5 with two VAVs
+  const BMS = {host: "127.0.0.1", port: 47808, network: 5};
+  const bmsLoad = (ms) => 0.5 + 0.5 * Math.sin((ms - t0) / 600000 * 2 * Math.PI);
+  const bmsT = (ms) => (ms - t0) / 1000;
+  const NOFLAGS = [false, false, false, false];
+  const BMS_DEVICES = {
+    1001: {name: "AHU-1 controller", model: "Opcare demo AHU controller", objects: {
+      "analog-input:1": ["Supply air temperature", "°C", (ms) => r(14 + rnd(-0.3, 0.3) + 0.8 * (1 - bmsLoad(ms)), 1), "AHU-1 supply air"],
+      "analog-input:2": ["Return air temperature", "°C", (ms) => r(23 + 1.5 * bmsLoad(ms) + rnd(-0.1, 0.1), 1)],
+      "analog-input:3": ["Outside air temperature", "°C", (ms) => r(29 + 6 * bmsLoad(ms) + rnd(-0.1, 0.1), 1)],
+      "analog-value:1": ["Supply air setpoint", "°C", () => 14.0],
+      "analog-output:1": ["Chilled water valve", "%", (ms) => Math.round(25 + 55 * bmsLoad(ms))],
+      "analog-output:2": ["Supply fan speed", "%", (ms) => bmsT(ms) % 540 > 500 ? 100 : Math.round(60 + 30 * bmsLoad(ms)), null,
+        (ms) => [false, false, bmsT(ms) % 540 > 500, false]],
+      "binary-input:1": ["Supply fan status", null, () => 1, null, null, ["Running", "Stopped"]],
+      "binary-input:2": ["Filter dirty alarm", null, (ms) => bmsT(ms) % 420 > 360 ? 1 : 0, null, (ms) => [bmsT(ms) % 420 > 360, false, false, false], ["Dirty", "Clean"]],
+      "multi-state-value:1": ["Operating mode", null, () => 2, null, null, null, ["Off", "Occupied", "Unoccupied", "Night purge"]],
+      "analog-value:10": ["Chiller plant power", "kW", (ms) => Math.round(120 + 140 * bmsLoad(ms) + rnd(-2, 2)), "Chillers 1+2"]}},
+  };
+  [[12, 3012, 23.4], [13, 3013, 22.9]].forEach(([mac, inst, base]) => {
+    BMS_DEVICES[inst] = {name: `VAV 3-${mac}`, model: "Opcare demo VAV controller", network: BMS.network, mac: mac.toString(16).padStart(2, "0"), objects: {
+      "analog-input:0": ["Zone temperature", "°C", (ms) => r(base + 0.8 * bmsLoad(ms) + rnd(-0.1, 0.1), 1)],
+      "analog-value:0": ["Zone setpoint", "°C", () => 23.0],
+      "analog-output:0": ["Damper position", "%", (ms) => Math.round(30 + 50 * bmsLoad(ms))],
+      "analog-input:1": ["Airflow", "l/s", (ms) => Math.round(200 + 250 * bmsLoad(ms))]}};
+  });
+  const BAC_PV_TYPES = {binary: ["bool", "int", "enum", "string"], multi: ["int", "enum", "string", "float"], analog: ["float", "int", "string"], text: ["string"]};
+  const bacKind = (t) => /^binary/.test(t) ? "binary" : /^multi-state/.test(t) ? "multi" : t === "characterstring-value" ? "text" : "analog";
+  const BAC_TYPES = ["analog-input", "analog-output", "analog-value", "binary-input", "binary-output", "binary-value", "multi-state-input", "multi-state-output",
+    "multi-state-value", "accumulator", "pulse-converter", "integer-value", "positive-integer-value", "large-analog-value", "characterstring-value", "loop", "device"];
+  function bmsDevice(d) {     // configured device -> simulated device, or an error
+    if (d.host !== BMS.host || Number(d.port ?? 47808) !== BMS.port) return {error: {code: "CONN_TIMEOUT", message: `no answer from BACnet device ${d.host}:${d.port ?? 47808} within 3000 ms (3 attempt(s)) (in this demo the building is ${BMS.host}:${BMS.port})`}};
+    const inst = d.network !== undefined ? Object.keys(BMS_DEVICES).find((k) => BMS_DEVICES[k].network === Number(d.network) && BMS_DEVICES[k].mac === String(d.mac || "").toLowerCase()) : "1001";
+    if (!inst) return {error: {code: "CONN_TIMEOUT", message: `no answer from BACnet device ${d.host}:${d.port ?? 47808} network ${d.network} MAC ${d.mac} (the demo router has MAC 0c and 0d on network 5)`}};
+    if (d.device_instance !== undefined && Number(d.device_instance) !== Number(inst)) return {error: {code: "ADDR_INVALID", message: `device ${d.id} answered object:unknown-object (it is device ${inst})`}};
+    return {inst: Number(inst), dev: BMS_DEVICES[inst]};
+  }
+  function bmsValue(cfg, p, ms) {
+    const a = p.address || {}, d = (cfg.connection.devices || []).find((x) => x.id === a.device);
+    const found = d ? bmsDevice(d) : {error: true};
+    if (found.error) return {v: null, q: 24};
+    const o = found.dev.objects[`${a.object_type}:${a.instance}`];
+    if (!o) return {v: null, q: 4, f: ["UNKNOWN_OBJECT"]};
+    const prop = a.property || "present-value", [name, unit, fn, desc, flagsFn, texts, states] = o;
+    if (prop === "object-name") return {v: name, q: 192};
+    if (prop === "description") return desc ? {v: desc, q: 192} : {v: null, q: 4, f: ["UNKNOWN_PROPERTY"]};
+    if (prop === "units") return unit ? {v: {"°C": 62, "%": 98, "kW": 48, "l/s": 87}[unit], q: 192} : {v: null, q: 4, f: ["UNKNOWN_PROPERTY"]};
+    if (prop === "status-flags") return {v: (flagsFn ? flagsFn(ms) : NOFLAGS).map((x) => (x ? "1" : "0")).join(""), q: 192};
+    if (prop === "out-of-service") return {v: p.data_type === "string" ? "False" : false, q: 192};
+    if (prop !== "present-value") return {v: null, q: 4, f: ["UNKNOWN_PROPERTY"]};
+    const raw = fn(ms), sf = flagsFn ? flagsFn(ms) : NOFLAGS;
+    const f = ["IN_ALARM", "FAULT", "OVERRIDDEN", "OUT_OF_SERVICE"].filter((_, i) => sf[i]);
+    const q = sf[1] ? 12 : sf[3] ? 64 : sf[2] ? 216 : 192;
+    const dt = p.data_type, kind = bacKind(a.object_type);
+    let v;
+    if (dt === "string") v = kind === "binary" ? (texts ? texts[raw ? 0 : 1] : raw ? "active" : "inactive") : kind === "multi" && states ? states[raw - 1] : String(raw);
+    else if (dt === "bool") v = kind === "analog" ? null : Boolean(raw);
+    else if (dt === "int" || dt === "enum") v = Math.round(raw);
+    else v = kind === "binary" ? null : scale(p, Number(raw));
+    if (v === null) return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    return {v: q === 12 ? null : v, q, f: f.length ? f : undefined};
+  }
+  function bmsInfo(found) {
+    return {device_instance: found.inst, name: found.dev.name, vendor: "Opcare Smart Services", model: found.dev.model, firmware: "1.0",
+      protocol_revision: 22, max_apdu: found.dev.network ? 480 : 1476, segmentation: "both", objects: Object.keys(found.dev.objects).length + 1,
+      ...(found.dev.network ? {via: `network ${found.dev.network}, MAC ${found.dev.mac}`} : {})};
+  }
+  function bmsBrowse(cfg, path) {
+    const devs = cfg.connection.devices || [], ms = now();
+    if (!path) return {items: devs.map((d) => { const f = bmsDevice(d);
+      return f.error ? {path: d.id, name: d.id, kind: "folder", has_children: false, info: {error: f.error.message}}
+        : {path: d.id, name: `${d.id} · ${f.dev.name}`, kind: "folder", has_children: true, info: bmsInfo(f)}; })};
+    const d = devs.find((x) => x.id === path.split(">")[0]);
+    if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+    const f = bmsDevice(d);
+    if (f.error) return {error: f.error};
+    return {items: Object.entries(f.dev.objects).map(([key, [name, unit, fn, desc, flagsFn]]) => {
+      const [type, inst] = key.split(":"), sf = flagsFn ? flagsFn(ms) : NOFLAGS;
+      const flags = ["IN_ALARM", "FAULT", "OVERRIDDEN", "OUT_OF_SERVICE"].filter((_, i) => sf[i]);
+      const kind = bacKind(type);
+      return {path: `${d.id}/${key}`, name, kind: "variable", has_children: false, address: {device: d.id, object_type: type, instance: Number(inst)},
+        data_type: kind === "binary" ? "bool" : kind === "multi" ? "string" : "float",
+        info: {type, sample: String(fn(ms)), quality: sf[1] ? 12 : sf[3] ? 64 : sf[2] ? 216 : 192, ...(unit ? {unit} : {}), ...(desc ? {description: desc} : {}),
+          ...(flags.length ? {flags: flags.join(", ")} : {})}}; })};
+  }
+
   // ---- IEC 104 substation gateway, common address 1 (as run_demo.py substation_gateway)
   const GW = {host: "127.0.0.1", port: 12404, ca: 1};
   const gwPh = (ms) => ((ms - t0) / 1000) % 300;
@@ -647,6 +733,25 @@
         if (!["MX", "ST", "CF", "DC", "EX"].includes(p.address?.fc)) e.push(`points/${i}/address/fc: must be MX, ST, CF, DC or EX`);
       });
     }
+    if (cfg.type === "bacnet") {
+      const ids = new Set(), seen = new Map();
+      (c.devices || []).forEach((d, i) => {
+        if (!d.host) e.push(`connection/devices/${i}: 'host' is a required property`);
+        if (ids.has(d.id)) e.push(`connection/devices: device id '${d.id}' is used twice`);
+        ids.add(d.id);
+        if ((d.network === undefined) !== (d.mac === undefined)) e.push(`connection/devices/${i}: 'network' and 'mac' go together (a device behind a BACnet router)`);
+        if (d.mac !== undefined && !/^([0-9a-fA-F]{2}){1,7}$/.test(d.mac)) e.push(`connection/devices/${i}/mac: '${d.mac}' is not 1–7 octets in hex (e.g. 0c)`);
+      });
+      (cfg.points || []).forEach((p, i) => {
+        const a = p.address || {};
+        if (!BAC_TYPES.includes(a.object_type)) e.push(`points/${i}/address/object_type: '${a.object_type}' is not a BACnet object type`);
+        if (!(Number.isInteger(a.instance) && a.instance >= 0 && a.instance <= 4194303)) e.push(`points/${i}/address/instance: must be a whole number from 0 to 4194303`);
+        if ((a.property || "present-value") === "present-value" && BAC_TYPES.includes(a.object_type) && !BAC_PV_TYPES[bacKind(a.object_type)].includes(p.data_type))
+          e.push(`${p.tag_id}: the present-value of a ${a.object_type} cannot be '${p.data_type}' (use ${BAC_PV_TYPES[bacKind(a.object_type)].join(" or ")})`);
+        const k = JSON.stringify([a.device, a.object_type, a.instance, a.property || "present-value", a.index, p.data_type]);
+        if (seen.has(k)) e.push(`${p.tag_id}: the same property and data type is already tag ${seen.get(k)}`); seen.set(k, p.tag_id);
+      });
+    }
     if (cfg.type === "iec104") {
       const hs = c.hosts || [], cas = (c.common_addresses || []).map(Number);
       if (!hs.length || hs.length > 2 || hs.some((x) => !x.host)) e.push("connection/hosts: one or two hosts, each with 'host'");
@@ -730,6 +835,7 @@
     if (cfg.type === "dnp3") return !dnpAccess(cfg).error;
     if (cfg.type === "iec61850") return !iecAccess(cfg).error;
     if (cfg.type === "iec104") return !gwAccess(cfg).error;
+    if (cfg.type === "bacnet") return (cfg.connection.devices || []).some((d) => !bmsDevice(d).error);
     if (cfg.type === "snmp") return !snmpAccess(cfg, dev).error;
     if (cfg.source_id === "modbus-mcc-01") return !(dev.id === "feeder-2" && feeder2Down(ms));
     return isPump(cfg.connection) && Number(dev.unit_id) === PUMP.unit;
@@ -741,6 +847,7 @@
     if (cfg.type === "dnp3") return dnpValue(cfg, p, ms);
     if (cfg.type === "iec61850") return iecValue(cfg, p, ms);
     if (cfg.type === "iec104") return gwValue(cfg, p, ms);
+    if (cfg.type === "bacnet") return bmsValue(cfg, p, ms);
     if (cfg.type === "snmp") {
       const dev = cfg.connection.devices.find((d) => d.id === p.address.device), acc = dev ? snmpAccess(cfg, dev) : {};
       return acc.kind ? snmpConvert(p, mib(acc.kind, ms)[String(p.address.oid).replace(/^\./, "")], s, ms) : null;
@@ -861,7 +968,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -873,10 +980,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["dnp3", "iec104", "iec61850", "modbus", "mqtt", "opcua", "snmp", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["bacnet", "dnp3", "iec104", "iec61850", "modbus", "mqtt", "opcua", "snmp", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -884,6 +991,10 @@
         subscriptions: [{topic_filter: "meters/+/telemetry", qos: 1}, {topic_filter: "spBv1.0/solar/#", qos: 0}]},
       {type: "iec61850", name: "Feeder 21 relay", host: IED.host, port: IED.port, ied_name: IED.name,
         description: "protection relay: measurements, breaker, overcurrent; trips every 4 min; 2 reports"},
+      {type: "bacnet", name: "Building A BMS", devices: [{id: "ahu-1", host: BMS.host, port: BMS.port, name: "AHU-1 controller"},
+        {id: "vav-3-12", host: BMS.host, port: BMS.port, network: 5, mac: "0c", device_instance: 3012, name: "VAV 3-12"},
+        {id: "vav-3-13", host: BMS.host, port: BMS.port, network: 5, mac: "0d", device_instance: 3013, name: "VAV 3-13"}],
+        description: "AHU, chiller plant power and two MS/TP VAV boxes behind the router; filter alarm every 7 min, fan override every 9 min"},
       {type: "iec104", name: "Substation 66/11 kV gateway", host: GW.host, port: GW.port, common_addresses: [GW.ca], device_time_zone: "UTC",
         description: "busbar, transformer, breakers, alarms, tap changer, energy counter; trips every 5 min"},
       {type: "dnp3", name: "Feeder 3 RTU", host: RTU.host, port: RTU.port, outstation_address: RTU.outstation, master_address: RTU.master,
@@ -904,7 +1015,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['dnp3', 'iec104', 'iec61850', 'modbus', 'mqtt', 'opcua', 'snmp', 'udp']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['bacnet', 'dnp3', 'iec104', 'iec61850', 'modbus', 'mqtt', 'opcua', 'snmp', 'udp']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -927,6 +1038,13 @@
     return pointValue(cfg, {tag_id: "adhoc", address: {...address, transform: "none"}, data_type}, now()) || {v: null, q: 4};
   }
   async function testConnection(cfg) {
+    if (cfg.type === "bacnet") {
+      await sleep(rnd(200, 400));
+      return {devices: await Promise.all((cfg.connection.devices || []).map(async (d) => {
+        const f = bmsDevice(d);
+        if (f.error) { await sleep(700); return {id: d.id, ok: false, latency_ms: f.error.code === "CONN_TIMEOUT" ? 9000 : r(rnd(3, 9), 1), error: f.error}; }
+        return {id: d.id, ok: true, latency_ms: r(f.dev.network ? rnd(25, 60) : rnd(2, 8), 1), info: bmsInfo(f)}; }))};
+    }
     if (cfg.type === "iec104") {
       await sleep(rnd(200, 400));
       const a = gwAccess(cfg), c = cfg.connection;
@@ -1227,6 +1345,11 @@
       await sleep(rnd(150, 350));
       const a = iecAccess(doc);
       return a.error ? json({...res, ok: false, error: a.error}, 502) : json({...res, ok: true, result: iecBrowse(args.path)});
+    }
+    if (doc.type === "bacnet") {
+      await sleep(rnd(250, 500));
+      const out = bmsBrowse(doc, args.path);
+      return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (doc.type === "iec104") {
       await sleep(rnd(250, 500));

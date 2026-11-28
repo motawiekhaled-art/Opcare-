@@ -316,6 +316,9 @@ ALLOW = {
     # and answers to the outstation's link requests (spec 15.6, draft.3)
     "dnp3": frozenset({"FC0", "FC1", "FC20", "FC21", "FC2_CLEAR_RESTART", "LINK_STATUS_REQUEST", "LINK_STATUS",
                        "LINK_ACK"}),
+    # bacnet: reads, COV subscription setup (subscribe / renew / cancel), the SimpleACK of a received confirmed COV
+    # notification and SegmentACKs for segmented answers (spec 15.10, draft.5)
+    "bacnet": frozenset({"ReadProperty", "ReadPropertyMultiple", "SubscribeCOV", "SimpleACK", "SegmentACK"}),
     # udp: receive-only listener; nothing may ever be sent (spec 15.8)
     "udp": frozenset(),
     # snmp: reads only; "Response(Inform)" is the acknowledgement of a received InformRequest (spec 15.9)

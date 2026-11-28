@@ -1,0 +1,195 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/bacnet.config.schema.json",
+  "title": "BACnet/IP client configuration",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "bacnet"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "host": {
+                    "$ref": "../common.schema.json#/$defs/host"
+                  },
+                  "port": {
+                    "$ref": "../common.schema.json#/$defs/port",
+                    "default": 47808
+                  },
+                  "device_instance": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4194302
+                  },
+                  "network": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65534
+                  },
+                  "mac": {
+                    "type": "string",
+                    "pattern": "^([0-9a-fA-F]{2}){1,7}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "id",
+                  "host"
+                ],
+                "additionalProperties": false,
+                "dependentRequired": {
+                  "network": [
+                    "mac"
+                  ],
+                  "mac": [
+                    "network"
+                  ]
+                }
+              }
+            },
+            "local_port": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535,
+              "default": 0
+            },
+            "apdu_timeout_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 60000,
+              "default": 3000
+            },
+            "retries": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5,
+              "default": 2
+            },
+            "max_properties_per_request": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {
+            "cov": {
+              "type": "boolean",
+              "default": false
+            },
+            "cov_lifetime_s": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 86400,
+              "default": 300
+            },
+            "cov_confirmed": {
+              "type": "boolean",
+              "default": false
+            },
+            "read_status_flags": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string"
+                  },
+                  "object_type": {
+                    "enum": [
+                      "analog-input",
+                      "analog-output",
+                      "analog-value",
+                      "binary-input",
+                      "binary-output",
+                      "binary-value",
+                      "multi-state-input",
+                      "multi-state-output",
+                      "multi-state-value",
+                      "accumulator",
+                      "pulse-converter",
+                      "integer-value",
+                      "positive-integer-value",
+                      "large-analog-value",
+                      "characterstring-value",
+                      "loop",
+                      "device"
+                    ]
+                  },
+                  "instance": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4194303
+                  },
+                  "property": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{1,63}$"
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4194303
+                      }
+                    ],
+                    "default": "present-value"
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "device",
+                  "object_type",
+                  "instance"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
