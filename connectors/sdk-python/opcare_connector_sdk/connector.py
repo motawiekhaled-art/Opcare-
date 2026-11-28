@@ -13,9 +13,11 @@ class Sink(Protocol):
     """Handed to the connector by the runtime. All methods are safe to call from the asyncio loop."""
 
     def value(self, tag_id: str, raw: Any, q: int = 192, ts: str | None = None,
-              flags: list[str] | tuple = ()) -> None:
+              flags: list[str] | tuple = (), record: bool = False) -> None:
         """Report one value. Scaling, deadband, report-by-exception and batching are applied for you.
-        ts: device timestamp (RFC 3339 UTC with ms) if the protocol gives a valid one, else None."""
+        ts: device timestamp (RFC 3339 UTC with ms) if the protocol gives a valid one, else None.
+        record=True for stored records (history rows, log lines, buffered events): every one is published,
+        also when it repeats the last value (spec 7.2 rule 6)."""
 
     def device_state(self, device: str, state: str, error: ConnectorError | None = None) -> None:
         """state: connecting | connected | unreachable | disabled. 'unreachable' also publishes q=24 for

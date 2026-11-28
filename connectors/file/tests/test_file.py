@@ -105,12 +105,12 @@ async def exercise(h, root: pathlib.Path, conf: dict, remote: bool = False) -> N
 
     # rows appended to a log arrive once, in order; a line still being written waits for its end
     with open(root / "logs" / "plc.log", "a", newline="") as f:
-        f.write("2026-01-05T10:00:02Z,FIC101,41.0\n2026-01-05T10:00:03Z,FIC101,41.5\n2026-01-05T10:00:04Z,FIC1")
-    await h.wait_for(lambda: len(series(h, "fic")) == 3, timeout=10, what="appended rows")
+        f.write("2026-01-05T10:00:02Z,FIC101,41.0\n2026-01-05T10:00:03Z,FIC101,41.0\n2026-01-05T10:00:04Z,FIC1")
+    await h.wait_for(lambda: len(series(h, "fic")) == 3, timeout=10, what="appended rows (a repeated value too)")
     with open(root / "logs" / "plc.log", "a", newline="") as f:
         f.write("01,42.0\n")
     await h.wait_for(lambda: len(series(h, "fic")) == 4, timeout=10, what="completed line")
-    assert [x[0] for x in series(h, "fic")] == [40.5, 41.0, 41.5, 42.0]
+    assert [x[0] for x in series(h, "fic")] == [40.5, 41.0, 41.0, 42.0]
     with open(root / "logs" / "robot.jsonl", "a", newline="") as f:
         f.write('{"t": 1767607201000, "axis": 1, "torque": 13.0}\n')
     await h.wait_for(lambda: h.mq.latest()["hq-cairo.files.torque"]["v"] == 13.0, timeout=10, what="jsonl row")

@@ -428,7 +428,7 @@ class FileConnector(Connector):
                         continue
                 v, code, flags, _ = self._row_value(f, p, r, ts)
                 self.stats["values"] += 1
-                self.sink.value(p.tag_id, v, code, ts=ts, flags=flags)
+                self.sink.value(p.tag_id, v, code, ts=ts, flags=flags, record=True)
 
     # ---------------------------------------------------------------- read positions in the data volume
     def _offsets_file(self):

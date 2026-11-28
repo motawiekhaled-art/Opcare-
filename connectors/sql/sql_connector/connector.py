@@ -319,7 +319,7 @@ class SqlConnector(Connector):
                         continue
                 v, code, flags, _ = self._value_of(q, p, r)
                 self.stats["values"] += 1
-                self.sink.value(p.tag_id, v, code, ts=ts, flags=flags)
+                self.sink.value(p.tag_id, v, code, ts=ts, flags=flags, record=True)
         if stamped:
             self.marks[q["id"]] = stamped[-1][0]
             self._save_marks()

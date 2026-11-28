@@ -171,6 +171,7 @@ class PointTable:
 class _Last:
     v: Any
     q: int
+    f: tuple = ()
 
 
 class ValuePipeline:
@@ -183,7 +184,9 @@ class ValuePipeline:
         self.next_integrity = clock() + integrity_s if integrity_s else math.inf
 
     def offer(self, tag_id: str, raw: Any, q: int = Q.GOOD, ts: str | None = None,
-              flags: Iterable[str] = (), rx: str | None = None) -> bool:
+              flags: Iterable[str] = (), rx: str | None = None, record: bool = False) -> bool:
+        """record=True: a stored record (history row, log line, buffered event — 7.2 rule 6), published even when
+        it repeats the last value."""
         pt = self.table.points.get(tag_id)
         if pt is None:
             return False
@@ -195,11 +198,12 @@ class ValuePipeline:
         if v is None and not Q.is_bad(q):
             q = Q.BAD
         rx = rx or now_iso()
-        prev = self.last.get(tag_id)
-        if prev is not None and prev.q == q and not pt.changed(prev.v, v):
-            return False
-        self.last[tag_id] = _Last(v, q)
         f = list(flags) + extra
+        prev = self.last.get(tag_id)
+        if not record and prev is not None and prev.q == q and not pt.changed(prev.v, v) \
+                and not (Q.is_bad(q) and prev.f != tuple(f)):      # a bad value whose reason changed is news
+            return False
+        self.last[tag_id] = _Last(v, q, tuple(f))
         val = {"t": tag_id, "v": v, "q": q, "ts": ts or rx, "rx": rx}
         if f:
             val["f"] = f[:16]
