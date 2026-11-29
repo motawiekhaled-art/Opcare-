@@ -71,7 +71,10 @@
         "camera",
         "udp",
         "snmp",
-        "bacnet"
+        "bacnet",
+        "sql",
+        "rest",
+        "file"
       ]
     },
     "errorCode": {

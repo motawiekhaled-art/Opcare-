@@ -284,6 +284,9 @@
     if (c.type === "iec104") return h("div", {class: "step2"}, demoBoxFor("iec104"), basics, ...iec104Connection(), testPanel());
     if (c.type === "bacnet") return h("div", {class: "step2"}, demoBoxFor("bacnet"), basics, ...bacnetConnection(), testPanel());
     if (c.type === "camera") return h("div", {class: "step2"}, demoBoxFor("camera"), basics, ...cameraConnection(), testPanel());
+    if (c.type === "sql") return h("div", {class: "step2"}, demoBoxFor("sql"), basics, ...sqlConnection(), testPanel());
+    if (c.type === "rest") return h("div", {class: "step2"}, demoBoxFor("rest"), basics, ...restConnection(), testPanel());
+    if (c.type === "file") return h("div", {class: "step2"}, demoBoxFor("file"), basics, ...fileConnection(), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -337,6 +340,9 @@
         : "Opens a short connection from the site's edge node. Nothing is saved."), out);
   }
   function okText(d) {
+    if (st.cfg.type === "sql") return `Connected · ${d.latency_ms} ms · ${d.info?.version || d.info?.engine} · ${d.info?.tables ?? "?"} table(s) and view(s)${(d.info?.queries || []).length ? ` · ${d.info.queries.join(" · ")}` : ""}`;
+    if (st.cfg.type === "rest") return `Connected · ${d.latency_ms} ms${d.info?.server ? ` · ${d.info.server}` : ""} · ${(d.info?.requests || []).join(" · ")}`;
+    if (st.cfg.type === "file") return `Connected · ${d.latency_ms} ms${d.info?.welcome ? ` · ${d.info.welcome}` : ""}${d.info?.host_key ? ` · server key ${d.info.host_key}${d.info.host_key_pinned ? " (pinned)" : " — pin it below"}` : ""} · ${(d.info?.files || []).join(" · ")}`;
     if (st.cfg.type === "iec61850") return `Connected · ${d.latency_ms} ms · ${(d.info?.logical_devices || []).join(", ")}${d.info?.vendor ? ` · ${d.info.vendor}${d.info.software ? " " + d.info.software : ""}` : ""} · ${d.info?.report_control_blocks ?? 0} report block(s), ${d.info?.datasets ?? 0} dataset(s)`;
     if (st.cfg.type === "camera") return `Connected · ${d.latency_ms} ms${d.info?.manufacturer ? ` · ${d.info.manufacturer} ${d.info.model || ""}` : ""}${d.info?.resolution ? ` · ${d.info.resolution}` : ""}${d.info?.codec ? ` ${d.info.codec}` : ""}${d.info?.profiles ? ` · ${d.info.profiles} profile(s), ${d.info.event_topics ?? 0} event topic(s)` : ""}`;
     if (st.cfg.type === "bacnet") return `Connected · ${d.latency_ms} ms · device ${d.info?.device_instance}${d.info?.name ? ` “${d.info.name}”` : ""}${d.info?.vendor ? ` · ${d.info.vendor}${d.info.model ? " " + d.info.model : ""}` : ""} · ${d.info?.objects ?? "?"} object(s)${d.info?.via ? ` · via router, ${d.info.via}` : ""}`;
@@ -368,6 +374,9 @@
     if (st.cfg.type === "iec104") return step3iec104();
     if (st.cfg.type === "bacnet") return step3bacnet();
     if (st.cfg.type === "camera") return step3camera();
+    if (st.cfg.type === "sql") return step3sql();
+    if (st.cfg.type === "rest") return step3rest();
+    if (st.cfg.type === "file") return step3file();
     const c = st.cfg, devs = c.connection.devices.map((d) => [d.id, d.id]);
     const prefix = `${c.site || "site"}.${c.source_id || "source"}.`;
     const rows = c.points.map((p, i) => {
@@ -486,6 +495,9 @@
     if (cfg.type === "snmp") return `SNMP ${c.version === "3" ? "v3" : "v" + c.version}`;
     if (cfg.type === "bacnet") return `BACnet/IP · ${(c.devices || []).length} device(s)`;
     if (cfg.type === "camera") return `Camera · ${c.onvif ? "ONVIF" : "RTSP"} · ${c.host || "?"}`;
+    if (cfg.type === "sql") return `${(SQL_ENGINES.find(([k]) => k === c.engine) || [0, "SQL"])[1]} · ${c.host || "?"} · ${c.database || "?"}`;
+    if (cfg.type === "rest") return `REST · ${String(c.base_url || "").replace(/^https?:\/\//, "")}`;
+    if (cfg.type === "file") return `Files · ${c.kind === "local" ? c.root : `${(c.kind || "").toUpperCase()} ${c.host || "?"}${c.root ? ":" + c.root : ""}`}`;
     if (cfg.type === "mqtt") return `MQTT · ${String(c.broker_url || "").replace(/^mqtts?:\/\//, "")}`;
     if (cfg.type === "iec61850") return `IEC 61850 · ${c.ied_name || "?"} · ${c.host || "?"}`;
     if (cfg.type === "iec104") return `IEC 104 · ${c.hosts?.[0]?.host || "?"}:${c.hosts?.[0]?.port || 2404} · CA ${(c.common_addresses || []).join(", ")}`;
@@ -503,6 +515,10 @@
     if (p.connector === "camera") return p.preset?.onvif ? {host: "", onvif: true, onvif_port: p.port || 80, username: "admin", rtsp_transport: "tcp"}
       : {host: "", onvif: false, rtsp_url: "", username: "admin", rtsp_transport: "tcp"};
     if (p.connector === "bacnet") return {devices: [{id: "device-1", host: "", name: ""}], apdu_timeout_ms: 3000, retries: 2};
+    if (p.connector === "sql") return {engine: p.preset?.engine || "sqlserver", host: "", port: p.port || SQL_PORT[p.preset?.engine] || 1433, database: "", username: "", time_zone: "UTC", query_timeout_s: 30};
+    if (p.connector === "rest") return {base_url: "https://", auth: "none", time_zone: "UTC", timeout_ms: 10000};
+    if (p.connector === "file") return {kind: p.preset?.kind || "local", root: "", ...(p.preset?.kind && p.preset.kind !== "local" ? {host: "", port: p.port, username: ""} : {}),
+      ...(p.preset?.kind === "ftps" ? {tls: {enabled: true}} : {}), time_zone: "UTC", timeout_ms: 15000};
     if (p.connector === "iec104") return {hosts: [{host: "", port: p.port || 2404}], common_addresses: [1], originator_address: 0,
       k: 12, w: 8, t0_s: 30, t1_s: 15, t2_s: 10, t3_s: 20, device_time_zone: "UTC"};
     if (p.connector === "dnp3") return {host: "", port: p.port || 20000, master_address: 1, outstation_address: 10, response_timeout_ms: 5000, keep_alive_s: 60};
@@ -520,6 +536,9 @@
     if (type === "mqtt") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
     if (type === "iec61850") return {...base, default_scan_ms: 1000, request_timeout_ms: 10000, reports: [], poll_unreported: true, gi_on_connect: true};
     if (type === "camera") return {...base, default_scan_ms: 60000, request_timeout_ms: 10000, stream_sample_s: 5};
+    if (type === "sql") return {...base, default_scan_ms: 10000, request_timeout_ms: 30000, queries: []};
+    if (type === "rest") return {...base, default_scan_ms: 60000, request_timeout_ms: 10000, requests: [{id: "data", path: "/"}]};
+    if (type === "file") return {...base, default_scan_ms: 60000, request_timeout_ms: 15000, files: [{id: "exports", pattern: "*.csv"}]};
     if (type === "bacnet") return {...base, default_scan_ms: 10000, request_timeout_ms: 3000, cov: true, cov_lifetime_s: 300, cov_confirmed: false, read_status_flags: true};
     if (type === "iec104") return {...base, default_scan_ms: 1000, request_timeout_ms: 15000, gi_on_connect: true, gi_period_s: 900, counter_interrogation_period_s: 0};
     if (type === "dnp3") return {...base, default_scan_ms: 5000, request_timeout_ms: 5000, integrity_on_connect: true, integrity_period_s: 3600,
@@ -569,6 +588,18 @@
     if (c.type === "camera") {
       return Boolean(conn.host) && (conn.onvif || /^rtsps?:\/\/./.test(conn.rtsp_url || "")) && (!conn.username || hasSecret(conn.password_ref, "password"));
     }
+    if (c.type === "sql") return SQL_PORT[conn.engine] && Boolean(conn.host) && Boolean(conn.database) && Boolean(conn.username) && hasSecret(conn.password_ref, "password");
+    if (c.type === "rest") {
+      const a = conn.auth || "none", url = /^https?:\/\/[^\s/?#]+[^\s?#]*$/;
+      return url.test(conn.base_url || "") && (a !== "basic" || (conn.username && hasSecret(conn.password_ref, "password"))) && (a !== "bearer" || hasSecret(conn.token_ref, "token"))
+        && (a !== "api_key" || (conn.api_key_name && hasSecret(conn.api_key_ref, "api-key"))) && (a !== "oauth2" || (url.test(conn.token_url || "") && conn.client_id && hasSecret(conn.client_secret_ref, "client-secret")));
+    }
+    if (c.type === "file") {
+      if (!conn.root) return false;
+      if (conn.kind === "local") return true;
+      return Boolean(conn.host) && Boolean(conn.username) && (conn.kind !== "sftp" ? hasSecret(conn.password_ref, "password") || conn.username === "anonymous"
+        : hasSecret(conn.password_ref, "password") || hasSecret(conn.private_key_ref, "private-key"));
+    }
     if (c.type === "bacnet") {
       const ok = (x, lo, hi) => x === undefined || x === "" || (Number.isInteger(Number(x)) && Number(x) >= lo && Number(x) <= hi);
       return conn.devices?.length > 0 && conn.devices.every((d) => d.id && d.host && ok(d.port, 1, 65535) && ok(d.device_instance, 0, 4194302)
@@ -612,6 +643,9 @@
       return `${conn.onvif ? `ONVIF ${conn.tls?.enabled ? "https" : "http"}://${conn.host}:${conn.onvif_port ?? 80}` : "RTSP"}${conn.username ? ` · user ${conn.username}` : ""}`
         + ` · stream checked every ${a.default_scan_ms / 1000} s for ${a.stream_sample_s ?? 5} s${conn.profile_token ? ` · profile ${conn.profile_token}` : ""}`;
     }
+    if (c.type === "sql") return `${(SQL_ENGINES.find(([k]) => k === conn.engine) || [0, conn.engine])[1]} at ${conn.host}:${conn.port || SQL_PORT[conn.engine]} · ${conn.engine === "oracle" ? "service" : "database"} ${conn.database} · user ${conn.username}${conn.tls?.enabled ? " · TLS" : ""} · times in ${conn.time_zone || "UTC"} · read-only queries`;
+    if (c.type === "rest") return `${conn.base_url} · sign-in ${(REST_AUTH.find(([k]) => k === (conn.auth || "none")) || [0, conn.auth])[1].toLowerCase()} · GET only`;
+    if (c.type === "file") return `${(FILE_KINDS.find(([k]) => k === conn.kind) || [0, conn.kind])[1]}${conn.host ? ` ${conn.host}${conn.port ? ":" + conn.port : ""}` : ""} · folder ${conn.root}${conn.host_key_fingerprint ? " · server key pinned" : ""} · read-only`;
     if (c.type === "bacnet") {
       const a = c.acquisition;
       return `BACnet/IP · ${a.cov ? `change-of-value subscriptions (renewed every ${Math.round((a.cov_lifetime_s || 300) * 2 / 3 / 60)} min), other values ` : ""}read every ${a.default_scan_ms / 1000} s`
@@ -627,6 +661,9 @@
     if (c.type === "camera") return conn.onvif ? `ONVIF camera at ${conn.host}` : `RTSP stream ${String(conn.rtsp_url).replace(/\/\/[^@/]*@/, "//")}`;
     if (c.type === "bacnet") return conn.devices.map((d) => `${d.id} (${d.host}${d.port ? ":" + d.port : ""}${d.device_instance !== undefined ? `, device ${d.device_instance}` : ""}${d.network ? `, network ${d.network} MAC ${d.mac}` : ""})`).join(", ");
     if (c.type === "opcua") return "OPC UA server";
+    if (c.type === "sql") return (c.acquisition.queries || []).map((q) => `${q.id} (${q.shape || "wide"}${q.scan_ms ? `, every ${q.scan_ms / 1000} s` : ""})`).join(", ") || "no queries";
+    if (c.type === "rest") return (c.acquisition.requests || []).map((r) => `${r.id} GET ${r.path}${r.query ? "?" + queryText(r.query) : ""}`).join(", ") || "no requests";
+    if (c.type === "file") return (c.acquisition.files || []).map((f) => `${f.id}: ${f.pattern} (${f.format || "csv"}, ${f.mode === "new_rows" ? "new rows" : "newest file"})`).join(", ") || "no file entries";
     if (c.type === "dnp3") return `DNP3 outstation ${c.connection.outstation_address}`;
     if (c.type === "iec61850") return `IED ${c.connection.ied_name}`;
     if (c.type === "iec104") return `IEC 104 station, common address ${c.connection.common_addresses.join(", ")}`;
@@ -643,6 +680,9 @@
       : type === "mqtt" ? `broker ${d.broker_url} · ${d.subscriptions.map((x) => x.topic_filter).join(", ")}`
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
       : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
+      : type === "sql" ? `${d.engine_label} ${d.host}:${d.port} · ${d.database}, user ${d.username} · ${d.description}`
+      : type === "rest" ? `${d.base_url} · ${d.auth} · ${d.description}`
+      : type === "file" ? `${d.kind === "local" ? `folder ${d.root}` : `${d.kind.toUpperCase()} ${d.host}:${d.port}, user ${d.username}`} · ${d.description}`
       : type === "bacnet" ? `${d.devices.map((x) => `${x.id} ${x.host}:${x.port}${x.network ? ` (network ${x.network}, MAC ${x.mac})` : ""}`).join(", ")} · ${d.description}`
       : type === "iec104" ? `${d.host}:${d.port} · common address ${d.common_addresses.join(", ")} · ${d.description}`
       : type === "dnp3" ? `${d.host}:${d.port} · outstation ${d.outstation_address}, master ${d.master_address} · ${d.description}`
@@ -662,6 +702,20 @@
       Object.assign(conn, {host: d.host, port: d.port, ied_name: d.ied_name});
     } else if (d.type === "bacnet") {
       conn.devices = d.devices.map((x) => ({...x}));
+    } else if (d.type === "sql") {
+      Object.assign(conn, {engine: d.engine, host: d.host, port: d.port, database: d.database, username: d.username});
+      st.secrets.password = d.password;
+      if (d.queries && !(c.acquisition.queries || []).length) c.acquisition.queries = d.queries.map((q) => ({...q}));
+    } else if (d.type === "rest") {
+      for (const k of ["username", "password_ref", "token_ref", "api_key_name", "api_key_in", "api_key_ref", "token_url", "client_id", "client_secret_ref", "scope"]) delete conn[k];
+      Object.assign(conn, {base_url: d.base_url, auth: d.auth, ...(d.connection || {})});
+      Object.assign(st.secrets, d.secrets || {});
+      if (d.requests) c.acquisition.requests = d.requests.map((r) => ({...r}));
+    } else if (d.type === "file") {
+      for (const k of ["host", "port", "username", "password_ref", "private_key_ref", "host_key_fingerprint", "tls"]) delete conn[k];
+      Object.assign(conn, {kind: d.kind, root: d.root, time_zone: d.time_zone || "UTC", ...(d.kind !== "local" ? {host: d.host, port: d.port, username: d.username} : {}), ...(d.kind === "ftps" ? {tls: {enabled: true, insecure_skip_verify: true}} : {})});
+      if (d.password) st.secrets.password = d.password;
+      if (d.files) c.acquisition.files = d.files.map((f) => ({...f}));
     } else if (d.type === "camera") {
       Object.assign(conn, {host: d.host, onvif: d.onvif, username: d.username, ...(d.onvif ? {onvif_port: d.onvif_port} : {rtsp_url: d.rtsp_url})});
       if (!d.onvif) delete conn.onvif_port;
@@ -706,6 +760,26 @@
     }
     if (st.cfg.type === "dnp3" || st.cfg.type === "iec104") {
       if (conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"], ["client-cert", conn.tls, "client_cert_ref"], ["client-key", conn.tls, "client_key_ref"]);
+      return out;
+    }
+    if (st.cfg.type === "sql") {
+      out.push(["password", conn, "password_ref"]);
+      if (conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"]);
+      return out;
+    }
+    if (st.cfg.type === "rest") {
+      const a = conn.auth || "none";
+      if (a === "basic") out.push(["password", conn, "password_ref"]);
+      if (a === "bearer") out.push(["token", conn, "token_ref"]);
+      if (a === "api_key") out.push(["api-key", conn, "api_key_ref"]);
+      if (a === "oauth2") out.push(["client-secret", conn, "client_secret_ref"]);
+      if (conn.tls) out.push(["ca-cert", conn.tls, "ca_cert_ref"]);
+      return out;
+    }
+    if (st.cfg.type === "file") {
+      if (conn.kind !== "local") out.push(["password", conn, "password_ref"]);
+      if (conn.kind === "sftp") out.push(["private-key", conn, "private_key_ref"]);
+      if (conn.kind === "ftps" && conn.tls) out.push(["ca-cert", conn.tls, "ca_cert_ref"]);
       return out;
     }
     if (st.cfg.type === "camera") {
@@ -944,6 +1018,7 @@
       p.tag_id = uniqueTag(a.metric === "onvif_event" ? a.topic.split("/").slice(-2).join("-").replace(/^tns1:/, "") : a.metric.replace("_", "-"));
       p.data_type = item.data_type;
     }
+    if (["sql", "rest", "file"].includes(st.cfg.type)) addRecordFromBrowse(item, p);
     if (st.cfg.type === "bacnet") {
       p.tag_id = uniqueTag(`${a.device}-${item.name}`);
       p.data_type = item.data_type || "float";
@@ -964,7 +1039,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -1160,6 +1235,237 @@
       h("span", {class: "muted small"}, "Browse lists each device's objects with their names, units and current values; open a device and add values one by one or all at once."));
     return h("div", {class: "step3"}, tools, browsePanel(), errorList(),
       tagTable(["Tag ID", "Device", "Object type", "Instance", "Property", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [250, 110, 190, 90, 150, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+  }
+
+  // ---------------- step 2 and 3: records — SQL databases, REST APIs, files (spec 15.11-15.13)
+  const SQL_ENGINES = [["sqlserver", "Microsoft SQL Server"], ["postgresql", "PostgreSQL / TimescaleDB"], ["mysql", "MySQL / MariaDB"], ["oracle", "Oracle Database"]];
+  const SQL_PORT = {sqlserver: 1433, postgresql: 5432, mysql: 3306, oracle: 1521};
+  const SQL_SHAPES = [["wide", "One row: a column per tag"], ["narrow", "Tag / value rows (a key per tag)"], ["history", "New rows since last time (:since)"]];
+  const RECORD_ID = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+  const zoneSel = (id, value, set) => {
+    const zones = IEC104_ZONES.includes(value || "UTC") ? IEC104_ZONES : [value, ...IEC104_ZONES];
+    return sel(id, value || "UTC", zones.map((z) => [z, z]), set);
+  };
+  const recordId = (base, list) => { let id = slug(base).slice(0, 50) || "item", n = 2; const b = id; while (list.some((x) => x.id === id)) id = `${b}-${n++}`; return id; };
+  const optNum = (id, val, set, attrs) => inp(id, val ?? "", (v) => set(v === "" ? undefined : Number(v)), {type: "number", ...attrs});
+  const setOpt = (obj, k, v) => { if (v === "" || v === undefined || v === null) delete obj[k]; else obj[k] = v; };
+  const tlsCheck = (conn, label) => field(label, h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-rec-tls", checked: Boolean(conn.tls?.enabled),
+    onchange: (e) => { if (e.target.checked) conn.tls = {enabled: true}; else delete conn.tls; render(); }}), " Encrypt the connection (TLS)"));
+  const tlsDetails = (conn) => conn.tls?.enabled ? h("div", {class: "form-grid"},
+    secretArea("CA certificate (PEM)", "ca-cert", conn.tls, "ca_cert_ref", "Only for a private CA. Empty = the system's trusted CAs."),
+    field("Certificate check", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-insecure", checked: Boolean(conn.tls.insecure_skip_verify),
+      onchange: (e) => { if (e.target.checked) conn.tls.insecure_skip_verify = true; else delete conn.tls.insecure_skip_verify; render(); }}), " Skip (testing only — not safe)"))) : null;
+
+  function sqlConnection() {
+    const conn = st.cfg.connection;
+    const db = h("fieldset", {}, h("legend", {}, "Database server"), h("div", {class: "form-grid"},
+      field("Database", sel("f-engine", conn.engine, SQL_ENGINES, (v) => { if (Number(conn.port) === SQL_PORT[conn.engine] || !conn.port) conn.port = SQL_PORT[v]; conn.engine = v; render(); })),
+      field("Server (host or IP)", inp("f-host", conn.host, (v) => { conn.host = v.trim(); }, {placeholder: "10.20.0.15 or historian.plant.local"})),
+      field("Port", optNum("f-port", conn.port, (v) => { setOpt(conn, "port", v); }, {min: 1, max: 65535, placeholder: String(SQL_PORT[conn.engine] || "")})),
+      field(conn.engine === "oracle" ? "Service name" : "Database name", inp("f-database", conn.database, (v) => { conn.database = v.trim(); }, {placeholder: conn.engine === "oracle" ? "e.g. PLANTPDB" : "e.g. PlantHistory"})),
+      field("User name", inp("f-db-user", conn.username, (v) => { conn.username = v.trim(); }, {placeholder: "opcare_reader", autocomplete: "off"}),
+        conn.engine === "sqlserver" ? "A login with db_datareader (or SELECT on the views you need) only." : "An account with SELECT rights only."),
+      secretField("Password", "password", conn, "password_ref", "Stored on the edge node, never in the configuration."),
+      field("Time zone of stored times", zoneSel("f-tz", conn.time_zone, (v) => { conn.time_zone = v; }), "For time columns stored without a zone (datetime, timestamp)."),
+      field("Query timeout (s)", optNum("f-qtimeout", conn.query_timeout_s ?? 30, (v) => { conn.query_timeout_s = v; }, {min: 1, max: 600})),
+      tlsCheck(conn, "Encryption")), tlsDetails(conn),
+      h("p", {class: "muted small"}, "Read-only: every query must be a single SELECT; it runs in a read-only transaction"
+        + (conn.engine === "sqlserver" ? " (SQL Server: the read-only login protects it)" : "") + " and is always rolled back. The connector never inserts, updates, deletes or changes the database."));
+    return [db];
+  }
+  function queryEditor() {
+    const acq = st.cfg.acquisition, qs = acq.queries || (acq.queries = []);
+    const cards = qs.map((q, i) => h("fieldset", {class: "record-card"}, h("legend", {}, `Query ${q.id || i + 1}`), h("div", {class: "form-grid"},
+      field("Query ID", inp(`q-id-${i}`, q.id, (v) => { const old = q.id; q.id = v.trim(); st.cfg.points.forEach((p) => { if (p.address.query === old) p.address.query = q.id; }); },
+        {class: RECORD_ID.test(q.id || "") ? "mono" : "mono invalid", placeholder: "tank-farm"})),
+      field("Result shape", sel(`q-shape-${i}`, q.shape || "wide", SQL_SHAPES, (v) => { q.shape = v; render(); })),
+      field("Read every (s)", optNum(`q-scan-${i}`, q.scan_ms ? q.scan_ms / 1000 : "", (v) => { setOpt(q, "scan_ms", v ? Math.round(v * 1000) : undefined); }, {min: 1, placeholder: String((acq.default_scan_ms || 10000) / 1000)})),
+      q.shape === "narrow" || q.shape === "history" ? field("Key column (tag name)", inp(`q-key-${i}`, q.key_column, (v) => { setOpt(q, "key_column", v.trim()); }, {placeholder: q.shape === "narrow" ? "required, e.g. TagName" : "optional"})) : null,
+      q.shape !== "wide" ? field("Value column", inp(`q-val-${i}`, q.value_column, (v) => { setOpt(q, "value_column", v.trim()); }, {placeholder: "e.g. Value"})) : null,
+      field("Time column", inp(`q-time-${i}`, q.time_column, (v) => { setOpt(q, "time_column", v.trim()); }, {placeholder: q.shape === "history" ? "required, e.g. EventTime" : "optional"})),
+      q.shape !== "history" ? field("Quality column", inp(`q-qual-${i}`, q.quality_column, (v) => { setOpt(q, "quality_column", v.trim()); }, {placeholder: "optional (192 / good …)"})) : null,
+      q.shape === "history" ? field("First run reads back (h)", optNum(`q-back-${i}`, (q.history_backfill_s ?? 3600) / 3600, (v) => { q.history_backfill_s = Math.round((v ?? 1) * 3600); }, {min: 0, max: 720, step: "any"})) : null),
+      field("SQL (one SELECT)", h("textarea", {id: `q-sql-${i}`, rows: 3, class: "mono", spellcheck: "false", value: q.sql || "",
+        placeholder: q.shape === "history" ? "SELECT EventTime, TagName, Value FROM dbo.AlarmLog WHERE EventTime > :since ORDER BY EventTime" : "SELECT TOP 1 * FROM dbo.TankFarm ORDER BY UpdatedAt DESC",
+        oninput: (e) => { q.sql = e.target.value; rerenderKeepFocus(); }}), q.shape === "history" ? "Use :since where the newest time already read goes, e.g. WHERE ts > :since." : null),
+      h("button", {type: "button", class: "btn ghost", onclick: () => { qs.splice(i, 1); render(); }}, "Remove query")));
+    return h("div", {class: "records"}, cards,
+      h("button", {type: "button", class: "btn", id: "add-query", onclick: () => { qs.push({id: recordId(`query-${qs.length + 1}`, qs), sql: "", shape: "wide"}); render(); }}, "Add query"));
+  }
+  function step3sql() {
+    const c = st.cfg, qs = c.acquisition.queries || [], canRead = st.mode === "edit" && st.sourceRunning;
+    const qids = qs.map((q) => [q.id, q.id]);
+    const rows = c.points.map((p, i) => { const q = qs.find((x) => x.id === p.address.query) || {};
+      return h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+        h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+        h("td", {}, sel(`p-q-${i}`, p.address.query, qids, (v) => { p.address.query = v; })),
+        h("td", {}, inp(`p-col-${i}`, p.address.column, (v) => { setOpt(p.address, "column", v.trim()); }, {"aria-label": "Column", placeholder: q.value_column || "column", class: "mono"})),
+        h("td", {}, q.shape === "wide" && !q.key_column ? h("span", {class: "muted"}, "—") : inp(`p-key-${i}`, p.address.key, (v) => { setOpt(p.address, "key", v); }, {"aria-label": "Key", placeholder: q.shape === "narrow" ? "tag name" : "all rows", class: "mono"})),
+        typeCell(p, i), ...scaleCells(p, i),
+        h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+        removeCell(c, p, i)); });
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", disabled: !qs.length, onclick: () => {
+        c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), address: {query: qs[0].id, ...(qs[0].shape === "narrow" ? {key: ""} : {column: ""})}, data_type: "float"}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : "Browse tables"),
+      h("span", {class: "muted small"}, "Browse lists the schemas, tables and columns with a sample; adding a column also adds a query for its table."));
+    return h("div", {class: "step3"}, h("h3", {}, "Queries"), queryEditor(), h("h3", {}, "Tags"), tools, browsePanel(), errorList(),
+      tagTable(["Tag ID", "Query", "Column", "Key", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [250, 120, 150, 140, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+  }
+
+  const REST_AUTH = [["none", "None"], ["basic", "User name and password (Basic)"], ["bearer", "Token (Bearer)"], ["api_key", "API key"], ["oauth2", "OAuth 2.0 client credentials"]];
+  function restConnection() {
+    const conn = st.cfg.connection, auth = conn.auth || "none";
+    const api = h("fieldset", {}, h("legend", {}, "Web API"), h("div", {class: "form-grid"},
+      field("Base URL", inp("f-base-url", conn.base_url, (v) => { conn.base_url = v.trim(); }, {placeholder: "https://portal.example.com/api", class: "mono"}),
+        "Everything before the request paths; no ?query here."),
+      field("Sign-in", sel("f-rest-auth", auth, REST_AUTH, (v) => { conn.auth = v; for (const k of ["username", "password_ref", "token_ref", "api_key_name", "api_key_in", "api_key_ref", "token_url", "client_id", "client_secret_ref", "scope"]) delete conn[k];
+        if (v === "api_key") { conn.api_key_name = "X-API-Key"; conn.api_key_in = "header"; } render(); })),
+      auth === "basic" ? field("User name", inp("f-rest-user", conn.username, (v) => { conn.username = v; })) : null,
+      auth === "basic" ? secretField("Password", "password", conn, "password_ref", "Stored on the edge node, never in the configuration.") : null,
+      auth === "bearer" ? secretField("Access token", "token", conn, "token_ref", "A long-lived API token from the system's settings.") : null,
+      auth === "api_key" ? field("Key name", inp("f-key-name", conn.api_key_name, (v) => { conn.api_key_name = v.trim(); }, {class: "mono"})) : null,
+      auth === "api_key" ? field("Sent as", sel("f-key-in", conn.api_key_in || "header", [["header", "Request header"], ["query", "URL parameter"]], (v) => { conn.api_key_in = v; })) : null,
+      auth === "api_key" ? secretField("API key", "api-key", conn, "api_key_ref") : null,
+      auth === "oauth2" ? field("Token URL", inp("f-token-url", conn.token_url, (v) => { conn.token_url = v.trim(); }, {placeholder: "https://login.example.com/oauth/token", class: "mono"})) : null,
+      auth === "oauth2" ? field("Client ID", inp("f-client-id", conn.client_id, (v) => { conn.client_id = v.trim(); })) : null,
+      auth === "oauth2" ? secretField("Client secret", "client-secret", conn, "client_secret_ref") : null,
+      auth === "oauth2" ? field("Scope", inp("f-scope", conn.scope, (v) => { setOpt(conn, "scope", v.trim()); }, {placeholder: "optional"})) : null,
+      field("Time zone of times without one", zoneSel("f-tz", conn.time_zone, (v) => { conn.time_zone = v; })),
+      field("Timeout (ms)", optNum("f-rest-timeout", conn.timeout_ms ?? 10000, (v) => { conn.timeout_ms = v; }, {min: 100, max: 120000}))),
+      /^https:/.test(conn.base_url || "") ? h("div", {class: "form-grid"}, secretArea("CA certificate (PEM)", "ca-cert", conn.tls || (conn.tls = {}), "ca_cert_ref", "Only for a private CA."),
+        field("Certificate check", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-insecure", checked: Boolean(conn.tls?.insecure_skip_verify),
+          onchange: (e) => { conn.tls = conn.tls || {}; if (e.target.checked) conn.tls.insecure_skip_verify = true; else delete conn.tls.insecure_skip_verify; render(); }}), " Skip (testing only — not safe)"))) : null,
+      h("p", {class: "muted small"}, "Read-only: the connector only sends GET requests (and, for OAuth, the token request). It never posts, changes or deletes anything in the API."));
+    return [api];
+  }
+  const queryText = (q) => Object.entries(q || {}).map(([k, v]) => `${k}=${v}`).join("&");
+  const parseQuery = (s) => Object.fromEntries(String(s || "").split("&").filter((x) => x.includes("=")).map((x) => { const i = x.indexOf("="); return [x.slice(0, i).trim(), x.slice(i + 1).trim()]; }));
+  function requestEditor() {
+    const acq = st.cfg.acquisition, rs = acq.requests || (acq.requests = []);
+    const rows = rs.map((r, i) => h("tr", {},
+      h("td", {}, inp(`r-id-${i}`, r.id, (v) => { const old = r.id; r.id = v.trim(); st.cfg.points.forEach((p) => { if (p.address.request === old) p.address.request = r.id; }); }, {class: RECORD_ID.test(r.id || "") ? "mono" : "mono invalid", "aria-label": "Request ID"})),
+      h("td", {}, inp(`r-path-${i}`, r.path, (v) => { r.path = v.trim(); }, {class: "mono", placeholder: "/v1/plants/1/realtime", "aria-label": "Path"})),
+      h("td", {}, inp(`r-query-${i}`, queryText(r.query), (v) => { const q = parseQuery(v); if (Object.keys(q).length) r.query = q; else delete r.query; }, {class: "mono", placeholder: "site=1&limit=10", "aria-label": "URL parameters"})),
+      h("td", {}, sel(`r-fmt-${i}`, r.format || "json", [["json", "JSON"], ["csv", "CSV"]], (v) => { r.format = v; render(); })),
+      h("td", {}, r.format === "csv" ? sel(`r-dec-${i}`, r.decimal || ".", [[".", "1.5"], [",", "1,5"]], (v) => { if (v === ".") delete r.decimal; else r.decimal = v; }) : h("span", {class: "muted"}, "—")),
+      h("td", {}, optNum(`r-scan-${i}`, r.scan_ms ? r.scan_ms / 1000 : "", (v) => { setOpt(r, "scan_ms", v ? Math.round(v * 1000) : undefined); }, {min: 1, placeholder: String((acq.default_scan_ms || 60000) / 1000), "aria-label": "Every (s)"})),
+      h("td", {}, h("button", {type: "button", class: "btn ghost", onclick: () => { rs.splice(i, 1); render(); }}, "Remove"))));
+    return h("div", {}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Request ID", "Path", "URL parameters", "Answer", "Decimal", "Every (s)", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-request", onclick: () => { rs.push({id: recordId(`request-${rs.length + 1}`, rs), path: "/"}); render(); }}, "Add request"));
+  }
+  function step3rest() {
+    const c = st.cfg, rs = c.acquisition.requests || [], canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      h("td", {}, sel(`p-req-${i}`, p.address.request, rs.map((r) => [r.id, r.id]), (v) => { p.address.request = v; })),
+      h("td", {}, inp(`p-ptr-${i}`, p.address.pointer, (v) => { p.address.pointer = v.trim(); }, {"aria-label": "JSON pointer", placeholder: "/data/power_kw", class: "mono"})),
+      h("td", {}, inp(`p-tptr-${i}`, p.address.time_pointer, (v) => { setOpt(p.address, "time_pointer", v.trim()); }, {"aria-label": "Time pointer", placeholder: "optional", class: "mono"})),
+      typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const tools = h("div", {class: "toolbar wrap"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", disabled: !rs.length, onclick: () => { c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), address: {request: rs[0].id, pointer: "/"}, data_type: "float"}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy || !rs.length, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : "Browse answers"),
+      h("span", {class: "sep"}, "Try a path:"), inp("try-path", st.tryPath || "", (v) => { st.tryPath = v.trim(); }, {placeholder: "/v1/alarms?limit=5", class: "mono", style: "width:220px", "aria-label": "Path to try"}),
+      h("button", {type: "button", class: "btn", id: "try-path-btn", disabled: st.browse?.busy || !st.tryPath, onclick: () => { st.uaPath = []; discover({address: st.tryPath}); }}, "Fetch"));
+    return h("div", {class: "step3"}, h("h3", {}, "Requests"), requestEditor(), h("h3", {}, "Tags"), tools,
+      h("p", {class: "muted small"}, "Pointers pick one value from the answer: /tanks/0/level is the first tank; /tanks/[id=T1]/level finds the tank whose id is T1 even if the order changes. For CSV answers: /[tag=FIC101]/value."),
+      browsePanel(), errorList(),
+      tagTable(["Tag ID", "Request", "Value pointer", "Time pointer", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [240, 110, 230, 150, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+  }
+
+  const FILE_KINDS = [["local", "Folder on the edge node (local or mounted share)"], ["sftp", "SFTP server"], ["ftps", "FTPS server (FTP with TLS)"], ["ftp", "FTP server (unencrypted)"]];
+  function fileConnection() {
+    const conn = st.cfg.connection, kind = conn.kind || "local", remote = kind !== "local";
+    const where = h("fieldset", {}, h("legend", {}, "Where the files are"), h("div", {class: "form-grid"},
+      field("Source", sel("f-kind", kind, FILE_KINDS, (v) => { conn.kind = v; if (v === "local") { for (const k of ["host", "port", "username", "password_ref", "private_key_ref", "host_key_fingerprint", "tls"]) delete conn[k]; }
+        else if (!conn.port || [21, 22].includes(Number(conn.port))) conn.port = v === "sftp" ? 22 : 21;
+        if (v === "ftps") conn.tls = {enabled: true, ...(conn.tls || {})}; else if (v !== "local") delete conn.tls; render(); })),
+      field(remote ? "Folder on the server" : "Folder", inp("f-root", conn.root, (v) => { conn.root = v.trim(); }, {placeholder: remote ? "/exports" : "/exports (mounted read-only into the connector)", class: "mono"}),
+        remote ? "File patterns are relative to this folder." : "Mount the share read-only into the connector's container."),
+      remote ? field("Server (host or IP)", inp("f-host", conn.host, (v) => { conn.host = v.trim(); }, {placeholder: "10.20.0.40"})) : null,
+      remote ? field("Port", optNum("f-port", conn.port, (v) => { setOpt(conn, "port", v); }, {min: 1, max: 65535})) : null,
+      remote ? field("User name", inp("f-file-user", conn.username, (v) => { conn.username = v.trim(); }, {placeholder: kind === "sftp" ? "opcare" : "opcare or anonymous", autocomplete: "off"})) : null,
+      remote ? secretField("Password", "password", conn, "password_ref", kind === "sftp" ? "Or use a private key below." : "Stored on the edge node, never in the configuration.", kind === "sftp") : null,
+      kind === "sftp" ? secretArea("Private key (OpenSSH, optional)", "private-key", conn, "private_key_ref", "Instead of a password: the key whose public half is on the server.") : null,
+      kind === "sftp" ? field("Server key fingerprint", inp("f-hostkey", conn.host_key_fingerprint, (v) => { setOpt(conn, "host_key_fingerprint", v.trim()); }, {placeholder: "SHA256:… (shown by Test connection)", class: "mono"}),
+        "Pin it so a different server is refused.") : null,
+      field("Time zone of times without one", zoneSel("f-tz", conn.time_zone, (v) => { conn.time_zone = v; }))), kind === "ftps" ? tlsDetails(conn) : null,
+      h("p", {class: "muted small"}, "Read-only: the connector lists and reads files. It never writes, renames, moves or deletes a file, so the exporting system keeps its folder as it is."));
+    return [where];
+  }
+  function fileEditor() {
+    const acq = st.cfg.acquisition, fs = acq.files || (acq.files = []);
+    const cards = fs.map((f, i) => { const fmt = f.format || "csv";
+      return h("fieldset", {class: "record-card"}, h("legend", {}, `Files ${f.id || i + 1}`), h("div", {class: "form-grid"},
+        field("File entry ID", inp(`fl-id-${i}`, f.id, (v) => { const old = f.id; f.id = v.trim(); st.cfg.points.forEach((p) => { if (p.address.file === old) p.address.file = f.id; }); }, {class: RECORD_ID.test(f.id || "") ? "mono" : "mono invalid"})),
+        field("File name pattern", inp(`fl-pat-${i}`, f.pattern, (v) => { f.pattern = v.trim(); }, {placeholder: "lims/results_*.csv", class: "mono"}), "* and ? in the file name only."),
+        field("Format", sel(`fl-fmt-${i}`, fmt, [["csv", "CSV"], ["json", "JSON"], ["jsonl", "JSON Lines"]], (v) => { f.format = v; if (v === "json") f.mode = "latest"; render(); })),
+        field("Read", sel(`fl-mode-${i}`, f.mode || "latest", fmt === "json" ? [["latest", "The newest file"]] : [["latest", "The newest file (each change)"], ["new_rows", "New rows of growing logs"]], (v) => { f.mode = v; render(); })),
+        fmt === "csv" ? field("Separator", sel(`fl-del-${i}`, f.delimiter || ",", [[",", ", comma"], [";", "; semicolon"], ["\t", "tab"], ["|", "| pipe"], [" ", "space"]], (v) => { if (v === ",") delete f.delimiter; else f.delimiter = v; })) : null,
+        fmt === "csv" ? field("Decimal", sel(`fl-dec-${i}`, f.decimal || ".", [[".", "1.5"], [",", "1,5"]], (v) => { if (v === ".") delete f.decimal; else f.decimal = v; })) : null,
+        fmt === "csv" ? field("Lines before the header", optNum(`fl-skip-${i}`, f.skip_rows ?? 0, (v) => { setOpt(f, "skip_rows", v || undefined); }, {min: 0, max: 100})) : null,
+        fmt === "csv" ? field("Header line", h("label", {class: "check"}, h("input", {type: "checkbox", id: `fl-hdr-${i}`, checked: f.header !== false,
+          onchange: (e) => { if (e.target.checked) { delete f.header; delete f.columns; } else { f.header = false; f.columns = f.columns || ["col1", "col2"]; } render(); }}), " The first line names the columns")) : null,
+        fmt === "csv" && f.header === false ? field("Column names", inp(`fl-cols-${i}`, (f.columns || []).join(", "), (v) => { f.columns = v.split(",").map((x) => x.trim()).filter(Boolean); }, {class: "mono"})) : null,
+        field("Encoding", sel(`fl-enc-${i}`, f.encoding || "utf-8", [["utf-8", "UTF-8"], ["utf-8-sig", "UTF-8 with BOM (Excel)"], ["cp1252", "Windows-1252"], ["latin-1", "Latin-1"], ["utf-16", "UTF-16"]], (v) => { if (v === "utf-8") delete f.encoding; else f.encoding = v; })),
+        fmt !== "json" ? field("Key column (tag name)", inp(`fl-key-${i}`, f.key_column, (v) => { setOpt(f, "key_column", v.trim()); }, {placeholder: "optional, e.g. parameter"})) : null,
+        fmt !== "json" ? field("Value column", inp(`fl-val-${i}`, f.value_column, (v) => { setOpt(f, "value_column", v.trim()); }, {placeholder: "optional, e.g. result"})) : null,
+        field(fmt === "json" ? "Time pointer" : "Time column", inp(`fl-time-${i}`, f.time_column, (v) => { setOpt(f, "time_column", v.trim()); }, {placeholder: fmt === "json" ? "/time (optional)" : "optional: else the file's time"})),
+        f.time_column && fmt !== "json" ? field("Time format", inp(`fl-tfmt-${i}`, f.time_format, (v) => { setOpt(f, "time_format", v); }, {placeholder: "ISO or %d.%m.%Y %H:%M:%S", class: "mono"})) : null,
+        field("Check every (s)", optNum(`fl-scan-${i}`, f.scan_ms ? f.scan_ms / 1000 : "", (v) => { setOpt(f, "scan_ms", v ? Math.round(v * 1000) : undefined); }, {min: 1, placeholder: String((acq.default_scan_ms || 60000) / 1000)}))),
+        h("button", {type: "button", class: "btn ghost", onclick: () => { fs.splice(i, 1); render(); }}, "Remove")); });
+    return h("div", {class: "records"}, cards,
+      h("button", {type: "button", class: "btn", id: "add-file", onclick: () => { fs.push({id: recordId(`files-${fs.length + 1}`, fs), pattern: "*.csv"}); render(); }}, "Add file entry"));
+  }
+  function step3file() {
+    const c = st.cfg, fs = c.acquisition.files || [], canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => { const f = fs.find((x) => x.id === p.address.file) || {}, json = f.format === "json";
+      return h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+        h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+        h("td", {}, sel(`p-file-${i}`, p.address.file, fs.map((x) => [x.id, x.id]), (v) => { p.address.file = v; render(); })),
+        h("td", {}, json ? inp(`p-ptr-${i}`, p.address.pointer, (v) => { p.address.pointer = v.trim(); delete p.address.column; }, {"aria-label": "JSON pointer", placeholder: "/obs/[name=temp]/value", class: "mono"})
+          : inp(`p-col-${i}`, p.address.column, (v) => { setOpt(p.address, "column", v.trim()); }, {"aria-label": "Column", placeholder: f.value_column || "column", class: "mono"})),
+        h("td", {}, json || !f.key_column ? h("span", {class: "muted"}, "—") : inp(`p-key-${i}`, p.address.key, (v) => { setOpt(p.address, "key", v); }, {"aria-label": "Key", placeholder: f.mode === "new_rows" ? "all rows" : "last row", class: "mono"})),
+        typeCell(p, i), ...scaleCells(p, i),
+        h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+        removeCell(c, p, i)); });
+    const tools = h("div", {class: "toolbar wrap"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", disabled: !fs.length, onclick: () => { const f = fs[0];
+        c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), address: {file: f.id, ...(f.format === "json" ? {pointer: "/"} : {column: ""})}, data_type: "float"}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy || !fs.length, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : "Browse files"),
+      h("span", {class: "sep"}, "Find files:"), inp("find-files", st.findFiles || "", (v) => { st.findFiles = v.trim(); }, {placeholder: "exports/*.csv", class: "mono", style: "width:180px", "aria-label": "File pattern to find"}),
+      h("button", {type: "button", class: "btn", id: "find-files-btn", disabled: st.browse?.busy || !st.findFiles, onclick: () => { st.uaPath = []; discover({address: st.findFiles}); }}, "List"));
+    return h("div", {class: "step3"}, h("h3", {}, "Files"), fileEditor(), h("h3", {}, "Tags"), tools, browsePanel(), errorList(),
+      tagTable(["Tag ID", "File entry", "Column / pointer", "Key", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [240, 120, 200, 130, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+  }
+  function addRecordFromBrowse(item, p) {
+    const acq = st.cfg.acquisition;
+    if (item.query) {                                    // sql: a ready query for the column's table
+      const qs = acq.queries || (acq.queries = []);
+      let q = qs.find((x) => x.sql === item.query.sql);
+      if (!q) { q = {...item.query, id: qs.some((x) => x.id === item.query.id) ? recordId(item.query.id, qs) : item.query.id}; qs.push(q); }
+      p.address.query = q.id;
+      p.tag_id = uniqueTag(`${q.id}-${item.name}`);
+    }
+    if (item.request) {                                  // rest: the path that was tried becomes a request
+      const rs = acq.requests || (acq.requests = []);
+      let r = rs.find((x) => x.path === item.request.path && JSON.stringify(x.query || {}) === JSON.stringify(item.request.query || {}));
+      if (!r) { r = {...item.request, id: rs.some((x) => x.id === item.request.id) ? recordId(item.request.id, rs) : item.request.id}; rs.push(r); }
+      p.address.request = r.id;
+    }
+    if (st.cfg.type === "rest" || (st.cfg.type === "file" && p.address.pointer)) {
+      const parts = String(p.address.pointer || "").split("/").filter(Boolean).map((x) => x.replace(/^\[[^=]+=(.*)\]$/, "$1"));
+      p.tag_id = uniqueTag(`${p.address.request || p.address.file}-${parts.slice(-2).join("-")}`);
+    }
+    if (st.cfg.type === "file" && p.address.column) p.tag_id = uniqueTag(`${p.address.file}-${p.address.column}`);
+    p.data_type = item.data_type || "float";
+  }
+  function useFilePattern(item) {
+    const fs = st.cfg.acquisition.files || (st.cfg.acquisition.files = []);
+    if (!fs.some((x) => x.pattern === item.file.pattern)) fs.push({...item.file, id: fs.some((x) => x.id === item.file.id) ? recordId(item.file.id, fs) : item.file.id});
+    st.browse = null; render();
   }
 
   // ---------------- step 2 and 3: IEC 60870-5-104 master (spec 15.5)
@@ -1534,6 +1840,11 @@
             (st.cfg.acquisition.reports = st.cfg.acquisition.reports || []).push({...it.report, trigger_options: ["dchg", "qchg", "gi"]}); render(); }},
           inUse ? "In use" : "Use this report")));
       }
+      if (it.file) {                                                                         // file: files that match a pattern
+        const used = (st.cfg.acquisition.files || []).some((f) => f.pattern === it.file.pattern);
+        return h("tr", {class: "group"}, h("td", {class: "mono"}, it.path), h("td", {}, `${(it.info.size / 1024).toFixed(1)} kB`), h("td", {class: "small"}, it.info.modified),
+          h("td", {}, it === items[0] ? h("button", {type: "button", class: "btn", disabled: used, id: "use-pattern", onclick: () => useFilePattern(it)}, used ? "In use" : `Use ${it.file.pattern}`) : null));
+      }
       if (NAV_TYPES.has(st.cfg.type) && it.kind !== "variable" && !it.has_children) {        // information only (camera profiles)
         const inf = it.info || {};
         return h("tr", {class: "group"}, h("td", {colspan: 4}, h("b", {}, it.name), h("span", {class: "muted small"},
@@ -1572,7 +1883,8 @@
         h("td", {}, it.address?.device === "?" ? h("span", {class: "muted small"}, "allow the sender first") :
           h("button", {type: "button", class: "btn", disabled: added, onclick: () => addFromBrowse(it)}, added ? "Added" : "Add")));
     });
-    const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found" : "Objects";
+    const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found"
+      : st.cfg.type === "sql" ? "Database" : st.cfg.type === "rest" ? "Requests" : st.cfg.type === "file" ? "File entries" : "Objects";
     const crumbs = NAV_TYPES.has(st.cfg.type) ? h("div", {class: "crumbs small"}, (st.uaPath || []).length ? [
       h("button", {type: "button", class: "linkish", onclick: () => { st.uaPath = []; discover({}); }}, root),
       ...st.uaPath.flatMap((x, i) => [" / ", h("button", {type: "button", class: "linkish", onclick: () => { st.uaPath = st.uaPath.slice(0, i + 1); discover({path: x.path}); }}, x.name)])] : root,
@@ -1581,7 +1893,7 @@
     return h("div", {class: "browse"}, crumbs, h("div", {class: "row"}, h("b", {}, b.busy ? "Reading…" : NAV_TYPES.has(st.cfg.type) && !items.some((i) => i.kind === "variable") ? `${items.length} item(s)` : `${items.filter((i) => i.kind === "variable").length} value(s) found`),
       b.next ? h("button", {type: "button", class: "btn", onclick: () => discover({path: b.next, max_items: 200, append: true})}, "More") : null, close),
       items.length ? h("div", {class: "table-wrap plain browse-list"}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Value", "Type", "Sample", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
-        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
+        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
   }
 
   // ------------------------------------------------------------------ step 4: review and save
@@ -1600,6 +1912,7 @@
     return [].concat(details || []).map((d) => {
       const m = String(d).match(/^points\/(\d+)\//);
       if (m) return {row: Number(m[1]), step: 3, text: `Tag ${Number(m[1]) + 1} (${st.cfg.points[Number(m[1])]?.tag_id}): ${String(d).replace(/^points\/\d+\//, "")}`};
+      if (/^acquisition\/(queries|requests|files)\b/.test(String(d)) || /^[a-z0-9-]+(\.[a-z0-9-]+)+: /.test(String(d))) return {step: 3, text: String(d)};   // records: edited with the tags
       return {step: String(d).startsWith("connection") || String(d).startsWith("acquisition") || String(d).startsWith("(root)") ? 2 : null, text: String(d)};
     });
   }
@@ -1619,10 +1932,13 @@
       h("dt", {}, "Source"), h("dd", {}, `${c.name} (${c.source_id}) at site ${c.site}`),
       h("dt", {}, "Protocol"), h("dd", {}, p ? `${p.name} · ${p.standard}` : c.type),
       h("dt", {}, "Connection"), h("dd", {}, connectionSummary(c)),
-      h("dt", {}, c.type === "udp" ? "Senders" : "Devices"), h("dd", {}, devicesSummary(c)),
+      h("dt", {}, c.type === "udp" ? "Senders" : c.type === "sql" ? "Queries" : c.type === "rest" ? "Requests" : c.type === "file" ? "Files" : "Devices"), h("dd", {}, devicesSummary(c)),
       h("dt", {}, "Tags"), h("dd", {}, c.type === "udp" ? `${c.points.length} tag(s), updated whenever a datagram arrives`
         : c.type === "iec61850" ? `${c.points.length} tag(s): ${(c.acquisition.reports || []).length ? "values in the reports' datasets are sent by the IED on change (general interrogation on connect)" : "no reports"}${c.acquisition.poll_unreported === false ? "" : `, the others read every ${c.acquisition.default_scan_ms} ms`}`
         : c.type === "camera" ? `${c.points.length} tag(s): stream checked every ${c.acquisition.default_scan_ms / 1000} s (played ${c.acquisition.stream_sample_s ?? 5} s, then closed)${c.points.some((p) => p.address.metric === "onvif_event") ? "; ONVIF events as they happen, with the camera's time" : ""}`
+        : c.type === "sql" ? `${c.points.length} tag(s) from ${(c.acquisition.queries || []).length} query(ies)${(c.acquisition.queries || []).some((q) => q.shape === "history") ? "; history queries publish every new row with its own time" : ""}`
+        : c.type === "rest" ? `${c.points.length} tag(s) from ${(c.acquisition.requests || []).length} request(s), each fetched every ${(c.acquisition.default_scan_ms || 60000) / 1000} s unless set per request`
+        : c.type === "file" ? `${c.points.length} tag(s) from ${(c.acquisition.files || []).length} file entry(ies)${(c.acquisition.files || []).some((f) => f.mode === "new_rows") ? "; logs publish every new row once, in order" : ""}`
         : c.type === "bacnet" ? `${c.points.length} tag(s)${c.acquisition.cov ? ": changes sent by the devices (change of value), the rest" : ":"} read every ${c.acquisition.default_scan_ms / 1000} s with ReadPropertyMultiple`
         : c.type === "iec104" ? `${c.points.length} tag(s): general interrogation on connect${c.acquisition.gi_period_s ? ` and every ${c.acquisition.gi_period_s / 60} min` : ""}, changes sent spontaneously by the station with its time tags${c.acquisition.counter_interrogation_period_s ? `, counters read every ${c.acquisition.counter_interrogation_period_s / 60} min` : ""}`
         : c.type === "dnp3" ? `${c.points.length} tag(s): full read on connect${c.acquisition.integrity_period_s ? ` and every ${c.acquisition.integrity_period_s / 60} min` : ""}, changes ${c.acquisition.unsolicited ? "reported by the outstation" : "fetched by class polls"} with the outstation's time stamps`

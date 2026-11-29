@@ -13,9 +13,11 @@ class Sink(Protocol):
     """Handed to the connector by the runtime. All methods are safe to call from the asyncio loop."""
 
     def value(self, tag_id: str, raw: Any, q: int = 192, ts: str | None = None,
-              flags: list[str] | tuple = ()) -> None:
+              flags: list[str] | tuple = (), record: bool = False) -> None:
         """Report one value. Scaling, deadband, report-by-exception and batching are applied for you.
-        ts: device timestamp (RFC 3339 UTC with ms) if the protocol gives a valid one, else None."""
+        ts: device timestamp (RFC 3339 UTC with ms) if the protocol gives a valid one, else None.
+        record=True for stored records (history rows, log lines, buffered events): every one is published,
+        also when it repeats the last value (spec 7.2 rule 6)."""
 
     def device_state(self, device: str, state: str, error: ConnectorError | None = None) -> None:
         """state: connecting | connected | unreachable | disabled. 'unreachable' also publishes q=24 for
@@ -43,6 +45,22 @@ class Connector(abc.ABC):
     version: str = "0.0.0"    # must equal manifest version
     capabilities = {"browse": False, "read_now": False}
     secrets_dir: pathlib.Path | None = None   # set by the Runtime (OPCARE_SECRETS_DIR) or the edge agent
+    data_dir: pathlib.Path | None = None      # set by the Runtime (OPCARE_DATA_DIR, the /data volume)
+
+    def state_file(self, name: str) -> pathlib.Path:
+        """A file for state that must survive restarts (e.g. which files or rows were already read), in the data
+        volume; a temporary folder when the volume is not writable (tests, development)."""
+        base = pathlib.Path(self.data_dir or os.environ.get("OPCARE_DATA_DIR", "/data"))
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+            probe = base / ".write-test"
+            probe.write_text("")
+            probe.unlink()
+        except OSError:
+            import tempfile
+            base = pathlib.Path(tempfile.gettempdir()) / f"opcare-{self.type or 'connector'}"
+            base.mkdir(parents=True, exist_ok=True)
+        return base / name
 
     def secret(self, ref: str) -> str:
         """Read a *_ref secret file (spec section 3). Raises ConnectorError SECRET_MISSING."""

@@ -1,0 +1,92 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "historian-db",
+  "type": "sql",
+  "name": "Plant historian (SQL Server)",
+  "enabled": true,
+  "connection": {
+    "engine": "sqlserver",
+    "host": "10.20.0.15",
+    "port": 1433,
+    "database": "PlantHistory",
+    "username": "opcare_reader",
+    "password_ref": "historian-db-password",
+    "tls": {
+      "enabled": true,
+      "ca_cert_ref": "historian-db-ca"
+    },
+    "time_zone": "Africa/Cairo",
+    "query_timeout_s": 30
+  },
+  "acquisition": {
+    "default_scan_ms": 10000,
+    "queries": [
+      {
+        "id": "tank-farm",
+        "sql": "SELECT TOP 1 * FROM dbo.TankFarm ORDER BY UpdatedAt DESC",
+        "shape": "wide",
+        "time_column": "UpdatedAt",
+        "scan_ms": 10000
+      },
+      {
+        "id": "live-tags",
+        "sql": "SELECT TagName, Value, Quality, SampleTime FROM dbo.LiveValues",
+        "shape": "narrow",
+        "key_column": "TagName",
+        "value_column": "Value",
+        "quality_column": "Quality",
+        "time_column": "SampleTime",
+        "scan_ms": 5000
+      },
+      {
+        "id": "alarm-log",
+        "sql": "SELECT EventTime, TagName, Value, Message FROM dbo.AlarmLog WHERE EventTime > :since ORDER BY EventTime",
+        "shape": "history",
+        "key_column": "TagName",
+        "value_column": "Value",
+        "time_column": "EventTime",
+        "history_backfill_s": 3600,
+        "scan_ms": 15000
+      }
+    ]
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.tank-farm.t101-level",
+      "address": {
+        "query": "tank-farm",
+        "column": "T101_Level"
+      },
+      "data_type": "float",
+      "unit": "m"
+    },
+    {
+      "tag_id": "hq-cairo.tank-farm.fic101-pv",
+      "address": {
+        "query": "live-tags",
+        "key": "FIC101.PV"
+      },
+      "data_type": "float",
+      "unit": "m3/h"
+    },
+    {
+      "tag_id": "hq-cairo.tank-farm.tic102-alarm",
+      "address": {
+        "query": "alarm-log",
+        "key": "TIC102.PV"
+      },
+      "data_type": "float",
+      "unit": "degC"
+    },
+    {
+      "tag_id": "hq-cairo.tank-farm.alarm-text",
+      "address": {
+        "query": "alarm-log",
+        "column": "Message"
+      },
+      "data_type": "string"
+    }
+  ]
+}

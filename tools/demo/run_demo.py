@@ -32,10 +32,13 @@ import webbrowser
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "connectors/udp", "connectors/snmp", "connectors/mqtt",
-          "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "connectors/bacnet", "connectors/camera", "tools/simulators"):
+          "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "connectors/bacnet", "connectors/camera",
+          "connectors/sql", "connectors/rest", "connectors/file", "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
 import uvicorn  # noqa: E402
@@ -64,6 +67,10 @@ from iec104_connector import Iec104Connector  # noqa: E402
 from bacnet_connector import BacnetConnector  # noqa: E402
 from camera_connector import CameraConnector  # noqa: E402
 from onvif_camera import OnvifCamera  # noqa: E402
+from rest_api import RestApi  # noqa: E402
+from rest_connector import RestConnector  # noqa: E402
+from file_connector import FileConnector  # noqa: E402
+from sql_connector import SqlConnector  # noqa: E402
 from bacnet_device import BacnetSite  # noqa: E402
 from iec104_station import Iec104Station  # noqa: E402
 from opcua_connector import OpcUaConnector  # noqa: E402
@@ -312,6 +319,84 @@ GATEWAY_104 = [  # (ioa, type, value, name) of the substation gateway, common ad
     (2002, "M_DP_NA_1", 2, "Bus coupler breaker"), (2101, "M_SP_NA_1", False, "Buchholz alarm"),
     (2102, "M_SP_NA_1", False, "Overcurrent trip"), (2103, "M_SP_NA_1", False, "SF6 low pressure"),
     (2201, "M_ST_NA_1", 9, "Transformer T1 tap position"), (3001, "M_IT_NA_1", 1_284_400, "Transformer T1 energy import (kWh)")]
+
+
+REST_DEMO_KEY = "opcare-demo-key"
+
+
+def demo_rest_api(port: int) -> RestApi:
+    """Plant portal REST API (API key in the X-API-Key header): tanks, pumps and the site meter as JSON, the lab's
+    tag list as CSV with decimal commas, and an alarm list."""
+    return RestApi(port=port, auth="api_key", api_key=REST_DEMO_KEY)
+
+
+async def drive_rest_api(api: RestApi) -> None:
+    t0 = time.time()
+    while True:
+        await asyncio.sleep(5)
+        k = time.time() - t0
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+
+        def step(s):
+            s["tanks"][0].update(level_m=round(3.2 + 0.6 * math.sin(k / 120), 3), temp_c=round(21.5 + math.sin(k / 300), 2), updated=now)
+            s["tanks"][1].update(level_m=round(1.8 + 0.4 * math.cos(k / 150), 3), updated=now)
+            running = int(k // 240) % 2 == 0
+            s["pumps"]["P102"].update(running=running, speed_rpm=1450 if running else 0)
+            s["meter"].update(energy_kwh=round(s["meter"]["energy_kwh"] + 0.06, 2), power_kw=round(42 + 6 * math.sin(k / 60), 2),
+                              ts=int(time.time() * 1000))
+        api.set(step)
+        with api.lock:
+            api.tags = [("FIC101.PV", f"{42.5 + 3 * math.sin(k / 90):.2f}".replace(".", ","), "good", now),
+                        ("TIC102.PV", f"{81.25 + math.sin(k / 200):.2f}".replace(".", ","), "good", now),
+                        ("PIC103.PV", f"{6.1 + 0.2 * math.cos(k / 70):.2f}".replace(".", ","), "bad" if int(k // 300) % 3 == 2 else "good", now)]
+            if int(k) % 180 < 5:
+                api.alarms = (api.alarms + [{"id": len(api.alarms) + 1, "ts": now, "tag": "TIC102", "text": "High temperature", "priority": 2}])[-20:]
+
+
+LAB_HEADER = "Laboratory results export\r\nsite;Cairo water plant\r\nsample;parameter;result;unit;time\r\n"
+
+
+def write_lab_export(folder: pathlib.Path, n: int) -> None:
+    when = datetime.now(ZoneInfo("Africa/Cairo"))                     # the LIMS writes Cairo local time
+    stamp = when.strftime("%d.%m.%Y %H:%M:%S")
+    rows = [(f"S-{n}", "pH", 7.1 + 0.05 * (n % 7), "-"), (f"S-{n}", "turbidity", 0.6 + 0.07 * (n % 5), "NTU"),
+            (f"S-{n}", "chlorine", 0.45 + 0.03 * (n % 4), "mg/l")]
+    text = LAB_HEADER + "".join(f"{s};{p};{f'{v:.2f}'.replace('.', ',')};{u};{stamp}\r\n" for s, p, v, u in rows)   # decimal commas
+    tmp = folder / "lims" / f".results_{when:%Y%m%d_%H%M%S}.tmp"
+    tmp.write_bytes(text.encode("utf-8-sig"))
+    tmp.replace(folder / "lims" / f"results_{when:%Y%m%d_%H%M%S}.csv")    # appears complete
+
+
+def demo_exports(folder: pathlib.Path) -> pathlib.Path:
+    """A folder that a LIMS and a data logger export to: a new lab results file every 5 minutes, a logger file that
+    grows every 10 s and rotates every 30 minutes, and a weather-station JSON file rewritten every minute."""
+    for sub in ("lims", "logger"):
+        (folder / sub).mkdir(parents=True, exist_ok=True)
+    if not any((folder / "lims").glob("results_*.csv")):
+        write_lab_export(folder, 1)
+    return folder
+
+
+async def drive_exports(folder: pathlib.Path) -> None:
+    n, t0 = 1, time.time()
+    log = folder / "logger" / "plc.log"
+    while True:
+        k = time.time() - t0
+        if not log.exists() or int(k) % 1800 < 10 and log.stat().st_size > 2000:
+            with open(log, "w", newline="") as f:
+                f.write("ts,tag,value\n")
+        with open(log, "a", newline="") as f:
+            ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+            f.write(f"{ts},FIC101,{40 + 4 * math.sin(k / 50):.2f}\n{ts},LIT201,{62 + 10 * math.cos(k / 400):.1f}\n")
+        if int(k) % 60 < 10:
+            (folder / "weather.json").write_text(json.dumps({"station": "WS-1 roof", "time": ts, "obs": [
+                {"name": "temp", "value": round(24 + 5 * math.sin(k / 900), 1), "unit": "degC"},
+                {"name": "humidity", "value": round(45 + 10 * math.cos(k / 700), 1), "unit": "%"},
+                {"name": "wind", "value": round(3 + 2 * abs(math.sin(k / 300)), 1), "unit": "m/s"}]}))
+        if int(k) % 300 < 10 and k > 10:
+            n += 1
+            write_lab_export(folder, n)
+        await asyncio.sleep(10)
 
 
 def demo_cameras(http_port: int, rtsp_port: int, discovery_port: int, rtsp2_port: int) -> tuple[OnvifCamera, OnvifCamera]:
@@ -700,6 +785,10 @@ async def main() -> int:
     opcua = bottling_line_server(pick_port("127.0.0.1", 48410))
     await opcua.start()
     opcua_task = asyncio.create_task(drive_bottling_line(opcua))
+    rest = demo_rest_api(pick_port("127.0.0.1", 18088)).start()
+    rest_task = asyncio.create_task(drive_rest_api(rest))
+    exports = demo_exports(tmp / "exports")
+    exports_task = asyncio.create_task(drive_exports(exports))
     udp_port = free_udp("127.0.0.1", 5514)
     udp_task = asyncio.create_task(drive_udp_station(udp_port))
 
@@ -730,6 +819,18 @@ async def main() -> int:
          "master_address": 1, "description": "11 kV feeder: currents, voltages, power, breaker, alarms, counters; trips every 3 min"},
         {"type": "opcua", "name": "Bottling line 1 PLC", "endpoint_url": opcua.url,
          "security_policy": "Basic256Sha256", "security_mode": "SignAndEncrypt", "thumbprint": opcua.thumbprint, **OPCUA_DEMO},
+        {"type": "rest", "name": "Tank farm portal (REST API)", "base_url": f"http://127.0.0.1:{rest.port}", "auth": "api_key",
+         "connection": {"api_key_name": "X-API-Key", "api_key_in": "header"}, "secrets": {"api-key": REST_DEMO_KEY},
+         "requests": [{"id": "plant", "path": "/api/v1/plant", "scan_ms": 10000},
+                      {"id": "tags", "path": "/api/v1/tags.csv", "format": "csv", "decimal": ",", "scan_ms": 10000}],
+         "description": f"API key {REST_DEMO_KEY}; tanks, pumps and meter as JSON, lab tags as CSV, alarms at /api/v1/alarms"},
+        {"type": "file", "name": "Lab and logger exports (folder)", "kind": "local", "root": str(exports), "time_zone": "Africa/Cairo",
+         "files": [{"id": "lab", "pattern": "lims/results_*.csv", "delimiter": ";", "decimal": ",", "skip_rows": 2, "encoding": "utf-8-sig",
+                    "key_column": "parameter", "value_column": "result", "time_column": "time", "time_format": "%d.%m.%Y %H:%M:%S", "scan_ms": 30000},
+                   {"id": "logger", "pattern": "logger/*.log", "mode": "new_rows", "key_column": "tag", "value_column": "value",
+                    "time_column": "ts", "scan_ms": 10000},
+                   {"id": "weather", "pattern": "weather.json", "format": "json", "time_column": "/time", "scan_ms": 30000}],
+         "description": "new lab results file (Cairo time, decimal commas) every 5 min; logger rows every 10 s; weather JSON"},
         {"type": "udp", "name": "GNSS and weather station", "bind_port": udp_port,
          "senders": [{"id": "station", "host": "127.0.0.1", "name": "GNSS + weather station"}]}]}
 
@@ -737,11 +838,12 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
-                                "iec61850": Iec61850Connector, "iec104": Iec104Connector, "bacnet": BacnetConnector, "camera": CameraConnector}, validator,
+                                "iec61850": Iec61850Connector, "iec104": Iec104Connector, "bacnet": BacnetConnector, "camera": CameraConnector,
+                             "sql": SqlConnector, "rest": RestConnector, "file": FileConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
 
@@ -786,6 +888,9 @@ async def main() -> int:
             t.cancel()
         await broker.stop()
         udp_task.cancel()
+        rest_task.cancel()
+        exports_task.cancel()
+        rest.stop()
         opcua_task.cancel()
         rtu_task.cancel()
         await rtu.stop()

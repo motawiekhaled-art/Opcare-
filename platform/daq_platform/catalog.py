@@ -68,6 +68,23 @@ BACNET_DEVICES = ["Building management stations and supervisory controllers: Sie
                   "Air-handling units, fan coils, VAV boxes and room controllers (MS/TP behind a BACnet router)",
                   "Chillers, boilers, heat pumps, cooling towers and variable-speed drives with BACnet cards (Trane, Carrier, York, Daikin, ABB, Danfoss)",
                   "Lighting, access-control and fire panels with a BACnet interface; electricity, heat and water meters"]
+SQL_DEVICES = ["Process historians and SCADA archives on SQL Server (AVEVA / Wonderware Historian SQL views, Ignition, WinCC, iFIX, Citect)",
+               "MES, batch and production records; LIMS laboratory results; quality and SPC databases",
+               "Energy-management and metering databases; CMMS / maintenance (Maximo, SAP PM tables or views)",
+               "TimescaleDB and PostgreSQL time-series tables from IoT platforms; MySQL / MariaDB tables of web and building systems",
+               "Read-only: one SELECT per query, in a read-only transaction, with an account that has read rights only"]
+REST_DEVICES = ["Inverter, battery, meter and EV-charger portals (SolarEdge, Huawei FusionSolar, SMA, Fronius, Enphase — their REST APIs)",
+                "Weather, irradiance and energy-market feeds; tariff and grid-operator data",
+                "Cloud IoT and fleet platforms, building and parking systems, maintenance and ERP systems with REST APIs",
+                "REST interfaces of historians, gateways and edge devices (PI Web API, Ignition WebDev, Node-RED)",
+                "GET only, with Basic, Bearer, API key or OAuth 2.0 client credentials; JSON or CSV answers"]
+FILE_DEVICES = ["Data loggers and weather stations that export CSV (Campbell Scientific, Vaisala, HOBO, Lufft)",
+                "Laboratory (LIMS) and quality exports; historian and SCADA reports saved as CSV / JSON",
+                "Meter-reading and billing files; PLC, robot and machine logs (CSV, JSON Lines)",
+                "Files on a shared or mounted folder, or on an FTP, FTPS or SFTP server of a partner or a legacy system",
+                "Read-only: files are listed and read, never changed, moved or deleted"]
+SQL = lambda name, std, engine, port: P(name, std, "sql", {"engine": engine}, port, SQL_DEVICES)  # noqa: E731
+FILES = lambda name, std, kind, port=None: P(name, std, "file", {"kind": kind}, port, FILE_DEVICES)  # noqa: E731
 BACNET = P("BACnet/IP", "ASHRAE 135 / ISO 16484-5 (BACnet/IP, MS/TP via router)", "bacnet", {}, 47808, BACNET_DEVICES)
 MQTT = P("MQTT / Sparkplug B", "ISO/IEC 20922, OASIS MQTT 5.0, Eclipse Sparkplug 3.0", "mqtt", {}, 1883, MQTT_DEVICES)
 SNMP_V2C = P("SNMP v1 / v2c", "RFC 1157, RFC 3416 (community)", "snmp", {"version": "2c"}, 161, SNMP_DEVICES)
@@ -129,17 +146,26 @@ CATALOG = [
                      ["UPSs and PDUs", "Precision cooling (CRAC) units", "Environmental monitors (temperature, humidity, leak)",
                       "Generator and transfer-switch controllers with SNMP cards"])]},
     {"id": "db", "name": "Databases & Historians", "short": "SQL, historians",
-     "description": "Relational databases and process historians holding operational records.",
+     "description": "Relational databases and process historians holding operational records, read with read-only SQL queries.",
      "standards": ["ISO/IEC 9075 (SQL)", "IEC 62541-11 (Historical Access)"],
-     "protocols": [P("ODBC / JDBC", "ISO/IEC 9075"), P("OPC UA Historical Access", "IEC 62541-11")]},
+     "protocols": [SQL("Microsoft SQL Server", "ISO/IEC 9075 over TDS 7.4 (MS-TDS)", "sqlserver", 1433),
+                   SQL("PostgreSQL / TimescaleDB", "ISO/IEC 9075, PostgreSQL protocol 3.0", "postgresql", 5432),
+                   SQL("MySQL / MariaDB", "ISO/IEC 9075, MySQL client/server protocol", "mysql", 3306),
+                   SQL("Oracle Database", "ISO/IEC 9075 over Oracle Net (TNS)", "oracle", 1521),
+                   P("OPC UA Historical Access", "IEC 62541-11")]},
     {"id": "api", "name": "Web & Cloud APIs", "short": "REST, streaming, SaaS",
      "description": "Business applications and cloud services exposing data over web APIs.",
      "standards": ["RFC 9110 (HTTP)", "RFC 6455", "OpenAPI 3"],
-     "protocols": [P("REST / HTTPS", "RFC 9110, OpenAPI 3"), P("WebSocket", "RFC 6455"), P("gRPC", "gRPC")]},
+     "protocols": [P("REST / HTTPS (JSON, CSV)", "RFC 9110, RFC 8259, RFC 6901 pointers, OAuth 2.0 (RFC 6749)", "rest", {}, 443, REST_DEVICES),
+                   P("WebSocket", "RFC 6455"), P("gRPC", "gRPC")]},
     {"id": "file", "name": "Files & Transfers", "short": "CSV, logs, batch exports",
-     "description": "Batch files from instruments, legacy systems or partners.",
-     "standards": ["RFC 4180 (CSV)", "SSH (RFC 4253)"],
-     "protocols": [P("SFTP", "SSH File Transfer"), P("FTPS", "RFC 959 + RFC 4217"), P("S3 object storage", "S3 API")]},
+     "description": "Files that instruments, legacy systems or partners export: CSV, JSON and JSON Lines, read from a folder or a file server.",
+     "standards": ["RFC 4180 (CSV)", "RFC 8259 (JSON)", "RFC 959 / 4217 (FTP, FTPS)", "SSH (RFC 4253)"],
+     "protocols": [FILES("Folder (local or mounted share)", "RFC 4180 CSV, RFC 8259 JSON, JSON Lines", "local"),
+                   FILES("SFTP", "SSH File Transfer (RFC 4251-4254)", "sftp", 22),
+                   FILES("FTPS", "RFC 959 + RFC 4217 (explicit TLS)", "ftps", 21),
+                   FILES("FTP", "RFC 959", "ftp", 21),
+                   P("S3 object storage", "S3 API")]},
     {"id": "med", "name": "Medical & Clinical Devices", "short": "Monitors, LIS, imaging",
      "description": "Patient monitors, laboratory analysers and imaging systems.",
      "standards": ["HL7 v2.x", "HL7 FHIR R4", "DICOM", "ISO/IEEE 11073"],

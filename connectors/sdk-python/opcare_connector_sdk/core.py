@@ -171,6 +171,7 @@ class PointTable:
 class _Last:
     v: Any
     q: int
+    f: tuple = ()
 
 
 class ValuePipeline:
@@ -183,7 +184,9 @@ class ValuePipeline:
         self.next_integrity = clock() + integrity_s if integrity_s else math.inf
 
     def offer(self, tag_id: str, raw: Any, q: int = Q.GOOD, ts: str | None = None,
-              flags: Iterable[str] = (), rx: str | None = None) -> bool:
+              flags: Iterable[str] = (), rx: str | None = None, record: bool = False) -> bool:
+        """record=True: a stored record (history row, log line, buffered event — 7.2 rule 6), published even when
+        it repeats the last value."""
         pt = self.table.points.get(tag_id)
         if pt is None:
             return False
@@ -195,11 +198,12 @@ class ValuePipeline:
         if v is None and not Q.is_bad(q):
             q = Q.BAD
         rx = rx or now_iso()
-        prev = self.last.get(tag_id)
-        if prev is not None and prev.q == q and not pt.changed(prev.v, v):
-            return False
-        self.last[tag_id] = _Last(v, q)
         f = list(flags) + extra
+        prev = self.last.get(tag_id)
+        if not record and prev is not None and prev.q == q and not pt.changed(prev.v, v) \
+                and not (Q.is_bad(q) and prev.f != tuple(f)):      # a bad value whose reason changed is news
+            return False
+        self.last[tag_id] = _Last(v, q, tuple(f))
         val = {"t": tag_id, "v": v, "q": q, "ts": ts or rx, "rx": rx}
         if f:
             val["f"] = f[:16]
@@ -319,6 +323,13 @@ ALLOW = {
     # bacnet: reads, COV subscription setup (subscribe / renew / cancel), the SimpleACK of a received confirmed COV
     # notification and SegmentACKs for segmented answers (spec 15.10, draft.5)
     "bacnet": frozenset({"ReadProperty", "ReadPropertyMultiple", "SubscribeCOV", "SimpleACK", "SegmentACK"}),
+    # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
+    # rollbacks (spec 15.11)
+    "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),
+    # rest: GET (and HEAD) requests to the API, and fetching an OAuth 2.0 access token (spec 15.12)
+    "rest": frozenset({"GET", "HEAD", "OAUTH_TOKEN"}),
+    # file: listing folders, file details and reading files; never write, rename or delete (spec 15.13)
+    "file": frozenset({"CONNECT", "LIST", "STAT", "READ"}),
     # udp: receive-only listener; nothing may ever be sent (spec 15.8)
     "udp": frozenset(),
     # snmp: reads only; "Response(Inform)" is the acknowledgement of a received InformRequest (spec 15.9)

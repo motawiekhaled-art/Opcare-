@@ -66,6 +66,10 @@ def test_pipeline_exception_integrity_and_comm_loss():
     pl = ValuePipeline(PointTable(cfg()), 900, out.append, clock)
     assert pl.offer("site-a.m1.p", 1000) and not pl.offer("site-a.m1.p", 1003)  # 100.0 -> 100.3 inside deadband
     assert pl.offer("site-a.m1.p", 1003, q=Q.UNCERTAIN)                          # quality change is published
+    assert pl.offer("site-a.m1.p", 1003, q=Q.UNCERTAIN, record=True)             # a stored record is always published
+    assert pl.offer("site-a.m1.p", None, q=Q.BAD_CONFIG_ERROR, flags=["QUERY_ERROR"])
+    assert not pl.offer("site-a.m1.p", None, q=Q.BAD_CONFIG_ERROR, flags=["QUERY_ERROR"])
+    assert pl.offer("site-a.m1.p", None, q=Q.BAD_CONFIG_ERROR, flags=["NO_COLUMN"])   # a new reason is news
     assert not pl.offer("unknown.tag", 1)
     assert pl.device_lost("d1") == 1 and out[-1]["q"] == 24 and out[-1]["v"] is None
     assert pl.device_lost("d1") == 0                                              # only once

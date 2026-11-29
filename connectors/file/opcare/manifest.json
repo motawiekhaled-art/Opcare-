@@ -1,0 +1,10 @@
+{
+  "spec": "1.0",
+  "type": "file",
+  "name": "CSV / JSON files from folders, FTP, FTPS and SFTP (read-only)",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": { "modes": ["poll"], "browse": true, "read_now": true, "device_timestamps": true, "tls": true },
+  "limits": { "max_points": 20000, "min_scan_ms": 1000 }
+}

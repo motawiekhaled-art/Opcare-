@@ -38,7 +38,9 @@ jobs:
       - name: Install packages
         run: |
           pip install starlette uvicorn jsonschema referencing pytest pyyaml cryptography \
-            "paho-mqtt>=2.1,<3" "psycopg[binary]>=3.2" playwright
+            "paho-mqtt>=2.1,<3" "psycopg[binary]>=3.2" playwright \
+            "pg8000==1.31.*" "PyMySQL==1.2.*" "python-tds==1.17.*" "oracledb==26.*" "asyncssh==2.*" \
+            pyftpdlib pyopenssl
           python -m playwright install --with-deps chromium
       - name: Connector spec examples
         run: python docs/connector-spec/tools/validate_examples.py
@@ -46,6 +48,7 @@ jobs:
         env:
           OPCARE_TEST_MQTT_URL: mqtt://localhost:1883
           OPCARE_TEST_PG_DSN: postgresql://postgres:postgres@localhost:5432/opcare_ci
+          OPCARE_SQL_POSTGRESQL: '{"host": "127.0.0.1", "port": 5432, "database": "postgres", "user": "postgres", "password": "postgres"}'
         run: python -m pytest connectors platform edge -v -rs
       - name: Every database statement on PostgreSQL + TimescaleDB
         env:
@@ -232,6 +235,87 @@ jobs:
       - name: Interoperability tests (H.264 and H.265 streams, ONVIF device / media / events)
         run: python -m pytest connectors/camera/tests -v -rs
 
+  sql-interop:
+    name: SQL · SQL Server, PostgreSQL + TimescaleDB, MySQL, MariaDB, Oracle (test-only containers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      timescaledb:
+        image: timescale/timescaledb:latest-pg16
+        env:
+          POSTGRES_PASSWORD: Pg-ci-2026
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: My-ci-2026
+          MYSQL_DATABASE: opcare_ci
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pMy-ci-2026"
+          --health-interval 5s --health-timeout 5s --health-retries 40
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: Maria-ci-2026
+          MARIADB_DATABASE: opcare_ci
+        ports: ["3307:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 40
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Mssql-ci-2026!
+          MSSQL_PID: Developer
+        ports: ["1433:1433"]
+      oracle:
+        image: gvenzl/oracle-free:23-slim-faststart
+        env:
+          ORACLE_PASSWORD: Oracle-ci-2026
+          APP_USER: opcare
+          APP_USER_PASSWORD: Opcare-ci-2026
+        ports: ["1521:1521"]
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 10s --health-timeout 5s --health-retries 40
+    env:
+      OPCARE_SQL_POSTGRESQL: '{"host": "127.0.0.1", "port": 5432, "database": "postgres", "user": "postgres", "password": "Pg-ci-2026"}'
+      OPCARE_SQL_MYSQL: '{"host": "127.0.0.1", "port": 3306, "database": "opcare_ci", "user": "root", "password": "My-ci-2026"}'
+      OPCARE_SQL_MARIADB: '{"host": "127.0.0.1", "port": 3307, "database": "opcare_ci", "user": "root", "password": "Maria-ci-2026"}'
+      OPCARE_SQL_SQLSERVER: '{"host": "127.0.0.1", "port": 1433, "database": "opcare_ci", "user": "sa", "password": "Mssql-ci-2026!"}'
+      OPCARE_SQL_ORACLE: '{"host": "127.0.0.1", "port": 1521, "database": "FREEPDB1", "user": "opcare", "password": "Opcare-ci-2026"}'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages (the connector's drivers, as in its image)
+        run: |
+          pip install jsonschema referencing pytest "paho-mqtt>=2.1,<3" cryptography \
+            "pg8000==1.31.*" "PyMySQL==1.2.*" "python-tds==1.17.*" "oracledb==26.*"
+      - name: Wait for SQL Server and create the test database
+        run: |
+          python - <<'PY'
+          import time, pytds
+          for i in range(60):
+              try:
+                  c = pytds.connect(server="127.0.0.1", port=1433, user="sa", password="Mssql-ci-2026!", autocommit=True)
+                  break
+              except Exception as e:
+                  print("waiting for SQL Server:", e); time.sleep(3)
+          else:
+              raise SystemExit("SQL Server did not start")
+          c.cursor().execute("IF DB_ID('opcare_ci') IS NULL CREATE DATABASE opcare_ci")
+          print("SQL Server ready")
+          PY
+      - name: End-to-end tests on every engine (wide, narrow, history, read-only transactions, browse, logins)
+        run: python -m pytest connectors/sql/tests -v -rs
+
   docker:
     name: Container images build
     runs-on: ubuntu-latest
@@ -282,12 +366,30 @@ jobs:
         run: |
           docker run --rm --entrypoint python opcare/connector-opcua:ci -c \
             "import importlib.util as u, sys; bad=[m for m in ('asyncua','opcua') if u.find_spec(m)]; print('found', bad); sys.exit(1 if bad else 0)"
+      - name: SQL connector image
+        run: docker build -f connectors/sql/Dockerfile -t opcare/connector-sql:ci .
+      - name: "SQL image: pure-Python drivers only (no ODBC, no vendor client)"
+        run: |
+          docker run --rm --entrypoint sh opcare/connector-sql:ci -c \
+            "! ls /usr/lib/x86_64-linux-gnu/libodbc* 2>/dev/null && ! ls -d /opt/oracle* 2>/dev/null && python -c \"import pg8000, pymysql, pytds, oracledb, importlib.util as u, sys; bad=[m for m in ('pyodbc','psycopg2','psycopg','MySQLdb','mysql.connector','cx_Oracle') if u.find_spec(m.split('.')[0])]; print('found', bad); sys.exit(1 if bad else 0)\""
+      - name: REST connector image
+        run: docker build -f connectors/rest/Dockerfile -t opcare/connector-rest:ci .
+      - name: "REST image holds no HTTP library (standard library only)"
+        run: |
+          docker run --rm --entrypoint python opcare/connector-rest:ci -c \
+            "import importlib.util as u, sys; bad=[m for m in ('requests','httpx','aiohttp','urllib3') if u.find_spec(m)]; print('found', bad); sys.exit(1 if bad else 0)"
+      - name: File connector image
+        run: docker build -f connectors/file/Dockerfile -t opcare/connector-file:ci .
+      - name: "File image: asyncssh for SFTP, no other transfer library"
+        run: |
+          docker run --rm --entrypoint python opcare/connector-file:ci -c \
+            "import asyncssh, importlib.util as u, sys; bad=[m for m in ('paramiko','pysftp','fsspec','smbprotocol') if u.find_spec(m)]; print('found', bad); sys.exit(1 if bad else 0)"
       - name: Platform image
         run: docker build -f platform/Dockerfile -t opcare/daq-platform:ci .
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"
