@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/fhir.config.schema.json",
+  "title": "HL7 FHIR R4 client configuration (search and read only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "fhir"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "base_url": {
+              "type": "string",
+              "pattern": "^https?://[^\\s?#]+$",
+              "maxLength": 2048
+            },
+            "auth": {
+              "enum": [
+                "none",
+                "basic",
+                "bearer",
+                "oauth2",
+                "smart_backend"
+              ],
+              "default": "none"
+            },
+            "username": {
+              "type": "string"
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "token_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "token_url": {
+              "type": "string",
+              "pattern": "^https?://[^\\s]+$"
+            },
+            "client_id": {
+              "type": "string"
+            },
+            "client_secret_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "private_key_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "key_id": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "scope": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "tls": {
+              "$ref": "../common.schema.json#/$defs/tls"
+            },
+            "time_zone": {
+              "type": "string",
+              "default": "UTC",
+              "maxLength": 64
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 120000,
+              "default": 15000
+            },
+            "privacy": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "pseudonymize",
+                    "drop",
+                    "keep"
+                  ],
+                  "default": "pseudonymize"
+                },
+                "key_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "base_url"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {
+            "searches": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 100,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "resource": {
+                    "enum": [
+                      "Observation"
+                    ],
+                    "default": "Observation"
+                  },
+                  "params": {
+                    "type": "object",
+                    "maxProperties": 30,
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 1024
+                    }
+                  },
+                  "mode": {
+                    "enum": [
+                      "latest",
+                      "history"
+                    ],
+                    "default": "latest"
+                  },
+                  "scan_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 86400000
+                  },
+                  "max_pages": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 5
+                  },
+                  "history_backfill_s": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2592000,
+                    "default": 3600
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "search": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "component": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "device": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "field": {
+                    "enum": [
+                      "value",
+                      "status",
+                      "interpretation"
+                    ],
+                    "default": "value"
+                  }
+                },
+                "required": [
+                  "search",
+                  "code"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

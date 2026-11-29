@@ -56,7 +56,8 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
                "CONN_CLOSED", "TLS_FAILED", "AUTH_FAILED", "ADDR_INVALID", "POINT_NOT_FOUND", "TYPE_MISMATCH",
                "DEVICE_BUSY", "OP_UNSUPPORTED", "OP_FORBIDDEN", "TIMEOUT", "PROTOCOL_ERROR", "INTERNAL"]
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
-TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file"]
+TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
+         "hl7", "astm", "sdc", "fhir"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -569,6 +570,81 @@ protocol("file", "File reader configuration (CSV / JSON from folders, FTP, FTPS,
               "time_format": {"type": "string", "maxLength": 64}, "scan_ms": SCAN, "max_file_mb": integer(1, 1024, 64)},
              ["id", "pattern"])}},
          conn_rules=[{"if": {"properties": {"kind": {"enum": ["ftp", "ftps", "sftp"]}}}, "then": {"required": ["host"]}}])
+
+# ---- clinical profiles (draft.8, sections 14a and 15.14-15.17)
+PRIVACY = obj({"mode": enum(["pseudonymize", "drop", "keep"], "pseudonymize"), "key_ref": SECRET})
+SENDERS = {"type": "array", "minItems": 1, "maxItems": 500, "items": obj(
+    {"id": DEVICE_ID, "host": IP_OR_CIDR, "name": {"type": "string", "maxLength": 100}}, ["id", "host"])}
+TEXT_ENC = enum(["utf-8", "latin-1", "cp1252", "ascii"], "utf-8")
+LISTEN_OR_CONNECT = [
+    {"if": {"properties": {"mode": {"const": "connect"}}, "required": ["mode"]}, "then": {"required": ["host", "port"]},  # mode defaults to listen
+     "else": {"required": ["bind_port", "senders"]}}]
+
+protocol("hl7", "HL7 v2 over MLLP receiver configuration (observations and alarms; acknowledgements only)",
+         ({"mode": enum(["listen", "connect"], "listen"),
+           "bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64}, "bind_port": P("port"),
+           "senders": SENDERS, "host": P("host"), "port": P("port"), "tls": TLS,
+           "encoding": TEXT_ENC, "time_zone": TIME_ZONE, "ack": enum(["original", "none"], "original"),
+           "silence_timeout_s": integer(0, 86400, 300), "max_message_kb": integer(1, 16384, 1024),
+           "privacy": PRIVACY},
+          [], ),
+         ({"code": {"type": "string", "minLength": 1, "maxLength": 200},
+           "sender": DEVICE_ID, "location": {"type": "string", "maxLength": 200},
+           "device": {"type": "string", "maxLength": 200}, "sub_id": {"type": "string", "maxLength": 64},
+           "field": enum(["value", "abnormal_flags", "status", "alarm"], "value")},
+          ["code"]),
+         conn_rules=LISTEN_OR_CONNECT)
+
+protocol("astm", "ASTM E1394 / CLSI LIS2-A2 laboratory analyzer receiver configuration (results; acknowledgements only)",
+         ({"transport": enum(["tcp_listen", "tcp_connect", "serial"], "tcp_listen"),
+           "bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64}, "bind_port": P("port"),
+           "senders": SENDERS, "host": P("host"), "port": P("port"),
+           "serial": obj({"device": {"type": "string", "minLength": 1, "maxLength": 256}, "baud": integer(300, 115200, 9600),
+                          "parity": enum(["N", "E", "O"], "N"), "data_bits": enum([7, 8], 8), "stop_bits": enum([1, 2], 1)},
+                         ["device"]),
+           "framing": enum(["e1381", "none"], "e1381"), "encoding": enum(["latin-1", "utf-8", "cp1252", "ascii"], "latin-1"),
+           "time_zone": TIME_ZONE, "silence_timeout_s": integer(0, 86400, 0), "privacy": PRIVACY},
+          ["transport"]),
+         ({"test": {"type": "string", "minLength": 1, "maxLength": 100}, "sender": DEVICE_ID,
+           "instrument": {"type": "string", "maxLength": 100},
+           "field": enum(["value", "abnormal_flag", "status", "units"], "value")},
+          ["test"]),
+         conn_rules=[
+             {"if": {"properties": {"transport": {"const": "tcp_connect"}}}, "then": {"required": ["host", "port"]}},
+             {"if": {"properties": {"transport": {"const": "serial"}}}, "then": {"required": ["serial"]}},
+             {"if": {"properties": {"transport": {"const": "tcp_listen"}}}, "then": {"required": ["bind_port", "senders"]}}])
+
+protocol("sdc", "IEEE 11073 SDC consumer configuration (BICEPS over MDPWS; Get services only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 200, "items": obj(
+              {"id": DEVICE_ID, "epr": {"type": "string", "maxLength": 256, "pattern": r"^(urn:uuid:[0-9a-fA-F-]{36}|[a-z][a-z0-9+.-]*:\S+)$"},
+               "address": {"type": "string", "maxLength": 1024, "pattern": r"^https?://\S+$"},
+               "name": {"type": "string", "maxLength": 100}}, ["id"],
+              anyOf=[{"required": ["epr"]}, {"required": ["address"]}])},
+           "tls": TLS, "discovery_timeout_s": integer(1, 30, 3)},
+          ["devices"]),
+         ({"device": DEVICE_ID, "handle": {"type": "string", "minLength": 1, "maxLength": 256},
+           "field": enum(["value", "validity", "presence"], "value")},
+          ["device", "handle"]))
+
+protocol("fhir", "HL7 FHIR R4 client configuration (search and read only)",
+         ({"base_url": {"type": "string", "pattern": r"^https?://[^\s?#]+$", "maxLength": 2048},
+           "auth": enum(["none", "basic", "bearer", "oauth2", "smart_backend"], "none"),
+           "username": {"type": "string"}, "password_ref": SECRET, "token_ref": SECRET,
+           "token_url": {"type": "string", "pattern": r"^https?://[^\s]+$"}, "client_id": {"type": "string"},
+           "client_secret_ref": SECRET, "private_key_ref": SECRET, "key_id": {"type": "string", "maxLength": 200},
+           "scope": {"type": "string", "maxLength": 1024}, "tls": TLS, "time_zone": TIME_ZONE,
+           "timeout_ms": integer(100, 120000, 15000), "privacy": PRIVACY},
+          ["base_url"]),
+         ({"search": RECORD_ID, "code": {"type": "string", "minLength": 1, "maxLength": 300},
+           "component": {"type": "string", "maxLength": 300}, "device": {"type": "string", "maxLength": 300},
+           "field": enum(["value", "status", "interpretation"], "value")},
+          ["search", "code"]),
+         acq_extra={"searches": {"type": "array", "minItems": 1, "maxItems": 100, "items": obj(
+             {"id": RECORD_ID, "resource": enum(["Observation"], "Observation"),
+              "params": {"type": "object", "maxProperties": 30, "additionalProperties": {"type": "string", "maxLength": 1024}},
+              "mode": enum(["latest", "history"], "latest"), "scan_ms": SCAN, "max_pages": integer(1, 50, 5),
+              "history_backfill_s": integer(0, 2592000, 3600)},
+             ["id"])}})
 
 protocol("snmp", "SNMP manager configuration",
          ({"version": enum(["1", "2c", "3"], "2c"),

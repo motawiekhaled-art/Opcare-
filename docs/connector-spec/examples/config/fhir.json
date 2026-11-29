@@ -1,0 +1,68 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "ehr-vitals",
+  "type": "fhir",
+  "name": "Hospital FHIR vitals",
+  "enabled": true,
+  "connection": {
+    "base_url": "https://fhir.hospital.example/r4",
+    "auth": "smart_backend",
+    "token_url": "https://auth.hospital.example/token",
+    "client_id": "opcare-daq",
+    "private_key_ref": "fhir-smart-key",
+    "key_id": "opcare-2026",
+    "scope": "system/Observation.rs",
+    "time_zone": "Africa/Cairo"
+  },
+  "acquisition": {
+    "default_scan_ms": 60000,
+    "searches": [
+      {
+        "id": "ward-vitals",
+        "params": {
+          "category": "vital-signs",
+          "device": "Device/ward3-monitor"
+        },
+        "mode": "latest",
+        "scan_ms": 60000
+      },
+      {
+        "id": "glucose-history",
+        "params": {
+          "code": "http://loinc.org|2339-0"
+        },
+        "mode": "history",
+        "scan_ms": 300000
+      }
+    ]
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.ward3.hr",
+      "address": {
+        "search": "ward-vitals",
+        "code": "http://loinc.org|8867-4"
+      },
+      "data_type": "float"
+    },
+    {
+      "tag_id": "hq-cairo.ward3.bp-sys",
+      "address": {
+        "search": "ward-vitals",
+        "code": "85354-9",
+        "component": "http://loinc.org|8480-6"
+      },
+      "data_type": "float"
+    },
+    {
+      "tag_id": "hq-cairo.ward3.glucose",
+      "address": {
+        "search": "glucose-history",
+        "code": "2339-0"
+      },
+      "data_type": "float"
+    }
+  ]
+}

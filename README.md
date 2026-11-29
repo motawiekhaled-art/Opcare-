@@ -19,12 +19,16 @@ connectors/camera/          IP camera connector 1.0.0 with Opcare's own ONVIF / 
 connectors/sql/             SQL connector 1.0.0: SQL Server, PostgreSQL / TimescaleDB, MySQL / MariaDB, Oracle; read-only queries (free pure-Python drivers)
 connectors/rest/            REST / HTTP API connector 1.0.0: GET only, JSON pointers, CSV; Basic, Bearer, API key, OAuth 2.0 (standard library)
 connectors/file/            File connector 1.0.0: CSV / JSON / JSON Lines from folders, FTP, FTPS, SFTP; newest file or new rows; read-only
+connectors/hl7/             HL7 v2 over MLLP receiver 1.0.0 (Opcare parser): monitor gateways, ORU^R01 observations, ORU^R40 alarms; patient IDs pseudonymised
+connectors/astm/            ASTM E1381 / E1394 (LIS2-A2) receiver 1.0.0 (Opcare stack): laboratory analyzers over TCP or RS-232; results only
+connectors/sdc/             IEEE 11073 SDC consumer 1.0.0 (Opcare SOAP / BICEPS code): WS-Discovery, GetMdib, GetMdState; Get services only
+connectors/fhir/            FHIR R4 client 1.0.0: Observation searches, SMART Backend Services / OAuth 2.0 / Bearer; GET only
 connectors/udp/             UDP listener 1.0.0: NMEA 0183, CSV, JSON, binary telegrams and syslog pushed by devices
 connectors/snmp/            SNMP manager 1.0.0 (v1, v2c, v3): switches, servers, UPSs, firewalls; traps as events
 platform/                   Central platform: ingest, storage, configuration service, API, live-values and configuration screens
 edge/                       Edge agent: starts a connector per configured source, tests configurations before saving
-tools/simulators/           Device simulators (Modbus TCP, SNMP agent, MQTT broker, OPC UA server, DNP3 outstation, IEC 61850 server from SCL, IEC 104 station, BACnet device and router, ONVIF / RTSP camera, REST API, FTP / FTPS / SFTP servers)
-tools/demo/                 One-command demo: substation, pump station, switch + UPS, GNSS/weather station, water meters + solar plant (MQTT), bottling line PLC (OPC UA), feeder RTU (DNP3), feeder relay (IEC 61850), substation gateway (IEC 104), building BMS (BACnet), gate and loading-bay cameras, tank farm portal (REST), lab and logger exports (files)
+tools/simulators/           Device simulators (Modbus TCP, SNMP agent, MQTT broker, OPC UA server, DNP3 outstation, IEC 61850 server from SCL, IEC 104 station, BACnet device and router, ONVIF / RTSP camera, REST API, FTP / FTPS / SFTP servers, HL7 monitor gateway, ASTM analyzer, SDC monitor, FHIR server)
+tools/demo/                 One-command demo: substation, pump station, switch + UPS, GNSS/weather station, water meters + solar plant (MQTT), bottling line PLC (OPC UA), feeder RTU (DNP3), feeder relay (IEC 61850), substation gateway (IEC 104), building BMS (BACnet), gate and loading-bay cameras, tank farm portal (REST), lab and logger exports (files), ICU monitor gateway (HL7 v2), bed monitor (SDC), chemistry analyzer (ASTM), hospital FHIR server
 ```
 
 Still to come: alarms, the container-based production edge agent, other connectors,

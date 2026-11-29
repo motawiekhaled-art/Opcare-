@@ -83,6 +83,22 @@ FILE_DEVICES = ["Data loggers and weather stations that export CSV (Campbell Sci
                 "Meter-reading and billing files; PLC, robot and machine logs (CSV, JSON Lines)",
                 "Files on a shared or mounted folder, or on an FTP, FTPS or SFTP server of a partner or a legacy system",
                 "Read-only: files are listed and read, never changed, moved or deleted"]
+HL7_DEVICES = ["Patient-monitor gateways: Philips IntelliBridge / IntelliVue Information Center, GE CARESCAPE Gateway, Mindray eGateway, Dräger Infinity Gateway",
+               "Device-integration engines (Capsule / Qualcomm, Bernoulli) and interface engines forwarding device data (Mirth / NextGen Connect, Rhapsody, Cloverleaf)",
+               "Infusion-pump and ventilator servers with IHE PCD-01 output; alarm managers with IHE PCD-04 (ORU^R40)",
+               "Listens on a fixed port for the senders you allow, or connects to a gateway; only HL7 acknowledgements are sent"]
+SDC_DEVICES = ["Patient monitors, ventilators and anaesthesia workstations with IEEE 11073 SDC (Dräger and others in the OR.NET ecosystem)",
+               "Infusion pumps and OR integration systems (B. Braun, Karl Storz OR1, SurgiTAIX)",
+               "Found by WS-Discovery (endpoint reference) or at a fixed address; mutual TLS",
+               "Read-only: GetMdib and GetMdState only; no set, activate or context operations"]
+ASTM_DEVICES = ["Chemistry and immunoassay analyzers: Roche cobas, Siemens Atellica / ADVIA / Dimension, Abbott Architect / Alinity, Beckman Coulter AU",
+                "Haematology and coagulation: Sysmex XN, Beckman DxH, Mindray BC; microbiology (bioMérieux VITEK)",
+                "Blood-gas and point-of-care analyzers; laboratory middleware with an ASTM interface",
+                "RS-232 serial or TCP; results only — no orders or worklists are sent"]
+FHIR_DEVICES = ["EHRs with a FHIR R4 API: Epic, Oracle Health / Cerner, InterSystems HealthShare / IRIS, MEDITECH Expanse",
+                "Cloud FHIR services: Azure Health Data Services, Google Cloud Healthcare API, AWS HealthLake; HAPI FHIR",
+                "Device-integration platforms and remote-monitoring services that publish Observations",
+                "GET only; Basic, Bearer, OAuth 2.0 client credentials or SMART Backend Services (signed JWT)"]
 SQL = lambda name, std, engine, port: P(name, std, "sql", {"engine": engine}, port, SQL_DEVICES)  # noqa: E731
 FILES = lambda name, std, kind, port=None: P(name, std, "file", {"kind": kind}, port, FILE_DEVICES)  # noqa: E731
 BACNET = P("BACnet/IP", "ASHRAE 135 / ISO 16484-5 (BACnet/IP, MS/TP via router)", "bacnet", {}, 47808, BACNET_DEVICES)
@@ -167,9 +183,14 @@ CATALOG = [
                    FILES("FTP", "RFC 959", "ftp", 21),
                    P("S3 object storage", "S3 API")]},
     {"id": "med", "name": "Medical & Clinical Devices", "short": "Monitors, LIS, imaging",
-     "description": "Patient monitors, laboratory analysers and imaging systems.",
-     "standards": ["HL7 v2.x", "HL7 FHIR R4", "DICOM", "ISO/IEEE 11073"],
-     "protocols": [P("HL7 v2 (MLLP)", "HL7 v2.5.1"), P("HL7 FHIR", "HL7 FHIR R4"), P("DICOM", "DICOM PS3")]},
+     "description": "Patient monitors, ventilators, laboratory analyzers and clinical systems. Patient identifiers are "
+                    "pseudonymised in the connector; names and birth dates never reach the platform.",
+     "standards": ["HL7 v2.x (IHE PCD-01 / PCD-04)", "ISO/IEEE 11073 SDC", "ASTM E1394 / CLSI LIS2-A2", "HL7 FHIR R4", "DICOM"],
+     "protocols": [P("HL7 v2 (MLLP)", "HL7 v2.3 to v2.8, IHE PCD-01 / PCD-04, MLLP", "hl7", {}, 2575, HL7_DEVICES),
+                   P("IEEE 11073 SDC", "IEEE 11073-20701 / -10207 (BICEPS) / -20702 (MDPWS)", "sdc", {}, None, SDC_DEVICES),
+                   P("ASTM / LIS2-A2 (laboratory analyzers)", "ASTM E1381 / E1394, CLSI LIS1-A / LIS2-A2", "astm", {}, 5001, ASTM_DEVICES),
+                   P("HL7 FHIR R4 (REST)", "HL7 FHIR R4 (4.0.1), SMART Backend Services", "fhir", {}, 443, FHIR_DEVICES),
+                   P("DICOM", "DICOM PS3")]},
 ]
 
 

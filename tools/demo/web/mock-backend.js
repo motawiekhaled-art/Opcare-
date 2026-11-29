@@ -735,8 +735,8 @@
     if (dt === "string") return {v: String(val), q: 192};
     return {v: scale(p, val), q: 192};
   }
-  const devOfPoint = (cfg, p) => cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
-  const devicesOf = (cfg) => cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
+  const devOfPoint = (cfg, p) => MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
+  const devicesOf = (cfg) => MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
   function walk(cfg, path, maxItems) {
     const [devId, rest = "1.3.6.1.2.1"] = String(path || "").split(/\/(.*)/s);
     const dev = cfg.connection.devices.find((d) => d.id === (devId || cfg.connection.devices[0].id));
@@ -1113,13 +1113,236 @@
   const recordDevice = {sql: "database", rest: "api", file: "files"};
   const recordAccess = (cfg) => cfg.type === "sql" ? sqlAccess(cfg) : cfg.type === "rest" ? restAccess(cfg) : fileAccess(cfg);
 
+  // ------------------------------------------------------------------ medical: ICU gateway (HL7 v2), chemistry analyzer (ASTM), SDC monitor, FHIR server
+  const MED_TYPES = ["hl7", "astm", "sdc", "fhir"];
+  const MEDSIM = {hl7: {host: "127.0.0.1", port: 12575}, astm: {host: "127.0.0.1", port: 15001},
+    sdc: {epr: "urn:uuid:5b1a3c8e-8f8d-4b3b-9a3e-2e4d8b6f0c11", xaddr: "http://127.0.0.1:16464/5b1a3c8e-8f8d-4b3b-9a3e-2e4d8b6f0c11"},
+    fhir: {base: "http://127.0.0.1:18089", token: "tok-fhir"}};
+  const BEDS = [{loc: "ICU^^Bed 1", dev: "MONGW-1", pseud: "p-4c1d8a9e27b3f605"}, {loc: "ICU^^Bed 2", dev: "MONGW-2", pseud: "p-91e0b7c4d25a6f38"}];
+  // MDC code, name, unit, base, amplitude, low, high, LOINC
+  const MDC_VITALS = [["147842", "MDC_ECG_HEART_RATE", "/min", 78, 6, 50, 120, "8867-4", "Heart rate"], ["150456", "MDC_PULS_OXIM_SAT_O2", "%", 97, 1.5, 90, 101, "59408-5", "Oxygen saturation (SpO2)"],
+    ["149530", "MDC_PULS_OXIM_PULS_RATE", "/min", 78, 6, 50, 120, null], ["151562", "MDC_RESP_RATE", "/min", 16, 2, 8, 30, "9279-1", "Respiratory rate"],
+    ["150021", "MDC_PRESS_BLD_NONINV_SYS", "mm[Hg]", 122, 8, 90, 160, null], ["150022", "MDC_PRESS_BLD_NONINV_DIA", "mm[Hg]", 78, 5, 50, 100, null],
+    ["150344", "MDC_TEMP", "Cel", 36.9, 0.3, 35.5, 38.0, "8310-5", "Body temperature"]];
+  const LAB_TESTS = [["GLU", "mmol/L", 5.4, 3.9, 6.1], ["CREA", "umol/L", 82, 59, 104], ["ALT", "U/L", 28, 0, 41], ["K", "mmol/L", 4.2, 3.5, 5.1], ["NA", "mmol/L", 140, 136, 145]];
+  const tachy = (bed, ms) => bed === 1 && ((ms - t0) / 1000) % 360 > 320;                     // bed 2 goes tachycardic for 40 s every 6 min
+  function vital(bed, code, ms) {
+    const x = MDC_VITALS.find((v) => v[0] === code);
+    if (!x) return undefined;
+    const t = Math.floor(ms / 5000) * 5;                                                      // the gateway sends every 5 s
+    let v = x[3] + x[4] * Math.sin(t / (20 + 7 * bed) + bed);
+    if ((code === "147842" || code === "149530") && tachy(bed, ms)) v = 128 + 4 * Math.sin(t);
+    return r(v, 1);
+  }
+  const vitalFlag = (code, v) => { const x = MDC_VITALS.find((y) => y[0] === code); return v > x[6] ? "H" : v < x[5] ? "L" : ""; };
+  function labResult(test, ms) {
+    const x = LAB_TESTS.find((y) => y[0] === test.toUpperCase());
+    if (!x) return undefined;
+    const n = Math.floor((ms - t0) / 30000);                                                  // one sample every 30 s
+    const v = r(x[2] * (1 + 0.12 * Math.sin(n * 1.7 + x[2])), x[2] > 50 ? 0 : 2);
+    return {v, flag: v > x[4] ? "H" : v < x[3] ? "L" : "N", unit: x[1], n};
+  }
+  const pushedListen = (cfg) => cfg.type === "hl7" ? (cfg.connection.mode || "listen") === "listen" : (cfg.connection.transport || "tcp_listen") === "tcp_listen";
+  function medAccess(cfg, dev) {
+    const c = cfg.connection, t = cfg.type;
+    if (t === "hl7" || t === "astm") {
+      const sim = MEDSIM[t], what = t === "hl7" ? "the ICU gateway" : "the analyzer";
+      if (!pushedListen(cfg)) return {error: {code: "CONN_REFUSED", message: `${c.host || c.serial?.device || "?"}: refused (in this demo ${what} connects to the edge node: listen on port ${sim.port})`}};
+      if (Number(c.bind_port) !== sim.port) return {error: {code: "CONN_TIMEOUT", message: `nothing received on port ${c.bind_port} (in this demo ${what} sends to port ${sim.port})`}};
+      if (dev && !ipMatch(dev.host, sim.host)) return {error: {code: "CONN_TIMEOUT", message: `no connection from sender ${dev.id} (${dev.host}); ${what} connects from ${sim.host}`}};
+      if (!dev && !(c.senders || []).some((x) => ipMatch(x.host, sim.host))) return {error: {code: "CONN_TIMEOUT", message: `${what} (${sim.host}) is not an allowed sender`}};
+      return {};
+    }
+    if (t === "sdc") {
+      const d = dev || (c.devices || [])[0] || {};
+      if (d.epr === MEDSIM.sdc.epr || d.address === MEDSIM.sdc.xaddr) return {};
+      return {error: {code: "CONN_TIMEOUT", message: d.epr ? `no device answered WS-Discovery for ${d.epr} (Browse lists the devices found)` : `${d.address}: no answer`}};
+    }
+    const base = String(c.base_url || "").replace(/\/+$/, "");
+    if (base !== MEDSIM.fhir.base) return {error: {code: "CONN_REFUSED", message: `${base.replace(/^https?:\/\//, "").split("/")[0] || "?"}: connection refused (in this demo the FHIR server is ${MEDSIM.fhir.base})`}};
+    if ((c.auth || "none") !== "bearer" || secrets.get(c.token_ref) !== MEDSIM.fhir.token) return {error: {code: "AUTH_FAILED", message: "HTTP 401 from the FHIR server: check the credentials and scopes (the demo server wants the bearer token tok-fhir)"}, auth: true};
+    return {};
+  }
+  const medDevices = (cfg) => cfg.type === "sdc" ? cfg.connection.devices : (cfg.type === "hl7" || cfg.type === "astm") && pushedListen(cfg) ? cfg.connection.senders
+    : [{id: cfg.type === "hl7" ? "gateway" : cfg.type === "astm" ? "analyzer" : "server", host: "x"}];
+  const medDevOf = (cfg, p) => cfg.type === "sdc" ? p.address.device : cfg.type === "fhir" ? "server"
+    : pushedListen(cfg) ? (p.address.sender || (cfg.connection.senders.find((x) => ipMatch(x.host, MEDSIM[cfg.type].host)) || cfg.connection.senders[0])?.id) : cfg.type === "hl7" ? "gateway" : "analyzer";
+  const codeOf = (s) => String(s || "").split("|").pop();
+  function fhirObs(dev, ms) {                                                                 // the newest Observations of a monitor (a new set every 30 s)
+    const t = Math.floor(ms / 30000) * 30000, bed = dev - 1, out = [];
+    MDC_VITALS.filter((x) => x[7]).forEach((x) => out.push({code: `http://loinc.org|${x[7]}`, name: x[8], v: vital(bed, x[0], t), unit: x[2], ts: iso(t), status: "final"}));
+    const sys = vital(bed, "150021", t), dia = vital(bed, "150022", t);
+    out.push({code: "http://loinc.org|85354-9", panel: "Blood pressure panel", component: "http://loinc.org|8480-6", name: "Systolic blood pressure", v: Math.round(sys), unit: "mm[Hg]", ts: iso(t), status: "final", interp: sys > 125 ? "H" : "N"});
+    out.push({code: "http://loinc.org|85354-9", panel: "Blood pressure panel", component: "http://loinc.org|8462-4", name: "Diastolic blood pressure", v: Math.round(dia), unit: "mm[Hg]", ts: iso(t), status: "final", interp: "N"});
+    return out;
+  }
+  function fhirSearch(params, ms) {
+    const devs = params?.device ? [Number(String(params.device).match(/monitor-(\d)$/)?.[1] || 0)].filter((d) => d === 1 || d === 2) : [1, 2];
+    if (params?.category && params.category !== "vital-signs") return [];
+    return devs.flatMap((d) => fhirObs(d, ms).map((o) => ({...o, device: `Device/monitor-${d}`, patient: BEDS[d - 1].pseud})))
+      .filter((o) => !params?.code || codeOf(o.code) === codeOf(params.code) || codeOf(o.component) === codeOf(params.code));
+  }
+  const SDC_MDIB = [["hr", "Heart rate", "/min", "NumericMetric", "147842"], ["spo2", "SpO2", "%", "NumericMetric", "150456"], ["pulse", "Pulse rate", "/min", "NumericMetric", "149530"],
+    ["nibp.sys", "NIBP systolic", "mm[Hg]", "NumericMetric", "150021"], ["nibp.dia", "NIBP diastolic", "mm[Hg]", "NumericMetric", "150022"], ["rhythm", "ECG rhythm", "", "StringMetric", ""],
+    ["ac.hr.hi", "Heart rate high", "", "LimitAlertCondition", ""], ["ac.spo2.lo", "SpO2 low", "", "LimitAlertCondition", ""]];
+  function sdcState(handle, ms) {
+    const x = SDC_MDIB.find((y) => y[0] === handle);
+    if (!x) return undefined;
+    if (x[4]) return {value: vital(0, x[4], ms), validity: "Vld"};
+    if (handle === "rhythm") return {value: tachy(0, ms + 180000) ? "Sinus tachycardia" : "Sinus rhythm", validity: "Vld"};
+    const hr = vital(0, "147842", ms), spo2 = vital(0, "150456", ms);
+    return {presence: handle === "ac.hr.hi" ? hr > 120 : spo2 < 90};
+  }
+  function medValue(cfg, p, ms) {
+    const a = p.address || {}, f = a.field || "value";
+    if (cfg.type === "hl7") {
+      const bed = a.location ? BEDS.findIndex((b) => b.loc.toLowerCase() === String(a.location).toLowerCase()) : a.device ? BEDS.findIndex((b) => b.dev === a.device) : 0;
+      const v = bed < 0 ? undefined : vital(bed, String(a.code).split("^")[0], ms);
+      if (v === undefined) return {v: null, q: 64, f: ["NOT_RECEIVED"]};
+      if (f === "alarm") { const on = vitalFlag(a.code, v) !== ""; return {v: p.data_type === "bool" ? on : on ? `${MDC_VITALS.find((x) => x[0] === a.code)[1].split("_").pop()} ${vitalFlag(a.code, v) === "H" ? "HIGH" : "LOW"} ${v}` : "", q: 192}; }
+      if (f === "abnormal_flags") return {v: vitalFlag(a.code, v), q: 192};
+      if (f === "status") return {v: "R", q: 192};
+      return coerce(v, p.data_type) === null ? {v: null, q: 4, f: ["TYPE_MISMATCH"]} : {v: p.data_type === "string" ? String(v) : v, q: 192, ...(vitalFlag(a.code, v) ? {f: [vitalFlag(a.code, v)]} : {})};
+    }
+    if (cfg.type === "astm") {
+      const x = labResult(String(a.test || ""), ms);
+      if (!x) return {v: null, q: 64, f: ["NOT_RECEIVED"]};
+      if (f === "abnormal_flag") return {v: x.flag, q: 192};
+      if (f === "status") return {v: "F", q: 192};
+      if (f === "units") return {v: x.unit, q: 192};
+      return {v: p.data_type === "string" ? String(x.v) : x.v, q: 192, ...(x.flag !== "N" ? {f: [x.flag]} : {})};
+    }
+    if (cfg.type === "sdc") {
+      const s0 = sdcState(a.handle, ms);
+      if (!s0) return {v: null, q: 4, f: ["UNKNOWN_HANDLE"]};
+      if (f === "presence") return s0.presence === undefined ? {v: null, q: 4, f: ["NOT_AN_ALERT"]} : {v: s0.presence, q: 192};
+      if (f === "validity") return {v: s0.validity || "", q: 192};
+      return s0.value === undefined ? {v: null, q: 4, f: ["NO_VALUE"]} : {v: s0.value, q: 192};
+    }
+    const s0 = (cfg.acquisition?.searches || []).find((x) => x.id === a.search);
+    if (!s0) return {v: null, q: 4, f: ["NOT_FOUND"]};
+    const o = fhirSearch(s0.params, ms).find((x) => codeOf(x.code) === codeOf(a.code) && (a.component ? codeOf(x.component) === codeOf(a.component) : !x.component)
+      && (!a.device || x.device === a.device));
+    if (!o) return {v: null, q: 64, f: ["NOT_FOUND"]};
+    if (f === "status") return {v: o.status, q: 192};
+    if (f === "interpretation") return {v: o.interp || "N", q: 192};
+    return {v: o.v, q: 192, ...(o.interp === "H" ? {f: ["H"]} : {})};
+  }
+  function medBrowse(cfg, args) {
+    const t = cfg.type, path = String(args.path || ""), ms = now();
+    if (t === "hl7" || t === "astm") {
+      const acc = medAccess(cfg);
+      if (acc.error) return {error: acc.error};
+      const snd = cfg.connection.senders.find((x) => ipMatch(x.host, MEDSIM[t].host));
+      if (t === "hl7") {
+        if (!path) return {items: BEDS.map((b) => ({path: `${snd.id}/${b.loc}`, name: b.loc, kind: "folder", has_children: true, info: {sender: snd.id, parameters: MDC_VITALS.length}}))};
+        const bed = BEDS.findIndex((b) => path === `${snd.id}/${b.loc}`);
+        if (bed < 0) return {items: []};
+        const items = MDC_VITALS.map((x) => ({path: `${path}/${x[0]}/1.1.1`, name: x[1], kind: "variable", has_children: false, address: {code: x[0], sender: snd.id, location: BEDS[bed].loc},
+          data_type: "float", info: {code: x[0], system: "MDC", unit: x[2], sample: String(vital(bed, x[0], ms)), ts: iso(Math.floor(ms / 5000) * 5000), patient: BEDS[bed].pseud}}));
+        if (bed === 1) items.push({path: `${path}/147842/alarm`, name: "MDC_ECG_HEART_RATE (alarm)", kind: "variable", has_children: false,
+          address: {code: "147842", sender: snd.id, location: BEDS[bed].loc, field: "alarm"}, data_type: "bool", info: {code: "147842", unit: "", sample: tachy(1, ms) ? "HEART_RATE HIGH" : "", patient: BEDS[bed].pseud}});
+        return {items: items.sort((x, y) => x.name.localeCompare(y.name))};
+      }
+      if (!path) return {items: [{path: `${snd.id}/cobas-c311`, name: "cobas-c311", kind: "folder", has_children: true, info: {sender: snd.id, tests: LAB_TESTS.length}}]};
+      return {items: LAB_TESTS.map(([code]) => { const x = labResult(code, ms);
+        return {path: `${path}/${code}`, name: code, kind: "variable", has_children: false, address: {test: code, sender: snd.id, instrument: "cobas-c311"}, data_type: "float",
+          info: {unit: x.unit, sample: String(x.v), flags: x.flag !== "N" ? x.flag : "", count: x.n + 1}}; })};
+    }
+    if (t === "sdc") {
+      const devs = cfg.connection.devices || [];
+      if (!path) {
+        const items = devs.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {epr: d.epr || "", address: d.address || ""}}));
+        if (!devs.some((d) => d.epr === MEDSIM.sdc.epr)) items.push({path: `new:${MEDSIM.sdc.epr}`, name: MEDSIM.sdc.epr, kind: "folder", has_children: true,
+          info: {found: true, address: MEDSIM.sdc.xaddr, scopes: ["sdc.ctxt.loc:/sdc.ctxt.loc.detail/CAIRO%2F%2FICU%2F%2F%2FBed%201"]},
+          device_entry: {id: "dev-5b1a3c8e", epr: MEDSIM.sdc.epr, address: MEDSIM.sdc.xaddr}});
+        return {items};
+      }
+      const fresh = path.startsWith("new:"), d = fresh ? {id: "dev-5b1a3c8e", epr: path.slice(4)} : devs.find((x) => x.id === path);
+      if (!d) return {error: {code: "ADDR_INVALID", message: `no device '${path}'`}};
+      const acc = medAccess(cfg, d);
+      if (acc.error) return {error: acc.error};
+      return {items: SDC_MDIB.map(([h0, name, unit, kind, code]) => { const s0 = sdcState(h0, ms), alert = kind.includes("Alert");
+        return {path: `${path}/${h0}`, name, kind: "variable", has_children: false, address: {device: d.id, handle: h0, ...(alert ? {field: "presence"} : {})},
+          data_type: alert ? "bool" : kind === "StringMetric" ? "string" : "float",
+          info: {where: alert ? "Monitor › Alerts" : "Monitor › Vitals", code, unit, kind: kind, sample: String(alert ? s0.presence : s0.value), validity: s0.validity || ""},
+          ...(fresh ? {device_entry: {id: "dev-5b1a3c8e", epr: MEDSIM.sdc.epr, address: MEDSIM.sdc.xaddr}} : {})}; })};
+    }
+    const acc = medAccess(cfg);
+    if (acc.error) return {error: acc.error};
+    const ss = cfg.acquisition?.searches || [];
+    if (!path && !args.address) return {items: ss.map((s0) => ({path: s0.id, name: s0.id, kind: "folder", has_children: true, info: {resource: "Observation", params: s0.params || {}, mode: s0.mode || "latest"}}))};
+    let s0 = ss.find((x) => x.id === path), suggested = null;
+    if (args.address) {
+      const [res, qs] = String(args.address).replace(/^\//, "").split("?");
+      if (res !== "Observation") return {error: {code: "ADDR_INVALID", message: "only Observation searches are read"}};
+      const params = Object.fromEntries(new URLSearchParams(qs || ""));
+      const id = (Object.values(params).join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "observations").slice(0, 40);
+      s0 = suggested = {id, resource: "Observation", params};
+    }
+    if (!s0) return {error: {code: "ADDR_INVALID", message: `no search '${path}'`}};
+    return {items: fhirSearch(s0.params, ms).map((o) => ({path: `${s0.id}/${o.device}/${o.code}/${o.component || ""}`, name: o.panel ? `${o.panel} › ${o.name}` : o.name, kind: "variable", has_children: false,
+      address: {search: s0.id, code: o.code, ...(o.component ? {component: o.component} : {}), device: o.device}, data_type: "float",
+      info: {code: o.code, component: o.component || "", device: o.device, unit: o.unit, sample: String(o.v), ts: o.ts, status: o.status, patient: o.patient}, ...(suggested ? {search_entry: suggested} : {})}))};
+  }
+  async function medTest(cfg) {
+    await sleep(rnd(200, 500));
+    const t = cfg.type, c = cfg.connection;
+    if (t === "hl7" || t === "astm") {
+      if (!pushedListen(cfg)) { const e = medAccess(cfg).error; return {devices: [{id: t === "hl7" ? "gateway" : "analyzer", ok: false, latency_ms: r(rnd(2, 8), 1), error: e}]}; }
+      return {devices: c.senders.map((x) => ({id: x.id, ok: true, latency_ms: r(rnd(1, 4), 1), info: {listening: `tcp ${c.bind_host || "0.0.0.0"}:${c.bind_port}`, sender: x.host, messages: 0}}))};
+    }
+    if (t === "sdc") return {devices: c.devices.map((d) => { const e = medAccess(cfg, d).error;
+      return e ? {id: d.id, ok: false, latency_ms: r(rnd(2900, 3100), 1), error: e} : {id: d.id, ok: true, latency_ms: r(rnd(40, 90), 1),
+        info: {epr: MEDSIM.sdc.epr, address: MEDSIM.sdc.xaddr, friendly_name: "ICU Bed 1 monitor", manufacturer: "Opcare", model: "SIM-SDC Monitor", number: "1",
+          metrics: SDC_MDIB.filter((x) => x[3].includes("Metric")).length, alert_conditions: 2, services: ["GetService"]}}; })};
+    const e = medAccess(cfg).error;
+    if (e) return {devices: [{id: "server", ok: false, latency_ms: r(rnd(5, 30), 1), error: e}]};
+    const lines = (cfg.acquisition?.searches || []).map((s0) => `${s0.id}: ${fhirSearch(s0.params, now()).length} resource(s) on the first page`);
+    return {devices: [{id: "server", ok: true, latency_ms: r(rnd(30, 80), 1), info: {fhir_version: "4.0.1", software: "Opcare FHIR simulator 1.0", searches: lines}}]};
+  }
+  function validateMedical(cfg, e) {
+    const c = cfg.connection || {}, t = cfg.type;
+    if ((t === "hl7" || t === "astm") && pushedListen(cfg)) {
+      if (!(Number.isInteger(c.bind_port) && c.bind_port >= 1 && c.bind_port <= 65535)) e.push("connection/bind_port: must be a whole number from 1 to 65535");
+      if (c.tls?.enabled && !c.tls.client_cert_ref) e.push("connection/tls: a listener needs the node certificate (client_cert_ref and client_key_ref)");
+    } else if (t === "hl7" && (!c.host || !c.port)) e.push("connection: 'host' and 'port' are required in connect mode");
+    else if (t === "astm" && c.transport === "tcp_connect" && (!c.host || !c.port)) e.push("connection: 'host' and 'port' are required");
+    else if (t === "astm" && c.transport === "serial" && !c.serial?.device) e.push("connection/serial: 'device' is a required property");
+    if (t === "sdc") (c.devices || []).forEach((d, i) => { if (!d.epr && !d.address) e.push(`connection/devices/${i}: give 'epr' or 'address'`); });
+    if (t === "fhir") {
+      if (!/^https?:\/\/[^\s?#]+$/.test(c.base_url || "")) e.push("connection/base_url: must be http(s)://host/path without ?query");
+      const ids = new Set((cfg.acquisition?.searches || []).map((s0) => s0.id));
+      if (!ids.size) e.push("acquisition/searches: at least one search is required");
+      (cfg.points || []).forEach((p, i) => { if (!ids.has(p.address?.search)) e.push(`points/${i}/address/search: no search '${p.address?.search}'`); if (!p.address?.code) e.push(`points/${i}/address: 'code' is a required property`); });
+    }
+    const keyOf = {hl7: "code", astm: "test", sdc: "handle"}[t];
+    if (keyOf) (cfg.points || []).forEach((p, i) => { if (!p.address?.[keyOf]) e.push(`points/${i}/address: '${keyOf}' is a required property`); });
+    if (t === "sdc") (cfg.points || []).forEach((p, i) => { if (!(c.devices || []).some((d) => d.id === p.address?.device)) e.push(`points/${i}/address/device: unknown device '${p.address?.device}'`); });
+    if (t === "hl7" || t === "astm") (cfg.points || []).forEach((p, i) => { if (p.address?.sender && !(c.senders || []).some((x) => x.id === p.address.sender)) e.push(`points/${i}/address/sender: unknown sender '${p.address.sender}'`); });
+  }
+  function medNotifications(sid, cfg, s, ms) {
+    if (cfg.type !== "hl7" && cfg.type !== "sdc") return;
+    if (medAccess(cfg).error) return;
+    const on = cfg.type === "hl7" ? tachy(1, ms) : vital(0, "147842", ms) > 120;
+    if (s.medAlarm !== undefined && on !== s.medAlarm) {
+      const where = cfg.type === "hl7" ? "ICU^^Bed 2" : "ICU Bed 1 monitor", hr = cfg.type === "hl7" ? vital(1, "147842", ms) : vital(0, "147842", ms);
+      event(sid, cfg.type === "hl7" ? "medical.alarm" : "medical.alert", on ? "high" : "info", on ? `${where}: HEART_RATE HIGH ${hr}` : `${where}: heart rate alarm ended`,
+        {device: cfg.type === "hl7" ? medDevOf(cfg, {address: {}}) : (cfg.connection.devices.find((d) => !medAccess(cfg, d).error) || {}).id,
+          attrs: cfg.type === "hl7" ? {code: "147842", location: "ICU^^Bed 2", priority: "PH", patient: BEDS[1].pseud} : {handle: "ac.hr.hi", priority: "Hi"}});
+    }
+    s.medAlarm = on;
+  }
+
   function validateOther(cfg) {
     const e = [], c = cfg.connection || {};
     if (!cfg.name) e.push("name: 'name' is a required property");
     if (!ID_RE.test(cfg.source_id || "")) e.push(`source_id: '${cfg.source_id || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
     if (!ID_RE.test(cfg.site || "")) e.push(`site: '${cfg.site || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
-    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : c.devices) || [], what = cfg.type === "udp" ? "senders" : "devices";
+    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : MED_TYPES.includes(cfg.type) ? medDevices(cfg).map((d) => ({...d, host: d.host || "x"})) : c.devices) || [],
+      what = cfg.type === "udp" || ((cfg.type === "hl7" || cfg.type === "astm") && pushedListen(cfg)) ? "senders" : "devices";
     if (RECORD_TYPES.includes(cfg.type)) validateRecords(cfg, e);
+    if (MED_TYPES.includes(cfg.type)) validateMedical(cfg, e);
     if (!devs.length) e.push(`connection/${what}: at least one is required`);
     if (cfg.type === "mqtt") {
       if (!/^mqtts?:\/\/[^/:]+(:\d+)?\/?$/.test(c.broker_url || "")) e.push("connection/broker_url: must be mqtt://host[:port] or mqtts://host[:port]");
@@ -1225,7 +1448,7 @@
       if (!TAG_RE.test(p.tag_id || "")) e.push(`points/${i}/tag_id: '${p.tag_id}' does not match the tag pattern (lower case, dot-separated)`);
       if (seen.has(p.tag_id)) e.push(`points/${i}/tag_id: duplicate tag_id '${p.tag_id}'`);
       seen.add(p.tag_id);
-      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
+      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
       if (cfg.type === "snmp" && !/^\.?[0-2](\.(0|[1-9]\d{0,9}))+$/.test(a.oid || "")) e.push(`points/${i}/address/oid: '${a.oid || ""}' is not a numeric OID`);
       if (cfg.type === "udp" && a.format === "json" && !/^(\/[^/]*)*$/.test(a.value_pointer || "x")) e.push(`points/${i}/address/value_pointer: must start with /`);
       if (cfg.type === "udp" && a.format === "nmea" && !(a.sentence && a.field >= 1)) e.push(`points/${i}/address: NMEA needs a sentence and a field from 1`);
@@ -1259,6 +1482,7 @@
     if (cfg.type === "bacnet") return (cfg.connection.devices || []).some((d) => !bmsDevice(d).error);
     if (cfg.type === "camera") return !camWhich(cfg).error;
     if (RECORD_TYPES.includes(cfg.type)) return !recordAccess(cfg).error;
+    if (MED_TYPES.includes(cfg.type)) return !medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : dev).error;
     if (cfg.type === "snmp") return !snmpAccess(cfg, dev).error;
     if (cfg.source_id === "modbus-mcc-01") return !(dev.id === "feeder-2" && feeder2Down(ms));
     return isPump(cfg.connection) && Number(dev.unit_id) === PUMP.unit;
@@ -1275,6 +1499,7 @@
     if (cfg.type === "sql") return sqlValue(cfg, p, ms);
     if (cfg.type === "rest") return restValue(cfg, p, ms);
     if (cfg.type === "file") return fileValue(cfg, p, ms);
+    if (MED_TYPES.includes(cfg.type)) return medValue(cfg, p, ms);
     if (cfg.type === "snmp") {
       const dev = cfg.connection.devices.find((d) => d.id === p.address.device), acc = dev ? snmpAccess(cfg, dev) : {};
       return acc.kind ? snmpConvert(p, mib(acc.kind, ms)[String(p.address.oid).replace(/^\./, "")], s, ms) : null;
@@ -1300,7 +1525,7 @@
         }
         s.devState[d.id] = up ? "connected" : "unreachable";
         if (up) s.lastOk[d.id] = iso(ms);
-        const e = up ? null : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
+        const e = up ? null : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
           : cfg.type === "snmp" ? snmpAccess(cfg, d).error : cfg.type === "udp"
           ? {code: "CONN_TIMEOUT", message: `no datagram from sender ${d.id} for ${cfg.connection.silence_timeout_s ?? 60} s`}
           : {code: "CONN_TIMEOUT", message: `No response from unit ${d.unit_id} within ${cfg.acquisition?.request_timeout_ms ?? 1000} ms`};
@@ -1317,6 +1542,7 @@
       });
       s.batches++;
       notifications(sid, cfg, s, ms);
+      if (MED_TYPES.includes(cfg.type)) medNotifications(sid, cfg, s, ms);
       const up = devs.filter((d) => d.state === "connected").length;
       const state = up === devs.length ? "running" : up ? "degraded" : "error";
       const err = devs.find((d) => d.error)?.error;
@@ -1395,7 +1621,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -1407,10 +1633,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["bacnet", "camera", "dnp3", "file", "iec104", "iec61850", "modbus", "mqtt", "opcua", "rest", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["astm", "bacnet", "camera", "dnp3", "fhir", "file", "hl7", "iec104", "iec61850", "modbus", "mqtt", "opcua", "rest", "sdc", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -1450,6 +1676,17 @@
         files: [{id: "lab", pattern: "lims/results_*.csv", delimiter: ";", decimal: ",", skip_rows: 2, encoding: "utf-8-sig", key_column: "parameter", value_column: "result",
           time_column: "time", time_format: "%d.%m.%Y %H:%M:%S", scan_ms: 30000}],
         description: `password ${REC.files.sftp.password}; Test shows the server key to pin`},
+      {type: "hl7", name: "ICU monitor gateway (HL7 v2)", bind_host: "127.0.0.1", bind_port: MEDSIM.hl7.port, time_zone: "Africa/Cairo",
+        senders: [{id: "icu-gateway", host: MEDSIM.hl7.host, name: "ICU monitor gateway"}],
+        description: "ICU beds 1 and 2: heart rate, SpO2, NIBP, respiration every 5 s (ORU^R01), alarms (ORU^R40); save, then edit and Browse"},
+      {type: "astm", name: "Chemistry analyzer (ASTM)", bind_host: "127.0.0.1", bind_port: MEDSIM.astm.port, time_zone: "Africa/Cairo",
+        senders: [{id: "cobas", host: MEDSIM.astm.host, name: "cobas c 311"}],
+        description: "glucose, creatinine, ALT, potassium and sodium every 30 s (E1381 frames); save, then edit and Browse"},
+      {type: "sdc", name: "ICU Bed 1 monitor (SDC)", devices: [{id: "bed1-monitor", epr: MEDSIM.sdc.epr, name: "ICU Bed 1 monitor"}],
+        description: "found by WS-Discovery; heart rate, SpO2, pulse, NIBP, rhythm and two alert conditions from its MDIB"},
+      {type: "fhir", name: "Hospital FHIR server (vitals)", base_url: MEDSIM.fhir.base, auth: "bearer", secrets: {token: MEDSIM.fhir.token},
+        searches: [{id: "icu-vitals", params: {category: "vital-signs", device: "Device/monitor-1"}, mode: "latest", scan_ms: 30000}],
+        description: "token tok-fhir; vital-signs Observations of two ICU monitors, a new set every 30 s (patients pseudonymised)"},
       {type: "udp", name: "GNSS and weather station", bind_port: STATION.port, senders: [{id: "station", host: "127.0.0.1", name: "GNSS + weather station"}]}]}};
   }
 
@@ -1464,7 +1701,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['bacnet', 'camera', 'dnp3', 'file', 'iec104', 'iec61850', 'modbus', 'mqtt', 'opcua', 'rest', 'snmp', 'sql', 'udp']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['astm', 'bacnet', 'camera', 'dnp3', 'fhir', 'file', 'hl7', 'iec104', 'iec61850', 'modbus', 'mqtt', 'opcua', 'rest', 'sdc', 'snmp', 'sql', 'udp']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -1488,6 +1725,7 @@
   }
   async function testConnection(cfg) {
     if (RECORD_TYPES.includes(cfg.type)) return recordsTest(cfg);
+    if (MED_TYPES.includes(cfg.type)) return medTest(cfg);
     if (cfg.type === "camera") {
       await sleep(rnd(400, 800));
       const w = camWhich(cfg);
@@ -1808,6 +2046,11 @@
     if (doc.type === "camera") {
       await sleep(args.path ? rnd(400, 700) : Math.min(4, args.listen_s || 5) * 500);
       const out = camBrowse(doc, args);
+      return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
+    }
+    if (MED_TYPES.includes(doc.type)) {
+      await sleep(rnd(250, 600));
+      const out = medBrowse(doc, args);
       return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (RECORD_TYPES.includes(doc.type)) {

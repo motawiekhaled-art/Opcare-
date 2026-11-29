@@ -287,6 +287,10 @@
     if (c.type === "sql") return h("div", {class: "step2"}, demoBoxFor("sql"), basics, ...sqlConnection(), testPanel());
     if (c.type === "rest") return h("div", {class: "step2"}, demoBoxFor("rest"), basics, ...restConnection(), testPanel());
     if (c.type === "file") return h("div", {class: "step2"}, demoBoxFor("file"), basics, ...fileConnection(), testPanel());
+    if (c.type === "hl7") return h("div", {class: "step2"}, demoBoxFor("hl7"), basics, ...hl7Connection(), testPanel());
+    if (c.type === "astm") return h("div", {class: "step2"}, demoBoxFor("astm"), basics, ...astmConnection(), testPanel());
+    if (c.type === "sdc") return h("div", {class: "step2"}, demoBoxFor("sdc"), basics, ...sdcConnection(), testPanel());
+    if (c.type === "fhir") return h("div", {class: "step2"}, demoBoxFor("fhir"), basics, ...fhirConnection(), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -340,6 +344,11 @@
         : "Opens a short connection from the site's edge node. Nothing is saved."), out);
   }
   function okText(d) {
+    if (st.cfg.type === "hl7" || st.cfg.type === "astm") return d.info?.connected ? `Connected · ${d.latency_ms} ms · ${d.info.connected}`
+      : d.info?.serial ? `Serial port ${d.info.serial} opened${d.info.messages !== undefined ? ` · ${d.info.messages} message(s)` : ""}`
+      : `Port ${String(d.info?.listening || "").replace(/^tcp /, "")} free · accepts ${d.info?.sender}${d.info?.messages ? ` · ${d.info.messages} message(s) received${d.info.last_message_s_ago != null ? `, last ${d.info.last_message_s_ago} s ago` : ""}` : ""}`;
+    if (st.cfg.type === "sdc") return `Connected · ${d.latency_ms} ms${d.info?.manufacturer ? ` · ${d.info.manufacturer} ${d.info.model || ""}` : ""}${d.info?.friendly_name ? ` “${d.info.friendly_name}”` : ""} · ${d.info?.metrics ?? 0} metric(s), ${d.info?.alert_conditions ?? 0} alert condition(s) · ${d.info?.address || ""}`;
+    if (st.cfg.type === "fhir") return `Connected · ${d.latency_ms} ms · FHIR ${d.info?.fhir_version || "?"}${d.info?.software ? ` · ${d.info.software}` : ""}${(d.info?.searches || []).length ? ` · ${d.info.searches.join(" · ")}` : ""}`;
     if (st.cfg.type === "sql") return `Connected · ${d.latency_ms} ms · ${d.info?.version || d.info?.engine} · ${d.info?.tables ?? "?"} table(s) and view(s)${(d.info?.queries || []).length ? ` · ${d.info.queries.join(" · ")}` : ""}`;
     if (st.cfg.type === "rest") return `Connected · ${d.latency_ms} ms${d.info?.server ? ` · ${d.info.server}` : ""} · ${(d.info?.requests || []).join(" · ")}`;
     if (st.cfg.type === "file") return `Connected · ${d.latency_ms} ms${d.info?.welcome ? ` · ${d.info.welcome}` : ""}${d.info?.host_key ? ` · server key ${d.info.host_key}${d.info.host_key_pinned ? " (pinned)" : " — pin it below"}` : ""} · ${(d.info?.files || []).join(" · ")}`;
@@ -377,6 +386,7 @@
     if (st.cfg.type === "sql") return step3sql();
     if (st.cfg.type === "rest") return step3rest();
     if (st.cfg.type === "file") return step3file();
+    if (MED_TYPES.has(st.cfg.type)) return medStep3();
     const c = st.cfg, devs = c.connection.devices.map((d) => [d.id, d.id]);
     const prefix = `${c.site || "site"}.${c.source_id || "source"}.`;
     const rows = c.points.map((p, i) => {
@@ -495,6 +505,10 @@
     if (cfg.type === "snmp") return `SNMP ${c.version === "3" ? "v3" : "v" + c.version}`;
     if (cfg.type === "bacnet") return `BACnet/IP · ${(c.devices || []).length} device(s)`;
     if (cfg.type === "camera") return `Camera · ${c.onvif ? "ONVIF" : "RTSP"} · ${c.host || "?"}`;
+    if (cfg.type === "hl7") return `HL7 v2 · ${(c.mode || "listen") === "listen" ? `port ${c.bind_port}` : c.host || "?"}`;
+    if (cfg.type === "astm") return `ASTM · ${c.transport === "serial" ? c.serial?.device || "serial" : c.transport === "tcp_connect" ? c.host || "?" : `port ${c.bind_port}`}`;
+    if (cfg.type === "sdc") return `SDC · ${(c.devices || []).length} device(s)`;
+    if (cfg.type === "fhir") return `FHIR · ${String(c.base_url || "").replace(/^https?:\/\//, "")}`;
     if (cfg.type === "sql") return `${(SQL_ENGINES.find(([k]) => k === c.engine) || [0, "SQL"])[1]} · ${c.host || "?"} · ${c.database || "?"}`;
     if (cfg.type === "rest") return `REST · ${String(c.base_url || "").replace(/^https?:\/\//, "")}`;
     if (cfg.type === "file") return `Files · ${c.kind === "local" ? c.root : `${(c.kind || "").toUpperCase()} ${c.host || "?"}${c.root ? ":" + c.root : ""}`}`;
@@ -517,6 +531,10 @@
     if (p.connector === "bacnet") return {devices: [{id: "device-1", host: "", name: ""}], apdu_timeout_ms: 3000, retries: 2};
     if (p.connector === "sql") return {engine: p.preset?.engine || "sqlserver", host: "", port: p.port || SQL_PORT[p.preset?.engine] || 1433, database: "", username: "", time_zone: "UTC", query_timeout_s: 30};
     if (p.connector === "rest") return {base_url: "https://", auth: "none", time_zone: "UTC", timeout_ms: 10000};
+    if (p.connector === "hl7") return {mode: "listen", bind_host: "0.0.0.0", bind_port: p.port || 2575, senders: [{id: "sender-1", host: "", name: ""}], time_zone: "UTC", ack: "original", silence_timeout_s: 300, privacy: {mode: "pseudonymize"}};
+    if (p.connector === "astm") return {transport: "tcp_listen", bind_host: "0.0.0.0", bind_port: p.port || 5001, senders: [{id: "analyzer-1", host: "", name: ""}], framing: "e1381", encoding: "latin-1", time_zone: "UTC", privacy: {mode: "pseudonymize"}};
+    if (p.connector === "sdc") return {devices: [{id: "device-1", epr: "", name: ""}], discovery_timeout_s: 3};
+    if (p.connector === "fhir") return {base_url: "https://", auth: "none", time_zone: "UTC", timeout_ms: 15000, privacy: {mode: "pseudonymize"}};
     if (p.connector === "file") return {kind: p.preset?.kind || "local", root: "", ...(p.preset?.kind && p.preset.kind !== "local" ? {host: "", port: p.port, username: ""} : {}),
       ...(p.preset?.kind === "ftps" ? {tls: {enabled: true}} : {}), time_zone: "UTC", timeout_ms: 15000};
     if (p.connector === "iec104") return {hosts: [{host: "", port: p.port || 2404}], common_addresses: [1], originator_address: 0,
@@ -538,6 +556,9 @@
     if (type === "camera") return {...base, default_scan_ms: 60000, request_timeout_ms: 10000, stream_sample_s: 5};
     if (type === "sql") return {...base, default_scan_ms: 10000, request_timeout_ms: 30000, queries: []};
     if (type === "rest") return {...base, default_scan_ms: 60000, request_timeout_ms: 10000, requests: [{id: "data", path: "/"}]};
+    if (type === "hl7" || type === "astm") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
+    if (type === "sdc") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
+    if (type === "fhir") return {...base, default_scan_ms: 60000, request_timeout_ms: 15000, searches: [{id: "vitals", params: {category: "vital-signs"}, mode: "latest"}]};
     if (type === "file") return {...base, default_scan_ms: 60000, request_timeout_ms: 15000, files: [{id: "exports", pattern: "*.csv"}]};
     if (type === "bacnet") return {...base, default_scan_ms: 10000, request_timeout_ms: 3000, cov: true, cov_lifetime_s: 300, cov_confirmed: false, read_status_flags: true};
     if (type === "iec104") return {...base, default_scan_ms: 1000, request_timeout_ms: 15000, gi_on_connect: true, gi_period_s: 900, counter_interrogation_period_s: 0};
@@ -587,6 +608,20 @@
     }
     if (c.type === "camera") {
       return Boolean(conn.host) && (conn.onvif || /^rtsps?:\/\/./.test(conn.rtsp_url || "")) && (!conn.username || hasSecret(conn.password_ref, "password"));
+    }
+    if (c.type === "hl7" || c.type === "astm") {
+      const tr = c.type === "hl7" ? ((conn.mode || "listen") === "listen" ? "tcp_listen" : "tcp_connect") : conn.transport || "tcp_listen";
+      if (tr === "tcp_listen") return Boolean(conn.bind_port) && conn.senders?.length > 0 && conn.senders.every((x) => x.id && x.host)
+        && (!conn.tls?.enabled || (hasSecret(conn.tls.client_cert_ref, "client-cert") && hasSecret(conn.tls.client_key_ref, "client-key")));
+      if (tr === "tcp_connect") return Boolean(conn.host) && Boolean(conn.port);
+      return Boolean(conn.serial?.device);
+    }
+    if (c.type === "sdc") return conn.devices?.length > 0 && conn.devices.every((d) => d.id && (d.epr || /^https?:\/\/\S+$/.test(d.address || "")));
+    if (c.type === "fhir") {
+      const a = conn.auth || "none", url = /^https?:\/\/[^\s?#]+$/;
+      return url.test(conn.base_url || "") && !/^https?:\/\/$/.test(conn.base_url) && (a !== "basic" || (conn.username && hasSecret(conn.password_ref, "password"))) && (a !== "bearer" || hasSecret(conn.token_ref, "token"))
+        && (!["oauth2", "smart_backend"].includes(a) || (url.test(conn.token_url || "") && conn.client_id))
+        && (a !== "oauth2" || hasSecret(conn.client_secret_ref, "client-secret")) && (a !== "smart_backend" || hasSecret(conn.private_key_ref, "private-key"));
     }
     if (c.type === "sql") return SQL_PORT[conn.engine] && Boolean(conn.host) && Boolean(conn.database) && Boolean(conn.username) && hasSecret(conn.password_ref, "password");
     if (c.type === "rest") {
@@ -643,6 +678,10 @@
       return `${conn.onvif ? `ONVIF ${conn.tls?.enabled ? "https" : "http"}://${conn.host}:${conn.onvif_port ?? 80}` : "RTSP"}${conn.username ? ` · user ${conn.username}` : ""}`
         + ` · stream checked every ${a.default_scan_ms / 1000} s for ${a.stream_sample_s ?? 5} s${conn.profile_token ? ` · profile ${conn.profile_token}` : ""}`;
     }
+    if (c.type === "hl7") return `HL7 v2 / MLLP · ${(conn.mode || "listen") === "listen" ? `listening on TCP ${conn.bind_host || "0.0.0.0"}:${conn.bind_port}` : `connects to ${conn.host}:${conn.port}`}${conn.tls?.enabled ? " · TLS" : ""} · acknowledgements ${conn.ack === "none" ? "off" : "on"} · patient IDs ${conn.privacy?.mode || "pseudonymize"}`;
+    if (c.type === "astm") return `ASTM ${conn.framing === "none" ? "records" : "E1381 / E1394"} · ${conn.transport === "serial" ? `serial ${conn.serial?.device} ${conn.serial?.baud || 9600} baud` : conn.transport === "tcp_connect" ? `connects to ${conn.host}:${conn.port}` : `listening on TCP ${conn.bind_host || "0.0.0.0"}:${conn.bind_port}`} · patient IDs ${conn.privacy?.mode || "pseudonymize"}`;
+    if (c.type === "sdc") return `IEEE 11073 SDC · ${(conn.devices || []).length} device(s) · read every ${c.acquisition.default_scan_ms / 1000} s${conn.tls?.enabled ? " · mutual TLS" : ""} · Get services only`;
+    if (c.type === "fhir") return `FHIR R4 · ${conn.base_url} · sign-in ${(FHIR_AUTH.find(([k]) => k === (conn.auth || "none")) || [0, conn.auth])[1].toLowerCase()} · search only · patient IDs ${conn.privacy?.mode || "pseudonymize"}`;
     if (c.type === "sql") return `${(SQL_ENGINES.find(([k]) => k === conn.engine) || [0, conn.engine])[1]} at ${conn.host}:${conn.port || SQL_PORT[conn.engine]} · ${conn.engine === "oracle" ? "service" : "database"} ${conn.database} · user ${conn.username}${conn.tls?.enabled ? " · TLS" : ""} · times in ${conn.time_zone || "UTC"} · read-only queries`;
     if (c.type === "rest") return `${conn.base_url} · sign-in ${(REST_AUTH.find(([k]) => k === (conn.auth || "none")) || [0, conn.auth])[1].toLowerCase()} · GET only`;
     if (c.type === "file") return `${(FILE_KINDS.find(([k]) => k === conn.kind) || [0, conn.kind])[1]}${conn.host ? ` ${conn.host}${conn.port ? ":" + conn.port : ""}` : ""} · folder ${conn.root}${conn.host_key_fingerprint ? " · server key pinned" : ""} · read-only`;
@@ -661,6 +700,9 @@
     if (c.type === "camera") return conn.onvif ? `ONVIF camera at ${conn.host}` : `RTSP stream ${String(conn.rtsp_url).replace(/\/\/[^@/]*@/, "//")}`;
     if (c.type === "bacnet") return conn.devices.map((d) => `${d.id} (${d.host}${d.port ? ":" + d.port : ""}${d.device_instance !== undefined ? `, device ${d.device_instance}` : ""}${d.network ? `, network ${d.network} MAC ${d.mac}` : ""})`).join(", ");
     if (c.type === "opcua") return "OPC UA server";
+    if (c.type === "hl7" || c.type === "astm") return (conn.senders || []).map((x) => `${x.id} (${x.host})`).join(", ") || (conn.host ? `${conn.host}:${conn.port}` : conn.serial?.device || "");
+    if (c.type === "sdc") return conn.devices.map((d) => `${d.id} (${d.epr || d.address})`).join(", ");
+    if (c.type === "fhir") return (c.acquisition.searches || []).map((s) => `${s.id}: Observation?${queryText(s.params)} (${s.mode === "history" ? "every value" : "newest"})`).join(", ") || "no searches";
     if (c.type === "sql") return (c.acquisition.queries || []).map((q) => `${q.id} (${q.shape || "wide"}${q.scan_ms ? `, every ${q.scan_ms / 1000} s` : ""})`).join(", ") || "no queries";
     if (c.type === "rest") return (c.acquisition.requests || []).map((r) => `${r.id} GET ${r.path}${r.query ? "?" + queryText(r.query) : ""}`).join(", ") || "no requests";
     if (c.type === "file") return (c.acquisition.files || []).map((f) => `${f.id}: ${f.pattern} (${f.format || "csv"}, ${f.mode === "new_rows" ? "new rows" : "newest file"})`).join(", ") || "no file entries";
@@ -680,6 +722,10 @@
       : type === "mqtt" ? `broker ${d.broker_url} · ${d.subscriptions.map((x) => x.topic_filter).join(", ")}`
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
       : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
+      : type === "hl7" ? `${d.description}${d.bind_port ? ` · sends to port ${d.bind_port} from ${d.senders.map((x) => x.host).join(", ")}` : ""}`
+      : type === "astm" ? `${d.description}${d.bind_port ? ` · sends to port ${d.bind_port} from ${d.senders.map((x) => x.host).join(", ")}` : ""}`
+      : type === "sdc" ? `${d.devices.map((x) => x.epr).join(", ")} · ${d.description}`
+      : type === "fhir" ? `${d.base_url} · ${d.auth} · ${d.description}`
       : type === "sql" ? `${d.engine_label} ${d.host}:${d.port} · ${d.database}, user ${d.username} · ${d.description}`
       : type === "rest" ? `${d.base_url} · ${d.auth} · ${d.description}`
       : type === "file" ? `${d.kind === "local" ? `folder ${d.root}` : `${d.kind.toUpperCase()} ${d.host}:${d.port}, user ${d.username}`} · ${d.description}`
@@ -702,6 +748,17 @@
       Object.assign(conn, {host: d.host, port: d.port, ied_name: d.ied_name});
     } else if (d.type === "bacnet") {
       conn.devices = d.devices.map((x) => ({...x}));
+    } else if (d.type === "hl7" || d.type === "astm") {
+      for (const k of ["host", "port", "serial", "tls"]) delete conn[k];
+      Object.assign(conn, {...(d.type === "hl7" ? {mode: "listen"} : {transport: "tcp_listen"}), bind_host: d.bind_host || "127.0.0.1", bind_port: d.bind_port, senders: d.senders.map((x) => ({...x})), time_zone: d.time_zone || "UTC"});
+    } else if (d.type === "sdc") {
+      conn.devices = d.devices.map((x) => ({...x}));
+      if (d.discovery_timeout_s) conn.discovery_timeout_s = d.discovery_timeout_s;
+    } else if (d.type === "fhir") {
+      for (const k of ["username", "password_ref", "token_ref", "token_url", "client_id", "client_secret_ref", "private_key_ref", "key_id", "scope", "tls"]) delete conn[k];
+      Object.assign(conn, {base_url: d.base_url, auth: d.auth, time_zone: d.time_zone || "UTC", ...(d.connection || {})});
+      Object.assign(st.secrets, d.secrets || {});
+      if (d.searches) c.acquisition.searches = d.searches.map((s) => ({...s}));
     } else if (d.type === "sql") {
       Object.assign(conn, {engine: d.engine, host: d.host, port: d.port, database: d.database, username: d.username});
       st.secrets.password = d.password;
@@ -780,6 +837,17 @@
       if (conn.kind !== "local") out.push(["password", conn, "password_ref"]);
       if (conn.kind === "sftp") out.push(["private-key", conn, "private_key_ref"]);
       if (conn.kind === "ftps" && conn.tls) out.push(["ca-cert", conn.tls, "ca_cert_ref"]);
+      return out;
+    }
+    if (MED_TYPES.has(st.cfg.type)) {
+      const t = st.cfg.type, a = conn.auth || "none";
+      if (t === "fhir" && a === "basic") out.push(["password", conn, "password_ref"]);
+      if (t === "fhir" && a === "bearer") out.push(["token", conn, "token_ref"]);
+      if (t === "fhir" && a === "oauth2") out.push(["client-secret", conn, "client_secret_ref"]);
+      if (t === "fhir" && a === "smart_backend") out.push(["private-key", conn, "private_key_ref"]);
+      if (t === "fhir" && conn.tls) out.push(["ca-cert", conn.tls, "ca_cert_ref"]);
+      if (t !== "fhir" && conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"], ["client-cert", conn.tls, "client_cert_ref"], ["client-key", conn.tls, "client_key_ref"]);
+      if (conn.privacy?.mode === "pseudonymize") out.push(["pseudonym-key", conn.privacy, "key_ref"]);
       return out;
     }
     if (st.cfg.type === "camera") {
@@ -1019,6 +1087,7 @@
       p.data_type = item.data_type;
     }
     if (["sql", "rest", "file"].includes(st.cfg.type)) addRecordFromBrowse(item, p);
+    if (MED_TYPES.has(st.cfg.type)) addMedicalFromBrowse(item, p);
     if (st.cfg.type === "bacnet") {
       p.tag_id = uniqueTag(`${a.device}-${item.name}`);
       p.data_type = item.data_type || "float";
@@ -1039,7 +1108,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -1468,6 +1537,213 @@
     st.browse = null; render();
   }
 
+  // ---------------- step 2 and 3: medical — HL7 v2, ASTM / LIS2-A2, IEEE 11073 SDC, FHIR R4 (spec 14a, 15.14-15.17)
+  const MED_TYPES = new Set(["hl7", "astm", "sdc", "fhir"]);
+  const PRIVACY_MODES = [["pseudonymize", "Pseudonymise (recommended)"], ["drop", "Drop them"], ["keep", "Keep them (hospital network only)"]];
+  const HL7_FIELDS = [["value", "Value (OBX-5)"], ["abnormal_flags", "Abnormal flags (OBX-8)"], ["status", "Result status (OBX-11)"], ["alarm", "Alarm (ORU^R40)"]];
+  const ASTM_FIELDS = [["value", "Result value"], ["abnormal_flag", "Abnormal flag (H, L, …)"], ["status", "Result status"], ["units", "Units"]];
+  const SDC_FIELDS = [["value", "Metric value"], ["validity", "Measurement validity"], ["presence", "Alert presence"]];
+  const FHIR_FIELDS = [["value", "Value"], ["status", "Status"], ["interpretation", "Interpretation (H, L, A …)"]];
+  const FHIR_AUTH = [["none", "None"], ["basic", "User name and password (Basic)"], ["bearer", "Token (Bearer)"], ["oauth2", "OAuth 2.0 client credentials"],
+    ["smart_backend", "SMART Backend Services (signed JWT)"]];
+  const MED_ENC = [["utf-8", "UTF-8"], ["latin-1", "Latin-1 (ISO 8859-1)"], ["cp1252", "Windows-1252"], ["ascii", "ASCII"]];
+  const medFieldType = (type, f) => f === "alarm" || f === "presence" ? "bool" : f && f !== "value" ? "string" : "float";
+  function privacyFieldset(conn) {
+    const pv = conn.privacy || (conn.privacy = {mode: "pseudonymize"}), mode = pv.mode || "pseudonymize";
+    return h("fieldset", {}, h("legend", {}, "Patient data"), h("div", {class: "form-grid"},
+      field("Patient identifiers", sel("f-privacy", mode, PRIVACY_MODES, (v) => { pv.mode = v; if (v !== "pseudonymize") delete pv.key_ref; render(); })),
+      mode === "pseudonymize" ? secretField("Pseudonym key", "pseudonym-key", pv, "key_ref",
+        "Optional. Empty: the edge node creates a key and keeps it. Give every source of one hospital the same key so a patient keeps the same pseudonym.", true) : null),
+      h("p", {class: "muted small"}, mode === "keep" ? "Patient IDs are published as received. Names, birth dates and addresses still never leave the connector."
+        : mode === "drop" ? "No patient reference is published: values carry only the location, device and code."
+        : "Patient IDs become p-… pseudonyms (HMAC-SHA256 with the key). Names, birth dates and addresses never leave the connector."));
+  }
+  function sendersFieldset(conn, legend, help) {
+    const ss = conn.senders || (conn.senders = [{id: "sender-1", host: "", name: ""}]);
+    const rows = ss.map((x, i) => h("tr", {},
+      h("td", {}, inp(`s-id-${i}`, x.id, (v) => { st.cfg.points.forEach((p) => { if (p.address.sender === x.id) p.address.sender = v; }); x.id = v; }, {"aria-label": `Sender ${i + 1} ID`})),
+      h("td", {}, inp(`s-host-${i}`, x.host, (v) => { x.host = v.trim(); }, {"aria-label": `Sender ${i + 1} address`, placeholder: "10.30.0.21 or 10.30.0.0/24"})),
+      h("td", {}, inp(`s-name-${i}`, x.name, (v) => { x.name = v; }, {"aria-label": `Sender ${i + 1} name`, placeholder: "optional"})),
+      h("td", {}, ss.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ss.splice(i, 1); render(); }}, "Remove") : null)));
+    return h("fieldset", {}, h("legend", {}, legend), h("p", {class: "muted small"}, help),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Sender ID", "IP address or network", "Name", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-sender", onclick: () => { ss.push({id: `sender-${ss.length + 1}`, host: "", name: ""}); render(); }}, "Add sender"));
+  }
+  const listenFields = (conn, port) => [
+    field("Listen on address", inp("f-bind-host", conn.bind_host ?? "0.0.0.0", (v) => { conn.bind_host = v.trim() || "0.0.0.0"; }, {placeholder: "0.0.0.0 = all"})),
+    field("TCP port", optNum("f-bind-port", conn.bind_port, (v) => { setOpt(conn, "bind_port", v); }, {min: 1, max: 65535, placeholder: String(port)}))];
+  const connectFields = (conn, what) => [
+    field(`${what} (host or IP)`, inp("f-host", conn.host, (v) => { conn.host = v.trim(); }, {placeholder: "10.30.0.21"})),
+    field("TCP port", optNum("f-port", conn.port, (v) => { setOpt(conn, "port", v); }, {min: 1, max: 65535}))];
+  function medTls(conn, server) {
+    const t = conn.tls;
+    return h("div", {}, h("div", {class: "form-grid"}, field("Encryption", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-med-tls", checked: Boolean(t?.enabled),
+      onchange: (e) => { if (e.target.checked) conn.tls = {enabled: true}; else delete conn.tls; render(); }}), server ? " TLS (the senders connect with TLS)" : " TLS"))),
+      t?.enabled ? h("div", {class: "form-grid"},
+        secretArea(server ? "Edge node certificate (PEM)" : "Client certificate (PEM)", "client-cert", t, "client_cert_ref", server ? "Required: the senders check it." : "For servers that ask for one (mutual TLS)."),
+        secretArea(server ? "Edge node private key (PEM)" : "Client private key (PEM)", "client-key", t, "client_key_ref"),
+        secretArea(server ? "CA of the senders' certificates (PEM)" : "CA certificate (PEM)", "ca-cert", t, "ca_cert_ref", server ? "Optional: then each sender must show a certificate from this CA." : "Only for a private CA."),
+        !server ? field("Certificate check", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-insecure", checked: Boolean(t.insecure_skip_verify),
+          onchange: (e) => { if (e.target.checked) t.insecure_skip_verify = true; else delete t.insecure_skip_verify; render(); }}), " Skip (testing only — not safe)")) : null) : null);
+  }
+
+  function hl7Connection() {
+    const conn = st.cfg.connection, listen = (conn.mode || "listen") === "listen";
+    const link = h("fieldset", {}, h("legend", {}, "Gateway link (MLLP)"), h("div", {class: "form-grid"},
+      field("Who connects", sel("f-hl7-mode", conn.mode || "listen", [["listen", "The gateway sends to the edge node (listen)"], ["connect", "The edge node connects to the gateway"]], (v) => {
+        conn.mode = v; if (v === "listen") { delete conn.host; delete conn.port; conn.bind_port = conn.bind_port || 2575; conn.senders = conn.senders || [{id: "sender-1", host: "", name: ""}]; }
+        else { delete conn.bind_port; delete conn.bind_host; delete conn.senders; conn.host = conn.host || ""; } render(); })),
+      ...(listen ? listenFields(conn, 2575) : connectFields(conn, "Gateway"))), medTls(conn, listen));
+    const msgs = h("fieldset", {}, h("legend", {}, "Messages"), h("div", {class: "form-grid"},
+      field("Character set", sel("f-enc", conn.encoding || "utf-8", MED_ENC, (v) => { conn.encoding = v; }), "Used when MSH-18 does not name one."),
+      field("Time zone of times without one", zoneSel("f-tz", conn.time_zone, (v) => { conn.time_zone = v; })),
+      field("Acknowledgements", sel("f-ack", conn.ack || "original", [["original", "Answer each message (MSA AA / AE)"], ["none", "None (the gateway expects no answer)"]], (v) => { conn.ack = v; })),
+      field("Silent sender after (s)", optNum("f-silence", conn.silence_timeout_s ?? 300, (v) => { conn.silence_timeout_s = v ?? 300; }, {min: 0, max: 86400}), "No message for this long → its values turn Bad. 0 = never."),
+      field("Largest message (kB)", optNum("f-maxkb", conn.max_message_kb ?? 1024, (v) => { conn.max_message_kb = v ?? 1024; }, {min: 1, max: 16384}))),
+      h("p", {class: "muted small"}, "Read-only: observations (ORU^R01, IHE PCD-01) and alarms (ORU^R40, PCD-04) are received. The only messages sent are the HL7 acknowledgements; no orders, queries or ADT."));
+    return [link, ...(listen ? [sendersFieldset(conn, "Senders (gateways allowed to connect)", "Connections from any other address are refused.")] : []), msgs, privacyFieldset(conn)];
+  }
+  function astmConnection() {
+    const conn = st.cfg.connection, tr = conn.transport || "tcp_listen";
+    const ser = conn.serial || {};
+    const link = h("fieldset", {}, h("legend", {}, "Analyzer link"), h("div", {class: "form-grid"},
+      field("Connection", sel("f-astm-transport", tr, [["tcp_listen", "TCP: the analyzer connects to the edge node"], ["tcp_connect", "TCP: the edge node connects to the analyzer"], ["serial", "RS-232 serial line"]], (v) => {
+        conn.transport = v; for (const k of ["bind_host", "bind_port", "senders", "host", "port", "serial"]) delete conn[k];
+        if (v === "tcp_listen") Object.assign(conn, {bind_port: 5001, senders: [{id: "analyzer-1", host: "", name: ""}]});
+        if (v === "tcp_connect") Object.assign(conn, {host: "", port: 5001});
+        if (v === "serial") { conn.serial = {device: "", baud: 9600, parity: "N", data_bits: 8, stop_bits: 1}; conn.framing = "e1381"; } render(); })),
+      ...(tr === "tcp_listen" ? listenFields(conn, 5001) : tr === "tcp_connect" ? connectFields(conn, "Analyzer") : [
+        field("Serial port", inp("f-serial", ser.device, (v) => { ser.device = v.trim(); }, {placeholder: "/dev/ttyUSB0 or COM3"})),
+        field("Baud rate", sel("f-baud", ser.baud ?? 9600, [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200].map((b) => [b, String(b)]), (v) => { ser.baud = Number(v); })),
+        field("Parity", sel("f-parity", ser.parity || "N", [["N", "None"], ["E", "Even"], ["O", "Odd"]], (v) => { ser.parity = v; })),
+        field("Data bits", sel("f-databits", ser.data_bits ?? 8, [[8, "8"], [7, "7"]], (v) => { ser.data_bits = Number(v); })),
+        field("Stop bits", sel("f-stop", ser.stop_bits ?? 1, [[1, "1"], [2, "2"]], (v) => { ser.stop_bits = Number(v); }))]),
+      field("Framing", sel("f-framing", conn.framing || "e1381", [["e1381", "ASTM E1381 / LIS1-A (ENQ, frames, checksums)"], ["none", "Records only (no E1381 framing, TCP)"]], (v) => { conn.framing = v; })),
+      field("Character set", sel("f-enc", conn.encoding || "latin-1", [["latin-1", "Latin-1 (ISO 8859-1)"], ["utf-8", "UTF-8"], ["cp1252", "Windows-1252"], ["ascii", "ASCII"]], (v) => { conn.encoding = v; })),
+      field("Time zone of the analyzer", zoneSel("f-tz", conn.time_zone, (v) => { conn.time_zone = v; }), "ASTM times carry no zone."),
+      field("Silent analyzer after (s)", optNum("f-silence", conn.silence_timeout_s ?? 0, (v) => { conn.silence_timeout_s = v ?? 0; }, {min: 0, max: 86400}), "0 = never (analyzers are often quiet between runs).")),
+      h("p", {class: "muted small"}, "Read-only: results (R records) are received. The connector only answers the link (ACK / NAK); it never sends orders, host queries or worklists."));
+    return [link, ...(tr === "tcp_listen" ? [sendersFieldset(conn, "Senders (analyzers allowed to connect)", "Connections from any other address are refused.")] : []), privacyFieldset(conn)];
+  }
+  function sdcConnection() {
+    const conn = st.cfg.connection, ds = conn.devices || (conn.devices = [{id: "device-1", epr: "", name: ""}]);
+    const rows = ds.map((d, i) => h("tr", {},
+      h("td", {}, inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; }, {"aria-label": `Device ${i + 1} ID`})),
+      h("td", {}, inp(`d-epr-${i}`, d.epr, (v) => { setOpt(d, "epr", v.trim()); }, {"aria-label": `Device ${i + 1} endpoint reference`, placeholder: "urn:uuid:…", class: "mono"})),
+      h("td", {}, inp(`d-addr-${i}`, d.address, (v) => { setOpt(d, "address", v.trim()); }, {"aria-label": `Device ${i + 1} address`, placeholder: "optional: https://10.30.2.40:6464/…", class: "mono"})),
+      h("td", {}, inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {"aria-label": `Device ${i + 1} name`, placeholder: "optional"})),
+      h("td", {}, ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null)));
+    const devices = h("fieldset", {}, h("legend", {}, "SDC devices (monitors, ventilators, pumps)"),
+      h("p", {class: "muted small"}, "Give each device's endpoint reference (EPR, found by WS-Discovery on the network) or its fixed address. Browse in the next step lists the devices that answer discovery."),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Device ID", "Endpoint reference (EPR)", "Address", "Name", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { ds.push({id: `device-${ds.length + 1}`, epr: "", name: ""}); render(); }}, "Add device"));
+    const acq = st.cfg.acquisition;
+    const timing = h("fieldset", {}, h("legend", {}, "Reading"), h("div", {class: "form-grid"},
+      field("Read every (ms)", optNum("f-scan", acq.default_scan_ms, (v) => { acq.default_scan_ms = v ?? 1000; }, {min: 100}), "GetMdState for all tags of a device in one request."),
+      field("Discovery wait (s)", optNum("f-disc", conn.discovery_timeout_s ?? 3, (v) => { conn.discovery_timeout_s = v ?? 3; }, {min: 1, max: 30}))), medTls(conn, false),
+      h("p", {class: "muted small"}, "SDC devices normally require mutual TLS: enter the certificate and key the hospital's SDC CA issued for the edge node. "
+        + "Read-only: only discovery, GetMdib and GetMdState; no set, activate or alert changes. Patient and location contexts are never read."));
+    return [devices, timing];
+  }
+  function fhirConnection() {
+    const conn = st.cfg.connection, auth = conn.auth || "none";
+    const AUTH_KEYS = ["username", "password_ref", "token_ref", "token_url", "client_id", "client_secret_ref", "private_key_ref", "key_id", "scope"];
+    const srv = h("fieldset", {}, h("legend", {}, "FHIR server"), h("div", {class: "form-grid"},
+      field("Base URL", inp("f-base-url", conn.base_url, (v) => { conn.base_url = v.trim().replace(/\/+$/, ""); }, {placeholder: "https://fhir.hospital.example/r4", class: "mono"}), "The address before /Observation and /metadata."),
+      field("Sign-in", sel("f-fhir-auth", auth, FHIR_AUTH, (v) => { conn.auth = v; for (const k of AUTH_KEYS) delete conn[k]; if (v === "smart_backend") conn.scope = "system/Observation.rs"; render(); })),
+      auth === "basic" ? field("User name", inp("f-fhir-user", conn.username, (v) => { conn.username = v; })) : null,
+      auth === "basic" ? secretField("Password", "password", conn, "password_ref") : null,
+      auth === "bearer" ? secretField("Access token", "token", conn, "token_ref") : null,
+      ["oauth2", "smart_backend"].includes(auth) ? field("Token URL", inp("f-token-url", conn.token_url, (v) => { conn.token_url = v.trim(); }, {placeholder: "https://auth.hospital.example/token", class: "mono"})) : null,
+      ["oauth2", "smart_backend"].includes(auth) ? field("Client ID", inp("f-client-id", conn.client_id, (v) => { conn.client_id = v.trim(); })) : null,
+      auth === "oauth2" ? secretField("Client secret", "client-secret", conn, "client_secret_ref") : null,
+      auth === "smart_backend" ? secretArea("Private key (PEM, RSA or EC P-384)", "private-key", conn, "private_key_ref", "Register its public key (JWKS) with the EHR for this client.") : null,
+      auth === "smart_backend" ? field("Key ID (kid)", inp("f-kid", conn.key_id, (v) => { setOpt(conn, "key_id", v.trim()); }, {placeholder: "optional"})) : null,
+      ["oauth2", "smart_backend"].includes(auth) ? field("Scope", inp("f-scope", conn.scope, (v) => { setOpt(conn, "scope", v.trim()); }, {placeholder: "system/Observation.rs", class: "mono"})) : null,
+      field("Time zone of dates without one", zoneSel("f-tz", conn.time_zone, (v) => { conn.time_zone = v; })),
+      field("Timeout (ms)", optNum("f-fhir-timeout", conn.timeout_ms ?? 15000, (v) => { conn.timeout_ms = v ?? 15000; }, {min: 100, max: 120000}))),
+      /^https:/.test(conn.base_url || "") ? h("div", {class: "form-grid"}, secretArea("CA certificate (PEM)", "ca-cert", conn.tls || (conn.tls = {}), "ca_cert_ref", "Only for a private CA."),
+        field("Certificate check", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-insecure", checked: Boolean(conn.tls?.insecure_skip_verify),
+          onchange: (e) => { conn.tls = conn.tls || {}; if (e.target.checked) conn.tls.insecure_skip_verify = true; else delete conn.tls.insecure_skip_verify; render(); }}), " Skip (testing only — not safe)"))) : null,
+      h("p", {class: "muted small"}, "Read-only: the connector only searches (GET) and requests its token. It never creates, changes or deletes a resource."));
+    return [srv, privacyFieldset(conn)];
+  }
+  function searchEditor() {
+    const acq = st.cfg.acquisition, ss = acq.searches || (acq.searches = []);
+    const rows = ss.map((s, i) => h("tr", {},
+      h("td", {}, inp(`fs-id-${i}`, s.id, (v) => { const old = s.id; s.id = v.trim(); st.cfg.points.forEach((p) => { if (p.address.search === old) p.address.search = s.id; }); }, {class: RECORD_ID.test(s.id || "") ? "mono" : "mono invalid", "aria-label": "Search ID"})),
+      h("td", {}, inp(`fs-params-${i}`, queryText(s.params), (v) => { const q = parseQuery(v); if (Object.keys(q).length) s.params = q; else delete s.params; }, {class: "mono", placeholder: "category=vital-signs&device=Device/monitor-1", "aria-label": "Search parameters"})),
+      h("td", {}, sel(`fs-mode-${i}`, s.mode || "latest", [["latest", "Newest value"], ["history", "Every new value"]], (v) => { s.mode = v; if (v !== "history") delete s.history_backfill_s; render(); })),
+      h("td", {}, optNum(`fs-scan-${i}`, s.scan_ms ? s.scan_ms / 1000 : "", (v) => { setOpt(s, "scan_ms", v ? Math.round(v * 1000) : undefined); }, {min: 1, placeholder: String((acq.default_scan_ms || 60000) / 1000), "aria-label": "Every (s)"})),
+      h("td", {}, optNum(`fs-pages-${i}`, s.max_pages ?? 5, (v) => { s.max_pages = v ?? 5; }, {min: 1, max: 50, "aria-label": "Pages"})),
+      h("td", {}, s.mode === "history" ? optNum(`fs-back-${i}`, (s.history_backfill_s ?? 3600) / 3600, (v) => { s.history_backfill_s = Math.round((v ?? 1) * 3600); }, {min: 0, max: 720, step: "any", "aria-label": "First run reads back (h)"}) : h("span", {class: "muted"}, "—")),
+      h("td", {}, h("button", {type: "button", class: "btn ghost", onclick: () => { ss.splice(i, 1); render(); }}, "Remove"))));
+    return h("div", {}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Search ID", "Observation search parameters", "Read", "Every (s)", "Pages", "Back (h)", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-search", onclick: () => { ss.push({id: recordId(`search-${ss.length + 1}`, ss), params: {category: "vital-signs"}}); render(); }}, "Add search"),
+      h("p", {class: "muted small"}, "Each search reads Observations, e.g. category=vital-signs&device=Device/ward3-monitor or code=http://loinc.org|2339-0&patient=Patient/123. "
+        + "The connector adds _sort, _count and _lastUpdated itself."));
+  }
+  function medStep3() {
+    const c = st.cfg, t = c.type, conn = c.connection, canRead = st.mode === "edit" && st.sourceRunning;
+    const pushed = t === "hl7" || t === "astm";
+    const senders = [["", "any"], ...((conn.senders || []).map((x) => [x.id, x.id]))];
+    const fields = t === "hl7" ? HL7_FIELDS : t === "astm" ? ASTM_FIELDS : t === "sdc" ? SDC_FIELDS : FHIR_FIELDS;
+    const searches = (c.acquisition.searches || []).map((s) => [s.id, s.id]);
+    const txt = (id, p, k, ph, attrs = {}) => h("td", {}, inp(id, p.address[k], (v) => { setOpt(p.address, k, v.trim()); }, {"aria-label": k, placeholder: ph, class: "mono", ...attrs}));
+    const fieldCell = (p, i) => h("td", {}, sel(`p-field-${i}`, p.address.field || "value", fields, (v) => { if (v === "value") delete p.address.field; else p.address.field = v;
+      p.data_type = medFieldType(t, v); if (!numeric(p)) { delete p.scaling; delete p.deadband; delete p.unit; } render(); }));
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      ...(t === "hl7" ? [txt(`p-code-${i}`, p, "code", "147842 (MDC) or LOINC"), txt(`p-loc-${i}`, p, "location", "ICU^^Bed 12"), txt(`p-dev-${i}`, p, "device", "optional"),
+        h("td", {}, sel(`p-sender-${i}`, p.address.sender || "", senders, (v) => { setOpt(p.address, "sender", v); }))]
+        : t === "astm" ? [txt(`p-test-${i}`, p, "test", "GLU"), txt(`p-ins-${i}`, p, "instrument", "optional"),
+          h("td", {}, sel(`p-sender-${i}`, p.address.sender || "", senders, (v) => { setOpt(p.address, "sender", v); }))]
+        : t === "sdc" ? [h("td", {}, sel(`p-dev-${i}`, p.address.device, (conn.devices || []).map((d) => [d.id, d.id]), (v) => { p.address.device = v; })), txt(`p-handle-${i}`, p, "handle", "descriptor handle")]
+        : [h("td", {}, sel(`p-search-${i}`, p.address.search, searches, (v) => { p.address.search = v; })), txt(`p-code-${i}`, p, "code", "http://loinc.org|8867-4"),
+          txt(`p-comp-${i}`, p, "component", "optional (BP: 8480-6)"), txt(`p-dev-${i}`, p, "device", "optional")]),
+      fieldCell(p, i), typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const blank = () => t === "hl7" ? {code: ""} : t === "astm" ? {test: ""} : t === "sdc" ? {device: (conn.devices || [])[0]?.id, handle: ""} : {search: searches[0]?.[0], code: ""};
+    const browseOk = !pushed || canRead;
+    const tools = h("div", {class: "toolbar wrap"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", disabled: t === "fhir" && !searches.length, onclick: () => {
+        c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), address: blank(), data_type: "float"}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy || !browseOk || (t === "fhir" && !searches.length), onclick: () => { st.uaPath = []; discover(pushed ? {listen_s: 5} : {}); }},
+        st.browse?.busy ? "Reading…" : t === "sdc" ? "Browse devices" : t === "fhir" ? "Browse searches" : "Browse received values"),
+      t === "fhir" ? [h("span", {class: "sep"}, "Try a search:"), inp("try-search", st.trySearch || "", (v) => { st.trySearch = v.trim(); }, {placeholder: "Observation?category=vital-signs", class: "mono", style: "width:260px", "aria-label": "Search to try"}),
+        h("button", {type: "button", class: "btn", id: "try-search-btn", disabled: st.browse?.busy || !st.trySearch, onclick: () => { st.uaPath = []; discover({address: st.trySearch}); }}, "Run")] : null,
+      h("span", {class: "muted small"}, pushed && !canRead ? "The gateway or analyzer sends its data: save and start the source, then Browse lists what has arrived (codes, locations, last values)."
+        : t === "hl7" ? "Codes are MDC (IEEE 11073-10101) or LOINC. Location is PV1-3: unit^room^bed." : t === "astm" ? "Test codes as the analyzer sends them (R record, universal test ID)."
+        : t === "sdc" ? "Browse finds the devices (WS-Discovery) and lists their metrics and alert conditions from the MDIB." : "Browse runs a search and lists every code, component and device with its last value."));
+    const head = t === "hl7" ? ["Tag ID", "Code", "Location", "Device", "Sender"] : t === "astm" ? ["Tag ID", "Test", "Instrument", "Sender"]
+      : t === "sdc" ? ["Tag ID", "Device", "Handle"] : ["Tag ID", "Search", "Code", "Component", "Device"];
+    const widths = t === "hl7" ? [230, 130, 130, 110, 100] : t === "astm" ? [230, 110, 120, 100] : t === "sdc" ? [240, 120, 180] : [220, 110, 190, 150, 140];
+    return h("div", {class: "step3"}, t === "fhir" ? [h("h3", {}, "Searches"), searchEditor(), h("h3", {}, "Tags")] : null, tools, browsePanel(), errorList(),
+      tagTable([...head, "Field", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [...widths, 160, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+  }
+  function addMedicalFromBrowse(item, p) {
+    const a = item.address || {}, inf = item.info || {}, conn = st.cfg.connection;
+    if (item.device_entry && !(conn.devices || []).some((d) => d.epr && d.epr === item.device_entry.epr)) {   // sdc: a device found by discovery
+      const ds = conn.devices || (conn.devices = []);
+      const blankOnly = ds.length === 1 && !ds[0].epr && !ds[0].address;
+      const e = {...item.device_entry, id: ds.some((d) => d.id === item.device_entry.id) && !blankOnly ? recordId(item.device_entry.id, ds) : item.device_entry.id};
+      if (blankOnly) ds.splice(0, 1, e); else ds.push(e);
+      p.address.device = e.id;
+    } else if (item.device_entry) p.address.device = conn.devices.find((d) => d.epr === item.device_entry.epr).id;
+    if (item.search_entry) {                                                                                // fhir: the search that was tried
+      const ss = st.cfg.acquisition.searches || (st.cfg.acquisition.searches = []);
+      let s = ss.find((x) => JSON.stringify(x.params || {}) === JSON.stringify(item.search_entry.params || {}));
+      if (!s) { s = {...item.search_entry, id: ss.some((x) => x.id === item.search_entry.id) ? recordId(item.search_entry.id, ss) : item.search_entry.id}; ss.push(s); }
+      p.address.search = s.id;
+    }
+    const where = st.cfg.type === "hl7" ? (a.location || a.device || "").split("^").filter(Boolean).join("-") : st.cfg.type === "sdc" ? p.address.device
+      : st.cfg.type === "astm" ? a.instrument || "" : "";
+    p.tag_id = uniqueTag(`${where ? where + "-" : ""}${item.name.split(" › ").pop()}`);
+    p.data_type = item.data_type || "float";
+    if (inf.unit && numeric(p)) p.unit = inf.unit;
+  }
+
   // ---------------- step 2 and 3: IEC 60870-5-104 master (spec 15.5)
   const IEC104_TYPES = [["", "Any (as sent)"], ["M_SP_NA_1", "Single point (M_SP)"], ["M_DP_NA_1", "Double point (M_DP)"],
     ["M_ST_NA_1", "Step position (M_ST)"], ["M_BO_NA_1", "Bitstring 32 (M_BO)"], ["M_ME_NA_1", "Normalised value (M_ME_NA)"],
@@ -1884,6 +2160,7 @@
           h("button", {type: "button", class: "btn", disabled: added, onclick: () => addFromBrowse(it)}, added ? "Added" : "Add")));
     });
     const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found"
+      : st.cfg.type === "hl7" ? "Senders and locations" : st.cfg.type === "astm" ? "Analyzers" : st.cfg.type === "sdc" ? "Devices" : st.cfg.type === "fhir" ? "Searches"
       : st.cfg.type === "sql" ? "Database" : st.cfg.type === "rest" ? "Requests" : st.cfg.type === "file" ? "File entries" : "Objects";
     const crumbs = NAV_TYPES.has(st.cfg.type) ? h("div", {class: "crumbs small"}, (st.uaPath || []).length ? [
       h("button", {type: "button", class: "linkish", onclick: () => { st.uaPath = []; discover({}); }}, root),
@@ -1893,7 +2170,7 @@
     return h("div", {class: "browse"}, crumbs, h("div", {class: "row"}, h("b", {}, b.busy ? "Reading…" : NAV_TYPES.has(st.cfg.type) && !items.some((i) => i.kind === "variable") ? `${items.length} item(s)` : `${items.filter((i) => i.kind === "variable").length} value(s) found`),
       b.next ? h("button", {type: "button", class: "btn", onclick: () => discover({path: b.next, max_items: 200, append: true})}, "More") : null, close),
       items.length ? h("div", {class: "table-wrap plain browse-list"}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Value", "Type", "Sample", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
-        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
+        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
   }
 
   // ------------------------------------------------------------------ step 4: review and save

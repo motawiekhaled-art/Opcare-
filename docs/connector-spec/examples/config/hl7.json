@@ -1,0 +1,67 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "icu-monitors",
+  "type": "hl7",
+  "name": "ICU monitor gateway (HL7 v2)",
+  "enabled": true,
+  "connection": {
+    "mode": "listen",
+    "bind_port": 2575,
+    "senders": [
+      {
+        "id": "intellibridge",
+        "host": "10.30.0.21",
+        "name": "Philips IntelliBridge"
+      }
+    ],
+    "time_zone": "Africa/Cairo",
+    "silence_timeout_s": 300,
+    "privacy": {
+      "mode": "pseudonymize",
+      "key_ref": "hospital-pseudonym-key"
+    }
+  },
+  "acquisition": {
+    "batch_max_ms": 1000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.icu.bed12-hr",
+      "address": {
+        "code": "147842",
+        "location": "ICU^^Bed 12"
+      },
+      "data_type": "float",
+      "unit": "/min"
+    },
+    {
+      "tag_id": "hq-cairo.icu.bed12-spo2",
+      "address": {
+        "code": "150456",
+        "location": "ICU^^Bed 12"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "hq-cairo.icu.bed12-nibp-sys",
+      "address": {
+        "code": "150021",
+        "location": "ICU^^Bed 12"
+      },
+      "data_type": "float",
+      "unit": "mmHg"
+    },
+    {
+      "tag_id": "hq-cairo.icu.bed12-hr-alarm",
+      "address": {
+        "code": "147842",
+        "location": "ICU^^Bed 12",
+        "field": "alarm"
+      },
+      "data_type": "bool"
+    }
+  ]
+}

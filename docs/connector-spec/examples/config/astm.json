@@ -1,0 +1,51 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "chemistry",
+  "type": "astm",
+  "name": "Chemistry analyzer (ASTM)",
+  "enabled": true,
+  "connection": {
+    "transport": "tcp_listen",
+    "bind_port": 5001,
+    "senders": [
+      {
+        "id": "cobas",
+        "host": "10.30.1.15",
+        "name": "cobas c 311"
+      }
+    ],
+    "framing": "e1381",
+    "time_zone": "Africa/Cairo"
+  },
+  "acquisition": {
+    "batch_max_ms": 1000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.lab.glucose",
+      "address": {
+        "test": "GLU"
+      },
+      "data_type": "float",
+      "unit": "mmol/L"
+    },
+    {
+      "tag_id": "hq-cairo.lab.glucose-flag",
+      "address": {
+        "test": "GLU",
+        "field": "abnormal_flag"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.lab.creatinine",
+      "address": {
+        "test": "CREA"
+      },
+      "data_type": "float",
+      "unit": "umol/L"
+    }
+  ]
+}

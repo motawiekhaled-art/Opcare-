@@ -330,6 +330,11 @@ ALLOW = {
     "rest": frozenset({"GET", "HEAD", "OAUTH_TOKEN"}),
     # file: listing folders, file details and reading files; never write, rename or delete (spec 15.13)
     "file": frozenset({"CONNECT", "LIST", "STAT", "READ"}),
+    # clinical receivers: they only listen (or connect) and acknowledge what the device sends (spec 12 rule 5)
+    "hl7": frozenset({"LISTEN", "CONNECT", "ACK"}),
+    "astm": frozenset({"LISTEN", "CONNECT", "OPEN_SERIAL", "ACK", "NAK"}),
+    "sdc": frozenset({"PROBE", "RESOLVE", "GET_METADATA", "GET_MDIB", "GET_MD_STATE"}),
+    "fhir": frozenset({"GET", "OAUTH_TOKEN"}),
     # udp: receive-only listener; nothing may ever be sent (spec 15.8)
     "udp": frozenset(),
     # snmp: reads only; "Response(Inform)" is the acknowledgement of a received InformRequest (spec 15.9)

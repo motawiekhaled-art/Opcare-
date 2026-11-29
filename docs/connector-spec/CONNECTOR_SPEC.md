@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document | OSS-DAQ-CON-001 |
-| Spec version | **1.0.0-draft.7** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3) |
+| Spec version | **1.0.0-draft.8** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6) |
 | Date | 28 November 2026 |
 | Parent documents | MVP Scope OSS-DAQ-MVP-001 v0.2 · Architecture OSS-DAQ-ARC-001 v0.1 (section 7) |
 | Status | Draft for engineering review |
@@ -57,7 +57,7 @@ Where this text and a schema disagree, **the schema wins** and the text must be 
 3. The container **MUST** run as a non-root user (UID `10001`), **MUST** work with a read-only root file system, and **MAY** write only to:
    - `/data` (persistent, per source; at most 100 MB) — e.g. the read positions of `sql` history queries and `file` logs (draft.7), which **MUST** survive a restart so rows are neither repeated nor lost
    - `/tmp` (tmpfs)
-4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8), `snmp` with traps enabled (section 15.9) and `bacnet` with `local_port` set (section 15.10) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
+4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8), `snmp` with traps enabled (section 15.9) and `bacnet` with `local_port` set (section 15.10) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). `hl7` in mode `listen` (15.14) and `astm` with transport `tcp_listen` (15.15) **MAY** bind the one TCP port named in their configuration (draft.8): a connection from an address that is not a configured sender **MUST** be closed at once, before anything is read (counted in diagnostics). Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
 5. **One container runs exactly one source.** Scaling is done by running more containers.
 6. The image **MUST** carry OCI labels `org.opencontainers.image.version` and `org.opencontainers.image.licenses` (SPDX expression).
 7. **GPL rule.** A connector that links GPL code (none today: `iec104` uses Opcare's own IEC 104 stack since draft.4) **MUST** live in its own repository with its own licence file, **MUST** depend on the platform only through this specification (MQTT messages), and **MUST NOT** import any code from the closed platform repositories, including `sdk-python`. Such a connector implements the generic behaviour of this spec itself (the C SDK is released with it under GPL).
@@ -417,6 +417,7 @@ The MVP never changes anything on a field device.
 3. Library features that send writes automatically (for example DNP3 time synchronisation, IEC 104 clock sync, OPC UA "write on reconnect") **MUST** be switched off explicitly in code, with a comment pointing to this section.
 4. The only writes allowed are the **reporting-setup** writes listed per protocol (IEC 61850 report control block attributes, DNP3 enable-unsolicited and IIN restart-bit clear). They change how the device reports, never a process value or setting.
 5. The conformance kit runs each connector against a simulator that records every request; any request outside the allow-list fails the build.
+6. **Protocol acknowledgements (draft.8).** Receivers of pushed data (`hl7`, `astm`) **MUST** answer what the device sends with the acknowledgement its protocol requires — the HL7 ACK (MSA AA / AE), the ASTM E1381 ACK / NAK — and nothing else. An acknowledgement confirms receipt; it changes nothing on the device. They **MUST NOT** send queries, orders, results or any other message, **MUST NOT** answer host queries (an analyzer's Q record stays unanswered) and **MUST NOT** bid for the line (no ENQ).
 
 ## 13. Timing, retries and performance
 
@@ -471,6 +472,21 @@ Used in `last_error`, `devices[].error`, admin `error` and logs.
 | `TIMEOUT` | Admin operation did not finish in `timeout_ms` |
 | `PROTOCOL_ERROR` | Malformed or unexpected protocol data |
 | `INTERNAL` | Bug in the connector |
+
+## 14a. Patient privacy (normative, draft.8)
+
+Clinical connectors (`hl7`, `astm`, `sdc`, `fhir`) receive patient identity next to the measurements. They apply one rule at the edge, before anything is published, set per source in `connection.privacy`:
+
+| `mode` | What leaves the connector |
+|---|---|
+| `pseudonymize` (default) | Patient identifiers (MRN, practice / lab patient ID, FHIR subject reference) become `p-` + the first 16 hex digits of HMAC-SHA256(key, upper-case identifier). Names, birth dates, addresses and phone numbers are dropped. The key is the secret `key_ref`; without it a random key is generated once and kept in `/data`, so pseudonyms stay stable for that source. Sources that share `key_ref` give the same patient the same pseudonym. |
+| `drop` | No patient field at all. |
+| `keep` | Identifiers and names unchanged — only for systems cleared to hold patient data. |
+
+1. Tag IDs and point addresses **MUST NOT** identify a patient: they name a bed (location), a device, an analyzer and a parameter or test.
+2. Patient pseudonyms (or, in `keep` mode, identifiers) appear only in event `attrs` (`patient`, `patient_name`) and in browse results (`info.patient`).
+3. Connectors **MUST NOT** request patient resources: `sdc` never reads context states (patient, location, ensemble…), `fhir` never reads Patient resources and refuses `_include`, `_revinclude` and `_has`.
+4. Logs follow section 14: no patient field is logged in any mode.
 
 ## 15. Protocol profiles
 
@@ -837,6 +853,105 @@ For values exported to files: data loggers and weather stations, laboratory and 
 **Browse**: `path` = `""` → the configured file entries; an entry id → the columns of its newest file (CSV, JSON Lines) with a sample from the last row, or every value of a JSON file with its pointer; `address` = a pattern → the matching files (newest first, with size and time), each carrying a suggested `file` entry `{id, pattern, format}`.
 
 **Allowed requests** (guard names): `CONNECT`, `LIST`, `STAT`, `READ` (open for reading, resume from an offset). **Forbidden**: writing, appending, creating, renaming, moving or deleting files or folders, changing permissions or times (FTP `STOR STOU APPE DELE RNFR RNTO MKD RMD SITE MFMT`; SFTP write, remove, rename, mkdir, rmdir, setstat). Connector images **MUST NOT** contain code for these operations.
+
+### 15.14 HL7 v2 over MLLP — type `hl7`
+
+For observations and alarms that clinical device gateways send as HL7 v2 (v2.3–v2.8): patient-monitor gateways (Philips IntelliBridge / PIC iX, GE CARESCAPE Gateway, Mindray eGateway, Dräger Infinity Gateway, Nihon Kohden), ventilator, infusion-pump and anaesthesia interfaces, and LIS / HIS result feeds. Messages: ORU^R01 (and R30–R32) observations — IHE PCD-01 *Communicate PCD Data* — and ORU^R40 alarms — IHE PCD-04 *Report Alert*. Other message types are acknowledged and counted, not processed.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `mode` | `listen` | `listen`: gateways connect and push (2 rule 4). `connect`: the connector connects to a gateway that pushes over that connection |
+| `bind_host`, `bind_port`, `senders[]` | `0.0.0.0` | `listen`: `senders` `{id, host (address or network), name}` are the allowed peers and the devices of section 7 |
+| `host`, `port` | — | `connect` |
+| `tls` | off | MLLP over TLS. In `listen` the node's certificate is `client_cert_ref` / `client_key_ref`; with `ca_cert_ref` senders must present a certificate from that CA |
+| `encoding` | `utf-8` | MSH-18 wins when present |
+| `time_zone` | `UTC` | For HL7 times without an offset |
+| `ack` | `original` | `original`: HL7 original-mode ACK per message (MSA-1 AA; AE when the content could not be processed; nothing for a message without a readable MSH). `none` for feeds that want no ACK |
+| `silence_timeout_s` | 300 | A sender quiet this long is `unreachable` (its points 24); 0 = never |
+| `max_message_kb` | 1024 | Larger frames are refused (event `device.error`) |
+| `privacy` | pseudonymize | Section 14a |
+
+**address**: `{code, location?, device?, sender?, sub_id?, field?}`. `code` matches OBX-3 by identifier (`147842`), text (`MDC_ECG_HEART_RATE`) or `id^text^system`, case-insensitive. `location` is PV1-3 as point of care ^ room ^ bed (`ICU^^Bed 12`); `device` OBX-18 (else MSH-3); `sub_id` OBX-4 (IHE PCD containment `1.1.1.1`) when a code repeats. `field`: `value` (default), `abnormal_flags` (OBX-8), `status` (OBX-11), `alarm` (true while an ORU^R40 alarm with this code is active at this location).
+
+**Values**: OBX-2 `NM`, `SN` (num1), `NA` (first) → numbers; `CWE`/`CE`/`CNE` → text; `DTM` → ISO time; others → text. OBX-11 `F`, `C`, `R` (IHE PCD device data), `U`, `A` → 192; `P`, `S`, `I`, `O` → 64 with `STATUS:x`; `X`, `D`, `W`, `N` → 0. Empty OBX-5 → 0 `NULL`. OBX-8 flags → `ABN:H` etc. Time: OBX-14, else OBR-7, else MSH-7.
+
+**Alarms (ORU^R40)**: the first OBX that is not an `MDC_ATTR_*` attribute names the alarm; `MDC_ATTR_EVENT_PHASE` (start / end …) and `MDC_ATTR_ALARM_STATE` follow. Each publishes event `medical.alarm` — severity from OBX-8 priority (`PH` high, `PM` medium, `PL` low, `PN` info; info when the alarm ends) — with attrs `location`, `device`, `code`, `text`, `priority`, `phase`, `alarm_state` and the patient per 14a.
+
+**Browse**: what the gateways have sent since the source started (waits up to `listen_s`, default 10): `""` → one folder per sender and location; a folder → its parameters with code, text, unit, last value, time and count, `address` ready to add.
+
+**Allowed requests** (guard names): `LISTEN`, `CONNECT`, `ACK` (12 rule 6). **Forbidden**: every other HL7 message (QRY, ORM, ADT, OML…).
+
+### 15.15 ASTM E1394 / CLSI LIS2-A2 — type `astm`
+
+For laboratory analyzers that send results with the ASTM protocol (chemistry, immunoassay, haematology, coagulation, blood gas, urine: Roche cobas, Sysmex XN, Abbott Architect / Alinity, Beckman AU / DxI, Siemens Atellica, Mindray, Radiometer …), and for analyzer middleware.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `transport` | `tcp_listen` | `tcp_listen` (the analyzer connects; `bind_port`, `senders` as in 15.14), `tcp_connect` (to the analyzer or a terminal server; `host`, `port`), `serial` (`serial`: `{device, baud 9600, parity N, data_bits 8, stop_bits 1}`, RS-232 through the node) |
+| `framing` | `e1381` | `e1381`: ASTM E1381 / CLSI LIS1-A low level (ENQ, frames with checksums, EOT). `none`: plain records separated by CR, a message ending with its L record (analyzers that send LIS2-A2 over TCP without the low level) |
+| `encoding` | `latin-1` | |
+| `time_zone` | `UTC` | Analyzer times carry no zone: set the analyzer's zone |
+| `silence_timeout_s` | 0 | 0 = never unreachable for silence (analyzers can be idle for hours) |
+| `privacy` | pseudonymize | Section 14a; patient IDs from P-3 (else P-4, P-5) |
+
+**Low level (E1381)**: the connector is always the receiver: it answers ENQ with ACK, checks each frame (frame number 1–7, 0 in sequence; checksum = sum of the bytes from the frame number through ETB / ETX modulo 256, two hex digits) and answers ACK, or NAK for a damaged or out-of-sequence frame so the analyzer sends it again; a repeat of the previous frame (lost ACK) is acknowledged and not added twice. ETB frames continue a record. A transmission ends with EOT; 30 s without a frame ends it without using what arrived.
+
+**address**: `{test, instrument?, sender?, field?}`. `test` matches the manufacturer's test code in R-3 (the 4th component of `^^^GLU^…`, else the first non-empty one) or the whole field, case-insensitive. `instrument` is H-5 component 1. `field`: `value` (default), `abnormal_flag` (R-7), `status` (R-9), `units` (R-5).
+
+**Values**: every R record is a record (7.2 rule 6): published with its time (R-13 completed, else R-12, else O-8 collection, else H-14), also when it repeats the last value. Numbers accept `,` decimals and `<` / `>` (flag `LT` / `GT`, the limit as value); `pos` / `neg` → bool. R-9 `F`, `C`, `R`, `V`, `M` → 192; `P`, `S`, `I`, `Q` → 64 with `STATUS:x`; `X`, `N`, `D` → 0. R-7 flags other than `N` → `ABN:x`. Q records (host queries) are counted in diagnostics and never answered.
+
+**Browse**: `""` → one folder per sender and instrument; a folder → its tests with last result, units, flag, status, time and count.
+
+**Allowed requests** (guard names): `LISTEN`, `CONNECT`, `OPEN_SERIAL`, `ACK`, `NAK` (12 rule 6). **Forbidden**: ENQ, order or query-reply messages, any other output.
+
+### 15.16 IEEE 11073 SDC — type `sdc`
+
+For medical devices with IEEE 11073 Service-oriented Device Connectivity (IEEE 11073-10700, -10207 BICEPS, -20701, -20702 MDPWS): patient monitors, ventilators, anaesthesia workstations, infusion systems and OR integration (Dräger, Philips, Getinge and others).
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `devices[]` | — | `{id, epr?, address?, name?}`: `epr` is the device's endpoint reference (`urn:uuid:…`), found with WS-Discovery Resolve (multicast 239.255.255.250:3702); `address` is its transport address (`https://host:port/…`) where multicast does not pass. With both, the device at `address` must report that EPR |
+| `tls` | — | SDC uses mutual TLS: `client_cert_ref`, `client_key_ref`, `ca_cert_ref` |
+| `discovery_timeout_s` | 3 | Resolve / Probe wait |
+
+**address**: `{device, handle, field?}` — `handle` is the BICEPS descriptor handle; `field`: `value` (default), `validity` (MetricQuality Validity as text), `presence` (alert condition present, bool).
+
+**Behaviour**: per device: Resolve (when no address), WS-Transfer Get for the hosted services, GetMdib once (descriptors: handles, codes, units), then GetMdState for the configured handles every `default_scan_ms` (at least 500 ms). After an error the device is `unreachable` and the sequence starts again with back-off. Subscriptions (episodic reports) are not used in draft.8: they need a listening port; polling GetMdState needs none.
+
+**Values**: NumericMetricState `Value`, String / EnumString `Value`, real-time sample arrays: the last sample; time = `DeterminationTime`. Validity `Vld`, `Vldated` → 192; `Ong`, `Qst`, `Calib` → 64 with `VALIDITY:x`; `Inv`, `NA` → 0. ActivationState `Off`, `StndBy`, `Shtdn`, `Fail` → 0 `ACT:x`. A handle not in the MDIB → 4 `NOT_FOUND`. Alert conditions publish event `medical.alarm` when Presence changes (severity from Priority: `Hi` high, `Me` medium, `Lo` low).
+
+**Browse**: `""` → configured devices and devices answering a Probe (with a suggested `device_entry`); a device → its metrics and alert conditions (MDS › VMD › channel) with code, unit, current value and validity.
+
+**Allowed requests** (guard names): `PROBE`, `RESOLVE`, `GET_METADATA` (WS-Transfer Get), `GET_MDIB`, `GET_MD_STATE`. **Forbidden**: SetService, ActivateService, ContextService (and context states, 14a rule 3), WaveformService, subscriptions.
+
+### 15.17 HL7 FHIR R4 — type `fhir`
+
+For Observations on FHIR R4 servers: hospital EHR FHIR APIs, HAPI FHIR, cloud health-data services, and IoMT connectors that store device readings as Observations.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `base_url` | — | FHIR base (`https://fhir.hospital.example/r4`) |
+| `auth` | `none` | `basic`, `bearer` (`token_ref`), `oauth2` client credentials (`token_url`, `client_id`, `client_secret_ref`), `smart_backend` — SMART App Launch *Backend Services*: a client assertion JWT signed with `private_key_ref` (RSA → RS384, EC P-384 → ES384; `key_id` as `kid`), `scope` e.g. `system/Observation.rs` |
+| `tls`, `time_zone`, `timeout_ms` | —, `UTC`, 15000 | |
+| `privacy` | pseudonymize | Section 14a; `subject` references |
+
+**acquisition** extras: `searches[]` (1–100): `{id, resource ("Observation"), params {name: value}, mode ("latest"), scan_ms?, max_pages (5), history_backfill_s (3600)}`. `latest`: the newest matching Observation per point (the connector adds `_sort=-date` and `_count=100` unless set, and asks again without `_sort` when the server refuses it). `history`: `_lastUpdated=gt<mark>` with every match published in time order (records, 7.2 rule 6); the mark (newest `meta.lastUpdated`) is kept in `/data`. Next links are followed only on the server's own origin; redirects are not followed.
+
+**address**: `{search, code, component?, device?, field?}` — `code` matches `Observation.code` (or a component's code) as `code`, `system|code` or text; `component` picks a component of a panel (blood pressure); `device` matches `Observation.device` (reference, its id, identifier value or display). `field`: `value` (default), `status`, `interpretation`.
+
+**Values**: `valueQuantity.value`, `valueInteger`, `valueBoolean`, `valueString`, `valueCodeableConcept` (text), `valueSampledData` (last sample), `valueRange` (low); time = `effective[x]` (else `issued`). Status `final`, `amended`, `corrected` → 192; `preliminary`, `registered`, `unknown` → 64; `entered-in-error`, `cancelled` → 0. `dataAbsentReason` → 0 `ABSENT:x`. Interpretation codes other than `N` → `ABN:x`. No match → 4 `NOT_FOUND`; a failing search → 4 `SEARCH_ERROR` and event `config.rejected`.
+
+**Browse**: `""` → the searches; a search → every code and component per device in its first pages with unit, last value, time and status; `address` = an Observation search (`Observation?category=vital-signs`) → the same for that search, each item with a suggested `search_entry`.
+
+**Allowed requests** (guard names): `GET` (searches, reads of Observation, `metadata`), `OAUTH_TOKEN` (POST to `token_url`). **Forbidden**: create, update, patch, delete, transaction / batch, operations, and reading Patient resources (14a rule 3).
 
 ## 16. Conformance kit
 

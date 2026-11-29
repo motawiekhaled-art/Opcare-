@@ -38,7 +38,8 @@ from zoneinfo import ZoneInfo
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "connectors/udp", "connectors/snmp", "connectors/mqtt",
           "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "connectors/bacnet", "connectors/camera",
-          "connectors/sql", "connectors/rest", "connectors/file", "tools/simulators"):
+          "connectors/sql", "connectors/rest", "connectors/file", "connectors/hl7", "connectors/astm", "connectors/sdc", "connectors/fhir",
+          "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
 import uvicorn  # noqa: E402
@@ -71,6 +72,15 @@ from rest_api import RestApi  # noqa: E402
 from rest_connector import RestConnector  # noqa: E402
 from file_connector import FileConnector  # noqa: E402
 from sql_connector import SqlConnector  # noqa: E402
+from hl7_connector import Hl7Connector  # noqa: E402
+from hl7_gateway import Hl7Gateway  # noqa: E402
+from astm_connector import AstmConnector  # noqa: E402
+from astm_analyzer import AstmAnalyzer  # noqa: E402
+from sdc_connector import SdcConnector  # noqa: E402
+from sdc_connector import soap as sdc_soap  # noqa: E402
+from sdc_monitor import SdcMonitor  # noqa: E402
+from fhir_connector import FhirConnector  # noqa: E402
+from fhir_server import FhirServer  # noqa: E402
 from bacnet_device import BacnetSite  # noqa: E402
 from iec104_station import Iec104Station  # noqa: E402
 from opcua_connector import OpcUaConnector  # noqa: E402
@@ -791,6 +801,14 @@ async def main() -> int:
     exports_task = asyncio.create_task(drive_exports(exports))
     udp_port = free_udp("127.0.0.1", 5514)
     udp_task = asyncio.create_task(drive_udp_station(udp_port))
+    # medical: the monitor gateway and the analyzer push to the ports a new source listens on (they retry until then)
+    hl7_port, astm_port = pick_port("127.0.0.1", 12575), pick_port("127.0.0.1", 15001)
+    hl7_gw = Hl7Gateway(period_s=5)
+    analyzer = AstmAnalyzer(period_s=30)
+    med_tasks = [asyncio.create_task(hl7_gw.push_to("127.0.0.1", hl7_port)), asyncio.create_task(analyzer.send_to_host("127.0.0.1", astm_port))]
+    sdc_mon = await SdcMonitor(port=pick_port("127.0.0.1", 16464), discovery_port=pick_udp_port("127.0.0.1", 13703), name="ICU Bed 1 monitor").start()
+    sdc_soap.DISCOVERY = ("127.0.0.1", sdc_mon.discovery_port)          # the demo network: unicast discovery to the simulated monitor
+    fhir = FhirServer(port=pick_port("127.0.0.1", 18089), auth="bearer", period_s=30).start()
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -831,6 +849,17 @@ async def main() -> int:
                     "time_column": "ts", "scan_ms": 10000},
                    {"id": "weather", "pattern": "weather.json", "format": "json", "time_column": "/time", "scan_ms": 30000}],
          "description": "new lab results file (Cairo time, decimal commas) every 5 min; logger rows every 10 s; weather JSON"},
+        {"type": "hl7", "name": "ICU monitor gateway (HL7 v2)", "bind_port": hl7_port, "bind_host": "127.0.0.1",
+         "senders": [{"id": "icu-gateway", "host": "127.0.0.1", "name": "ICU monitor gateway"}], "time_zone": "Africa/Cairo",
+         "description": "ICU beds 1 and 2: heart rate, SpO2, NIBP, respiration every 5 s (ORU^R01) and alarms (ORU^R40); save, then Browse"},
+        {"type": "astm", "name": "Chemistry analyzer (ASTM)", "bind_port": astm_port, "bind_host": "127.0.0.1",
+         "senders": [{"id": "cobas", "host": "127.0.0.1", "name": "cobas c 311"}], "time_zone": "Africa/Cairo",
+         "description": "glucose, creatinine, ALT, potassium and sodium results every 30 s (E1381 frames); save, then Browse"},
+        {"type": "sdc", "name": "ICU Bed 1 monitor (SDC)", "devices": [{"id": "bed1-monitor", "epr": sdc_mon.epr, "name": "ICU Bed 1 monitor"}],
+         "description": "found by WS-Discovery; heart rate, SpO2, pulse, NIBP and two alert conditions from its MDIB"},
+        {"type": "fhir", "name": "Hospital FHIR server (vitals)", "base_url": fhir.base_url, "auth": "bearer", "secrets": {"token": "tok-fhir"},
+         "searches": [{"id": "icu-vitals", "params": {"category": "vital-signs", "device": "Device/monitor-1"}, "mode": "latest", "scan_ms": 30000}],
+         "description": "token tok-fhir; vital-signs Observations for two ICU monitors, new set every 30 s (patients pseudonymised)"},
         {"type": "udp", "name": "GNSS and weather station", "bind_port": udp_port,
          "senders": [{"id": "station", "host": "127.0.0.1", "name": "GNSS + weather station"}]}]}
 
@@ -838,12 +867,13 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
                                 "iec61850": Iec61850Connector, "iec104": Iec104Connector, "bacnet": BacnetConnector, "camera": CameraConnector,
-                             "sql": SqlConnector, "rest": RestConnector, "file": FileConnector}, validator,
+                             "sql": SqlConnector, "rest": RestConnector, "file": FileConnector,
+                             "hl7": Hl7Connector, "astm": AstmConnector, "sdc": SdcConnector, "fhir": FhirConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
 
@@ -891,6 +921,10 @@ async def main() -> int:
         rest_task.cancel()
         exports_task.cancel()
         rest.stop()
+        for t in med_tasks:
+            t.cancel()
+        sdc_mon.stop()
+        fhir.stop()
         opcua_task.cancel()
         rtu_task.cancel()
         await rtu.stop()

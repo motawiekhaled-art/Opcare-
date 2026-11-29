@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- MDIB of a simulated SDC patient monitor (IEEE 11073-10207 BICEPS), used by tools/simulators/sdc_monitor.py and,
+     in the interoperability test, by an sdc11073 provider (test-only). Codes are ISO/IEEE 11073-10101 MDC terms. -->
+<msg:GetMdibResponse xmlns:msg="http://standards.ieee.org/downloads/11073/11073-10207-2017/message"
+                     xmlns:pm="http://standards.ieee.org/downloads/11073/11073-10207-2017/participant"
+                     xmlns:ext="http://standards.ieee.org/downloads/11073/11073-10207-2017/extension"
+                     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" MdibVersion="0"
+                     SequenceId="urn:uuid:5b1a3c8e-8f8d-4b3b-9a3e-2e4d8b6f0c11">
+  <msg:Mdib MdibVersion="0" SequenceId="urn:uuid:5b1a3c8e-8f8d-4b3b-9a3e-2e4d8b6f0c11">
+    <pm:MdDescription DescriptionVersion="0">
+      <pm:Mds Handle="mds0" DescriptorVersion="0">
+        <pm:Type Code="69650"><pm:ConceptDescription Lang="en-US">Patient monitor</pm:ConceptDescription></pm:Type>
+        <pm:AlertSystem Handle="asy.mds0" DescriptorVersion="0">
+          <pm:AlertCondition Handle="ac.hr.hi" DescriptorVersion="0" Kind="Phy" Priority="Hi">
+            <pm:Type Code="196674"><pm:ConceptDescription Lang="en-US">Heart rate high</pm:ConceptDescription></pm:Type>
+            <pm:Source>hr</pm:Source>
+          </pm:AlertCondition>
+          <pm:AlertCondition Handle="ac.spo2.lo" DescriptorVersion="0" Kind="Phy" Priority="Me">
+            <pm:Type Code="196676"><pm:ConceptDescription Lang="en-US">SpO2 low</pm:ConceptDescription></pm:Type>
+            <pm:Source>spo2</pm:Source>
+          </pm:AlertCondition>
+          <pm:AlertSignal Handle="as.hr.hi" DescriptorVersion="0" ConditionSignaled="ac.hr.hi" Manifestation="Aud" Latching="false"/>
+        </pm:AlertSystem>
+        <pm:SystemContext Handle="sc.mds0" DescriptorVersion="0">
+          <pm:PatientContext Handle="pc.mds0" DescriptorVersion="0"/>
+          <pm:LocationContext Handle="lc.mds0" DescriptorVersion="0"/>
+        </pm:SystemContext>
+        <pm:Vmd Handle="vmd.ecg" DescriptorVersion="0">
+          <pm:Type Code="69798"><pm:ConceptDescription Lang="en-US">ECG</pm:ConceptDescription></pm:Type>
+          <pm:Channel Handle="ch.ecg" DescriptorVersion="0">
+            <pm:Type Code="69837"><pm:ConceptDescription Lang="en-US">Cardiac</pm:ConceptDescription></pm:Type>
+            <pm:Metric xsi:type="pm:NumericMetricDescriptor" Handle="hr" DescriptorVersion="0" MetricCategory="Msrmt"
+                       MetricAvailability="Cont" Resolution="1">
+              <pm:Type Code="147842"><pm:ConceptDescription Lang="en-US">Heart rate</pm:ConceptDescription></pm:Type>
+              <pm:Unit Code="264864"><pm:ConceptDescription Lang="en-US">/min</pm:ConceptDescription></pm:Unit>
+            </pm:Metric>
+            <pm:Metric xsi:type="pm:StringMetricDescriptor" Handle="rhythm" DescriptorVersion="0" MetricCategory="Clc"
+                       MetricAvailability="Intr">
+              <pm:Type Code="184327"><pm:ConceptDescription Lang="en-US">ECG rhythm</pm:ConceptDescription></pm:Type>
+              <pm:Unit Code="262656"><pm:ConceptDescription Lang="en-US">no unit</pm:ConceptDescription></pm:Unit>
+            </pm:Metric>
+          </pm:Channel>
+        </pm:Vmd>
+        <pm:Vmd Handle="vmd.spo2" DescriptorVersion="0">
+          <pm:Type Code="69642"><pm:ConceptDescription Lang="en-US">Pulse oximetry</pm:ConceptDescription></pm:Type>
+          <pm:Channel Handle="ch.spo2" DescriptorVersion="0">
+            <pm:Metric xsi:type="pm:NumericMetricDescriptor" Handle="spo2" DescriptorVersion="0" MetricCategory="Msrmt"
+                       MetricAvailability="Cont" Resolution="1">
+              <pm:Type Code="150456"><pm:ConceptDescription Lang="en-US">SpO2</pm:ConceptDescription></pm:Type>
+              <pm:Unit Code="262688"><pm:ConceptDescription Lang="en-US">%</pm:ConceptDescription></pm:Unit>
+            </pm:Metric>
+            <pm:Metric xsi:type="pm:NumericMetricDescriptor" Handle="pulse" DescriptorVersion="0" MetricCategory="Msrmt"
+                       MetricAvailability="Cont" Resolution="1">
+              <pm:Type Code="149530"><pm:ConceptDescription Lang="en-US">Pulse rate</pm:ConceptDescription></pm:Type>
+              <pm:Unit Code="264864"><pm:ConceptDescription Lang="en-US">/min</pm:ConceptDescription></pm:Unit>
+            </pm:Metric>
+          </pm:Channel>
+        </pm:Vmd>
+        <pm:Vmd Handle="vmd.nibp" DescriptorVersion="0">
+          <pm:Type Code="69618"><pm:ConceptDescription Lang="en-US">Non-invasive blood pressure</pm:ConceptDescription></pm:Type>
+          <pm:Channel Handle="ch.nibp" DescriptorVersion="0">
+            <pm:Metric xsi:type="pm:NumericMetricDescriptor" Handle="nibp.sys" DescriptorVersion="0" MetricCategory="Msrmt"
+                       MetricAvailability="Intr" Resolution="1">
+              <pm:Type Code="150021"><pm:ConceptDescription Lang="en-US">NIBP systolic</pm:ConceptDescription></pm:Type>
+              <pm:Unit Code="266016"><pm:ConceptDescription Lang="en-US">mmHg</pm:ConceptDescription></pm:Unit>
+            </pm:Metric>
+            <pm:Metric xsi:type="pm:NumericMetricDescriptor" Handle="nibp.dia" DescriptorVersion="0" MetricCategory="Msrmt"
+                       MetricAvailability="Intr" Resolution="1">
+              <pm:Type Code="150022"><pm:ConceptDescription Lang="en-US">NIBP diastolic</pm:ConceptDescription></pm:Type>
+              <pm:Unit Code="266016"><pm:ConceptDescription Lang="en-US">mmHg</pm:ConceptDescription></pm:Unit>
+            </pm:Metric>
+          </pm:Channel>
+        </pm:Vmd>
+      </pm:Mds>
+    </pm:MdDescription>
+    <pm:MdState StateVersion="0">
+      <pm:State xsi:type="pm:NumericMetricState" DescriptorHandle="hr" StateVersion="0" ActivationState="On">
+        <pm:MetricValue Value="72" DeterminationTime="1764410400000"><pm:MetricQuality Validity="Vld"/></pm:MetricValue>
+      </pm:State>
+      <pm:State xsi:type="pm:StringMetricState" DescriptorHandle="rhythm" StateVersion="0" ActivationState="On">
+        <pm:MetricValue Value="Sinus rhythm" DeterminationTime="1764410400000"><pm:MetricQuality Validity="Vld"/></pm:MetricValue>
+      </pm:State>
+      <pm:State xsi:type="pm:NumericMetricState" DescriptorHandle="spo2" StateVersion="0" ActivationState="On">
+        <pm:MetricValue Value="97" DeterminationTime="1764410400000"><pm:MetricQuality Validity="Vld"/></pm:MetricValue>
+      </pm:State>
+      <pm:State xsi:type="pm:NumericMetricState" DescriptorHandle="pulse" StateVersion="0" ActivationState="On">
+        <pm:MetricValue Value="72" DeterminationTime="1764410400000"><pm:MetricQuality Validity="Vld"/></pm:MetricValue>
+      </pm:State>
+      <pm:State xsi:type="pm:NumericMetricState" DescriptorHandle="nibp.sys" StateVersion="0" ActivationState="On">
+        <pm:MetricValue Value="121" DeterminationTime="1764410400000"><pm:MetricQuality Validity="Vld"/></pm:MetricValue>
+      </pm:State>
+      <pm:State xsi:type="pm:NumericMetricState" DescriptorHandle="nibp.dia" StateVersion="0" ActivationState="On">
+        <pm:MetricValue Value="79" DeterminationTime="1764410400000"><pm:MetricQuality Validity="Qst"/></pm:MetricValue>
+      </pm:State>
+      <pm:State xsi:type="pm:AlertConditionState" DescriptorHandle="ac.hr.hi" StateVersion="0" ActivationState="On" Presence="false"/>
+      <pm:State xsi:type="pm:AlertConditionState" DescriptorHandle="ac.spo2.lo" StateVersion="0" ActivationState="On" Presence="false"/>
+      <pm:State xsi:type="pm:PatientContextState" DescriptorHandle="pc.mds0" Handle="pc.state0" StateVersion="0" ContextAssociation="Assoc">
+        <pm:Identification Root="1.2.3.4" Extension="MRN1001"/>
+        <pm:CoreData><pm:Givenname>Jane</pm:Givenname><pm:Familyname>Doe</pm:Familyname></pm:CoreData>
+      </pm:State>
+    </pm:MdState>
+  </msg:Mdib>
+</msg:GetMdibResponse>
