@@ -325,6 +325,9 @@ ALLOW = {
     "bacnet": frozenset({"ReadProperty", "ReadPropertyMultiple", "SubscribeCOV", "SimpleACK", "SegmentACK"}),
     "knx": frozenset({"DESCRIPTION", "CONNECT", "CONNECTIONSTATE", "DISCONNECT", "TUNNEL_ACK", "GROUP_READ"}),
     "lon": frozenset({"NV_FETCH", "QUERY_STATUS"}),
+    "enip": frozenset({"LIST_IDENTITY", "REGISTER_SESSION", "UNREGISTER_SESSION", "UNCONNECTED_SEND", "READ_TAG", "READ_TAG_FRAGMENTED",
+                       "MULTIPLE_SERVICE", "GET_ATTRIBUTE_SINGLE", "GET_ATTRIBUTE_LIST", "GET_INSTANCE_ATTRIBUTE_LIST", "PCCC_READ"}),
+    "profinet": frozenset({"DCP_IDENTIFY", "DCP_GET", "RPC_READ_IMPLICIT"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),

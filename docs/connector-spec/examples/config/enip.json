@@ -1,0 +1,144 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "tank-farm-plc",
+  "type": "enip",
+  "name": "Tank farm PLCs (EtherNet/IP)",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "clx",
+        "host": "10.20.1.10",
+        "slot": 0,
+        "kind": "logix",
+        "name": "ControlLogix tank farm"
+      },
+      {
+        "id": "slc",
+        "host": "10.20.1.20",
+        "kind": "pccc",
+        "name": "SLC 5/05 wellhead"
+      },
+      {
+        "id": "vfd",
+        "host": "10.20.1.31",
+        "kind": "cip",
+        "name": "PowerFlex 525 pump 1"
+      }
+    ],
+    "batch": true
+  },
+  "acquisition": {
+    "default_scan_ms": 1000,
+    "request_timeout_ms": 3000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.tanks.t1-level",
+      "address": {
+        "device": "clx",
+        "tag": "Tank_Level"
+      },
+      "data_type": "float",
+      "unit": "m"
+    },
+    {
+      "tag_id": "hq-cairo.tanks.line-pressure",
+      "address": {
+        "device": "clx",
+        "tag": "Line_Pressure"
+      },
+      "data_type": "float",
+      "unit": "bar"
+    },
+    {
+      "tag_id": "hq-cairo.tanks.step",
+      "address": {
+        "device": "clx",
+        "tag": "Program:MainProgram.Step"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "hq-cairo.tanks.pump1-speed",
+      "address": {
+        "device": "clx",
+        "tag": "Pump1.Speed"
+      },
+      "data_type": "float",
+      "unit": "rpm"
+    },
+    {
+      "tag_id": "hq-cairo.tanks.pump3-fault",
+      "address": {
+        "device": "clx",
+        "tag": "Pumps[2].Fault"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.tanks.status-bit5",
+      "address": {
+        "device": "clx",
+        "tag": "Status_Word.5"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.tanks.product",
+      "address": {
+        "device": "clx",
+        "tag": "Product_Name"
+      },
+      "data_type": "string",
+      "scan_ms": 60000
+    },
+    {
+      "tag_id": "hq-cairo.well7.flow-count",
+      "address": {
+        "device": "slc",
+        "pccc": "N7:0"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "hq-cairo.well7.gas-temp",
+      "address": {
+        "device": "slc",
+        "pccc": "F8:0"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "hq-cairo.well7.valve-open",
+      "address": {
+        "device": "slc",
+        "pccc": "B3:0/5"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.well7.run-timer",
+      "address": {
+        "device": "slc",
+        "pccc": "T4:0.ACC"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "hq-cairo.pump1.vfd-status",
+      "address": {
+        "device": "vfd",
+        "class": 1,
+        "instance": 1,
+        "attribute": 5,
+        "cip_type": "WORD"
+      },
+      "data_type": "int",
+      "scan_ms": 10000
+    }
+  ]
+}

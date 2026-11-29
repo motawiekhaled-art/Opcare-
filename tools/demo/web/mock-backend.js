@@ -735,8 +735,8 @@
     if (dt === "string") return {v: String(val), q: 192};
     return {v: scale(p, val), q: 192};
   }
-  const devOfPoint = (cfg, p) => cfg.type === "knx" ? "bus" : cfg.type === "lon" ? p.address.device : MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
-  const devicesOf = (cfg) => cfg.type === "knx" ? [{id: "bus"}] : cfg.type === "lon" ? cfg.connection.devices : MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
+  const devOfPoint = (cfg, p) => cfg.type === "knx" ? "bus" : PLC_TYPES.includes(cfg.type) ? p.address.device : cfg.type === "lon" ? p.address.device : MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
+  const devicesOf = (cfg) => cfg.type === "knx" ? [{id: "bus"}] : PLC_TYPES.includes(cfg.type) ? cfg.connection.devices : cfg.type === "lon" ? cfg.connection.devices : MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
   function walk(cfg, path, maxItems) {
     const [devId, rest = "1.3.6.1.2.1"] = String(path || "").split(/\/(.*)/s);
     const dev = cfg.connection.devices.find((d) => d.id === (devId || cfg.connection.devices[0].id));
@@ -1513,17 +1513,278 @@
     }
   }
 
+  // ------------------------------------------------------------------ PLCs: EtherNet/IP (ControlLogix, SLC 5/05, PowerFlex) and PROFINET devices
+  const PLC_TYPES = ["enip", "profinet"];
+  const pt = (ms) => (ms - t0) / 1000;
+  const ENIPSIM = {
+    clx: {host: "10.20.1.10", port: 44818, slot: 0, kind: "logix", vendor: "Rockwell Automation", product: "1756-L83E/B LOGIX5583E", device_type: "Programmable Logic Controller", revision: "33.11", serial: 0x60a1b2c3, product_code: 166},
+    slc: {host: "10.20.1.20", port: 44818, kind: "pccc", vendor: "Rockwell Automation", product: "1747-L551/C SLC 5/05", device_type: "Programmable Logic Controller", revision: "3.30", serial: 0x0041f2e7, product_code: 90},
+    vfd: {host: "10.20.1.31", port: 44818, kind: "cip", vendor: "Rockwell Automation", product: "PowerFlex 525 2P 480V 5HP", device_type: "AC Drive", revision: "6.1", serial: 0xc05a1177, product_code: 9},
+    m850: {host: "10.20.1.40", port: 44818, kind: "logix", vendor: "Rockwell Automation", product: "2080-LC50-24QWB Micro850", device_type: "Programmable Logic Controller", revision: "21.11", serial: 0x8850aa01, product_code: 197}};
+  const ENIP_UDT = {Speed: "REAL", Hours: "DINT", Running: "BOOL", Fault: "BOOL"};
+  function clxTags(ms) {
+    const t = pt(ms), pump = (k) => ({Speed: r(1450 + 10 * k + 15 * Math.sin(t / 20 + k), 1), Hours: 9000 + k + Math.floor(t / 3600), Running: k !== 2, Fault: k === 2});
+    return {
+      Tank_Level: ["REAL", r(62.5 + 7.5 * Math.sin(t / 60), 3)], Line_Pressure: ["REAL", r(4.2 + 0.3 * Math.sin(t / 25), 3)],
+      Batch_Count: ["DINT", 1200 + Math.floor(t / 10)], Status_Word: ["DINT", 0b10100101], Motor_Running: ["BOOL", Math.floor(t / 30) % 2 === 0],
+      Temps: ["REAL", Array.from({length: 10}, (_, k) => r(20 + k + Math.sin(t / 40 + k), 2))], Product_Name: ["STRING", "Crude blend A"],
+      Pump1: ["PUMP_UDT", {...pump(0), Speed: r(1480 + 15 * Math.sin(t / 20), 1), Hours: 18234 + Math.floor(t / 3600), Running: true, Fault: false}],
+      Pumps: ["PUMP_UDT", [0, 1, 2].map(pump)],
+      "Program:MainProgram": ["program", {Step: ["DINT", Math.floor(t / 15) % 8], Flow_Rate: ["REAL", r(118 + 6 * Math.sin(t / 35), 2)], Valve_Open: ["BOOL", true]}]};
+  }
+  function m850Tags(ms) {
+    const t = pt(ms);
+    return {Level_Pct: ["REAL", r(48 + 12 * Math.sin(t / 80), 2)], Pump_Run: ["BOOL", Math.floor(t / 45) % 2 === 0], Cycle_Count: ["DINT", 5400 + Math.floor(t / 20)]};
+  }
+  function slcFiles(ms) {
+    const t = pt(ms);
+    return {N7: [Math.floor(t / 5) % 32768, 12, 340, 7 + Math.floor(t / 60) % 3, 0], F8: [r(38.5 + 2 * Math.sin(t / 50), 2), r(152.4 + 5 * Math.sin(t / 70), 2), 0.75],
+      B3: [Math.floor(t / 30) % 2 ? 0b100101 : 0b000101, 0], T4: [{ACC: Math.floor(t * 10) % 3000, PRE: 3000}], C5: [{ACC: 1440 + Math.floor(t / 30), PRE: 9999}],
+      S2: [0, 0x1e], L9: [86400 + Math.floor(t)], ST10: ["WELL-07 GAS"], O0: [0b0101], I1: [0b1100]};
+  }
+  const simOf = (d) => Object.values(ENIPSIM).find((x) => x.host === String(d?.host || "").trim() && Number(d.port || 44818) === x.port);
+  function enipAccess(cfg, d) {
+    const x = simOf(d);
+    if (!x) return {error: {code: "CONN_TIMEOUT", message: `${d.host}:${d.port || 44818}: no answer to RegisterSession (in this demo: ControlLogix ${ENIPSIM.clx.host} slot 0, SLC ${ENIPSIM.slc.host}, PowerFlex ${ENIPSIM.vfd.host}, Micro850 ${ENIPSIM.m850.host})`}};
+    if (x === ENIPSIM.clx && d.slot !== undefined && d.slot !== null && Number(d.slot) !== 0) return {error: {code: "CONN_REFUSED", message: `no module in slot ${d.slot} answers (path destination unknown); the controller is in slot 0`}};
+    return {sim: x};
+  }
+  function enipTagValue(x, tag, ms) {
+    const tags = x === ENIPSIM.clx ? clxTags(ms) : m850Tags(ms);
+    const m = String(tag || "").match(/^(Program:[A-Za-z_]\w*\.)?([A-Za-z_]\w*)(?:\[(\d+)\])?((?:\.[A-Za-z_]\w*)?)((?:\.\d{1,2})?)$/);
+    if (!m) return {f: ["NOT_FOUND"]};
+    let entry = m[1] ? (tags[m[1].slice(0, -1)]?.[1] || {})[m[2]] : tags[m[2]];
+    if (!entry) return {f: ["NOT_FOUND"]};
+    let [type, v] = entry;
+    if (m[3] !== undefined) { if (!Array.isArray(v) || Number(m[3]) >= v.length) return {f: ["NOT_FOUND"]}; v = v[Number(m[3])]; }
+    else if (Array.isArray(v)) return {f: ["STRUCTURE"]};
+    if (type === "PUMP_UDT") { const mem = m[4].slice(1); if (!mem) return {f: ["STRUCTURE"]}; if (!(mem in ENIP_UDT)) return {f: ["NOT_FOUND"]}; type = ENIP_UDT[mem]; v = v[mem]; }
+    else if (m[4]) return {f: ["NOT_FOUND"]};
+    if (m[5]) { if (!["DINT", "INT", "SINT"].includes(type)) return {f: ["TYPE_MISMATCH"]}; return {type: "BOOL", v: Boolean((v >> Number(m[5].slice(1))) & 1)}; }
+    return {type, v};
+  }
+  function pcccValue(addr, ms) {
+    const m = String(addr || "").toUpperCase().match(/^(ST|[NFBTCSOILR])(\d*):(\d+)(?:\.(ACC|PRE|LEN|POS))?(?:\/(\d+))?$/);
+    if (!m) return {f: ["NOT_FOUND"]};
+    const file = m[1] + (m[2] || {O: "0", I: "1", S: "2"}[m[1]] || ""), el = slcFiles(ms)[file]?.[Number(m[3])];
+    if (el === undefined) return {f: ["NOT_FOUND"]};
+    let v = typeof el === "object" ? el[m[4] || "ACC"] : el;
+    if (m[5] !== undefined) return {type: "BOOL", v: Boolean((v >> Number(m[5])) & 1)};
+    return {type: m[1] === "F" ? "REAL" : m[1] === "ST" ? "STRING" : m[1] === "L" ? "DINT" : "INT", v};
+  }
+  function cipAttr(x, a, ms) {
+    const t = pt(ms);
+    if (Number(a.class) === 1 && Number(a.instance) === 1) {
+      const id = {1: 1, 2: x.kind === "cip" ? 2 : 14, 3: x.product_code, 4: Number(x.revision.split(".")[0]) | (Number(x.revision.split(".")[1]) << 8), 5: 0x0060, 6: x.serial, 7: x.product};
+      if (!(Number(a.attribute) in id)) return {f: ["NOT_FOUND"]};
+      return {v: id[Number(a.attribute)], type: Number(a.attribute) === 7 ? "SHORT_STRING" : "UDINT"};
+    }
+    if (x === ENIPSIM.vfd && Number(a.class) === 0x0F && Number(a.attribute) === 1) {
+      const par = {1: Math.round(5000 + 200 * Math.sin(t / 30)), 3: Math.round(410 + 40 * Math.sin(t / 30)), 7: 4600, 14: 0x0101};
+      return Number(a.instance) in par ? {v: par[Number(a.instance)], type: "UINT"} : {f: ["NOT_FOUND"]};
+    }
+    return {f: ["NOT_FOUND"]};
+  }
+  const PN_SIM = [
+    {name: "et200sp-tank1", mac: "28:63:36:5a:10:01", ip: "192.168.0.11", vendor: "Siemens", vendor_id: 0x002A, device_id: 0x0313, type: "ET200SP", role: "IO device",
+      order: "6ES7155-6AU01-0BN0", serial: "S C-K6PN12345", hw: 3, sw: "V4.2.1", diag: (ms) => (pt(ms) % 180 >= 120 ? [{slot: 2, subslot: 1, text: "slot 2.1 channel 3: line break", m: "fault"}] : [])},
+    {name: "g120-pump1", mac: "28:63:36:5a:20:02", ip: "192.168.0.21", vendor: "Siemens", vendor_id: 0x002A, device_id: 0x0505, type: "SINAMICS G120", role: "IO device",
+      order: "6SL3246-0BA22-1FA0", serial: "XA-J81234567", hw: 1, sw: "V4.7.13", diag: () => [{slot: 1, subslot: 1, text: "slot 1.1: threshold warning", m: "maintenance required"}]},
+    {name: "cpx-valves-2", mac: "00:0e:f0:3c:22:17", ip: "192.168.0.31", vendor: "Festo", vendor_id: 0x0115, device_id: 0x0010, type: "CPX-FB33", role: "IO device",
+      order: "548755", serial: "O209A1234", hw: 2, sw: "V2.0.3", diag: () => []},
+    {name: "", mac: "02:00:5e:00:00:07", ip: "0.0.0.0", vendor: "rt-labs", vendor_id: 0x0263, device_id: 0x0001, type: "DEVICE", role: "IO device", order: "", serial: "", hw: 0, sw: "V0.0.0", diag: () => []}];
+  const PNSIM = {iface: "eth1"};
+  const pnDev = (nos) => PN_SIM.find((x) => x.name && x.name === String(nos || "").toLowerCase());
+  function pnAccess(cfg, d) {
+    if ((cfg.connection.interface || "") !== PNSIM.iface) return {error: {code: "CONN_TIMEOUT", message: `no PROFINET device answered DCP Identify on ${cfg.connection.interface || "?"} (in this demo the PROFINET interface is ${PNSIM.iface})`}};
+    if (d && !pnDev(d.name_of_station)) return {error: {code: "CONN_TIMEOUT", message: `'${d.name_of_station}' does not answer DCP Identify on ${PNSIM.iface} (devices that answered: ${PN_SIM.filter((x) => x.name).map((x) => x.name).join(", ")}; 1 without a name)`}};
+    return {};
+  }
+  function pnRaw(x, a, ms) {
+    const ds = x.diag(ms).filter((g) => (a.slot === undefined || g.slot === Number(a.slot)) && (a.subslot === undefined || g.subslot === Number(a.subslot)));
+    return {online: true, name_of_station: x.name, ip_address: x.ip, mac_address: x.mac, vendor_id: x.vendor_id, device_id: x.device_id, vendor: x.vendor,
+      type_of_station: x.type, device_role: x.role, order_id: x.order, serial_number: x.serial, hardware_revision: x.hw, software_revision: x.sw, revision_counter: 3,
+      profile_id: 0xF600, diagnosis_count: ds.length, diagnosis_active: ds.some((g) => g.m === "fault"), maintenance_required: ds.some((g) => g.m !== "fault"),
+      diagnosis_text: ds.map((g) => g.text).join("; ")}[a.value];
+  }
+  function plcConvert(dt, v, type) {
+    if (v === undefined) return {v: null, q: 4, f: ["NOT_FOUND"]};
+    if (dt === "string") return {v: typeof v === "boolean" ? String(v) : String(v), q: 192};
+    if (typeof v === "string") return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    if (dt === "bool") return typeof v === "boolean" ? {v, q: 192} : (v === 0 || v === 1) ? {v: Boolean(v), q: 192} : {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    if (dt === "int" || dt === "enum") return Number.isInteger(Number(v)) ? {v: Number(v), q: 192} : type === "REAL" ? {v: Math.round(v), q: 192} : {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    return {v: Number(v), q: 192};
+  }
+  function plcValue(cfg, p, ms) {
+    const a = p.address || {};
+    if (cfg.type === "profinet") {
+      const d = (cfg.connection.devices || []).find((x) => x.id === a.device), x = d && pnDev(d.name_of_station);
+      if (a.value === "online") return {v: Boolean(x) && !pnAccess(cfg).error, q: 192};
+      if (!x) return {v: null, q: 24};
+      return plcConvert(p.data_type, pnRaw(x, a, ms));
+    }
+    const d = (cfg.connection.devices || []).find((x) => x.id === a.device), x = d && enipAccess(cfg, d).sim;
+    if (!x) return {v: null, q: 24};
+    const kind = d.kind || "logix";
+    const got = kind === "pccc" ? (x === ENIPSIM.slc ? pcccValue(a.pccc, ms) : {f: ["NOT_SUPPORTED"]}) : kind === "cip" ? cipAttr(x, a, ms)
+      : x.kind === "logix" ? enipTagValue(x, a.tag, ms) : {f: ["NOT_SUPPORTED"]};
+    if (got.f) return {v: null, q: 4, f: got.f};
+    return plcConvert(p.data_type, got.v, got.type);
+  }
+  function plcReachable(cfg, d) {
+    if (cfg.type === "profinet") return true;                         // offline devices are values ('online' false), not a lost connection
+    return !enipAccess(cfg, d).error;
+  }
+  const dtOf = (t) => t === "BOOL" ? "bool" : ["REAL", "LREAL"].includes(t) ? "float" : /STRING/.test(t) ? "string" : "int";
+  function enipBrowse(cfg, args) {
+    const ds = cfg.connection.devices || [], path = String(args.path || ""), ms = now();
+    if (!path) {
+      const items = ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {host: d.host, kind: d.kind || "logix", ...(d.slot !== undefined ? {slot: d.slot} : {})}}));
+      if (args.address) {
+        const known = new Set(ds.map((d) => d.host)), target = String(args.address);
+        const answer = /^(broadcast|<broadcast>|10\.20\.1\.255|255\.255\.255\.255)$/.test(target) ? Object.values(ENIPSIM) : Object.values(ENIPSIM).filter((x) => x.host === target);
+        for (const x of answer.filter((y) => !known.has(y.host))) {
+          const id = `${x.kind === "cip" ? "dev" : "plc"}-${x.host.replace(/\./g, "-")}`;
+          items.push({path: `new:${x.host}`, name: x.product, kind: "folder", has_children: false, info: {host: x.host, vendor: x.vendor, device_type: x.device_type, revision: x.revision, serial: x.serial, found: true},
+            device_entry: {id, host: x.host, kind: x.kind, name: x.product}});
+        }
+      }
+      return {items};
+    }
+    const [devId, ...restParts] = path.split("/"), rest = restParts.join("/"), d = ds.find((x) => x.id === devId);
+    if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${devId}'`}};
+    const acc = enipAccess(cfg, d);
+    if (acc.error) return {error: acc.error};
+    const x = acc.sim, kind = d.kind || "logix", leaf = (full, name, type, v) => ({path: `${devId}/${full}`, name, kind: "variable", has_children: false,
+      address: {device: devId, tag: full}, data_type: dtOf(type), info: {type, sample: String(v)}});
+    if (kind === "pccc") {
+      if (x !== ENIPSIM.slc) return {error: {code: "NOT_SUPPORTED", message: `${d.host} does not answer PCCC (it is a ${x.product}: use kind 'logix' or 'cip')`}};
+      const probes = ["N7:0", "N7:1", "N7:2", "N7:3", "F8:0", "F8:1", "B3:0", "T4:0.ACC", "T4:0.PRE", "C5:0.ACC", "S:1", "I:0", "O:0", "N10:0", "N11:0", "F12:0", "L9:0", "ST9:0", "ST10:0"];
+      return {items: probes.map((a) => [a, pcccValue(a, ms)]).filter(([, v]) => !v.f).map(([a, v]) => ({path: `${devId}/${a}`, name: a, kind: "variable", has_children: false,
+        address: {device: devId, pccc: a}, data_type: dtOf(v.type), info: {type: v.type, sample: String(v.v)}})),
+        note: "SLC / MicroLogix files that answer at element 0; add any other address (N7:25, B3:4/7 …) by hand"};
+    }
+    if (kind === "cip") {
+      const attrs = [[1, "Vendor ID", "UINT"], [2, "Device type", "UINT"], [3, "Product code", "UINT"], [5, "Status", "WORD"], [6, "Serial number", "UDINT"], [7, "Product name", "SHORT_STRING"]];
+      return {items: attrs.map(([at, name, t]) => ({path: `${devId}/1/1/${at}`, name: `Identity › ${name}`, kind: "variable", has_children: false,
+        address: {device: devId, class: 1, instance: 1, attribute: at, cip_type: t}, data_type: t.includes("STRING") ? "string" : "int", info: {type: t, sample: String(cipAttr(x, {class: 1, instance: 1, attribute: at}, ms).v)}})),
+        note: "Other objects (drive parameters class 0x0F, assemblies class 0x04 …): add class / instance / attribute from the device's EDS or manual"};
+    }
+    if (x.kind !== "logix") return {error: {code: "NOT_SUPPORTED", message: `${d.host} has no Logix tag list (it is a ${x.product}: use kind '${x.kind}')`}};
+    const tags = x === ENIPSIM.clx ? clxTags(ms) : m850Tags(ms), items = [];
+    const addTag = (full, name, type, v) => {
+      if (Array.isArray(v)) items.push({path: `${devId}/${full}[]`, name: `${name}[${v.length}]`, kind: "folder", has_children: true, info: {type: `${type}[${v.length}]`}});
+      else if (type === "PUMP_UDT") items.push({path: `${devId}/${full}`, name, kind: "folder", has_children: true, info: {type}});
+      else items.push(leaf(full, name, type, v));
+    };
+    if (!rest || (rest.startsWith("Program:") && !rest.includes("."))) {
+      const scope = rest ? tags[rest]?.[1] || {} : tags;
+      for (const [name, [type, v]] of Object.entries(scope)) {
+        if (type === "program") { items.push({path: `${devId}/${name}`, name, kind: "folder", has_children: true, info: {type: "program"}}); continue; }
+        addTag(rest ? `${rest}.${name}` : name, name, type, v);
+      }
+      return {items};
+    }
+    if (rest.endsWith("[]")) {
+      const base = rest.slice(0, -2), [type, arr] = tags[base] || [];
+      if (!Array.isArray(arr)) return {error: {code: "ADDR_INVALID", message: `'${base}' is not an array`}};
+      arr.forEach((v, i) => type === "PUMP_UDT" ? items.push({path: `${devId}/${base}[${i}]`, name: `${base}[${i}]`, kind: "folder", has_children: true, info: {type}}) : items.push(leaf(`${base}[${i}]`, `${base}[${i}]`, type, v)));
+      return {items};
+    }
+    const got = enipTagValue(x, `${rest}.Speed`, ms);
+    if (got.f) return {error: {code: "ADDR_INVALID", message: `'${rest}' is not a structure`}};
+    for (const [mem, t] of Object.entries(ENIP_UDT)) items.push(leaf(`${rest}.${mem}`, mem, t, enipTagValue(x, `${rest}.${mem}`, ms).v));
+    return {items};
+  }
+  function pnBrowse(cfg, args) {
+    const acc = pnAccess(cfg);
+    if (acc.error) return {error: acc.error};
+    const ds = cfg.connection.devices || [], path = String(args.path || ""), ms = now();
+    if (!path) {
+      const known = new Set(ds.map((d) => String(d.name_of_station).toLowerCase()));
+      const items = ds.map((d) => { const x = pnDev(d.name_of_station);
+        return {path: d.id, name: d.name || d.name_of_station, kind: "folder", has_children: true, info: {name_of_station: d.name_of_station, online: Boolean(x), ...(x ? {ip: x.ip, vendor: x.vendor, type_of_station: x.type} : {})}}; });
+      for (const x of PN_SIM.filter((y) => !known.has(y.name))) {
+        items.push({path: `new:${x.name || x.mac}`, name: x.name || `(no name) ${x.mac}`, kind: "folder", has_children: Boolean(x.name),
+          info: {ip: x.ip, mac: x.mac, vendor: x.vendor, device_id: `0x${x.device_id.toString(16).padStart(4, "0")}`, type_of_station: x.type, role: x.role, found: true},
+          ...(x.name ? {device_entry: {id: x.name, name_of_station: x.name, name: x.type}} : {})});
+      }
+      return {items};
+    }
+    const isNew = path.startsWith("new:"), d = isNew ? {id: path.slice(4), name_of_station: path.slice(4)} : ds.find((y) => y.id === path), x = d && pnDev(d.name_of_station);
+    if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+    if (!x) return {error: {code: "CONN_TIMEOUT", message: `'${d.name_of_station}' does not answer DCP Identify`}};
+    const VALS = ["online", "name_of_station", "ip_address", "mac_address", "vendor_id", "device_id", "vendor", "type_of_station", "device_role", "order_id", "serial_number",
+      "hardware_revision", "software_revision", "revision_counter", "profile_id", "diagnosis_count", "diagnosis_active", "maintenance_required", "diagnosis_text"];
+    const DCP = new Set(VALS.slice(0, 9)), IM = new Set(VALS.slice(9, 15)), BOOLS = new Set(["online", "diagnosis_active", "maintenance_required"]), INTS = new Set(["vendor_id", "device_id", "hardware_revision", "revision_counter", "profile_id", "diagnosis_count"]);
+    return {items: VALS.map((v) => ({path: `${path}/${v}`, name: v.replace(/_/g, " "), kind: "variable", has_children: false, address: {device: d.id, value: v},
+      data_type: BOOLS.has(v) ? "bool" : INTS.has(v) ? "int" : "string", info: {sample: String(pnRaw(x, {value: v}, ms)), source: DCP.has(v) ? "DCP" : IM.has(v) ? "I&M0" : "diagnosis"},
+      ...(isNew ? {device_entry: {id: d.id, name_of_station: d.name_of_station}} : {})}))};
+  }
+  async function plcTest(cfg) {
+    await sleep(rnd(300, 700));
+    const ms = now();
+    if (cfg.type === "profinet") {
+      if (pnAccess(cfg).error) await sleep(1200);
+      return {devices: (cfg.connection.devices || []).map((d) => { const e = pnAccess(cfg, d).error, x = pnDev(d.name_of_station);
+        return e ? {id: d.id, ok: false, latency_ms: r((cfg.connection.identify_timeout_s ?? 2) * 1000, 1), error: e}
+          : {id: d.id, ok: true, latency_ms: r(rnd(1200, 2000), 1), info: {ip: x.ip, mac: x.mac, vendor: x.vendor, device_id: `0x${x.device_id.toString(16).padStart(4, "0")}`,
+            type_of_station: x.type, role: x.role, order_id: x.order, serial_number: x.serial, software_revision: x.sw, diagnosis: x.diag(ms).map((g) => g.text).length ? x.diag(ms).map((g) => g.text) : "none"}}; })};
+    }
+    return {devices: (cfg.connection.devices || []).map((d) => { const a = enipAccess(cfg, d), x = a.sim;
+      if (a.error) return {id: d.id, ok: false, latency_ms: a.error.code === "CONN_TIMEOUT" ? (cfg.acquisition?.request_timeout_ms ?? 3000) : r(rnd(3, 8), 1), error: a.error};
+      const info = {product: x.product, vendor: x.vendor, device_type: x.device_type, revision: x.revision, serial: x.serial, product_code: x.product_code,
+        route: d.slot !== undefined && d.slot !== null ? `backplane slot ${d.slot}` : "direct"};
+      if ((d.kind || "logix") === "logix") {
+        if (x.kind === "logix") { const tags = x === ENIPSIM.clx ? clxTags(ms) : m850Tags(ms);
+          Object.assign(info, {controller_tags: Object.values(tags).filter(([t]) => t !== "program").length, programs: Object.values(tags).filter(([t]) => t === "program").length}); }
+        else info.tag_list = "not available (service not supported: 0x08)";
+      }
+      return {id: d.id, ok: true, latency_ms: r(rnd(2, 9), 1), info}; })};
+  }
+  function validatePlc(cfg, e) {
+    const c = cfg.connection || {}, ids = new Set((c.devices || []).map((d) => d.id));
+    if (cfg.type === "enip") {
+      (c.devices || []).forEach((d, i) => { if (!d.host) e.push(`connection/devices/${i}: 'host' is a required property`); if (d.slot !== undefined && (d.kind || "logix") !== "logix") e.push(`connection/devices/${i}: a slot is only for Logix controllers in a chassis`); });
+      (cfg.points || []).forEach((p, i) => { const a = p.address || {}, d = (c.devices || []).find((x) => x.id === a.device), kind = d?.kind || "logix";
+        if (!d) { e.push(`${p.tag_id}: unknown device '${a.device}'`); return; }
+        if (kind === "logix" && !/^(Program:[A-Za-z_]\w*\.)?[A-Za-z_]\w*(\[[0-9, ]+\])?(\.([A-Za-z_]\w*(\[[0-9, ]+\])?|[0-9]{1,2}))*$/.test(a.tag || "")) e.push(`points/${i}/address/tag: '${a.tag || ""}' is not a Logix tag name`);
+        if (kind === "pccc" && !/^(ST|[NFBTCSOILR])[0-9]{0,3}:[0-9]{1,3}(\.(PRE|ACC|LEN|POS))?(\/[0-9]{1,2})?$/i.test(a.pccc || "")) e.push(`points/${i}/address/pccc: '${a.pccc || ""}' is not a data-file address (N7:0, F8:3, B3:0/5, T4:0.ACC)`);
+        if (kind === "cip" && !(Number.isInteger(a.class) && Number.isInteger(a.instance) && Number.isInteger(a.attribute))) e.push(`points/${i}/address: a CIP device needs class, instance and attribute`); });
+    }
+    if (cfg.type === "profinet") {
+      if (!/^[A-Za-z0-9_.:@-]+$/.test(c.interface || "")) e.push("connection/interface: the network interface on the PROFINET segment is required (e.g. eth1)");
+      (c.devices || []).forEach((d, i) => { if (!/^[a-z0-9][a-z0-9.-]*$/.test(d.name_of_station || "")) e.push(`connection/devices/${i}/name_of_station: '${d.name_of_station || ""}' is not a NameOfStation (lower case letters, digits, dots and dashes)`); });
+      (cfg.points || []).forEach((p) => { if (!ids.has(p.address?.device)) e.push(`${p.tag_id}: unknown device '${p.address?.device}'`); });
+    }
+  }
+  function plcNotifications(sid, cfg, s, ms) {
+    if (cfg.type !== "profinet" || cfg.connection.diagnosis_events === false || pnAccess(cfg).error) return;
+    s.pnDiag = s.pnDiag || {};
+    for (const d of cfg.connection.devices || []) {
+      const x = pnDev(d.name_of_station);
+      if (!x) continue;
+      const now_ = new Set(x.diag(ms).map((g) => g.text)), was = s.pnDiag[d.id];
+      if (was) {
+        for (const g of x.diag(ms)) if (!was.has(g.text)) event(sid, "profinet.diagnosis", g.m === "fault" ? "high" : "low", `${x.name} ${g.text} appears${g.m === "fault" ? "" : ` (${g.m})`}`, {device: d.id, attrs: {slot: g.slot, subslot: g.subslot, maintenance: g.m, appears: true}});
+        for (const t of was) if (!now_.has(t)) event(sid, "profinet.diagnosis", "info", `${x.name} ${t} is gone`, {device: d.id, attrs: {appears: false}});
+      } else for (const g of x.diag(ms)) event(sid, "profinet.diagnosis", g.m === "fault" ? "high" : "low", `${x.name} ${g.text} appears${g.m === "fault" ? "" : ` (${g.m})`}`, {device: d.id, attrs: {slot: g.slot, subslot: g.subslot, maintenance: g.m, appears: true}});
+      s.pnDiag[d.id] = now_;
+    }
+  }
+
   function validateOther(cfg) {
     const e = [], c = cfg.connection || {};
     if (!cfg.name) e.push("name: 'name' is a required property");
     if (!ID_RE.test(cfg.source_id || "")) e.push(`source_id: '${cfg.source_id || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
     if (!ID_RE.test(cfg.site || "")) e.push(`site: '${cfg.site || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
     const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : cfg.type === "knx" ? [{id: "bus", host: "x"}]
-      : cfg.type === "lon" ? (c.devices || []).map((d) => ({...d, host: "x"})) : MED_TYPES.includes(cfg.type) ? medDevices(cfg).map((d) => ({...d, host: d.host || "x"})) : c.devices) || [],
+      : cfg.type === "lon" || cfg.type === "profinet" ? (c.devices || []).map((d) => ({...d, host: "x"})) : MED_TYPES.includes(cfg.type) ? medDevices(cfg).map((d) => ({...d, host: d.host || "x"})) : c.devices) || [],
       what = cfg.type === "udp" || ((cfg.type === "hl7" || cfg.type === "astm") && pushedListen(cfg)) ? "senders" : "devices";
     if (RECORD_TYPES.includes(cfg.type)) validateRecords(cfg, e);
     if (MED_TYPES.includes(cfg.type)) validateMedical(cfg, e);
     if (BLD_TYPES.includes(cfg.type)) validateBuilding(cfg, e);
+    if (PLC_TYPES.includes(cfg.type)) validatePlc(cfg, e);
     if (!devs.length) e.push(`connection/${what}: at least one is required`);
     if (cfg.type === "mqtt") {
       if (!/^mqtts?:\/\/[^/:]+(:\d+)?\/?$/.test(c.broker_url || "")) e.push("connection/broker_url: must be mqtt://host[:port] or mqtts://host[:port]");
@@ -1629,7 +1890,7 @@
       if (!TAG_RE.test(p.tag_id || "")) e.push(`points/${i}/tag_id: '${p.tag_id}' does not match the tag pattern (lower case, dot-separated)`);
       if (seen.has(p.tag_id)) e.push(`points/${i}/tag_id: duplicate tag_id '${p.tag_id}'`);
       seen.add(p.tag_id);
-      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
+      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES, ...PLC_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
       if (cfg.type === "snmp" && !/^\.?[0-2](\.(0|[1-9]\d{0,9}))+$/.test(a.oid || "")) e.push(`points/${i}/address/oid: '${a.oid || ""}' is not a numeric OID`);
       if (cfg.type === "udp" && a.format === "json" && !/^(\/[^/]*)*$/.test(a.value_pointer || "x")) e.push(`points/${i}/address/value_pointer: must start with /`);
       if (cfg.type === "udp" && a.format === "nmea" && !(a.sentence && a.field >= 1)) e.push(`points/${i}/address: NMEA needs a sentence and a field from 1`);
@@ -1665,6 +1926,7 @@
     if (RECORD_TYPES.includes(cfg.type)) return !recordAccess(cfg).error;
     if (cfg.type === "knx") return !knxAccess(cfg).error;
     if (cfg.type === "lon") return !lonAccess(cfg, dev).error;
+    if (PLC_TYPES.includes(cfg.type)) return plcReachable(cfg, dev);
     if (MED_TYPES.includes(cfg.type)) return !medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : dev).error;
     if (cfg.type === "snmp") return !snmpAccess(cfg, dev).error;
     if (cfg.source_id === "modbus-mcc-01") return !(dev.id === "feeder-2" && feeder2Down(ms));
@@ -1685,6 +1947,7 @@
     if (MED_TYPES.includes(cfg.type)) return medValue(cfg, p, ms);
     if (cfg.type === "knx") return knxValue(cfg, p, ms);
     if (cfg.type === "lon") return lonValue(cfg, p, ms);
+    if (PLC_TYPES.includes(cfg.type)) return plcValue(cfg, p, ms);
     if (cfg.type === "snmp") {
       const dev = cfg.connection.devices.find((d) => d.id === p.address.device), acc = dev ? snmpAccess(cfg, dev) : {};
       return acc.kind ? snmpConvert(p, mib(acc.kind, ms)[String(p.address.oid).replace(/^\./, "")], s, ms) : null;
@@ -1710,7 +1973,7 @@
         }
         s.devState[d.id] = up ? "connected" : "unreachable";
         if (up) s.lastOk[d.id] = iso(ms);
-        const e = up ? null : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
+        const e = up ? null : cfg.type === "enip" ? enipAccess(cfg, d).error : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
           : cfg.type === "snmp" ? snmpAccess(cfg, d).error : cfg.type === "udp"
           ? {code: "CONN_TIMEOUT", message: `no datagram from sender ${d.id} for ${cfg.connection.silence_timeout_s ?? 60} s`}
           : {code: "CONN_TIMEOUT", message: `No response from unit ${d.unit_id} within ${cfg.acquisition?.request_timeout_ms ?? 1000} ms`};
@@ -1728,6 +1991,7 @@
       s.batches++;
       notifications(sid, cfg, s, ms);
       if (MED_TYPES.includes(cfg.type)) medNotifications(sid, cfg, s, ms);
+      if (PLC_TYPES.includes(cfg.type)) plcNotifications(sid, cfg, s, ms);
       const up = devs.filter((d) => d.state === "connected").length;
       const state = up === devs.length ? "running" : up ? "degraded" : "error";
       const err = devs.find((d) => d.error)?.error;
@@ -1806,7 +2070,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -1818,10 +2082,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["astm", "bacnet", "camera", "dnp3", "fhir", "file", "hl7", "iec104", "iec61850", "knx", "lon", "modbus", "mqtt", "opcua", "rest", "sdc", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["astm", "bacnet", "camera", "dnp3", "enip", "fhir", "file", "hl7", "iec104", "iec61850", "knx", "lon", "modbus", "mqtt", "opcua", "profinet", "rest", "sdc", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -1885,6 +2149,12 @@
         devices: [{id: "ahu-1", subnet: 1, node: 10, name: "AHU-1 controller"}, {id: "main-meter", subnet: 1, node: 20, name: "Main meter"},
           {id: "light-3-12", neuron_id: "04a1b2c3d4e5", name: "Office light 3.12"}],
         description: "AHU, meter and a light addressed by Neuron ID; Browse lists each device's network variables and the SNVTs that fit"},
+      {type: "enip", name: "Tank farm PLCs (EtherNet/IP)", probe_address: "10.20.1.255",
+        devices: [{id: "clx", host: ENIPSIM.clx.host, slot: 0, kind: "logix", name: "ControlLogix tank farm"}, {id: "slc", host: ENIPSIM.slc.host, kind: "pccc", name: "SLC 5/05 wellhead"}],
+        description: "ControlLogix in slot 0 (tank level, pressure, pumps as structures, a program) and an SLC (N7, F8, B3, T4, ST10); Find devices also shows a PowerFlex 525 and a Micro850"},
+      {type: "profinet", name: "Tank farm PROFINET devices", interface: PNSIM.iface,
+        devices: [{id: "io1", name_of_station: "et200sp-tank1", name: "Tank 1 remote I/O"}],
+        description: "ET 200SP (channel line break 1 min in 3), SINAMICS G120 (maintenance warning), Festo valve terminal and an unnamed device; Browse finds them"},
       {type: "udp", name: "GNSS and weather station", bind_port: STATION.port, senders: [{id: "station", host: "127.0.0.1", name: "GNSS + weather station"}]}]}};
   }
 
@@ -1899,7 +2169,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['astm', 'bacnet', 'camera', 'dnp3', 'fhir', 'file', 'hl7', 'iec104', 'iec61850', 'knx', 'lon', 'modbus', 'mqtt', 'opcua', 'rest', 'sdc', 'snmp', 'sql', 'udp']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['astm', 'bacnet', 'camera', 'dnp3', 'enip', 'fhir', 'file', 'hl7', 'iec104', 'iec61850', 'knx', 'lon', 'modbus', 'mqtt', 'opcua', 'profinet', 'rest', 'sdc', 'snmp', 'sql', 'udp']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -1925,6 +2195,7 @@
     if (RECORD_TYPES.includes(cfg.type)) return recordsTest(cfg);
     if (MED_TYPES.includes(cfg.type)) return medTest(cfg);
     if (BLD_TYPES.includes(cfg.type)) return bldTest(cfg);
+    if (PLC_TYPES.includes(cfg.type)) return plcTest(cfg);
     if (cfg.type === "camera") {
       await sleep(rnd(400, 800));
       const w = camWhich(cfg);
@@ -2250,6 +2521,11 @@
     if (BLD_TYPES.includes(doc.type)) {
       await sleep(doc.type === "knx" && !args.path ? Math.min(10, args.listen_s || 10) * 200 : rnd(250, 600));
       const out = doc.type === "knx" ? (knxAccess(doc).error ? {error: knxAccess(doc).error} : knxBrowse(doc)) : lonBrowse(doc, args);
+      return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
+    }
+    if (PLC_TYPES.includes(doc.type)) {
+      await sleep(doc.type === "profinet" && !args.path ? 2000 : args.address ? 2000 : rnd(250, 600));
+      const out = doc.type === "enip" ? enipBrowse(doc, args) : pnBrowse(doc, args);
       return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (MED_TYPES.includes(doc.type)) {

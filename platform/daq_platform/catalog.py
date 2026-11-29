@@ -14,6 +14,16 @@ P = lambda name, std, connector=None, preset=None, port=None, devices=None: {  #
     "name": name, "standard": std, "connector": connector, "preset": preset or {}, "port": port,
     "devices": devices or []}
 
+ENIP_DEVICES = ["Rockwell ControlLogix 5570 / 5580 and GuardLogix (through the 1756-EN2T / EN4TR module and slot)",
+                "Rockwell CompactLogix 5370 / 5380 and Micro800 (Micro820 / 850 / 870)",
+                "MicroLogix 1100 / 1400, SLC 5/05 and PLC-5 (PCCC data files N7, F8, B3, T4, C5)",
+                "PowerFlex drives, POINT I/O and FLEX I/O adapters, E300 overload relays (CIP attributes)",
+                "Omron NX / NJ, Schneider M580 and other CIP devices: identity and attributes"]
+PROFINET_DEVICES = ["Siemens SIMATIC ET 200SP / ET 200MP / ET 200eco remote I/O",
+                    "Siemens SINAMICS G120 / S120 drives and SIMOCODE motor management",
+                    "Valve terminals and I/O blocks (Festo CPX, Turck, Murrelektronik, Balluff, Pepperl+Fuchs)",
+                    "PROFINET switches and gateways (SCALANCE, Phoenix Contact, Hilscher, HMS Anybus)",
+                    "Any PROFINET IO device: presence, I&M0 identification and channel diagnosis"]
 UDP_TELEMETRY = ["GNSS / GPS receivers and marine instruments (NMEA 0183)", "Weather stations and environmental sensors",
                  "Vibration and condition-monitoring sensors", "LiDAR, radar and level sensors with UDP output",
                  "Power-quality analysers, inverters and UPSs with UDP telemetry", "Custom IoT sensors (CSV or JSON)"]
@@ -141,7 +151,8 @@ CATALOG = [
                    P("MQTT / Sparkplug B", "OASIS MQTT 5.0, Eclipse Sparkplug 3.0", "mqtt", {}, 1883,
                      ["Sparkplug B edge nodes and SCADA (Ignition, Inductive Automation)", "PLC and drive gateways publishing MQTT",
                       "Unified Namespace (UNS) brokers in manufacturing"]),
-                   P("EtherNet/IP", "IEC 61158 / 61784 (CIP)"), P("PROFINET", "IEC 61158 / 61784")]},
+                   P("EtherNet/IP (CIP)", "ODVA EtherNet/IP, IEC 61158 / 61784 CPF 2 (CIP, PCCC)", "enip", {}, 44818, ENIP_DEVICES),
+                   P("PROFINET (discovery and diagnosis)", "IEC 61158-6-10 / 61784 CPF 3 (DCP, I&M, diagnosis)", "profinet", {}, None, PROFINET_DEVICES)]},
     {"id": "cam", "name": "Video & Cameras", "short": "IP, PTZ, thermal cameras",
      "description": "IP and thermal cameras and NVRs, for live video and AI video analytics.",
      "standards": ["ONVIF Profile S / T", "RFC 7826 (RTSP 2.0)", "RFC 3550 (RTP)", "ITU-T H.264 / H.265"],
