@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "melsec",
+  "name": "Mitsubishi MELSEC: MC protocol 3E binary, TCP / UDP (Opcare stack)",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "poll"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": false,
+    "tls": false
+  },
+  "limits": {
+    "max_points": 20000,
+    "min_scan_ms": 100
+  }
+}

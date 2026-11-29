@@ -1,0 +1,137 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "tank-farm-s7",
+  "type": "s7",
+  "name": "Tank farm S7 CPUs",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "cpu315",
+        "host": "10.20.2.10",
+        "cpu": "s7-300",
+        "rack": 0,
+        "slot": 2,
+        "name": "CPU 315-2 PN/DP tank farm"
+      },
+      {
+        "id": "cpu1515",
+        "host": "10.20.2.20",
+        "cpu": "s7-1500",
+        "connection_type": "op",
+        "name": "CPU 1515 pump house"
+      },
+      {
+        "id": "logo",
+        "host": "10.20.2.30",
+        "cpu": "logo",
+        "local_tsap": "0100",
+        "remote_tsap": "0200",
+        "name": "LOGO! sump pumps"
+      }
+    ],
+    "pdu_size": 960
+  },
+  "acquisition": {
+    "default_scan_ms": 1000,
+    "request_timeout_ms": 3000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.tanks.t1-level",
+      "address": {
+        "device": "cpu315",
+        "address": "DB1.DBD0",
+        "type": "REAL"
+      },
+      "data_type": "float",
+      "unit": "m"
+    },
+    {
+      "tag_id": "hq-cairo.tanks.t1-pressure",
+      "address": {
+        "device": "cpu315",
+        "address": "DB1.DBD4",
+        "type": "REAL"
+      },
+      "data_type": "float",
+      "unit": "bar"
+    },
+    {
+      "tag_id": "hq-cairo.tanks.batch",
+      "address": {
+        "device": "cpu315",
+        "address": "DB1.DBD12",
+        "type": "DINT"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "hq-cairo.tanks.pump-running",
+      "address": {
+        "device": "cpu315",
+        "address": "DB1.DBX18.0"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.tanks.product",
+      "address": {
+        "device": "cpu315",
+        "address": "DB1.DBB20",
+        "type": "STRING",
+        "length": 16
+      },
+      "data_type": "string",
+      "scan_ms": 60000
+    },
+    {
+      "tag_id": "hq-cairo.tanks.cpu-state",
+      "address": {
+        "device": "cpu315",
+        "status": "cpu_state"
+      },
+      "data_type": "string",
+      "scan_ms": 10000
+    },
+    {
+      "tag_id": "hq-cairo.pumps.p1-speed",
+      "address": {
+        "device": "cpu1515",
+        "address": "DB10.DBD0",
+        "type": "REAL"
+      },
+      "data_type": "float",
+      "unit": "rpm"
+    },
+    {
+      "tag_id": "hq-cairo.pumps.p1-hours",
+      "address": {
+        "device": "cpu1515",
+        "address": "DB10.DBB8",
+        "type": "LREAL"
+      },
+      "data_type": "float",
+      "unit": "h"
+    },
+    {
+      "tag_id": "hq-cairo.pumps.heartbeat",
+      "address": {
+        "device": "cpu1515",
+        "address": "M20.0"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.sump.level-raw",
+      "address": {
+        "device": "logo",
+        "address": "MW10",
+        "type": "WORD"
+      },
+      "data_type": "int"
+    }
+  ]
+}

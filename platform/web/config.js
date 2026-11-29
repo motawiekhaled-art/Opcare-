@@ -295,6 +295,7 @@
     if (c.type === "lon") return h("div", {class: "step2"}, demoBoxFor("lon"), basics, ...lonConnection(), testPanel());
     if (c.type === "enip") return h("div", {class: "step2"}, demoBoxFor("enip"), basics, ...enipConnection(), testPanel());
     if (c.type === "profinet") return h("div", {class: "step2"}, demoBoxFor("profinet"), basics, ...profinetConnection(), testPanel());
+    if (AREA_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...areaConnection(), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -352,6 +353,9 @@
       : `Connected · ${d.latency_ms} ms · ${d.info?.name || "KNX IP interface"} (${d.info?.individual_address || "?"}, ${d.info?.medium || "?"})${d.info?.tunnel_address ? ` · tunnel ${d.info.tunnel_address}` : ""}`;
     if (st.cfg.type === "enip") return `Connected · ${d.latency_ms} ms · ${d.info?.vendor} ${d.info?.product} rev ${d.info?.revision} · ${d.info?.route}${d.info?.controller_tags !== undefined ? ` · ${d.info.controller_tags} controller tag(s), ${d.info.programs} program(s)` : d.info?.tag_list ? ` · tag list ${d.info.tag_list}` : ""}`;
     if (st.cfg.type === "profinet") return `Answered DCP · ${d.info?.ip} · ${d.info?.vendor} ${d.info?.type_of_station}${d.info?.order_id ? ` · ${d.info.order_id}, firmware ${d.info.software_revision} · diagnosis: ${Array.isArray(d.info.diagnosis) ? d.info.diagnosis.join("; ") : d.info.diagnosis}` : ` · records ${d.info?.identification || "not read"}`}`;
+    if (st.cfg.type === "s7") return `Connected · ${d.latency_ms} ms · ${d.info?.module_type || d.info?.module_name || "S7 CPU"}${d.info?.order_number ? ` (${d.info.order_number}${d.info.firmware ? ", " + d.info.firmware : ""})` : ""} · ${d.info?.route} · PDU ${d.info?.pdu_size}${d.info?.cpu_state ? ` · ${d.info.cpu_state}` : ""}`;
+    if (st.cfg.type === "melsec") return `Connected · ${d.latency_ms} ms · ${d.info?.model || "MELSEC CPU"}${d.info?.model_code ? ` (code ${d.info.model_code})` : ""} · ${d.info?.frame}`;
+    if (st.cfg.type === "fins") return `Connected · ${d.latency_ms} ms · ${d.info?.model || "Omron CPU"}${d.info?.version ? ` version ${d.info.version}` : ""} · ${d.info?.transport} · nodes ${d.info?.nodes}${d.info?.run_mode ? ` · ${d.info.run_mode}` : ""}`;
     if (st.cfg.type === "lon") return `Answered · ${d.latency_ms} ms · ${d.info?.node_state}${d.info?.responded_from ? ` · ${d.info.responded_from}` : ""} · model ${d.info?.model_number}${d.info?.nv0_bytes !== undefined ? ` · NV 0 has ${d.info.nv0_bytes} byte(s)` : ""}`;
     if (st.cfg.type === "hl7" || st.cfg.type === "astm") return d.info?.connected ? `Connected · ${d.latency_ms} ms · ${d.info.connected}`
       : d.info?.serial ? `Serial port ${d.info.serial} opened${d.info.messages !== undefined ? ` · ${d.info.messages} message(s)` : ""}`
@@ -400,6 +404,7 @@
     if (st.cfg.type === "lon") return step3lon();
     if (st.cfg.type === "enip") return step3enip();
     if (st.cfg.type === "profinet") return step3profinet();
+    if (AREA_TYPES.has(st.cfg.type)) return step3area();
     const c = st.cfg, devs = c.connection.devices.map((d) => [d.id, d.id]);
     const prefix = `${c.site || "site"}.${c.source_id || "source"}.`;
     const rows = c.points.map((p, i) => {
@@ -521,6 +526,7 @@
     if (cfg.type === "knx") return `KNX · ${c.mode === "routing" ? "routing" : c.host || "?"}`;
     if (cfg.type === "lon") return `LonWorks · ${(c.devices || []).length} device(s)`;
     if (cfg.type === "enip") return `EtherNet/IP · ${(c.devices || []).length} device(s)`;
+    if (AREA_TYPES.has(cfg.type)) return `${AREA_SPEC[cfg.type].label} · ${(c.devices || []).map((d) => d.host || "?").join(", ")}`;
     if (cfg.type === "profinet") return `PROFINET · ${c.interface || "?"} · ${(c.devices || []).length} device(s)`;
     if (cfg.type === "hl7") return `HL7 v2 · ${(c.mode || "listen") === "listen" ? `port ${c.bind_port}` : c.host || "?"}`;
     if (cfg.type === "astm") return `ASTM · ${c.transport === "serial" ? c.serial?.device || "serial" : c.transport === "tcp_connect" ? c.host || "?" : `port ${c.bind_port}`}`;
@@ -551,6 +557,9 @@
     if (p.connector === "knx") return p.preset?.mode === "routing" ? {mode: "routing", port: 3671, multicast_group: "224.0.23.12", interface: "0.0.0.0", individual_address: "15.15.250", reads_per_s: 5}
       : {mode: "tunnel", host: "", port: 3671, nat: true, reads_per_s: 5};
     if (p.connector === "enip") return {devices: [{id: "plc-1", host: "", kind: "logix", name: ""}], batch: true};
+    if (p.connector === "s7") return {devices: [{id: "plc-1", host: "", cpu: "s7-1500", name: ""}], pdu_size: 960};
+    if (p.connector === "melsec") return {devices: [{id: "plc-1", host: "", port: 5007, transport: "tcp", name: ""}]};
+    if (p.connector === "fins") return {devices: [{id: "plc-1", host: "", transport: "udp", name: ""}]};
     if (p.connector === "profinet") return {interface: "", identify_interval_s: 30, identify_timeout_s: 2, missed_identifies: 2, rpc_timeout_ms: 2000, diagnosis_events: true,
       devices: [{id: "device-1", name_of_station: "", name: ""}]};
     if (p.connector === "lon") return {bind_port: 1628, routers: [{id: "router-1", host: "", name: ""}], domain: {id: "", subnet: 1, node: 126},
@@ -584,6 +593,7 @@
     if (type === "knx") return {...base, default_scan_ms: 300000, request_timeout_ms: 3000};
     if (type === "lon") return {...base, default_scan_ms: 10000, request_timeout_ms: 2000};
     if (type === "enip") return {...base, default_scan_ms: 1000, request_timeout_ms: 3000};
+    if (["s7", "melsec", "fins"].includes(type)) return {...base, default_scan_ms: 1000, request_timeout_ms: 3000};
     if (type === "profinet") return {...base, default_scan_ms: 10000, request_timeout_ms: 2000};
     if (type === "sdc") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
     if (type === "fhir") return {...base, default_scan_ms: 60000, request_timeout_ms: 15000, searches: [{id: "vitals", params: {category: "vital-signs"}, mode: "latest"}]};
@@ -645,7 +655,7 @@
       return Boolean(conn.serial?.device);
     }
     if (c.type === "knx") return conn.mode === "routing" ? /^2(2[4-9]|3\d)(\.\d{1,3}){3}$/.test(conn.multicast_group || "") && /^\d+\.\d+\.\d+$/.test(conn.individual_address || "") : Boolean(conn.host);
-    if (c.type === "enip") return conn.devices?.length > 0 && conn.devices.every((d) => d.id && d.host);
+    if (c.type === "enip" || AREA_TYPES.has(c.type)) return conn.devices?.length > 0 && conn.devices.every((d) => d.id && d.host);
     if (c.type === "profinet") return /^[A-Za-z0-9_.:@-]+$/.test(conn.interface || "") && conn.devices?.length > 0 && conn.devices.every((d) => d.id && /^[a-z0-9][a-z0-9.-]*$/.test(d.name_of_station || ""));
     if (c.type === "lon") return conn.routers?.length > 0 && conn.routers.every((r) => r.host) && Number.isInteger(Number(conn.domain?.subnet)) && Number.isInteger(Number(conn.domain?.node))
       && /^([0-9a-f]{2}|[0-9a-f]{6}|[0-9a-f]{12})?$/i.test(conn.domain?.id || "") && conn.devices?.length > 0
@@ -714,6 +724,7 @@
     }
     if (c.type === "knx") return conn.mode === "routing" ? `KNX IP routing · ${conn.multicast_group}:${conn.port || 3671} on ${conn.interface || "0.0.0.0"} · reads from ${conn.individual_address} · at most ${conn.reads_per_s ?? 5} reads/s`
       : `KNX IP tunnelling · ${conn.host}:${conn.port || 3671}${conn.nat === false ? "" : " · route back (NAT)"} · at most ${conn.reads_per_s ?? 5} reads/s · group reads only`;
+    if (AREA_TYPES.has(c.type)) return `${AREA_SPEC[c.type].label} · ${c.type === "s7" ? `ISO-on-TCP port 102 · PDU up to ${conn.pdu_size ?? 960}` : c.type === "melsec" ? "MC protocol 3E binary" : "FINS"} · read every ${c.acquisition.default_scan_ms / 1000} s · reads only`;
     if (c.type === "enip") return `EtherNet/IP · TCP ${[...new Set((conn.devices || []).map((d) => d.port || 44818))].join(", ")} · read every ${c.acquisition.default_scan_ms / 1000} s${conn.batch === false ? "" : " · tags batched"} · unconnected reads only`;
     if (c.type === "profinet") return `PROFINET on ${conn.interface} · DCP Identify every ${conn.identify_interval_s ?? 30} s · diagnosis read every ${c.acquisition.default_scan_ms / 1000} s${conn.diagnosis_events === false ? "" : " · diagnosis events"} · no I/O, no writes`;
     if (c.type === "lon") return `LonWorks IP-852 · UDP ${conn.bind_port ?? 1628} · routers ${(conn.routers || []).map((r) => `${r.host}:${r.port || 1628}`).join(", ")} · domain ${conn.domain?.id || "(0-length)"}, this node ${conn.domain?.subnet}/${conn.domain?.node} · NV fetch only`;
@@ -742,6 +753,8 @@
     if (c.type === "hl7" || c.type === "astm") return (conn.senders || []).map((x) => `${x.id} (${x.host})`).join(", ") || (conn.host ? `${conn.host}:${conn.port}` : conn.serial?.device || "");
     if (c.type === "sdc") return conn.devices.map((d) => `${d.id} (${d.epr || d.address})`).join(", ");
     if (c.type === "knx") return `${new Set(c.points.map((p) => p.address.group_address)).size} group address(es)`;
+    if (c.type === "s7") return conn.devices.map((d) => `${d.id} (${d.host}, ${d.remote_tsap ? `TSAP ${d.local_tsap || "0100"} → ${d.remote_tsap}` : `rack ${d.rack ?? 0} slot ${d.slot ?? S7_SLOT[d.cpu] ?? 1}`})`).join(", ");
+    if (c.type === "melsec" || c.type === "fins") return conn.devices.map((d) => `${d.id} (${d.host}:${d.port || AREA_SPEC[c.type].port} ${(d.transport || (c.type === "melsec" ? "tcp" : "udp")).toUpperCase()}${d.dest_node !== undefined ? `, node ${d.dest_node}` : ""})`).join(", ");
     if (c.type === "enip") return conn.devices.map((d) => `${d.id} (${d.host}${d.slot !== undefined ? `, slot ${d.slot}` : ""}, ${d.kind || "logix"})`).join(", ");
     if (c.type === "profinet") return conn.devices.map((d) => `${d.id} (${d.name_of_station})`).join(", ");
     if (c.type === "lon") return conn.devices.map((d) => `${d.id} (${d.neuron_id ? `neuron ${d.neuron_id}` : `${d.subnet}/${d.node}`})`).join(", ");
@@ -766,6 +779,7 @@
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
       : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
       : type === "knx" ? `${d.mode === "routing" ? `routing ${d.multicast_group}:${d.port}` : `tunnel ${d.host}:${d.port}`} · ${d.description}`
+      : AREA_TYPES.has(type) ? `${d.devices.map((x) => `${x.host}:${x.port || AREA_SPEC[type].port}${x.transport ? " " + x.transport.toUpperCase() : ""}${x.slot !== undefined ? ` slot ${x.slot}` : ""}`).join(", ")} · ${d.description}`
       : type === "enip" ? `${d.devices.map((x) => `${x.host}:${x.port || 44818}${x.slot !== undefined ? ` slot ${x.slot}` : ""} (${x.kind})`).join(", ")} · ${d.description}`
       : type === "profinet" ? `interface ${d.interface} · ${d.devices.map((x) => x.name_of_station).join(", ")} · ${d.description}`
       : type === "lon" ? `router ${d.routers.map((r) => `${r.host}:${r.port}`).join(", ")} · domain ${d.domain.id} · ${d.description}`
@@ -800,6 +814,9 @@
       Object.assign(conn, d.mode === "routing" ? {mode: "routing", port: d.port, multicast_group: d.multicast_group, interface: d.interface, individual_address: d.individual_address}
         : {mode: "tunnel", host: d.host, port: d.port, nat: true});
       if (d.tags && !c.points.length) d.tags.forEach((x) => c.points.push({tag_id: uniqueTag(x.name), address: {...x.address}, data_type: x.data_type, ...(x.unit ? {unit: x.unit} : {})}));
+    } else if (AREA_TYPES.has(d.type)) {
+      conn.devices = d.devices.map((x) => ({...x}));
+      if (d.tags && !c.points.length) d.tags.forEach((x) => c.points.push({tag_id: uniqueTag(x.name), address: {device: d.devices[0].id, ...x.address}, data_type: x.data_type, ...(x.unit ? {unit: x.unit} : {})}));
     } else if (d.type === "enip") {
       conn.devices = d.devices.map((x) => ({...x}));
       if (d.probe_address) st.enipProbe = d.probe_address;
@@ -1157,6 +1174,10 @@
       p.tag_id = uniqueTag(`${p.address.device}-${(a.tag || a.pccc || item.name).replace(/^Program:/, "").replace(/[.:/\[\], ]+/g, "-").replace(/-+$/, "")}`);
       p.data_type = item.data_type || "float";
     }
+    if (AREA_TYPES.has(st.cfg.type)) {
+      p.tag_id = uniqueTag(`${a.device}-${item.name.replace(/[.:/ ]+/g, "-")}`);
+      p.data_type = item.data_type || "int";
+    }
     if (st.cfg.type === "profinet") {
       if (item.device_entry) addPlcDeviceFromBrowse(item, p);
       p.tag_id = uniqueTag(`${p.address.device}-${a.value.replace(/_/g, "-")}`);
@@ -1186,7 +1207,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -2142,6 +2163,115 @@
     return d;
   }
 
+  // ---------------- step 2 and 3: native PLC protocols — Siemens S7, Mitsubishi MELSEC, Omron FINS (spec 15.22–15.24)
+  const AREA_TYPES = new Set(["s7", "melsec", "fins"]);
+  const AREA_SPEC = {
+    s7: {label: "Siemens S7", port: 102, re: /^\s*(DB\d{1,5}\.DB[XBWD]\d{1,5}(\.[0-7])?|[IEQAM][BWD]?\d{1,5}(\.[0-7])?|[TCZ]\d{1,5})\s*$/i,
+      types: ["", "BOOL", "BYTE", "USINT", "SINT", "CHAR", "WORD", "UINT", "INT", "S5TIME", "DATE", "DWORD", "UDINT", "DINT", "REAL", "TIME", "TOD", "LWORD", "ULINT", "LINT", "LREAL", "STRING"],
+      status: "cpu_state", statusLabel: "CPU operating mode", example: "DB1.DBD0, DB1.DBX4.3, MW10, I0.0, T5",
+      hint: "Absolute addresses from the program (TIA Portal / STEP 7). S7-1200 / S7-1500: PUT/GET allowed and data blocks without optimized block access.",
+      readOnly: "Read-only: the connector only reads (Read Var, SZL). It never writes a variable, stops or starts the CPU, or loads blocks."},
+    melsec: {label: "MELSEC", port: 5007, re: /^\s*(STS|STC|STN|SM|SD|SB|SW|TS|TC|TN|CS|CC|CN|DX|DY|ZR|X|Y|M|L|F|V|B|D|W|R|Z)[0-9A-F]{1,7}(\.[0-9A-F])?\s*$/i,
+      types: ["", "BOOL", "WORD", "INT", "UINT", "BCD", "DINT", "UDINT", "REAL", "LREAL", "STRING"], example: "D100, D100.F, M10, X1F, W1A0, ZR0, TN5",
+      hint: "Devices as in GX Works. X, Y, B, W and ZR numbers are hexadecimal. Two-word values (DINT, REAL) start at the lower device.",
+      readOnly: "Read-only: the connector only uses Batch Read and Read CPU Model. It never writes a device or changes RUN / STOP."},
+    fins: {label: "Omron FINS", port: 9600, re: /^\s*(DM|D|CIO|WR|W|HR|H|AR|A|E[0-9A-F]{1,2}_)\d{1,5}(\.\d{1,2})?\s*$/i,
+      types: ["", "BOOL", "WORD", "INT", "UINT", "BCD", "DINT", "UDINT", "UDINT_BCD", "REAL", "LREAL", "STRING"],
+      status: "run_mode", statusLabel: "Operating mode", example: "D100, CIO0.05, W5, H20.1, A262, E0_100",
+      hint: "Addresses as in CX-Programmer / Sysmac Studio. Two-word values are lowest word first.",
+      readOnly: "Read-only: the connector only uses Memory Area Read and Controller Data / Status Read. It never writes memory or changes the operating mode."}};
+  const S7_CPUS = [["s7-300", "S7-300"], ["s7-400", "S7-400"], ["s7-1200", "S7-1200"], ["s7-1500", "S7-1500"], ["et200", "ET 200 CPU"], ["logo", "LOGO!"], ["s7-200", "S7-200 SMART"]];
+  const S7_SLOT = {"s7-300": 2, "s7-400": 3, "et200": 2};
+  const areaDataType = (t) => ["REAL", "LREAL", "S5TIME"].includes(t) ? "float" : t === "BOOL" ? "bool" : ["STRING", "CHAR"].includes(t) ? "string" : "int";
+  function areaDefaultType(type, address) {
+    const a = String(address || "").trim().toUpperCase();
+    if (type === "s7") return /\.[0-7]$/.test(a) ? "BOOL" : /^DB\d+\.DBD|^[IEQAM]D/.test(a) ? "DINT" : /^DB\d+\.DBW|^[IEQAM]W/.test(a) ? "INT" : /^T/.test(a) ? "S5TIME" : /^[CZ]\d/.test(a) ? "WORD" : "BYTE";
+    if (type === "melsec") return /\./.test(a) || /^(STS|STC|SM|SB|TS|TC|CS|CC|DX|DY|X|Y|M|L|F|V|B)[0-9A-F]+$/.test(a) ? "BOOL" : "INT";   // bit devices and word bits
+    return /\.\d{1,2}$/.test(a) ? "BOOL" : "INT";
+  }
+  function areaConnection() {
+    const c = st.cfg, t = c.type, spec = AREA_SPEC[t], conn = c.connection, acq = c.acquisition;
+    const ds = conn.devices || (conn.devices = [{id: "plc-1", host: "", name: ""}]);
+    const head = t === "s7" ? ["Device ID", "IP address", "CPU", "Rack", "Slot", "Connection", "TSAPs (LOGO!, S7-200)", "Name", ""]
+      : t === "melsec" ? ["Device ID", "IP address", "Port", "Transport", "Name", ""] : ["Device ID", "IP address", "Port", "Transport", "PLC node", "Name", ""];
+    const rows = ds.map((d, i) => h("tr", {},
+      h("td", {}, inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; }, {"aria-label": `Device ${i + 1} ID`})),
+      h("td", {}, inp(`d-host-${i}`, d.host, (v) => { d.host = v.trim(); }, {"aria-label": `Device ${i + 1} address`, placeholder: "10.20.2.10"})),
+      ...(t === "s7" ? [
+        h("td", {}, sel(`d-cpu-${i}`, d.cpu || "", [["", "—"], ...S7_CPUS], (v) => { setOpt(d, "cpu", v); render(); })),
+        h("td", {}, optNum(`d-rack-${i}`, d.rack ?? 0, (v) => { if (!v) delete d.rack; else d.rack = v; }, {min: 0, max: 7, "aria-label": `Device ${i + 1} rack`})),
+        h("td", {}, optNum(`d-slot-${i}`, d.slot, (v) => { setOpt(d, "slot", v); }, {min: 0, max: 31, placeholder: String(S7_SLOT[d.cpu] ?? 1), "aria-label": `Device ${i + 1} slot`})),
+        h("td", {}, sel(`d-ct-${i}`, d.connection_type || "pg", [["pg", "PG"], ["op", "OP"], ["basic", "S7 basic"]], (v) => { if (v === "pg") delete d.connection_type; else d.connection_type = v; })),
+        h("td", {}, ["logo", "s7-200"].includes(d.cpu) || d.remote_tsap ? h("span", {class: "tsaps"},
+          inp(`d-ltsap-${i}`, d.local_tsap, (v) => { setOpt(d, "local_tsap", v.trim()); }, {class: "mono", style: "width:60px", placeholder: "0100", "aria-label": "Local TSAP"}), " → ",
+          inp(`d-rtsap-${i}`, d.remote_tsap, (v) => { setOpt(d, "remote_tsap", v.trim()); }, {class: "mono", style: "width:60px", placeholder: "0200", "aria-label": "Remote TSAP"}))
+          : h("span", {class: "muted small"}, "from rack / slot"))] : [
+        h("td", {}, optNum(`d-port-${i}`, d.port ?? spec.port, (v) => { if (!v || v === spec.port) delete d.port; else d.port = v; }, {min: 1, max: 65535, "aria-label": `Device ${i + 1} port`})),
+        h("td", {}, sel(`d-tr-${i}`, d.transport || (t === "melsec" ? "tcp" : "udp"), [["tcp", "TCP"], ["udp", "UDP"]], (v) => { d.transport = v; })),
+        ...(t === "fins" ? [h("td", {}, optNum(`d-node-${i}`, d.dest_node, (v) => { setOpt(d, "dest_node", v); }, {min: 0, max: 254, placeholder: "auto", "aria-label": `Device ${i + 1} FINS node`}))] : [])]),
+      h("td", {}, inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {"aria-label": `Device ${i + 1} name`, placeholder: "optional"})),
+      h("td", {}, ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null)));
+    const devices = h("fieldset", {}, h("legend", {}, `${spec.label} CPUs`),
+      h("p", {class: "muted small"}, t === "s7" ? "S7-300: rack 0 slot 2. S7-1200 / S7-1500: rack 0 slot 1. LOGO! and S7-200 SMART: TSAPs as in their connection settings (e.g. 0100 → 0200)."
+        : t === "melsec" ? "The MC protocol port opened in the CPU's Ethernet settings (GX Works: binary code, TCP or UDP)." : "FINS port 9600. PLC node: the PLC's FINS node number (blank: the last number of its IP address over UDP, the one it reports over TCP)."),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, head.map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { ds.push({id: `plc-${ds.length + 1}`, host: "", name: ""}); render(); }}, "Add CPU"));
+    const timing = h("fieldset", {}, h("legend", {}, "Reading"), h("div", {class: "form-grid"},
+      field("Read every (ms)", optNum("f-scan", acq.default_scan_ms ?? 1000, (v) => { acq.default_scan_ms = v ?? 1000; }, {min: 100})),
+      field("Answer timeout (ms)", optNum("f-timeout", acq.request_timeout_ms ?? 3000, (v) => { acq.request_timeout_ms = v ?? 3000; }, {min: 100, max: 60000})),
+      t === "s7" ? field("PDU size asked for", optNum("f-pdu", conn.pdu_size ?? 960, (v) => { conn.pdu_size = v ?? 960; }, {min: 240, max: 960}), "The CPU answers with its own (240 for most S7-300).") : null),
+      h("p", {class: "muted small"}, "Addresses close together are read in one request, so hundreds of tags cost only a few requests per scan."),
+      h("p", {class: "muted small"}, spec.readOnly));
+    return [devices, timing];
+  }
+  function areaPaste(text) {
+    const c = st.cfg, dev = c.connection.devices?.[0]?.id, spec = AREA_SPEC[c.type];
+    let n = 0, bad = 0;
+    for (const line of text.split(/\r?\n/)) {
+      const cells = line.split(/\t|;|,/).map((x) => x.trim().replace(/^"|"$/g, ""));
+      if (cells.length < 2 || /^(name|symbol|tag)/i.test(cells[0])) continue;
+      const [name, address, type] = cells;
+      if (!spec.re.test(address)) { bad++; continue; }
+      const sm = String(type || "").toUpperCase().match(/^(W?STRING)\s*\[(\d+)\]$/);          // TIA Portal: String[16]
+      const tt = sm ? "STRING" : String(type || "").toUpperCase(), t = spec.types.includes(tt) && tt ? tt : areaDefaultType(c.type, address);
+      c.points.push({tag_id: uniqueTag(name), address: {device: dev, address: address.toUpperCase(), ...(t !== areaDefaultType(c.type, address) || c.type === "s7" ? {type: t} : {}),
+        ...(sm ? {length: Number(sm[2])} : {})}, data_type: areaDataType(t)});
+      n++;
+    }
+    st.pasteNote = `${n} tag(s) added${bad ? `, ${bad} line(s) without a valid address skipped` : ""}`;
+    st.paste = false; render();
+  }
+  function step3area() {
+    const c = st.cfg, t = c.type, spec = AREA_SPEC[t], devs = (c.connection.devices || []).map((d) => [d.id, d.id]), canRead = st.mode === "edit" && st.sourceRunning;
+    const typeOpts = [...spec.types.map((x) => [x, x || "default"]), ...(spec.status ? [["@status", spec.statusLabel]] : [])];
+    const rows = c.points.map((p, i) => { const a = p.address, isStatus = Boolean(a.status), ty = a.type || "";
+      return h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+        h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+        h("td", {}, sel(`p-dev-${i}`, a.device, devs, (v) => { a.device = v; })),
+        h("td", {}, isStatus ? h("span", {class: "muted"}, spec.statusLabel) : inp(`p-addr-${i}`, a.address, (v) => { a.address = v.trim().toUpperCase(); },
+          {"aria-label": "Address", placeholder: spec.example.split(",")[0], class: spec.re.test(a.address || "") ? "mono" : "mono invalid"})),
+        h("td", {}, sel(`p-ptype-${i}`, isStatus ? "@status" : ty, typeOpts, (v) => {
+          if (v === "@status") { for (const k of ["address", "type", "length"]) delete a[k]; a.status = spec.status; p.data_type = "string"; }
+          else { delete a.status; if (!a.address) a.address = ""; setOpt(a, "type", v); if (v !== "STRING") delete a.length; p.data_type = areaDataType(v || areaDefaultType(t, a.address)); }
+          if (!numeric(p)) { delete p.scaling; delete p.deadband; delete p.unit; } render(); })),
+        h("td", {}, ty === "STRING" ? optNum(`p-len-${i}`, a.length, (v) => { setOpt(a, "length", v); }, {min: 1, max: 254, placeholder: t === "s7" ? "254" : "32", "aria-label": "Length"}) : h("span", {class: "muted"}, "—")),
+        typeCell(p, i), ...scaleCells(p, i),
+        h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+        removeCell(c, p, i)); });
+    const pasteBox = st.paste ? h("div", {class: "paste"}, h("label", {for: "paste-text"}, `Paste rows from Excel or a tag export (${t === "s7" ? "TIA Portal / STEP 7 symbols" : t === "melsec" ? "GX Works device comments" : "CX-Programmer / Sysmac Studio symbols"}). Columns: name, address, type.`),
+      h("textarea", {id: "paste-text", rows: 6, class: "mono", placeholder: `Tank level\t${spec.example.split(",")[0]}\t${t === "s7" ? "REAL" : "REAL"}`}),
+      h("div", {class: "row"}, h("button", {type: "button", class: "btn primary", id: "paste-add", onclick: () => areaPaste(document.getElementById("paste-text").value)}, "Add these tags"),
+        h("button", {type: "button", class: "btn ghost", onclick: () => { st.paste = false; render(); }}, "Cancel"))) : null;
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => { const last = c.points[c.points.length - 1];
+        c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), address: last && !last.address.status ? {...last.address, address: ""} : {device: devs[0]?.[0], address: ""}, data_type: last ? last.data_type : "float"}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "paste-open", onclick: () => { st.paste = true; render(); }}, "Paste tag list"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : "Browse memory"),
+      h("span", {class: "muted small"}, st.pasteNote || spec.hint));
+    return h("div", {class: "step3"}, tools, pasteBox, browsePanel(), errorList(),
+      tagTable(["Tag ID", "Device", "Address", "PLC type", "Length", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [220, 100, 160, 130, 70, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+  }
+
   // ---------------- step 2 and 3: IEC 60870-5-104 master (spec 15.5)
   const IEC104_TYPES = [["", "Any (as sent)"], ["M_SP_NA_1", "Single point (M_SP)"], ["M_DP_NA_1", "Double point (M_DP)"],
     ["M_ST_NA_1", "Step position (M_ST)"], ["M_BO_NA_1", "Bitstring 32 (M_BO)"], ["M_ME_NA_1", "Normalised value (M_ME_NA)"],
@@ -2569,7 +2699,7 @@
           h("button", {type: "button", class: "btn", disabled: added, onclick: () => addFromBrowse(it)}, added ? "Added" : "Add")));
     });
     const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found"
-      : st.cfg.type === "knx" ? "Group addresses heard" : st.cfg.type === "lon" || st.cfg.type === "enip" || st.cfg.type === "profinet" ? "Devices"
+      : st.cfg.type === "knx" ? "Group addresses heard" : st.cfg.type === "lon" || st.cfg.type === "enip" || st.cfg.type === "profinet" || AREA_TYPES.has(st.cfg.type) ? "Devices"
       : st.cfg.type === "hl7" ? "Senders and locations" : st.cfg.type === "astm" ? "Analyzers" : st.cfg.type === "sdc" ? "Devices" : st.cfg.type === "fhir" ? "Searches"
       : st.cfg.type === "sql" ? "Database" : st.cfg.type === "rest" ? "Requests" : st.cfg.type === "file" ? "File entries" : "Objects";
     const crumbs = NAV_TYPES.has(st.cfg.type) ? h("div", {class: "crumbs small"}, (st.uaPath || []).length ? [
@@ -2580,7 +2710,7 @@
     return h("div", {class: "browse"}, crumbs, h("div", {class: "row"}, h("b", {}, b.busy ? "Reading…" : NAV_TYPES.has(st.cfg.type) && !items.some((i) => i.kind === "variable") ? `${items.length} item(s)` : `${items.filter((i) => i.kind === "variable").length} value(s) found`),
       b.next ? h("button", {type: "button", class: "btn", onclick: () => discover({path: b.next, max_items: 200, append: true})}, "More") : null, close),
       items.length ? h("div", {class: "table-wrap plain browse-list"}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Value", "Type", "Sample", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
-        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "knx" ? "No group telegram in 10 s. Most devices send on change: switch something, or import the ETS group addresses." : st.cfg.type === "lon" ? "This device answers no network variable fetch (check the domain, subnet and node)." : st.cfg.type === "enip" ? "Nothing here. A device found by List Identity is added with its button; tags can also be typed by name." : st.cfg.type === "profinet" ? "No PROFINET device answered on this interface. Check the cable or switch port, and that the edge node is on the PROFINET segment." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
+        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "knx" ? "No group telegram in 10 s. Most devices send on change: switch something, or import the ETS group addresses." : st.cfg.type === "lon" ? "This device answers no network variable fetch (check the domain, subnet and node)." : AREA_TYPES.has(st.cfg.type) ? "Nothing readable here." : st.cfg.type === "enip" ? "Nothing here. A device found by List Identity is added with its button; tags can also be typed by name." : st.cfg.type === "profinet" ? "No PROFINET device answered on this interface. Check the cable or switch port, and that the edge node is on the PROFINET segment." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
   }
 
   // ------------------------------------------------------------------ step 4: review and save

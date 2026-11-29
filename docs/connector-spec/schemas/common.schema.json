@@ -82,7 +82,10 @@
         "knx",
         "lon",
         "enip",
-        "profinet"
+        "profinet",
+        "s7",
+        "melsec",
+        "fins"
       ]
     },
     "errorCode": {

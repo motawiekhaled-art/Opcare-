@@ -57,7 +57,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
                "DEVICE_BUSY", "OP_UNSUPPORTED", "OP_FORBIDDEN", "TIMEOUT", "PROTOCOL_ERROR", "INTERNAL"]
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
-         "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"]
+         "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -544,6 +544,55 @@ protocol("profinet", "PROFINET device monitoring (DCP Identify, Read Implicit of
                           "diagnosis_count", "diagnosis_active", "maintenance_required", "diagnosis_text"]),
            "slot": integer(0, 0x7FFF), "subslot": integer(1, 0x9FFF)},
           ["device", "value"]))
+
+S7_TYPES = ["BOOL", "BYTE", "USINT", "SINT", "CHAR", "WORD", "UINT", "INT", "S5TIME", "DATE", "DWORD", "UDINT", "DINT", "REAL", "TIME", "TOD",
+            "LWORD", "ULINT", "LINT", "LREAL", "STRING"]
+TSAP = {"type": "string", "pattern": r"^[0-9A-Fa-f]{2}\.?[0-9A-Fa-f]{2}$"}
+protocol("s7", "Siemens S7 client configuration (S7comm over ISO-on-TCP; Read Var and Read SZL only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 200, "items": obj(
+               {"id": DEVICE_ID, "host": P("host"), "port": {**P("port"), "default": 102},
+                "cpu": enum(["s7-300", "s7-400", "s7-1200", "s7-1500", "et200", "logo", "s7-200"]),
+                "rack": integer(0, 7, 0), "slot": integer(0, 31),
+                "connection_type": enum(["pg", "op", "basic"], "pg"),
+                "local_tsap": TSAP, "remote_tsap": TSAP,
+                "name": {"type": "string", "maxLength": 100}}, ["id", "host"])},
+           "pdu_size": integer(240, 960, 960)},
+          ["devices"]),
+         ({"device": DEVICE_ID,
+           "address": {"type": "string", "minLength": 2, "maxLength": 24, "pattern": r"^\s*([Dd][Bb][0-9]+\.[Dd][Bb][XxBbWwDd][0-9]+(\.[0-7])?|[IiEeQqAaMm][BbWwDd]?[0-9]+(\.[0-7])?|[TtCcZz][0-9]+)\s*$"},
+           "type": enum(S7_TYPES), "length": integer(1, 254),
+           "status": enum(["cpu_state"])},
+          ["device"]))
+
+MC_TYPES = ["BOOL", "WORD", "INT", "UINT", "DINT", "UDINT", "REAL", "LREAL", "STRING", "BCD"]
+protocol("melsec", "Mitsubishi MELSEC client configuration (MC protocol 3E binary frame; batch read and CPU model read only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 200, "items": obj(
+               {"id": DEVICE_ID, "host": P("host"), "port": {**P("port"), "default": 5007},
+                "transport": enum(["tcp", "udp"], "tcp"),
+                "network": integer(0, 239, 0), "station": integer(0, 255, 255),
+                "module_io": integer(0, 0xFFFF, 0x03FF), "module_station": integer(0, 255, 0),
+                "monitoring_timer": integer(1, 0xFFFF, 4),
+                "name": {"type": "string", "maxLength": 100}}, ["id", "host"])}},
+          ["devices"]),
+         ({"device": DEVICE_ID,
+           "address": {"type": "string", "minLength": 2, "maxLength": 16, "pattern": r"^\s*[A-Za-z]{1,2}[0-9A-Fa-f]{1,7}(\.([0-9]|1[0-5]|[A-Fa-f]))?\s*$"},
+           "type": enum(MC_TYPES), "length": integer(1, 960)},
+          ["device", "address"]))
+
+FINS_TYPES = ["BOOL", "WORD", "INT", "UINT", "DINT", "UDINT", "REAL", "LREAL", "STRING", "BCD", "UDINT_BCD"]
+protocol("fins", "Omron FINS client configuration (FINS/UDP or FINS/TCP; memory area read and controller data read only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 200, "items": obj(
+               {"id": DEVICE_ID, "host": P("host"), "port": {**P("port"), "default": 9600},
+                "transport": enum(["udp", "tcp"], "udp"),
+                "dest_net": integer(0, 127, 0), "dest_node": integer(0, 254), "dest_unit": integer(0, 255, 0),
+                "src_net": integer(0, 127, 0), "src_node": integer(1, 254),
+                "name": {"type": "string", "maxLength": 100}}, ["id", "host"])}},
+          ["devices"]),
+         ({"device": DEVICE_ID,
+           "address": {"type": "string", "minLength": 2, "maxLength": 20, "pattern": r"^\s*([Dd][Mm]?|[Cc][Ii][Oo]|[Ww][Rr]?|[Hh][Rr]?|[Aa][Rr]?|[Ee][0-9A-Fa-f]{1,2}_)[0-9]{1,5}(\.(0?[0-9]|1[0-5]))?\s*$"},
+           "type": enum(FINS_TYPES), "length": integer(1, 999),
+           "status": enum(["run_mode"])},
+          ["device"]))
 
 INDIVIDUAL = {"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",

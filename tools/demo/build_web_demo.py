@@ -24,7 +24,7 @@ BANNER = ('<div class="demo-banner" role="note"><strong>Interactive demo</strong
           '<b>Databases</b> &rarr; SQL Server (plant historian: read-only queries, browse tables), <b>Web &amp; Cloud APIs</b> &rarr; REST (tank farm portal, API key), <b>Files</b> &rarr; Folder or SFTP (lab and logger exports), '
           '<b>Medical</b> &rarr; HL7 v2 (ICU monitor gateway), IEEE 11073 SDC (bed monitor), ASTM (chemistry analyzer) or FHIR R4 (hospital server; patient IDs pseudonymised), '
           '<b>Building Automation</b> &rarr; KNX IP (office floor: ETS import, listen on the bus) or LonWorks (AHU, meter, light: browse network variables), '
-          '<b>Industrial PLC</b> &rarr; EtherNet/IP (ControlLogix tags and structures, SLC data files, Find devices) or PROFINET (ET 200SP and G120: discovery, identification, diagnosis), '
+          '<b>Industrial PLC</b> &rarr; EtherNet/IP (ControlLogix tags and structures, SLC data files, Find devices), PROFINET (ET 200SP and G120: discovery, identification, diagnosis), Siemens S7 (S7-300: data blocks, paste a tag list), MELSEC (Q03UDV press) or Omron FINS (CJ2M bottling line), '
           'or Energy &amp; Utilities &rarr; Modbus TCP (pump station) &rarr; &ldquo;Use these settings&rdquo;.</div>')
 BANNER_CSS = """
 .demo-banner{background:#FFF7E0;color:#5A4300;border-bottom:1px solid #F0D58A;padding:8px 24px;font-size:13px;line-height:1.4}

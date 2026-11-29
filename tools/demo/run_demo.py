@@ -40,6 +40,7 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "connectors/bacnet", "connectors/camera",
           "connectors/sql", "connectors/rest", "connectors/file", "connectors/hl7", "connectors/astm", "connectors/sdc", "connectors/fhir",
           "connectors/knx", "connectors/lon", "connectors/enip", "connectors/profinet",
+          "connectors/s7", "connectors/melsec", "connectors/fins",
           "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
@@ -91,6 +92,12 @@ from logix_plc import LogixPlc  # noqa: E402
 from profinet_connector import ProfinetConnector  # noqa: E402
 from profinet_connector import dcp as pn_dcp  # noqa: E402
 from profinet_device import ProfinetDevices  # noqa: E402
+from s7_connector import S7Connector  # noqa: E402
+from s7_plc import S7Plc  # noqa: E402
+from melsec_connector import MelsecConnector  # noqa: E402
+from melsec_plc import MelsecPlc  # noqa: E402
+from fins_connector import FinsConnector  # noqa: E402
+from fins_plc import FinsPlc  # noqa: E402
 
 KNX_DEMO_TAGS = [
     {"name": "room-101-temp", "address": {"group_address": "1/1/1", "dpt": "9.001"}, "data_type": "float", "unit": "°C"},
@@ -836,6 +843,9 @@ async def main() -> int:
     pn_dcp.open_link = lambda interface: pn_segment.join()            # the demo network: no raw sockets needed
     pn_devices = await ProfinetDevices(rpc_port=pick_udp_port("127.0.0.1", 14964)).start()
     pn_devices.attach(pn_segment.join())
+    s7_cpu = await S7Plc(port=pick_port("127.0.0.1", 10102)).start()
+    mc_cpu = await MelsecPlc(port=pick_port("127.0.0.1", 15007)).start()
+    fins_cpu = await FinsPlc(port=pick_port("127.0.0.1", 19600)).start()
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -902,6 +912,20 @@ async def main() -> int:
         {"type": "profinet", "name": "Tank farm PROFINET devices", "interface": "pn0", "rpc_port": pn_devices.rpc_port,
          "devices": [{"id": "io1", "name_of_station": "et200sp-tank1", "name": "Tank 1 remote I/O"}],
          "description": "ET 200SP (channel line break 1 min in 3), SINAMICS G120 (maintenance warning) and an unnamed device; browse finds them"},
+        {"type": "s7", "name": "Tank farm S7-300 (Siemens S7)",
+         "devices": [{"id": "cpu315", "host": "127.0.0.1", "port": s7_cpu.port, "cpu": "s7-300", "name": "CPU 315-2 PN/DP"}],
+         "tags": [{"name": "tank-level", "address": {"address": "DB1.DBD0", "type": "REAL"}, "data_type": "float", "unit": "m"},
+                  {"name": "pump-running", "address": {"address": "DB1.DBX18.0"}, "data_type": "bool"},
+                  {"name": "cpu-state", "address": {"status": "cpu_state"}, "data_type": "string"}],
+         "description": "DB1 process data, DB2 energy, an optimized DB3 (refused), markers, I/O, timer T5, counter C3; browse lists the DBs"},
+        {"type": "melsec", "name": "Press line 3 (MELSEC Q)", "devices": [{"id": "q03", "host": "127.0.0.1", "port": mc_cpu.port, "transport": "tcp", "name": "Q03UDVCPU"}],
+         "tags": [{"name": "press-level", "address": {"address": "D100", "type": "REAL"}, "data_type": "float"},
+                  {"name": "press-running", "address": {"address": "M0"}, "data_type": "bool"}],
+         "description": "D100 REAL, D102 speed, D104 DINT, D110 text, M / X / Y bits, W, R, TN5, CN3, SD203 status; TCP and UDP on the same port"},
+        {"type": "fins", "name": "Bottling line (Omron CJ2M)", "devices": [{"id": "cj2m", "host": "127.0.0.1", "port": fins_cpu.port, "transport": "udp", "dest_node": 10, "name": "CJ2M-CPU33"}],
+         "tags": [{"name": "filler-level", "address": {"address": "D100", "type": "REAL"}, "data_type": "float"},
+                  {"name": "run-mode", "address": {"status": "run_mode"}, "data_type": "string"}],
+         "description": "D100 REAL, D102 speed, D104 DINT bottles, D110 text, D120 BCD, CIO bits, W, H, A262 cycle time, EM bank 0"},
         {"type": "udp", "name": "GNSS and weather station", "bind_port": udp_port,
          "senders": [{"id": "station", "host": "127.0.0.1", "name": "GNSS + weather station"}]}]}
 
@@ -909,14 +933,15 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
                                 "iec61850": Iec61850Connector, "iec104": Iec104Connector, "bacnet": BacnetConnector, "camera": CameraConnector,
                              "sql": SqlConnector, "rest": RestConnector, "file": FileConnector,
                              "hl7": Hl7Connector, "astm": AstmConnector, "sdc": SdcConnector, "fhir": FhirConnector,
-                             "knx": KnxConnector, "lon": LonConnector, "enip": EnipConnector, "profinet": ProfinetConnector}, validator,
+                             "knx": KnxConnector, "lon": LonConnector, "enip": EnipConnector, "profinet": ProfinetConnector,
+                             "s7": S7Connector, "melsec": MelsecConnector, "fins": FinsConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
 
@@ -972,6 +997,8 @@ async def main() -> int:
         clx.stop()
         slc.stop()
         pn_devices.stop()
+        for cpu in (s7_cpu, mc_cpu, fins_cpu):
+            cpu.stop()
         fhir.stop()
         opcua_task.cancel()
         rtu_task.cancel()

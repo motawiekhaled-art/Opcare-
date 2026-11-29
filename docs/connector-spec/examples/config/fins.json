@@ -1,0 +1,94 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "bottling-fins",
+  "type": "fins",
+  "name": "Bottling line Omron CPUs",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "cj2m",
+        "host": "10.40.1.10",
+        "transport": "udp",
+        "name": "CJ2M filler"
+      },
+      {
+        "id": "nx1p",
+        "host": "10.40.1.20",
+        "transport": "tcp",
+        "name": "NX1P capper"
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 1000,
+    "request_timeout_ms": 2000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.filler.level",
+      "address": {
+        "device": "cj2m",
+        "address": "D100",
+        "type": "REAL"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "hq-cairo.filler.bottles",
+      "address": {
+        "device": "cj2m",
+        "address": "D104",
+        "type": "DINT"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "hq-cairo.filler.shift",
+      "address": {
+        "device": "cj2m",
+        "address": "D120",
+        "type": "BCD"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "hq-cairo.filler.conveyor",
+      "address": {
+        "device": "cj2m",
+        "address": "CIO0.00"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.filler.mode",
+      "address": {
+        "device": "cj2m",
+        "status": "run_mode"
+      },
+      "data_type": "string",
+      "scan_ms": 10000
+    },
+    {
+      "tag_id": "hq-cairo.capper.torque",
+      "address": {
+        "device": "nx1p",
+        "address": "D2000",
+        "type": "REAL"
+      },
+      "data_type": "float",
+      "unit": "Nm"
+    },
+    {
+      "tag_id": "hq-cairo.capper.reject",
+      "address": {
+        "device": "nx1p",
+        "address": "W10.02"
+      },
+      "data_type": "bool"
+    }
+  ]
+}

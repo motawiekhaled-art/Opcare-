@@ -1,0 +1,105 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "press-line-mc",
+  "type": "melsec",
+  "name": "Press line MELSEC CPUs",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "q03",
+        "host": "10.30.1.10",
+        "port": 5007,
+        "transport": "tcp",
+        "name": "Q03UDV press line 3"
+      },
+      {
+        "id": "fx5",
+        "host": "10.30.1.20",
+        "port": 5000,
+        "transport": "udp",
+        "name": "FX5U conveyor"
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 500,
+    "request_timeout_ms": 2000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.press3.tonnage",
+      "address": {
+        "device": "q03",
+        "address": "D100",
+        "type": "REAL"
+      },
+      "data_type": "float",
+      "unit": "t"
+    },
+    {
+      "tag_id": "hq-cairo.press3.strokes",
+      "address": {
+        "device": "q03",
+        "address": "D104",
+        "type": "DINT"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "hq-cairo.press3.die",
+      "address": {
+        "device": "q03",
+        "address": "D110",
+        "type": "STRING",
+        "length": 16
+      },
+      "data_type": "string",
+      "scan_ms": 60000
+    },
+    {
+      "tag_id": "hq-cairo.press3.running",
+      "address": {
+        "device": "q03",
+        "address": "M0"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.press3.guard-closed",
+      "address": {
+        "device": "q03",
+        "address": "X1A"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.press3.cpu-status",
+      "address": {
+        "device": "q03",
+        "address": "SD203"
+      },
+      "data_type": "int",
+      "scan_ms": 10000
+    },
+    {
+      "tag_id": "hq-cairo.conveyor.speed",
+      "address": {
+        "device": "fx5",
+        "address": "D200"
+      },
+      "data_type": "int",
+      "unit": "m/min"
+    },
+    {
+      "tag_id": "hq-cairo.conveyor.jam",
+      "address": {
+        "device": "fx5",
+        "address": "D210.3"
+      },
+      "data_type": "bool"
+    }
+  ]
+}
