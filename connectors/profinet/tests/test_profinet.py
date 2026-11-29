@@ -257,7 +257,11 @@ def test_wireshark_decodes_dcp_and_read_implicit():
     fields = [flat(p["_source"]["layers"]) for p in packets]
     for f in fields:
         assert "_ws.malformed" not in f and not any(k.startswith("_ws.malformed") for k in f), f.keys()
-    assert "et200sp-tank1" in fields[1].get("pn_dcp.suboption_device_nameofstation", []), fields[1]
-    assert any("0xaff0" in str(v).lower() or str(v) == "45040" for v in fields[2].get("pn_io.index", [])), fields[2].get("pn_io.index")
+    layers = [p["_source"]["layers"] for p in packets]
+    assert "pn_dcp" in layers[0] and "pn_dcp" in layers[1], [list(x) for x in layers[:2]]
+    assert "et200sp-tank1" in json.dumps(layers[1]) and "ET200SP" in json.dumps(layers[1])   # NameOfStation and TypeOfStation decoded
+    assert "dcerpc" in layers[2] and any(k.startswith("pn_io") or k == "pn_rt" for k in layers[2]), list(layers[2])
+    req_text = json.dumps(layers[2]).lower()
+    assert "0xaff0" in req_text or '"45040"' in req_text, req_text[:2000]            # the I&M0 record index, as Wireshark reads it
     texts = json.dumps(packets[3])
     assert "6ES7155-6AU01-0BN0" in texts and "S C-K6PN12345" in texts

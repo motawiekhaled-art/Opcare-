@@ -41,7 +41,7 @@ class Dev:
     missed: int = 0
     state: str = "connecting"
     im: dict = field(default_factory=dict)          # (slot, subslot) -> I&M0
-    im_at: float = 0.0
+    im_at: float | None = None                      # monotonic time of the last I&M0 read (None: never)
     diag: dict = field(default_factory=dict)        # key -> Diagnosis
     diag_ok: bool = False
     diag_index: int = R.DIAG_DEVICE
@@ -169,7 +169,7 @@ class ProfinetConnector(Connector):
                     came_back = dev.found is None or dev.found.mac != f.mac
                     dev.found, dev.missed = f, 0
                     if came_back:
-                        dev.im_at = 0                                    # read identification again
+                        dev.im_at = None                                 # read identification again
                     self._set_state(dev, "connected")
                 else:
                     dev.missed += 1
@@ -206,7 +206,7 @@ class ProfinetConnector(Connector):
             return
         try:
             im_slots = {(0, 1)} | {(p.address.get("slot", 0), p.address.get("subslot", 1)) for p in self._points(dev) if p.address["value"] in IM_VALUES}
-            if time.monotonic() - dev.im_at > 600:
+            if dev.im_at is None or time.monotonic() - dev.im_at > 600:
                 for slot, sub in sorted(im_slots):
                     try:
                         dev.im[(slot, sub)] = R.parse_im0(await self.rpc.read(ip, f.vendor_id, f.device_id, f.instance, R.IM0, slot, sub))
