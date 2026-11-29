@@ -370,12 +370,18 @@ jobs:
           sleep 1
           ss -lunp | grep 3671 || echo "port 3671 is free"
           knxd --version || true
-          for backend in "dummy:" "ip:"; do
-            echo "trying knxd with backend $backend"
-            nohup knxd -e 0.0.1 -E 0.0.2:8 -T -S -b "$backend" -f9 -t1023 > "$RUNNER_TEMP/knxd.log" 2>&1 &
-            for i in $(seq 1 10); do ss -lun | grep -q ':3671 ' && echo "knxd ready ($backend)" && exit 0; sleep 1; done
-            cat "$RUNNER_TEMP/knxd.log"; pkill -x knxd || true; sleep 1
-          done
+          knxd --help 2>&1 | head -60 || true
+          printf '[main]\naddr = 0.0.1\nclient-addrs = 0.0.2:8\nconnections = server,bus\n[server]\nserver = ets_router\ntunnel = tunnel\n[tunnel]\n[bus]\ndriver = dummy\n' > "$RUNNER_TEMP/knxd.ini"
+          start() {
+            echo "=== trying: knxd $*"
+            nohup knxd "$@" > "$RUNNER_TEMP/knxd.log" 2>&1 &
+            for i in $(seq 1 8); do ss -lun | grep -q ':3671 ' && echo "knxd ready: $*" && return 0; sleep 1; done
+            cat "$RUNNER_TEMP/knxd.log"; pkill -x knxd || true; sleep 1; return 1
+          }
+          start -e 0.0.1 -E 0.0.2:8 -T -S -b dummy: && exit 0
+          start -e 0.0.1 -E 0.0.2:8 -u /tmp/eib -T -S -b dummy: && exit 0
+          start -e 0.0.1 -E 0.0.2:8 -D -T -R -S -b ip: && exit 0
+          start "$RUNNER_TEMP/knxd.ini" && exit 0
           exit 1
       - name: KNX and LonWorks tests (simulators, xknx, knxd; nothing is skipped)
         env:
