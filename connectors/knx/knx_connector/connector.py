@@ -288,7 +288,10 @@ class KnxConnector(Connector):
                 info = {"mode": "routing", "multicast": f"{link.group}:{link.port}", "telegrams": sum(heard.values()),
                         "group_addresses": len(heard), "secure_frames": link.stats["secure_frames"]}
             else:
-                desc = await link.describe()
+                try:
+                    desc = await link.describe()
+                except ConnectorError as exc:                # optional for us: CONNECT tells whether tunnelling works
+                    desc = {"description": f"no answer ({exc.message})"}
                 await link.open()
                 info = {"mode": "tunnelling", **desc, "tunnel_address": K.individual_str(link.individual_address)
                         if link.individual_address is not None else None}

@@ -345,6 +345,7 @@ jobs:
           echo "HAPI FHIR did not start"; exit 1
       - name: HL7, ASTM, SDC and FHIR tests (simulators and independent implementations; nothing is skipped)
         run: |
+          set -o pipefail
           python -m pytest connectors/hl7/tests connectors/astm/tests connectors/sdc/tests connectors/fhir/tests -v -rs | tee medical.log
           ! grep -E "^SKIPPED" medical.log
 
@@ -378,6 +379,7 @@ jobs:
             for i in $(seq 1 8); do ss -lun | grep -q ':3671 ' && echo "knxd ready: $*" && return 0; sleep 1; done
             cat "$RUNNER_TEMP/knxd.log"; pkill -x knxd || true; sleep 1; return 1
           }
+          start -e 0.0.1 -E 0.0.2:8 -D -T -S -b dummy: && exit 0
           start -e 0.0.1 -E 0.0.2:8 -T -S -b dummy: && exit 0
           start -e 0.0.1 -E 0.0.2:8 -u /tmp/eib -T -S -b dummy: && exit 0
           start -e 0.0.1 -E 0.0.2:8 -D -T -R -S -b ip: && exit 0
@@ -387,6 +389,7 @@ jobs:
         env:
           OPCARE_KNXD_PORT: "3671"
         run: |
+          set -o pipefail
           python -m pytest connectors/knx/tests connectors/lon/tests -v -rs | tee building.log
           ! grep -E "^SKIPPED" building.log
       - name: knxd log
