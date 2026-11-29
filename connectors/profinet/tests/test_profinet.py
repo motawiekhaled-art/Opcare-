@@ -224,7 +224,7 @@ def tshark_json(frames: list[bytes]) -> list[dict]:
         path = os.path.join(d, "c.pcap")
         with open(path, "wb") as f:
             f.write(pcap(frames))
-        out = subprocess.run(["tshark", "-r", path, "-T", "json", "-V"], capture_output=True, text=True, timeout=60)
+        out = subprocess.run(["tshark", "-r", path, "-T", "json", "--no-duplicate-keys", "-V"], capture_output=True, text=True, timeout=60)
         assert out.returncode == 0, out.stderr[-500:]
         return json.loads(out.stdout)
 
