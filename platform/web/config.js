@@ -1856,7 +1856,7 @@
       h("button", {type: "button", class: "btn ghost", onclick: () => { st.etsImport = null; render(); }}, "Close")),
       h("p", {class: "muted small"}, "In ETS: Group Addresses → right-click the top → Export Group Addresses (CSV or XML). Choose the file, or paste its content."),
       h("input", {type: "file", id: "ets-file", accept: ".csv,.xml,.txt", onchange: async (e) => { const f = e.target.files[0]; if (!f) return;
-        const buf = await f.arrayBuffer(); let txt = new TextDecoder("utf-8").decode(buf); if (txt.includes("�")) txt = new TextDecoder("windows-1252").decode(buf);
+        const buf = await f.arrayBuffer(); let txt = new TextDecoder("utf-8").decode(buf); if (txt.includes("\ufffd")) txt = new TextDecoder("windows-1252").decode(buf);
         st.etsImport = {items: parseEtsExport(txt)}; render(); }}),
       h("textarea", {id: "ets-paste", rows: 4, class: "mono", placeholder: '"Group name";"Address";"Central";"Unfiltered";"Description";"DatapointType"\n"Room 101 temperature";"1/1/1";"";"";"";"DPST-9-1"',
         oninput: (e) => { st.etsImport = {items: parseEtsExport(e.target.value), text: e.target.value}; rerenderKeepFocus(); }, value: imp.text || ""}),
