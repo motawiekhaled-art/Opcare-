@@ -1,0 +1,61 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "or-devices",
+  "type": "sdc",
+  "name": "OR 3 SDC devices",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "monitor",
+        "epr": "urn:uuid:5b1a3c8e-8f8d-4b3b-9a3e-2e4d8b6f0c11",
+        "name": "Patient monitor OR 3"
+      },
+      {
+        "id": "ventilator",
+        "address": "https://10.30.2.40:6464/vent",
+        "name": "Ventilator OR 3"
+      }
+    ],
+    "tls": {
+      "enabled": true,
+      "client_cert_ref": "sdc-client-cert",
+      "client_key_ref": "sdc-client-key",
+      "ca_cert_ref": "sdc-ca"
+    }
+  },
+  "acquisition": {
+    "default_scan_ms": 1000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.or3.hr",
+      "address": {
+        "device": "monitor",
+        "handle": "hr"
+      },
+      "data_type": "float",
+      "unit": "/min"
+    },
+    {
+      "tag_id": "hq-cairo.or3.hr-high",
+      "address": {
+        "device": "monitor",
+        "handle": "ac.hr.hi",
+        "field": "presence"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.or3.peep",
+      "address": {
+        "device": "ventilator",
+        "handle": "peep"
+      },
+      "data_type": "float",
+      "unit": "cmH2O"
+    }
+  ]
+}

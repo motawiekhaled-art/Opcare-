@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/sdc.config.schema.json",
+  "title": "IEEE 11073 SDC consumer configuration (BICEPS over MDPWS; Get services only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "sdc"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "epr": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "pattern": "^(urn:uuid:[0-9a-fA-F-]{36}|[a-z][a-z0-9+.-]*:\\S+)$"
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 1024,
+                    "pattern": "^https?://\\S+$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "epr"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "address"
+                    ]
+                  }
+                ]
+              }
+            },
+            "tls": {
+              "$ref": "../common.schema.json#/$defs/tls"
+            },
+            "discovery_timeout_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "default": 3
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "handle": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "field": {
+                    "enum": [
+                      "value",
+                      "validity",
+                      "presence"
+                    ],
+                    "default": "value"
+                  }
+                },
+                "required": [
+                  "device",
+                  "handle"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

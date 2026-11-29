@@ -70,6 +70,14 @@ class Connector(abc.ABC):
         except OSError:
             raise ConnectorError("SECRET_MISSING", f"secret '{ref}' is missing or unreadable") from None
 
+    def secret_path(self, ref: str) -> pathlib.Path:
+        """The secret's file (for TLS certificates and keys, which ssl loads from files)."""
+        base = self.secrets_dir or pathlib.Path(os.environ.get("OPCARE_SECRETS_DIR", "/run/secrets"))
+        p = pathlib.Path(base) / ref
+        if not p.is_file():
+            raise ConnectorError("SECRET_MISSING", f"secret '{ref}' is missing or unreadable")
+        return p
+
     def device_of(self, address: dict) -> str:
         """Which device a point address belongs to. Default: address['device'] or 'main'."""
         return str(address.get("device", "main"))

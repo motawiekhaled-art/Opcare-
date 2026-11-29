@@ -74,7 +74,11 @@
         "bacnet",
         "sql",
         "rest",
-        "file"
+        "file",
+        "hl7",
+        "astm",
+        "sdc",
+        "fhir"
       ]
     },
     "errorCode": {
