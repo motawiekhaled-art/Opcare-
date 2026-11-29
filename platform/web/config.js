@@ -291,6 +291,8 @@
     if (c.type === "astm") return h("div", {class: "step2"}, demoBoxFor("astm"), basics, ...astmConnection(), testPanel());
     if (c.type === "sdc") return h("div", {class: "step2"}, demoBoxFor("sdc"), basics, ...sdcConnection(), testPanel());
     if (c.type === "fhir") return h("div", {class: "step2"}, demoBoxFor("fhir"), basics, ...fhirConnection(), testPanel());
+    if (c.type === "knx") return h("div", {class: "step2"}, demoBoxFor("knx"), basics, ...knxConnection(), testPanel());
+    if (c.type === "lon") return h("div", {class: "step2"}, demoBoxFor("lon"), basics, ...lonConnection(), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -344,6 +346,9 @@
         : "Opens a short connection from the site's edge node. Nothing is saved."), out);
   }
   function okText(d) {
+    if (st.cfg.type === "knx") return d.info?.mode === "routing" ? `Joined ${d.info.multicast} · ${d.info.telegrams} telegram(s) from ${d.info.group_addresses} group address(es) heard`
+      : `Connected · ${d.latency_ms} ms · ${d.info?.name || "KNX IP interface"} (${d.info?.individual_address || "?"}, ${d.info?.medium || "?"})${d.info?.tunnel_address ? ` · tunnel ${d.info.tunnel_address}` : ""}`;
+    if (st.cfg.type === "lon") return `Answered · ${d.latency_ms} ms · ${d.info?.node_state}${d.info?.responded_from ? ` · ${d.info.responded_from}` : ""} · model ${d.info?.model_number}${d.info?.nv0_bytes !== undefined ? ` · NV 0 has ${d.info.nv0_bytes} byte(s)` : ""}`;
     if (st.cfg.type === "hl7" || st.cfg.type === "astm") return d.info?.connected ? `Connected · ${d.latency_ms} ms · ${d.info.connected}`
       : d.info?.serial ? `Serial port ${d.info.serial} opened${d.info.messages !== undefined ? ` · ${d.info.messages} message(s)` : ""}`
       : `Port ${String(d.info?.listening || "").replace(/^tcp /, "")} free · accepts ${d.info?.sender}${d.info?.messages ? ` · ${d.info.messages} message(s) received${d.info.last_message_s_ago != null ? `, last ${d.info.last_message_s_ago} s ago` : ""}` : ""}`;
@@ -387,6 +392,8 @@
     if (st.cfg.type === "rest") return step3rest();
     if (st.cfg.type === "file") return step3file();
     if (MED_TYPES.has(st.cfg.type)) return medStep3();
+    if (st.cfg.type === "knx") return step3knx();
+    if (st.cfg.type === "lon") return step3lon();
     const c = st.cfg, devs = c.connection.devices.map((d) => [d.id, d.id]);
     const prefix = `${c.site || "site"}.${c.source_id || "source"}.`;
     const rows = c.points.map((p, i) => {
@@ -505,6 +512,8 @@
     if (cfg.type === "snmp") return `SNMP ${c.version === "3" ? "v3" : "v" + c.version}`;
     if (cfg.type === "bacnet") return `BACnet/IP · ${(c.devices || []).length} device(s)`;
     if (cfg.type === "camera") return `Camera · ${c.onvif ? "ONVIF" : "RTSP"} · ${c.host || "?"}`;
+    if (cfg.type === "knx") return `KNX · ${c.mode === "routing" ? "routing" : c.host || "?"}`;
+    if (cfg.type === "lon") return `LonWorks · ${(c.devices || []).length} device(s)`;
     if (cfg.type === "hl7") return `HL7 v2 · ${(c.mode || "listen") === "listen" ? `port ${c.bind_port}` : c.host || "?"}`;
     if (cfg.type === "astm") return `ASTM · ${c.transport === "serial" ? c.serial?.device || "serial" : c.transport === "tcp_connect" ? c.host || "?" : `port ${c.bind_port}`}`;
     if (cfg.type === "sdc") return `SDC · ${(c.devices || []).length} device(s)`;
@@ -531,6 +540,10 @@
     if (p.connector === "bacnet") return {devices: [{id: "device-1", host: "", name: ""}], apdu_timeout_ms: 3000, retries: 2};
     if (p.connector === "sql") return {engine: p.preset?.engine || "sqlserver", host: "", port: p.port || SQL_PORT[p.preset?.engine] || 1433, database: "", username: "", time_zone: "UTC", query_timeout_s: 30};
     if (p.connector === "rest") return {base_url: "https://", auth: "none", time_zone: "UTC", timeout_ms: 10000};
+    if (p.connector === "knx") return p.preset?.mode === "routing" ? {mode: "routing", port: 3671, multicast_group: "224.0.23.12", interface: "0.0.0.0", individual_address: "15.15.250", reads_per_s: 5}
+      : {mode: "tunnel", host: "", port: 3671, nat: true, reads_per_s: 5};
+    if (p.connector === "lon") return {bind_port: 1628, routers: [{id: "router-1", host: "", name: ""}], domain: {id: "", subnet: 1, node: 126},
+      devices: [{id: "device-1", subnet: 1, node: 1, name: ""}], response_timeout_ms: 2000, retries: 2};
     if (p.connector === "hl7") return {mode: "listen", bind_host: "0.0.0.0", bind_port: p.port || 2575, senders: [{id: "sender-1", host: "", name: ""}], time_zone: "UTC", ack: "original", silence_timeout_s: 300, privacy: {mode: "pseudonymize"}};
     if (p.connector === "astm") return {transport: "tcp_listen", bind_host: "0.0.0.0", bind_port: p.port || 5001, senders: [{id: "analyzer-1", host: "", name: ""}], framing: "e1381", encoding: "latin-1", time_zone: "UTC", privacy: {mode: "pseudonymize"}};
     if (p.connector === "sdc") return {devices: [{id: "device-1", epr: "", name: ""}], discovery_timeout_s: 3};
@@ -557,6 +570,8 @@
     if (type === "sql") return {...base, default_scan_ms: 10000, request_timeout_ms: 30000, queries: []};
     if (type === "rest") return {...base, default_scan_ms: 60000, request_timeout_ms: 10000, requests: [{id: "data", path: "/"}]};
     if (type === "hl7" || type === "astm") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
+    if (type === "knx") return {...base, default_scan_ms: 300000, request_timeout_ms: 3000};
+    if (type === "lon") return {...base, default_scan_ms: 10000, request_timeout_ms: 2000};
     if (type === "sdc") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
     if (type === "fhir") return {...base, default_scan_ms: 60000, request_timeout_ms: 15000, searches: [{id: "vitals", params: {category: "vital-signs"}, mode: "latest"}]};
     if (type === "file") return {...base, default_scan_ms: 60000, request_timeout_ms: 15000, files: [{id: "exports", pattern: "*.csv"}]};
@@ -616,6 +631,10 @@
       if (tr === "tcp_connect") return Boolean(conn.host) && Boolean(conn.port);
       return Boolean(conn.serial?.device);
     }
+    if (c.type === "knx") return conn.mode === "routing" ? /^2(2[4-9]|3\d)(\.\d{1,3}){3}$/.test(conn.multicast_group || "") && /^\d+\.\d+\.\d+$/.test(conn.individual_address || "") : Boolean(conn.host);
+    if (c.type === "lon") return conn.routers?.length > 0 && conn.routers.every((r) => r.host) && Number.isInteger(Number(conn.domain?.subnet)) && Number.isInteger(Number(conn.domain?.node))
+      && /^([0-9a-f]{2}|[0-9a-f]{6}|[0-9a-f]{12})?$/i.test(conn.domain?.id || "") && conn.devices?.length > 0
+      && conn.devices.every((d) => d.id && ((d.subnet && d.node) || /^[0-9a-f]{12}$/i.test(d.neuron_id || "")));
     if (c.type === "sdc") return conn.devices?.length > 0 && conn.devices.every((d) => d.id && (d.epr || /^https?:\/\/\S+$/.test(d.address || "")));
     if (c.type === "fhir") {
       const a = conn.auth || "none", url = /^https?:\/\/[^\s?#]+$/;
@@ -678,6 +697,9 @@
       return `${conn.onvif ? `ONVIF ${conn.tls?.enabled ? "https" : "http"}://${conn.host}:${conn.onvif_port ?? 80}` : "RTSP"}${conn.username ? ` · user ${conn.username}` : ""}`
         + ` · stream checked every ${a.default_scan_ms / 1000} s for ${a.stream_sample_s ?? 5} s${conn.profile_token ? ` · profile ${conn.profile_token}` : ""}`;
     }
+    if (c.type === "knx") return conn.mode === "routing" ? `KNX IP routing · ${conn.multicast_group}:${conn.port || 3671} on ${conn.interface || "0.0.0.0"} · reads from ${conn.individual_address} · at most ${conn.reads_per_s ?? 5} reads/s`
+      : `KNX IP tunnelling · ${conn.host}:${conn.port || 3671}${conn.nat === false ? "" : " · route back (NAT)"} · at most ${conn.reads_per_s ?? 5} reads/s · group reads only`;
+    if (c.type === "lon") return `LonWorks IP-852 · UDP ${conn.bind_port ?? 1628} · routers ${(conn.routers || []).map((r) => `${r.host}:${r.port || 1628}`).join(", ")} · domain ${conn.domain?.id || "(0-length)"}, this node ${conn.domain?.subnet}/${conn.domain?.node} · NV fetch only`;
     if (c.type === "hl7") return `HL7 v2 / MLLP · ${(conn.mode || "listen") === "listen" ? `listening on TCP ${conn.bind_host || "0.0.0.0"}:${conn.bind_port}` : `connects to ${conn.host}:${conn.port}`}${conn.tls?.enabled ? " · TLS" : ""} · acknowledgements ${conn.ack === "none" ? "off" : "on"} · patient IDs ${conn.privacy?.mode || "pseudonymize"}`;
     if (c.type === "astm") return `ASTM ${conn.framing === "none" ? "records" : "E1381 / E1394"} · ${conn.transport === "serial" ? `serial ${conn.serial?.device} ${conn.serial?.baud || 9600} baud` : conn.transport === "tcp_connect" ? `connects to ${conn.host}:${conn.port}` : `listening on TCP ${conn.bind_host || "0.0.0.0"}:${conn.bind_port}`} · patient IDs ${conn.privacy?.mode || "pseudonymize"}`;
     if (c.type === "sdc") return `IEEE 11073 SDC · ${(conn.devices || []).length} device(s) · read every ${c.acquisition.default_scan_ms / 1000} s${conn.tls?.enabled ? " · mutual TLS" : ""} · Get services only`;
@@ -702,6 +724,8 @@
     if (c.type === "opcua") return "OPC UA server";
     if (c.type === "hl7" || c.type === "astm") return (conn.senders || []).map((x) => `${x.id} (${x.host})`).join(", ") || (conn.host ? `${conn.host}:${conn.port}` : conn.serial?.device || "");
     if (c.type === "sdc") return conn.devices.map((d) => `${d.id} (${d.epr || d.address})`).join(", ");
+    if (c.type === "knx") return `${new Set(c.points.map((p) => p.address.group_address)).size} group address(es)`;
+    if (c.type === "lon") return conn.devices.map((d) => `${d.id} (${d.neuron_id ? `neuron ${d.neuron_id}` : `${d.subnet}/${d.node}`})`).join(", ");
     if (c.type === "fhir") return (c.acquisition.searches || []).map((s) => `${s.id}: Observation?${queryText(s.params)} (${s.mode === "history" ? "every value" : "newest"})`).join(", ") || "no searches";
     if (c.type === "sql") return (c.acquisition.queries || []).map((q) => `${q.id} (${q.shape || "wide"}${q.scan_ms ? `, every ${q.scan_ms / 1000} s` : ""})`).join(", ") || "no queries";
     if (c.type === "rest") return (c.acquisition.requests || []).map((r) => `${r.id} GET ${r.path}${r.query ? "?" + queryText(r.query) : ""}`).join(", ") || "no requests";
@@ -722,6 +746,8 @@
       : type === "mqtt" ? `broker ${d.broker_url} · ${d.subscriptions.map((x) => x.topic_filter).join(", ")}`
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
       : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
+      : type === "knx" ? `${d.mode === "routing" ? `routing ${d.multicast_group}:${d.port}` : `tunnel ${d.host}:${d.port}`} · ${d.description}`
+      : type === "lon" ? `router ${d.routers.map((r) => `${r.host}:${r.port}`).join(", ")} · domain ${d.domain.id} · ${d.description}`
       : type === "hl7" ? `${d.description}${d.bind_port ? ` · sends to port ${d.bind_port} from ${d.senders.map((x) => x.host).join(", ")}` : ""}`
       : type === "astm" ? `${d.description}${d.bind_port ? ` · sends to port ${d.bind_port} from ${d.senders.map((x) => x.host).join(", ")}` : ""}`
       : type === "sdc" ? `${d.devices.map((x) => x.epr).join(", ")} · ${d.description}`
@@ -748,6 +774,13 @@
       Object.assign(conn, {host: d.host, port: d.port, ied_name: d.ied_name});
     } else if (d.type === "bacnet") {
       conn.devices = d.devices.map((x) => ({...x}));
+    } else if (d.type === "knx") {
+      for (const k of ["host", "nat", "multicast_group", "interface", "individual_address"]) delete conn[k];
+      Object.assign(conn, d.mode === "routing" ? {mode: "routing", port: d.port, multicast_group: d.multicast_group, interface: d.interface, individual_address: d.individual_address}
+        : {mode: "tunnel", host: d.host, port: d.port, nat: true});
+      if (d.tags && !c.points.length) d.tags.forEach((x) => c.points.push({tag_id: uniqueTag(x.name), address: {...x.address}, data_type: x.data_type, ...(x.unit ? {unit: x.unit} : {})}));
+    } else if (d.type === "lon") {
+      Object.assign(conn, {bind_port: d.bind_port ?? 1628, routers: d.routers.map((r) => ({...r})), domain: {...d.domain}, devices: d.devices.map((x) => ({...x}))});
     } else if (d.type === "hl7" || d.type === "astm") {
       for (const k of ["host", "port", "serial", "tls"]) delete conn[k];
       Object.assign(conn, {...(d.type === "hl7" ? {mode: "listen"} : {transport: "tcp_listen"}), bind_host: d.bind_host || "127.0.0.1", bind_port: d.bind_port, senders: d.senders.map((x) => ({...x})), time_zone: d.time_zone || "UTC"});
@@ -1088,6 +1121,15 @@
     }
     if (["sql", "rest", "file"].includes(st.cfg.type)) addRecordFromBrowse(item, p);
     if (MED_TYPES.has(st.cfg.type)) addMedicalFromBrowse(item, p);
+    if (st.cfg.type === "knx") {
+      p.tag_id = uniqueTag(`ga-${a.group_address.replace(/\//g, "-")}`);
+      p.data_type = knxType(a.dpt);
+      if (KNX_UNITS[a.dpt]) p.unit = KNX_UNITS[a.dpt];
+    }
+    if (st.cfg.type === "lon") {
+      p.tag_id = uniqueTag(`${a.device}-nv${a.index}`);
+      p.data_type = item.data_type || "int";
+    }
     if (st.cfg.type === "bacnet") {
       p.tag_id = uniqueTag(`${a.device}-${item.name}`);
       p.data_type = item.data_type || "float";
@@ -1108,7 +1150,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -1744,6 +1786,184 @@
     if (inf.unit && numeric(p)) p.unit = inf.unit;
   }
 
+  // ---------------- step 2 and 3: buildings — KNX IP and LonWorks over IP (spec 15.18, 15.19)
+  const KNX_DPTS = [["1.001", "1.001 switch (on/off)"], ["1.002", "1.002 boolean"], ["1.005", "1.005 alarm"], ["1.009", "1.009 open/close"],
+    ["1.018", "1.018 occupancy"], ["1.019", "1.019 window/door"], ["3.007", "3.007 dimming step"], ["5.001", "5.001 percent 0..100"],
+    ["5.003", "5.003 angle"], ["5.010", "5.010 counter 0..255"], ["6.010", "6.010 counter −128..127"], ["7.001", "7.001 pulses 0..65535"],
+    ["7.012", "7.012 current (mA)"], ["7.013", "7.013 brightness (lux)"], ["8.001", "8.001 pulses ±"], ["9.001", "9.001 temperature (°C)"],
+    ["9.002", "9.002 temperature difference (K)"], ["9.004", "9.004 lux"], ["9.005", "9.005 wind speed (m/s)"], ["9.006", "9.006 pressure (Pa)"],
+    ["9.007", "9.007 humidity (%)"], ["9.008", "9.008 air quality (ppm)"], ["9.020", "9.020 voltage (mV)"], ["9.024", "9.024 power (kW)"],
+    ["10.001", "10.001 time of day"], ["11.001", "11.001 date"], ["12.001", "12.001 counter (unsigned)"], ["13.001", "13.001 counter (signed)"],
+    ["13.010", "13.010 active energy (Wh)"], ["13.013", "13.013 active energy (kWh)"], ["14.019", "14.019 current (A)"], ["14.027", "14.027 voltage (V)"],
+    ["14.033", "14.033 frequency (Hz)"], ["14.056", "14.056 power (W)"], ["14.068", "14.068 temperature (°C)"], ["16.001", "16.001 text (14 characters)"],
+    ["17.001", "17.001 scene number"], ["19.001", "19.001 date and time"], ["20.102", "20.102 HVAC mode"], ["232.600", "232.600 RGB colour"]];
+  const KNX_UNITS = {"5.001": "%", "5.003": "°", "7.012": "mA", "7.013": "lx", "9.001": "°C", "9.002": "K", "9.004": "lx", "9.005": "m/s", "9.006": "Pa",
+    "9.007": "%", "9.008": "ppm", "9.020": "mV", "9.024": "kW", "13.010": "Wh", "13.013": "kWh", "14.019": "A", "14.027": "V", "14.033": "Hz", "14.056": "W", "14.068": "°C"};
+  const KNX_READ = [["start", "At start"], ["poll", "At start and every scan"], ["never", "Never (telegrams only)"]];
+  const GA_RE = /^([0-9]|[12][0-9]|3[01])\/[0-7]\/([0-9]{1,2}|1[0-9]{2}|2[0-4][0-9]|25[0-5])$/;
+  const knxDpt = (s) => { const m = String(s || "").trim().match(/^(?:DPS?T-)?(\d{1,3})(?:[.-](\d{1,5}))?$/i); return m ? (m[2] !== undefined ? `${Number(m[1])}.${String(Number(m[2])).padStart(3, "0")}` : String(Number(m[1]))) : null; };
+  const knxType = (dpt) => { const main = Number(String(dpt).split(".")[0]); return main === 1 ? "bool" : [4, 10, 11, 16, 19, 232, 251].includes(main) ? "string"
+    : [5, 9, 14].includes(main) ? "float" : main === 20 ? "enum" : "int"; };
+  function knxConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, routing = conn.mode === "routing";
+    const link = h("fieldset", {}, h("legend", {}, "KNX IP"), h("div", {class: "form-grid"},
+      field("Connection", sel("f-knx-mode", conn.mode || "tunnel", [["tunnel", "Tunnelling to a KNX IP interface or router"], ["routing", "Routing (KNX IP multicast)"]], (v) => {
+        conn.mode = v; if (v === "routing") { delete conn.host; delete conn.nat; conn.port = 3671; conn.multicast_group = conn.multicast_group || "224.0.23.12"; conn.interface = conn.interface || "0.0.0.0"; conn.individual_address = conn.individual_address || "15.15.250"; }
+        else { delete conn.multicast_group; delete conn.interface; delete conn.individual_address; conn.host = conn.host || ""; } render(); })),
+      ...(routing ? [
+        field("Multicast group", inp("f-mcast", conn.multicast_group, (v) => { conn.multicast_group = v.trim(); }, {class: "mono"})),
+        field("UDP port", optNum("f-port", conn.port ?? 3671, (v) => { conn.port = v ?? 3671; }, {min: 1, max: 65535})),
+        field("Edge node network card (IPv4)", inp("f-iface", conn.interface, (v) => { conn.interface = v.trim() || "0.0.0.0"; }, {placeholder: "0.0.0.0 = default"}), "The address on the KNX IP network."),
+        field("Individual address for reads", inp("f-ia", conn.individual_address, (v) => { conn.individual_address = v.trim(); }, {class: "mono", placeholder: "15.15.250"}), "An address no device on the line uses.")] : [
+        field("KNX IP interface (host or IP)", inp("f-host", conn.host, (v) => { conn.host = v.trim(); }, {placeholder: "10.40.3.20"})),
+        field("UDP port", optNum("f-port", conn.port ?? 3671, (v) => { conn.port = v ?? 3671; }, {min: 1, max: 65535})),
+        field("Network address translation", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-nat", checked: conn.nat !== false,
+          onchange: (e) => { conn.nat = e.target.checked; }}), " The interface answers to where requests come from (recommended)"))]),
+      field("Group reads per second (at most)", optNum("f-rate", conn.reads_per_s ?? 5, (v) => { conn.reads_per_s = v ?? 5; }, {min: 0.1, max: 50, step: "any"}), "Keeps the bus load low."),
+      field("Read again every (s)", optNum("f-scan", (acq.default_scan_ms ?? 60000) / 1000, (v) => { acq.default_scan_ms = Math.round((v ?? 60) * 1000); }, {min: 1}), "Only for tags set to read every scan."),
+      field("Answer timeout (ms)", optNum("f-timeout", acq.request_timeout_ms ?? 3000, (v) => { acq.request_timeout_ms = v ?? 3000; }, {min: 100, max: 60000}))),
+      h("p", {class: "muted small"}, routing ? "Routing hears every telegram on the KNX IP network. The edge node must be on that network: multicast does not pass routers."
+        : "A KNX IP interface has only a few tunnels (often 1 to 8). This source uses one while it runs; Test connection uses another for a moment."),
+      h("p", {class: "muted small"}, "Read-only: the connector only sends group reads. It never switches, dims or writes a group value, and never programs a device."));
+    return [link];
+  }
+  function parseEtsExport(text) {
+    const out = [], seen = new Set();
+    const add = (ga, name, dpt) => { ga = String(ga || "").trim(); if (!GA_RE.test(ga) || seen.has(ga)) return; seen.add(ga); out.push({ga, name: String(name || "").trim(), dpt: knxDpt(String(dpt || "").split(/[ ,;]/)[0])}); };
+    if (/^\s*</.test(text)) {                                                      // ETS XML export
+      const doc = new DOMParser().parseFromString(text, "application/xml");
+      doc.querySelectorAll("GroupAddress").forEach((g) => add(g.getAttribute("Address"), g.getAttribute("Name"), g.getAttribute("DPTs") || g.getAttribute("DatapointType")));
+      return out;
+    }
+    const lines = text.split(/\r?\n/).filter((l) => l.trim());
+    if (!lines.length) return out;
+    const delim = [";", "\t", ","].map((d) => [d, (lines[0].match(new RegExp(d === "\t" ? "\t" : `\\${d}`, "g")) || []).length]).sort((a, b) => b[1] - a[1])[0][0];
+    const cells = (l) => { const r = []; let cur = "", q = false; for (const ch of l) { if (ch === '"') q = !q; else if (ch === delim && !q) { r.push(cur); cur = ""; } else cur += ch; } r.push(cur); return r.map((x) => x.trim()); };
+    const head = cells(lines[0]).map((x) => x.toLowerCase());
+    let ai = head.findIndex((x) => x === "address" || x === "adresse"), ni = head.findIndex((x) => /group name|name|sub/.test(x)), di = head.findIndex((x) => /datapoint|dpt/.test(x));
+    const body = ai >= 0 ? lines.slice(1) : lines;
+    if (ai < 0) { const first = cells(lines[0]); ai = first.findIndex((x) => GA_RE.test(x)); ni = ai === 0 ? 1 : 0; di = first.findIndex((x) => /DPS?T-/i.test(x)); }
+    body.forEach((l) => { const c = cells(l); add(c[ai], ni >= 0 ? c[ni] : "", di >= 0 ? c[di] : ""); });
+    return out;
+  }
+  function etsImport() {
+    const imp = st.etsImport;
+    if (!imp) return null;
+    const rows = imp.items || [];
+    const withDpt = rows.filter((r) => r.dpt), have = new Set(st.cfg.points.map((p) => p.address.group_address));
+    const todo = withDpt.filter((r) => !have.has(r.ga));
+    return h("div", {class: "browse"}, h("div", {class: "row"}, h("b", {}, "Import ETS group addresses"),
+      h("button", {type: "button", class: "btn ghost", onclick: () => { st.etsImport = null; render(); }}, "Close")),
+      h("p", {class: "muted small"}, "In ETS: Group Addresses → right-click the top → Export Group Addresses (CSV or XML). Choose the file, or paste its content."),
+      h("input", {type: "file", id: "ets-file", accept: ".csv,.xml,.txt", onchange: async (e) => { const f = e.target.files[0]; if (!f) return;
+        const buf = await f.arrayBuffer(); let txt = new TextDecoder("utf-8").decode(buf); if (txt.includes("�")) txt = new TextDecoder("windows-1252").decode(buf);
+        st.etsImport = {items: parseEtsExport(txt)}; render(); }}),
+      h("textarea", {id: "ets-paste", rows: 4, class: "mono", placeholder: '"Group name";"Address";"Central";"Unfiltered";"Description";"DatapointType"\n"Room 101 temperature";"1/1/1";"";"";"";"DPST-9-1"',
+        oninput: (e) => { st.etsImport = {items: parseEtsExport(e.target.value), text: e.target.value}; rerenderKeepFocus(); }, value: imp.text || ""}),
+      h("p", {class: "small"}, rows.length ? `${rows.length} group address(es) found, ${withDpt.length} with a datapoint type, ${todo.length} not yet tags.`
+        + (rows.length > withDpt.length ? " Addresses without a datapoint type are skipped: set the type in ETS, or add them by hand." : "") : "No group addresses found yet."),
+      todo.length ? h("button", {type: "button", class: "btn primary", id: "ets-add", onclick: () => {
+        todo.forEach((r) => { const dt = knxType(r.dpt); st.cfg.points.push({tag_id: uniqueTag(r.name || r.ga.replace(/\//g, "-")), address: {group_address: r.ga, dpt: r.dpt},
+          data_type: dt, ...(KNX_UNITS[r.dpt] ? {unit: KNX_UNITS[r.dpt]} : {})}); });
+        st.etsImport = null; render(); }}, `Add ${todo.length} tag(s)`) : null);
+  }
+  function step3knx() {
+    const c = st.cfg, canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      h("td", {}, inp(`p-ga-${i}`, p.address.group_address, (v) => { p.address.group_address = v.trim(); }, {"aria-label": "Group address", placeholder: "1/1/1",
+        class: GA_RE.test(String(p.address.group_address || "")) ? "mono" : "mono invalid"})),
+      h("td", {}, sel(`p-dpt-${i}`, p.address.dpt, KNX_DPTS.some(([k]) => k === p.address.dpt) ? KNX_DPTS : [[p.address.dpt, p.address.dpt], ...KNX_DPTS], (v) => {
+        p.address.dpt = v; p.data_type = knxType(v); if (KNX_UNITS[v]) p.unit = KNX_UNITS[v]; if (!numeric(p)) { delete p.scaling; delete p.deadband; delete p.unit; } render(); })),
+      h("td", {}, sel(`p-read-${i}`, p.address.read || "start", KNX_READ, (v) => { if (v === "start") delete p.address.read; else p.address.read = v; })),
+      typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const tools = h("div", {class: "toolbar wrap"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => {
+        c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), address: {group_address: "", dpt: "9.001"}, data_type: "float"}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "ets-open", onclick: () => { st.etsImport = {items: []}; render(); }}, "Import ETS group addresses"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({listen_s: 10}); }}, st.browse?.busy ? "Listening…" : "Listen on the bus"),
+      h("span", {class: "muted small"}, "Listening shows the group addresses that send telegrams within 10 s, with their value and likely datapoint types."));
+    return h("div", {class: "step3"}, tools, etsImport(), browsePanel(), errorList(),
+      tagTable(["Tag ID", "Group address", "Datapoint type", "Read", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [230, 120, 230, 170, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+  }
+
+  const LON_TYPES = [["SNVT_temp_p", "SNVT_temp_p · temperature 0.01 °C"], ["SNVT_temp", "SNVT_temp · temperature 0.1 °C"], ["SNVT_temp_f", "SNVT_temp_f · temperature (float)"],
+    ["SNVT_switch", "SNVT_switch · level % and state"], ["SNVT_lev_percent", "SNVT_lev_percent · percent 0.005 %"], ["SNVT_lev_cont", "SNVT_lev_cont · level 0.5 %"],
+    ["SNVT_lev_disc", "SNVT_lev_disc · discrete level"], ["SNVT_hvac_mode", "SNVT_hvac_mode · HVAC mode"], ["SNVT_occupancy", "SNVT_occupancy · occupancy"],
+    ["SNVT_amp", "SNVT_amp · current 0.1 A"], ["SNVT_amp_f", "SNVT_amp_f · current (float)"], ["SNVT_volt", "SNVT_volt · voltage 0.1 V"], ["SNVT_volt_f", "SNVT_volt_f · voltage (float)"],
+    ["SNVT_power", "SNVT_power · power 0.1 W"], ["SNVT_power_f", "SNVT_power_f · power (float)"], ["SNVT_power_kilo", "SNVT_power_kilo · power 0.1 kW"],
+    ["SNVT_elec_kwh", "SNVT_elec_kwh · energy kWh"], ["SNVT_elec_kwh_l", "SNVT_elec_kwh_l · energy 0.1 kWh"], ["SNVT_elec_whr_f", "SNVT_elec_whr_f · energy Wh (float)"],
+    ["SNVT_freq_hz", "SNVT_freq_hz · frequency 0.1 Hz"], ["SNVT_press_p", "SNVT_press_p · pressure Pa"], ["SNVT_press_f", "SNVT_press_f · pressure (float)"],
+    ["SNVT_flow", "SNVT_flow · flow l/s"], ["SNVT_flow_f", "SNVT_flow_f · flow (float)"], ["SNVT_lux", "SNVT_lux · illuminance"], ["SNVT_ppm", "SNVT_ppm · concentration"],
+    ["SNVT_rpm", "SNVT_rpm · speed"], ["SNVT_count", "SNVT_count · counter"], ["SNVT_count_f", "SNVT_count_f · counter (float)"], ["SNVT_state", "SNVT_state · 16 bits"],
+    ["SNVT_time_stamp", "SNVT_time_stamp · date and time"], ["raw:u8", "raw · 1 byte unsigned"], ["raw:s8", "raw · 1 byte signed"], ["raw:u16", "raw · 2 bytes unsigned"],
+    ["raw:s16", "raw · 2 bytes signed"], ["raw:u32", "raw · 4 bytes unsigned"], ["raw:s32", "raw · 4 bytes signed"], ["raw:f32", "raw · 4-byte float"], ["raw:hex", "raw · bytes as hex"]];
+  const LON_UNITS = {SNVT_temp_p: "°C", SNVT_temp: "°C", SNVT_temp_f: "°C", SNVT_switch: "%", SNVT_lev_percent: "%", SNVT_lev_cont: "%", SNVT_amp: "A", SNVT_amp_f: "A",
+    SNVT_volt: "V", SNVT_volt_f: "V", SNVT_power: "W", SNVT_power_f: "W", SNVT_power_kilo: "kW", SNVT_elec_kwh: "kWh", SNVT_elec_kwh_l: "kWh", SNVT_elec_whr_f: "Wh",
+    SNVT_freq_hz: "Hz", SNVT_press_p: "Pa", SNVT_press_f: "Pa", SNVT_flow: "l/s", SNVT_flow_f: "l/s", SNVT_lux: "lx", SNVT_ppm: "ppm", SNVT_rpm: "rpm"};
+  const LON_FIELDS = {SNVT_switch: [["", "value (%)"], ["state", "state"], ["on", "on/off"]], SNVT_state: [["", "bits"], ...Array.from({length: 16}, (_, k) => [`bit${k}`, `bit ${k}`])]};
+  const lonDataType = (t, f) => f === "on" || /^bit\d/.test(f || "") ? "bool" : t === "SNVT_time_stamp" || t === "raw:hex" ? "string"
+    : ["SNVT_hvac_mode", "SNVT_occupancy", "SNVT_lev_disc"].includes(t) ? "enum" : /^raw:[us]\d|SNVT_count$|SNVT_elec_kwh$|SNVT_state/.test(t) || f === "state" ? "int" : "float";
+  function lonConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, dom = conn.domain || (conn.domain = {id: "", subnet: 1, node: 126});
+    const rs = conn.routers || (conn.routers = [{id: "router-1", host: "", name: ""}]), ds = conn.devices || (conn.devices = [{id: "device-1", subnet: 1, node: 1, name: ""}]);
+    const routerRows = rs.map((x, i) => h("tr", {},
+      h("td", {}, inp(`r-host-${i}`, x.host, (v) => { x.host = v.trim(); }, {"aria-label": `Router ${i + 1} address`, placeholder: "10.40.5.10"})),
+      h("td", {}, optNum(`r-port-${i}`, x.port ?? 1628, (v) => { if (!v || v === 1628) delete x.port; else x.port = v; }, {min: 1, max: 65535, "aria-label": `Router ${i + 1} port`})),
+      h("td", {}, inp(`r-name-${i}`, x.name, (v) => { x.name = v; }, {"aria-label": `Router ${i + 1} name`, placeholder: "optional"})),
+      h("td", {}, rs.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { rs.splice(i, 1); render(); }}, "Remove") : null)));
+    const channel = h("fieldset", {}, h("legend", {}, "IP-852 channel"),
+      h("p", {class: "muted small"}, "Add this edge node's IP address and UDP port to the channel in its configuration server (i.LON, SmartServer, L-IP …), then list the routers it talks to."),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Router or device (IP)", "UDP port", "Name", ""].map((x) => h("th", {}, x)))), h("tbody", {}, routerRows)),
+      h("button", {type: "button", class: "btn", id: "add-router", onclick: () => { rs.push({id: `router-${rs.length + 1}`, host: "", name: ""}); render(); }}, "Add router"),
+      h("div", {class: "form-grid"},
+        field("This node's UDP port", optNum("f-bind-port", conn.bind_port ?? 1628, (v) => { conn.bind_port = v ?? 1628; }, {min: 0, max: 65535}), "The port registered in the channel (1628)."),
+        field("Domain ID (hex)", inp("f-domain", dom.id, (v) => { dom.id = v.trim().toLowerCase(); }, {class: /^([0-9a-f]{2}|[0-9a-f]{6}|[0-9a-f]{12})?$/i.test(dom.id || "") ? "mono" : "mono invalid", placeholder: "e.g. 4f (empty = 0-length)"}), "From the network database (LonMaker, NL220, IzoT CT)."),
+        field("This node's subnet", optNum("f-subnet", dom.subnet, (v) => { dom.subnet = v; }, {min: 1, max: 255})),
+        field("This node's node number", optNum("f-node", dom.node, (v) => { dom.node = v; }, {min: 1, max: 127}), "An address no device in the domain uses."),
+        field("Answer timeout (ms)", optNum("f-timeout", conn.response_timeout_ms ?? 2000, (v) => { conn.response_timeout_ms = v ?? 2000; }, {min: 100, max: 30000})),
+        field("Repeats", optNum("f-retries", conn.retries ?? 2, (v) => { conn.retries = v ?? 2; }, {min: 0, max: 5})),
+        field("Read every (s)", optNum("f-scan", (acq.default_scan_ms ?? 10000) / 1000, (v) => { acq.default_scan_ms = Math.round((v ?? 10) * 1000); }, {min: 1}))));
+    const devRows = ds.map((d, i) => h("tr", {},
+      h("td", {}, inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; }, {"aria-label": `Device ${i + 1} ID`})),
+      h("td", {}, optNum(`d-subnet-${i}`, d.subnet, (v) => { setOpt(d, "subnet", v); }, {min: 1, max: 255, "aria-label": `Device ${i + 1} subnet`})),
+      h("td", {}, optNum(`d-node-${i}`, d.node, (v) => { setOpt(d, "node", v); }, {min: 1, max: 127, "aria-label": `Device ${i + 1} node`})),
+      h("td", {}, inp(`d-nid-${i}`, d.neuron_id, (v) => { setOpt(d, "neuron_id", v.trim().toLowerCase()); }, {"aria-label": `Device ${i + 1} Neuron ID`, placeholder: "optional, 12 hex digits", class: "mono"})),
+      h("td", {}, inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {"aria-label": `Device ${i + 1} name`, placeholder: "optional"})),
+      h("td", {}, ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null)));
+    const devices = h("fieldset", {}, h("legend", {}, "LonWorks devices"),
+      h("p", {class: "muted small"}, "Subnet and node from the network database; or the Neuron ID (on the device label) to address it without them."),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Device ID", "Subnet", "Node", "Neuron ID", "Name", ""].map((x) => h("th", {}, x)))), h("tbody", {}, devRows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { const last = ds[ds.length - 1];
+        ds.push({id: `device-${ds.length + 1}`, subnet: last?.subnet || 1, node: Math.min(127, (last?.node || 0) + 1), name: ""}); render(); }}, "Add device"),
+      h("p", {class: "muted small"}, "Read-only: the connector only fetches network variables and asks a node's status. It never updates a variable, binds, commissions or winks a node."));
+    return [channel, devices];
+  }
+  function step3lon() {
+    const c = st.cfg, devs = (c.connection.devices || []).map((d) => [d.id, d.id]), canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => { const a = p.address, fields = LON_FIELDS[a.type];
+      return h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+        h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+        h("td", {}, sel(`p-dev-${i}`, a.device, devs, (v) => { a.device = v; })),
+        h("td", {}, optNum(`p-index-${i}`, a.index, (v) => { a.index = v; }, {min: 0, max: 4095, "aria-label": "NV index"})),
+        h("td", {}, sel(`p-type-snvt-${i}`, a.type, LON_TYPES, (v) => { a.type = v; delete a.field; p.data_type = lonDataType(v); if (LON_UNITS[v]) p.unit = LON_UNITS[v]; else delete p.unit;
+          if (!numeric(p)) { delete p.scaling; delete p.deadband; delete p.unit; } render(); })),
+        h("td", {}, fields ? sel(`p-field-${i}`, a.field || "", fields, (v) => { setOpt(a, "field", v); p.data_type = lonDataType(a.type, v); render(); }) : h("span", {class: "muted"}, "—")),
+        typeCell(p, i), ...scaleCells(p, i),
+        h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+        removeCell(c, p, i)); });
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => { const last = c.points[c.points.length - 1];
+        c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), address: last ? {...last.address, index: Number(last.address.index) + 1} : {device: devs[0]?.[0], index: 0, type: "SNVT_temp_p"},
+          data_type: last ? last.data_type : "float"}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : "Browse devices"),
+      h("span", {class: "muted small"}, "Browse fetches each device's network variables by index and shows the SNVTs that fit their size; choose the type from the device's documentation."));
+    return h("div", {class: "step3"}, tools, browsePanel(), errorList(),
+      tagTable(["Tag ID", "Device", "NV index", "SNVT / type", "Field", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [220, 110, 80, 250, 110, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+  }
+
   // ---------------- step 2 and 3: IEC 60870-5-104 master (spec 15.5)
   const IEC104_TYPES = [["", "Any (as sent)"], ["M_SP_NA_1", "Single point (M_SP)"], ["M_DP_NA_1", "Double point (M_DP)"],
     ["M_ST_NA_1", "Step position (M_ST)"], ["M_BO_NA_1", "Bitstring 32 (M_BO)"], ["M_ME_NA_1", "Normalised value (M_ME_NA)"],
@@ -2160,6 +2380,7 @@
           h("button", {type: "button", class: "btn", disabled: added, onclick: () => addFromBrowse(it)}, added ? "Added" : "Add")));
     });
     const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found"
+      : st.cfg.type === "knx" ? "Group addresses heard" : st.cfg.type === "lon" ? "Devices"
       : st.cfg.type === "hl7" ? "Senders and locations" : st.cfg.type === "astm" ? "Analyzers" : st.cfg.type === "sdc" ? "Devices" : st.cfg.type === "fhir" ? "Searches"
       : st.cfg.type === "sql" ? "Database" : st.cfg.type === "rest" ? "Requests" : st.cfg.type === "file" ? "File entries" : "Objects";
     const crumbs = NAV_TYPES.has(st.cfg.type) ? h("div", {class: "crumbs small"}, (st.uaPath || []).length ? [
@@ -2170,7 +2391,7 @@
     return h("div", {class: "browse"}, crumbs, h("div", {class: "row"}, h("b", {}, b.busy ? "Reading…" : NAV_TYPES.has(st.cfg.type) && !items.some((i) => i.kind === "variable") ? `${items.length} item(s)` : `${items.filter((i) => i.kind === "variable").length} value(s) found`),
       b.next ? h("button", {type: "button", class: "btn", onclick: () => discover({path: b.next, max_items: 200, append: true})}, "More") : null, close),
       items.length ? h("div", {class: "table-wrap plain browse-list"}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Value", "Type", "Sample", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
-        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
+        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "knx" ? "No group telegram in 10 s. Most devices send on change: switch something, or import the ETS group addresses." : st.cfg.type === "lon" ? "This device answers no network variable fetch (check the domain, subnet and node)." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
   }
 
   // ------------------------------------------------------------------ step 4: review and save

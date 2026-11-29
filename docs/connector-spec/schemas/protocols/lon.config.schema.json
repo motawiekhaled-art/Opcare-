@@ -1,0 +1,192 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/lon.config.schema.json",
+  "title": "LonWorks / LON over IP (ISO/IEC 14908-4, CEA-852) client configuration (network variable fetch only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "lon"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "bind_port": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535,
+              "default": 1628
+            },
+            "routers": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "host": {
+                    "$ref": "../common.schema.json#/$defs/host"
+                  },
+                  "port": {
+                    "$ref": "../common.schema.json#/$defs/port",
+                    "default": 1628
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "host"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "domain": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^([0-9a-fA-F]{2}|[0-9a-fA-F]{6}|[0-9a-fA-F]{12})?$",
+                  "default": ""
+                },
+                "subnet": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 255
+                },
+                "node": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 127
+                }
+              },
+              "required": [
+                "subnet",
+                "node"
+              ],
+              "additionalProperties": false
+            },
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 1000,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "subnet": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 255
+                  },
+                  "node": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 127
+                  },
+                  "neuron_id": {
+                    "type": "string",
+                    "pattern": "^[0-9a-fA-F]{12}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false,
+                "anyOf": [
+                  {
+                    "required": [
+                      "subnet",
+                      "node"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "neuron_id"
+                    ]
+                  }
+                ]
+              }
+            },
+            "response_timeout_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 30000,
+              "default": 2000
+            },
+            "retries": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5,
+              "default": 2
+            }
+          },
+          "required": [
+            "routers",
+            "domain",
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4095
+                  },
+                  "type": {
+                    "type": "string",
+                    "pattern": "^(SNVT_[a-z0-9_]{1,40}|raw:(u8|s8|u16|s16|u32|s32|f32|hex))$"
+                  },
+                  "field": {
+                    "type": "string",
+                    "pattern": "^[a-z_]{1,32}$"
+                  }
+                },
+                "required": [
+                  "device",
+                  "index",
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

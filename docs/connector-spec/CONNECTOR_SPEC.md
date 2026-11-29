@@ -3,8 +3,8 @@
 | Item | Value |
 |---|---|
 | Document | OSS-DAQ-CON-001 |
-| Spec version | **1.0.0-draft.8** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6) |
-| Date | 28 November 2026 |
+| Spec version | **1.0.0-draft.9** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4) |
+| Date | 29 November 2026 |
 | Parent documents | MVP Scope OSS-DAQ-MVP-001 v0.2 · Architecture OSS-DAQ-ARC-001 v0.1 (section 7) |
 | Status | Draft for engineering review |
 | Owner | Opcare Smart Services |
@@ -57,7 +57,7 @@ Where this text and a schema disagree, **the schema wins** and the text must be 
 3. The container **MUST** run as a non-root user (UID `10001`), **MUST** work with a read-only root file system, and **MAY** write only to:
    - `/data` (persistent, per source; at most 100 MB) — e.g. the read positions of `sql` history queries and `file` logs (draft.7), which **MUST** survive a restart so rows are neither repeated nor lost
    - `/tmp` (tmpfs)
-4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8), `snmp` with traps enabled (section 15.9) and `bacnet` with `local_port` set (section 15.10) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). `hl7` in mode `listen` (15.14) and `astm` with transport `tcp_listen` (15.15) **MAY** bind the one TCP port named in their configuration (draft.8): a connection from an address that is not a configured sender **MUST** be closed at once, before anything is read (counted in diagnostics). Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
+4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8), `snmp` with traps enabled (section 15.9) and `bacnet` with `local_port` set (section 15.10) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). `hl7` in mode `listen` (15.14) and `astm` with transport `tcp_listen` (15.15) **MAY** bind the one TCP port named in their configuration (draft.8): a connection from an address that is not a configured sender **MUST** be closed at once, before anything is read (counted in diagnostics). `knx` in mode `routing` (15.18) **MAY** bind the KNX IP multicast port of its configuration (3671) and join its multicast group, and `lon` (15.19) **MAY** bind its IP-852 channel port (`bind_port`, 1628) (draft.9); `knx` tunnelling and `lon` **MUST** drop datagrams that do not come from the configured interface or routers. Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
 5. **One container runs exactly one source.** Scaling is done by running more containers.
 6. The image **MUST** carry OCI labels `org.opencontainers.image.version` and `org.opencontainers.image.licenses` (SPDX expression).
 7. **GPL rule.** A connector that links GPL code (none today: `iec104` uses Opcare's own IEC 104 stack since draft.4) **MUST** live in its own repository with its own licence file, **MUST** depend on the platform only through this specification (MQTT messages), and **MUST NOT** import any code from the closed platform repositories, including `sdk-python`. Such a connector implements the generic behaviour of this spec itself (the C SDK is released with it under GPL).
@@ -952,6 +952,54 @@ For Observations on FHIR R4 servers: hospital EHR FHIR APIs, HAPI FHIR, cloud he
 **Browse**: `""` → the searches; a search → every code and component per device in its first pages with unit, last value, time and status; `address` = an Observation search (`Observation?category=vital-signs`) → the same for that search, each item with a suggested `search_entry`.
 
 **Allowed requests** (guard names): `GET` (searches, reads of Observation, `metadata`), `OAUTH_TOKEN` (POST to `token_url`). **Forbidden**: create, update, patch, delete, transaction / batch, operations, and reading Patient resources (14a rule 3).
+
+### 15.18 KNX IP — type `knx`
+
+For KNX installations (ISO/IEC 14543-3): lighting, blinds, HVAC and room controllers, weather stations, energy meters and presence detectors, reached through a KNX IP interface (KNXnet/IP tunnelling, 03_08_04) or a KNX IP router (KNXnet/IP routing, 03_08_05). Values are the group telegrams the devices send (`A_GroupValue_Write`) and the answers to the connector's reads (`A_GroupValue_Response`).
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `mode` | `tunnel` | `tunnel`: one tunnelling connection (UDP) to `host:port`. `routing`: the KNX IP multicast group (2 rule 4) |
+| `host`, `port` | —, 3671 | The KNX IP interface or router (tunnel mode) |
+| `nat` | true | Tunnel: HPAI 0.0.0.0:0 ("route back"), so the interface answers to where the request came from (NAT, containers) |
+| `multicast_group`, `interface` | `224.0.23.12`, `0.0.0.0` | Routing: the group and the local IPv4 address that joins it |
+| `individual_address` | `15.15.250` | Routing: the source address of the connector's reads. Tunnel: the interface assigns it |
+| `reads_per_s` | 5 | Upper limit of group reads, to keep the bus load low (TP1 carries about 50 telegrams/s) |
+| `heartbeat_s` | 60 | Tunnel: CONNECTIONSTATE_REQUEST interval (three tries of 10 s, then reconnect) |
+
+**address**: `{group_address, dpt, read?, source?}`. `group_address`: `main/middle/sub` (`1/2/3`), `main/sub` or the 16-bit number. `dpt`: the datapoint type (`9.001`, `1.001`, `DPST-9-1`): main types 1–20, 29, 232, 251 (03_07_02). `read`: `start` (default: one group read after each connect), `poll` (also every `default_scan_ms`, default 60000) or `never` (telegrams only). `source`: take values only from this individual address.
+
+**Values**: telegram data decoded by the DPT (9.xxx 2-byte float, 14.xxx IEEE float, 5.001 0–100 %, 16.xxx text …) and converted to the point's data type. Wrong length for the DPT → 4 `DPT_MISMATCH`; DPT 9 `0x7FFF` → 0 `INVALID`; value does not fit the data type → 4 `TYPE_MISMATCH`. A group read that no device answers within `request_timeout_ms` → `null`, 0 `NO_RESPONSE` (the group has no device with the read flag) until a telegram arrives. Lost tunnel → 24. KNX Data Secure / KNX IP Secure frames are counted (`secure_frames`) but not decoded.
+
+**Browse**: the group addresses heard on the bus (the running source's link, else a short tunnel for `listen_s`, default 10) with the last value, source address, telegram kind and likely DPTs (`dpt_guesses`). Group addresses from an ETS project are imported in the configuration screen from the ETS group-address export (CSV or XML).
+
+**Allowed requests** (guard names): `DESCRIPTION`, `CONNECT`, `CONNECTIONSTATE`, `DISCONNECT` (and its response to the interface), `TUNNEL_ACK` (acknowledging received tunnelling requests), `GROUP_READ` (cEMI L_Data.req / routing indication with `A_GroupValue_Read`). **Forbidden**: `A_GroupValue_Write`, `A_GroupValue_Response`, property, memory, individual-address and device-management services, programming mode.
+
+### 15.19 LonWorks over IP — type `lon`
+
+For LonWorks (ISO/IEC 14908-1, ANSI/CEA-709.1) building and plant networks on an IP-852 channel (ISO/IEC 14908-4, ANSI/CEA-852), usually through LonWorks / IP routers (i.LON, SmartServer, Loytec L-IP). The edge node is a member of the channel (the site adds its IP address and port to the channel in the configuration server) with its own subnet/node address in the site's domain. Network variables are read by index with the network management command *Network Variable Fetch*, bound or not.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `bind_port` | 1628 | The UDP port of this channel member (2 rule 4); 0 = any |
+| `routers[]` | — | `{id?, host, port (1628), name?}` — the channel members the requests go to; datagrams from other addresses are dropped |
+| `domain` | — | `{id (hex, 0/1/3/6 bytes), subnet, node}` — the site's domain and the connector's own address in it (unused by any node) |
+| `devices[]` | — | `{id, subnet + node, or neuron_id (12 hex digits), name?}` |
+| `response_timeout_ms`, `retries` | 2000, 2 | Per attempt; repeats keep the transaction number |
+
+CN/IP data packets carry the LonTalk frame after the 20-byte header; the connector sends timestamp 0 (not time-synchronised) and no extended header. Authenticated IP-852 channels (MD5) are not supported in 1.0: use an unauthenticated channel or a dedicated one for the edge node.
+
+**address**: `{device, index (0..4095), type, field?}`. `type`: a SNVT (`SNVT_temp_p`, `SNVT_switch`, `SNVT_lev_percent`, `SNVT_power_kilo`, `SNVT_elec_kwh_l`, `SNVT_hvac_mode`, `SNVT_occupancy`, … — the list in `connectors/lon/README.md`) or a raw type `raw:u8|s8|u16|s16|u32|s32|f32|hex`. `field` picks a member of a structured type (`SNVT_switch`: `value` (default), `state`, `on`).
+
+**Values**: decoded by the type's scale (LonMark SNVT master list) and converted to the data type. The node refuses the fetch → 4 `NV_NOT_FOUND`; size differs from the type → 4 `TYPE_SIZE`; the type's invalid code (e.g. `SNVT_temp_p` 0x7FFF, `SNVT_switch` state −1) → 0 `INVALID`. No response after the repeats → the device is unreachable (24). Variables of one device are fetched one transaction at a time.
+
+**Browse**: `""` → the devices with their state (Query Status); a device → its network variables by index (fetch 0, 1, 2 … until the node refuses, `max_items` default 64), each with size, raw bytes and the SNVTs of that size with the value each would give. The suggested type is raw, since a size alone does not identify a SNVT.
+
+**Allowed requests** (guard names): `NV_FETCH` (network management 0x73), `QUERY_STATUS` (diagnostic 0x51), each as an SPDU request. **Forbidden**: network variable updates and polls, memory reads and writes, domain / address / key / group updates, NV configuration, set node mode, wink, service pin and every other command.
 
 ## 16. Conformance kit
 

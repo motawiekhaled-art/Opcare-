@@ -78,7 +78,9 @@
         "hl7",
         "astm",
         "sdc",
-        "fhir"
+        "fhir",
+        "knx",
+        "lon"
       ]
     },
     "errorCode": {
