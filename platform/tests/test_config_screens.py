@@ -108,7 +108,7 @@ async def _api():
         st = {p["name"]: p["status"] for p in energy["protocols"]}
         assert st["Modbus TCP"] == "available" and st["IEC 61850 MMS"] == "specified"
         bms = {p["name"]: p["status"] for t in cat["types"] if t["id"] == "bms" for p in t["protocols"]}
-        assert bms["KNX IP"] == "planned" and bms["BACnet/IP"] == "specified" and bms["SNMP (UPS, PDU, cooling)"] == "specified"
+        assert bms["KNX IP (tunnelling)"] == "specified" and bms["LonWorks over IP (IP-852)"] == "specified" and bms["BACnet/IP"] == "specified" and bms["SNMP (UPS, PDU, cooling)"] == "specified"
         it = next(t for t in cat["types"] if t["id"] == "it")
         assert any("UPS" in d for p in it["protocols"] if p["connector"] == "snmp" for d in p["devices"])
         assert {t["id"] for t in cat["templates"]["snmp"]} >= {"system", "interface", "ups"}

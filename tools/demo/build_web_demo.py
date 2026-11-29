@@ -23,6 +23,7 @@ BANNER = ('<div class="demo-banner" role="note"><strong>Interactive demo</strong
           '<b>Energy &amp; Utilities</b> &rarr; IEC 61850 (feeder relay, reports), IEC 104 (substation gateway) or DNP3 (feeder RTU), <b>Building Automation</b> &rarr; BACnet/IP (AHU and VAVs), <b>Video &amp; Cameras</b> &rarr; ONVIF (gate camera with events) or RTSP (loading bay), <b>Industrial PLC</b> &rarr; OPC UA (bottling line: certificate, trust, browse), <b>IT &amp; Network</b> &rarr; SNMP (switch + UPS), <b>IoT Sensors</b> &rarr; MQTT / Sparkplug B (water meters + solar plant) or UDP datagrams (GPS + weather station), '
           '<b>Databases</b> &rarr; SQL Server (plant historian: read-only queries, browse tables), <b>Web &amp; Cloud APIs</b> &rarr; REST (tank farm portal, API key), <b>Files</b> &rarr; Folder or SFTP (lab and logger exports), '
           '<b>Medical</b> &rarr; HL7 v2 (ICU monitor gateway), IEEE 11073 SDC (bed monitor), ASTM (chemistry analyzer) or FHIR R4 (hospital server; patient IDs pseudonymised), '
+          '<b>Building Automation</b> &rarr; KNX IP (office floor: ETS import, listen on the bus) or LonWorks (AHU, meter, light: browse network variables), '
           'or Energy &amp; Utilities &rarr; Modbus TCP (pump station) &rarr; &ldquo;Use these settings&rdquo;.</div>')
 BANNER_CSS = """
 .demo-banner{background:#FFF7E0;color:#5A4300;border-bottom:1px solid #F0D58A;padding:8px 24px;font-size:13px;line-height:1.4}

@@ -39,6 +39,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "connectors/udp", "connectors/snmp", "connectors/mqtt",
           "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "connectors/bacnet", "connectors/camera",
           "connectors/sql", "connectors/rest", "connectors/file", "connectors/hl7", "connectors/astm", "connectors/sdc", "connectors/fhir",
+          "connectors/knx", "connectors/lon",
           "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
@@ -81,6 +82,18 @@ from sdc_connector import soap as sdc_soap  # noqa: E402
 from sdc_monitor import SdcMonitor  # noqa: E402
 from fhir_connector import FhirConnector  # noqa: E402
 from fhir_server import FhirServer  # noqa: E402
+from knx_connector import KnxConnector  # noqa: E402
+from knx_gateway import KnxGateway  # noqa: E402
+from lon_connector import LonConnector  # noqa: E402
+from lon_router import LonRouter  # noqa: E402
+
+KNX_DEMO_TAGS = [
+    {"name": "room-101-temp", "address": {"group_address": "1/1/1", "dpt": "9.001"}, "data_type": "float", "unit": "°C"},
+    {"name": "room-101-setpoint", "address": {"group_address": "1/1/2", "dpt": "9.001"}, "data_type": "float", "unit": "°C"},
+    {"name": "office-lights", "address": {"group_address": "0/0/1", "dpt": "1.001"}, "data_type": "bool"},
+    {"name": "blinds-position", "address": {"group_address": "2/1/1", "dpt": "5.001"}, "data_type": "float", "unit": "%"},
+    {"name": "floor-power", "address": {"group_address": "3/0/2", "dpt": "14.056"}, "data_type": "float", "unit": "W"},
+    {"name": "floor-energy", "address": {"group_address": "3/0/1", "dpt": "13.013", "read": "poll"}, "data_type": "int", "unit": "kWh"}]
 from bacnet_device import BacnetSite  # noqa: E402
 from iec104_station import Iec104Station  # noqa: E402
 from opcua_connector import OpcUaConnector  # noqa: E402
@@ -809,6 +822,8 @@ async def main() -> int:
     sdc_mon = await SdcMonitor(port=pick_port("127.0.0.1", 16464), discovery_port=pick_udp_port("127.0.0.1", 13703), name="ICU Bed 1 monitor").start()
     sdc_soap.DISCOVERY = ("127.0.0.1", sdc_mon.discovery_port)          # the demo network: unicast discovery to the simulated monitor
     fhir = FhirServer(port=pick_port("127.0.0.1", 18089), auth="bearer", period_s=30).start()
+    knx_gw = await KnxGateway(port=pick_udp_port("127.0.0.1", 13671), name="Floor 3 KNX IP router").start()
+    lon_router = await LonRouter(port=pick_udp_port("127.0.0.1", 11628)).start()
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -860,6 +875,13 @@ async def main() -> int:
         {"type": "fhir", "name": "Hospital FHIR server (vitals)", "base_url": fhir.base_url, "auth": "bearer", "secrets": {"token": "tok-fhir"},
          "searches": [{"id": "icu-vitals", "params": {"category": "vital-signs", "device": "Device/monitor-1"}, "mode": "latest", "scan_ms": 30000}],
          "description": "token tok-fhir; vital-signs Observations for two ICU monitors, new set every 30 s (patients pseudonymised)"},
+        {"type": "knx", "name": "Office floor 3 (KNX IP)", "mode": "tunnel", "host": "127.0.0.1", "port": knx_gw.port, "tags": KNX_DEMO_TAGS,
+         "description": "room temperature and set point, lights, dimmer, blinds, HVAC mode, CO2, energy, weather; 4 tunnels"},
+        {"type": "lon", "name": "Building B (LonWorks)", "bind_port": 0, "routers": [{"id": "lip-1", "host": "127.0.0.1", "port": lon_router.port, "name": "LON/IP router"}],
+         "domain": {"id": "4f", "subnet": 1, "node": 126},
+         "devices": [{"id": "ahu-1", "subnet": 1, "node": 10, "name": "AHU-1 controller"}, {"id": "main-meter", "subnet": 1, "node": 20, "name": "Main meter"},
+                     {"id": "light-3-12", "neuron_id": "04a1b2c3d4e5", "name": "Office light 3.12"}],
+         "description": "AHU (SNVT_temp_p, SNVT_switch, HVAC mode), meter (power, energy, voltage), light by Neuron ID; browse lists their variables"},
         {"type": "udp", "name": "GNSS and weather station", "bind_port": udp_port,
          "senders": [{"id": "station", "host": "127.0.0.1", "name": "GNSS + weather station"}]}]}
 
@@ -867,13 +889,14 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
                                 "iec61850": Iec61850Connector, "iec104": Iec104Connector, "bacnet": BacnetConnector, "camera": CameraConnector,
                              "sql": SqlConnector, "rest": RestConnector, "file": FileConnector,
-                             "hl7": Hl7Connector, "astm": AstmConnector, "sdc": SdcConnector, "fhir": FhirConnector}, validator,
+                             "hl7": Hl7Connector, "astm": AstmConnector, "sdc": SdcConnector, "fhir": FhirConnector,
+                             "knx": KnxConnector, "lon": LonConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
 
@@ -924,6 +947,8 @@ async def main() -> int:
         for t in med_tasks:
             t.cancel()
         sdc_mon.stop()
+        knx_gw.stop()
+        lon_router.stop()
         fhir.stop()
         opcua_task.cancel()
         rtu_task.cancel()

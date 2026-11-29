@@ -323,6 +323,8 @@ ALLOW = {
     # bacnet: reads, COV subscription setup (subscribe / renew / cancel), the SimpleACK of a received confirmed COV
     # notification and SegmentACKs for segmented answers (spec 15.10, draft.5)
     "bacnet": frozenset({"ReadProperty", "ReadPropertyMultiple", "SubscribeCOV", "SimpleACK", "SegmentACK"}),
+    "knx": frozenset({"DESCRIPTION", "CONNECT", "CONNECTIONSTATE", "DISCONNECT", "TUNNEL_ACK", "GROUP_READ"}),
+    "lon": frozenset({"NV_FETCH", "QUERY_STATUS"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),

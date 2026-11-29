@@ -40,7 +40,7 @@ jobs:
           pip install starlette uvicorn jsonschema referencing pytest pyyaml cryptography \
             "paho-mqtt>=2.1,<3" "psycopg[binary]>=3.2" playwright \
             "pg8000==1.31.*" "PyMySQL==1.2.*" "python-tds==1.17.*" "oracledb==26.*" "asyncssh==2.*" \
-            pyftpdlib pyopenssl "pyserial>=3.5,<4"
+            pyftpdlib pyopenssl "pyserial>=3.5,<4" "xknx==4.*"
           python -m playwright install --with-deps chromium
       - name: Connector spec examples
         run: python docs/connector-spec/tools/validate_examples.py
@@ -345,8 +345,56 @@ jobs:
           echo "HAPI FHIR did not start"; exit 1
       - name: HL7, ASTM, SDC and FHIR tests (simulators and independent implementations; nothing is skipped)
         run: |
+          set -o pipefail
           python -m pytest connectors/hl7/tests connectors/astm/tests connectors/sdc/tests connectors/fhir/tests -v -rs | tee medical.log
           ! grep -E "^SKIPPED" medical.log
+
+  building-interop:
+    name: Buildings · KNX vs xknx devices and knxd tunnelling server, LonWorks IP-852 (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages (the connector images' dependencies plus xknx, MIT, test-only)
+        run: pip install jsonschema referencing pytest "paho-mqtt>=2.1,<3" "xknx==4.*"
+      - name: Start knxd (GPL, test-only) as a KNXnet/IP tunnelling server
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q knxd
+          # the package starts knxd and its socket units (port 3671); this test runs its own
+          sudo systemctl stop knxd.service knxd.socket knxd-net.socket 2>/dev/null || true
+          sudo systemctl disable knxd.service knxd.socket knxd-net.socket 2>/dev/null || true
+          sudo pkill -x knxd || true
+          sleep 1
+          ss -lunp | grep 3671 || echo "port 3671 is free"
+          knxd --version || true
+          knxd --help 2>&1 | head -60 || true
+          printf '[main]\naddr = 0.0.1\nclient-addrs = 0.0.2:8\nconnections = server,bus\n[server]\nserver = ets_router\ntunnel = tunnel\n[tunnel]\n[bus]\ndriver = dummy\n' > "$RUNNER_TEMP/knxd.ini"
+          start() {
+            echo "=== trying: knxd $*"
+            nohup knxd "$@" > "$RUNNER_TEMP/knxd.log" 2>&1 &
+            for i in $(seq 1 8); do ss -lun | grep -q ':3671 ' && echo "knxd ready: $*" && return 0; sleep 1; done
+            cat "$RUNNER_TEMP/knxd.log"; pkill -x knxd || true; sleep 1; return 1
+          }
+          start -e 0.0.1 -E 0.0.2:8 -D -T -S -b dummy: && exit 0
+          start -e 0.0.1 -E 0.0.2:8 -T -S -b dummy: && exit 0
+          start -e 0.0.1 -E 0.0.2:8 -u /tmp/eib -T -S -b dummy: && exit 0
+          start -e 0.0.1 -E 0.0.2:8 -D -T -R -S -b ip: && exit 0
+          start "$RUNNER_TEMP/knxd.ini" && exit 0
+          exit 1
+      - name: KNX and LonWorks tests (simulators, xknx, knxd; nothing is skipped)
+        env:
+          OPCARE_KNXD_PORT: "3671"
+        run: |
+          set -o pipefail
+          python -m pytest connectors/knx/tests connectors/lon/tests -v -rs | tee building.log
+          ! grep -E "^SKIPPED" building.log
+      - name: knxd log
+        if: always()
+        run: tail -100 "$RUNNER_TEMP/knxd.log" || true
 
   docker:
     name: Container images build
@@ -425,12 +473,21 @@ jobs:
             docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
               "import importlib.util as u, sys; bad=[m for m in ('hl7','hl7apy','sdc11073','fhirclient','fhir','fhir_resources','requests','lxml') if u.find_spec(m)]; print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
           done
+      - name: KNX and LonWorks connector images
+        run: |
+          for c in knx lon; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Building images hold no KNX or LonWorks library (Opcare's own stacks only)"
+        run: |
+          for c in knx lon; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('xknx','knx','pyknx','lonworks','pylon','izot') if u.find_spec(m)]; print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
       - name: Platform image
         run: docker build -f platform/Dockerfile -t opcare/daq-platform:ci .
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"

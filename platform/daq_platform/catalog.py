@@ -99,6 +99,14 @@ FHIR_DEVICES = ["EHRs with a FHIR R4 API: Epic, Oracle Health / Cerner, InterSys
                 "Cloud FHIR services: Azure Health Data Services, Google Cloud Healthcare API, AWS HealthLake; HAPI FHIR",
                 "Device-integration platforms and remote-monitoring services that publish Observations",
                 "GET only; Basic, Bearer, OAuth 2.0 client credentials or SMART Backend Services (signed JWT)"]
+KNX_DEVICES = ["KNX IP interfaces and routers: ABB IPR/S, Siemens N 146 / N 148, Gira X1 / IP router, MDT SCN-IP, Weinzierl, Enertex",
+               "Lighting, dimming and blinds actuators; push buttons and room controllers (temperature, set point, HVAC mode, CO2)",
+               "Weather stations, presence detectors, window contacts, KNX energy meters and heating actuators",
+               "Values come as the devices' group telegrams; group reads only — nothing is switched or written"]
+LON_DEVICES = ["LonWorks / IP routers and servers: Echelon / Dialog i.LON and SmartServer, Loytec L-IP / L-INX, Netx",
+               "HVAC, VAV and fan-coil controllers (Honeywell, Siemens, Distech, Johnson Controls, Trane), lighting and blind controllers",
+               "Electricity, heat and water meters; fire, access and elevator panels with LonWorks interfaces",
+               "Network variables read by index (NV fetch), SNVT scaling; nothing is written, bound or commissioned"]
 SQL = lambda name, std, engine, port: P(name, std, "sql", {"engine": engine}, port, SQL_DEVICES)  # noqa: E731
 FILES = lambda name, std, kind, port=None: P(name, std, "file", {"kind": kind}, port, FILE_DEVICES)  # noqa: E731
 BACNET = P("BACnet/IP", "ASHRAE 135 / ISO 16484-5 (BACnet/IP, MS/TP via router)", "bacnet", {}, 47808, BACNET_DEVICES)
@@ -156,8 +164,11 @@ CATALOG = [
                    P("NetFlow / IPFIX", "RFC 3954, RFC 7011"), P("sFlow", "sFlow v5")]},
     {"id": "bms", "name": "Building Automation", "short": "HVAC, lighting, access",
      "description": "Building management systems, HVAC and lighting controllers, sub-meters.",
-     "standards": ["ISO 16484-5", "ASHRAE 135", "ISO/IEC 14543-3"],
-     "protocols": [BACNET, P("KNX IP", "ISO/IEC 14543-3"), P("LonWorks", "ISO/IEC 14908"),
+     "standards": ["ISO 16484-5", "ASHRAE 135", "ISO/IEC 14543-3 (KNX)", "ISO/IEC 14908 (LonWorks)"],
+     "protocols": [BACNET,
+                   P("KNX IP (tunnelling)", "ISO/IEC 14543-3, KNXnet/IP tunnelling", "knx", {"mode": "tunnel"}, 3671, KNX_DEVICES),
+                   P("KNX IP (routing)", "ISO/IEC 14543-3, KNXnet/IP routing (multicast)", "knx", {"mode": "routing"}, 3671, KNX_DEVICES),
+                   P("LonWorks over IP (IP-852)", "ISO/IEC 14908-1 / -4, ANSI/CEA-709.1, CEA-852", "lon", {}, 1628, LON_DEVICES),
                    P("SNMP (UPS, PDU, cooling)", "RFC 3416, RFC 1628 UPS-MIB", "snmp", {"version": "2c"}, 161,
                      ["UPSs and PDUs", "Precision cooling (CRAC) units", "Environmental monitors (temperature, humidity, leak)",
                       "Generator and transfer-switch controllers with SNMP cards"])]},

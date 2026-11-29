@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/knx.config.schema.json",
+  "title": "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "knx"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "tunnel",
+                "routing"
+              ],
+              "default": "tunnel"
+            },
+            "host": {
+              "$ref": "../common.schema.json#/$defs/host"
+            },
+            "port": {
+              "$ref": "../common.schema.json#/$defs/port",
+              "default": 3671
+            },
+            "nat": {
+              "type": "boolean",
+              "default": true
+            },
+            "multicast_group": {
+              "type": "string",
+              "default": "224.0.23.12",
+              "pattern": "^2(2[4-9]|3[0-9])(\\.[0-9]{1,3}){3}$"
+            },
+            "interface": {
+              "type": "string",
+              "default": "0.0.0.0",
+              "maxLength": 64
+            },
+            "individual_address": {
+              "type": "string",
+              "pattern": "^(1[0-5]|[0-9])\\.(1[0-5]|[0-9])\\.([0-9]{1,3})$",
+              "default": "15.15.250"
+            },
+            "reads_per_s": {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 50,
+              "default": 5
+            },
+            "heartbeat_s": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 120,
+              "default": 60
+            }
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "not": {
+                  "properties": {
+                    "mode": {
+                      "const": "routing"
+                    }
+                  },
+                  "required": [
+                    "mode"
+                  ]
+                }
+              },
+              "then": {
+                "required": [
+                  "host"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "group_address": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9]{1,2}/[0-9]{1,4}(/[0-9]{1,3})?$"
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 65535
+                      }
+                    ]
+                  },
+                  "dpt": {
+                    "type": "string",
+                    "pattern": "^([0-9]{1,3}(\\.[0-9]{1,5})?|DPS?T-[0-9]{1,3}(-[0-9]{1,5})?)$"
+                  },
+                  "read": {
+                    "enum": [
+                      "start",
+                      "poll",
+                      "never"
+                    ],
+                    "default": "start"
+                  },
+                  "source": {
+                    "type": "string",
+                    "pattern": "^(1[0-5]|[0-9])\\.(1[0-5]|[0-9])\\.([0-9]{1,3})$"
+                  }
+                },
+                "required": [
+                  "group_address",
+                  "dpt"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

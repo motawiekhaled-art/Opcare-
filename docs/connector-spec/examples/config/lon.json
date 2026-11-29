@@ -1,0 +1,99 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "building-b-lon",
+  "type": "lon",
+  "name": "Building B LonWorks",
+  "enabled": true,
+  "connection": {
+    "bind_port": 1628,
+    "routers": [
+      {
+        "id": "lip-1",
+        "host": "10.40.5.10",
+        "name": "Loytec L-IP floor 1"
+      }
+    ],
+    "domain": {
+      "id": "4f",
+      "subnet": 1,
+      "node": 126
+    },
+    "response_timeout_ms": 2000,
+    "retries": 2,
+    "devices": [
+      {
+        "id": "ahu-1",
+        "subnet": 1,
+        "node": 10,
+        "name": "AHU-1 controller"
+      },
+      {
+        "id": "main-meter",
+        "subnet": 1,
+        "node": 20
+      },
+      {
+        "id": "light-3-12",
+        "neuron_id": "04a1b2c3d4e5",
+        "name": "Office light 3.12"
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 10000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.bldg-b.ahu1-supply-temp",
+      "address": {
+        "device": "ahu-1",
+        "index": 0,
+        "type": "SNVT_temp_p"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "hq-cairo.bldg-b.ahu1-fan",
+      "address": {
+        "device": "ahu-1",
+        "index": 2,
+        "type": "SNVT_switch"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "hq-cairo.bldg-b.ahu1-fan-on",
+      "address": {
+        "device": "ahu-1",
+        "index": 2,
+        "type": "SNVT_switch",
+        "field": "on"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.bldg-b.energy",
+      "address": {
+        "device": "main-meter",
+        "index": 1,
+        "type": "SNVT_elec_kwh_l"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    },
+    {
+      "tag_id": "hq-cairo.bldg-b.lux-3-12",
+      "address": {
+        "device": "light-3-12",
+        "index": 1,
+        "type": "SNVT_lux"
+      },
+      "data_type": "float",
+      "unit": "lx"
+    }
+  ]
+}

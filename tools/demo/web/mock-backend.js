@@ -735,8 +735,8 @@
     if (dt === "string") return {v: String(val), q: 192};
     return {v: scale(p, val), q: 192};
   }
-  const devOfPoint = (cfg, p) => MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
-  const devicesOf = (cfg) => MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
+  const devOfPoint = (cfg, p) => cfg.type === "knx" ? "bus" : cfg.type === "lon" ? p.address.device : MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
+  const devicesOf = (cfg) => cfg.type === "knx" ? [{id: "bus"}] : cfg.type === "lon" ? cfg.connection.devices : MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
   function walk(cfg, path, maxItems) {
     const [devId, rest = "1.3.6.1.2.1"] = String(path || "").split(/\/(.*)/s);
     const dev = cfg.connection.devices.find((d) => d.id === (devId || cfg.connection.devices[0].id));
@@ -1334,15 +1334,196 @@
     s.medAlarm = on;
   }
 
+  // ------------------------------------------------------------------ buildings: KNX IP router (floor 3) and LON/IP router (building B)
+  const BLD_TYPES = ["knx", "lon"];
+  const KNXSIM = {host: "127.0.0.1", port: 13671, name: "Floor 3 KNX IP router", mcast: "224.0.23.12"};
+  const kt = (ms) => (ms - t0) / 1000;
+  // group address -> [name, dpt, value(ms), answers reads, source]
+  const KNX_OBJ = {
+    "1/1/1": ["Room 101 temperature", "9.001", (ms) => r(21.5 + 1.5 * Math.sin(kt(ms) / 120), 2), true, "1.1.11"],
+    "1/1/2": ["Room 101 set point", "9.001", () => 22.0, true, "1.1.11"],
+    "1/1/3": ["Room 101 HVAC mode", "20.102", (ms) => (Math.floor(kt(ms) / 240) % 2 === 0 ? 1 : 3), true, "1.1.11"],
+    "1/1/4": ["Room 101 CO2", "9.008", (ms) => Math.round(650 + 150 * Math.sin(kt(ms) / 200)), true, "1.1.11"],
+    "0/0/1": ["Office lights", "1.001", (ms) => Math.floor(kt(ms) / 20) % 2 === 0, true, "1.1.21"],
+    "0/0/2": ["Office dimmer", "5.001", (ms) => 40 + 20 * (Math.floor(kt(ms) / 30) % 3), true, "1.1.21"],
+    "2/1/1": ["Blinds position", "5.001", (ms) => (Math.floor(kt(ms) / 60) % 2 === 0 ? 0 : 74.9), true, "1.1.31"],
+    "2/2/1": ["Window contact", "1.019", (ms) => Math.floor(kt(ms) / 45) % 4 === 3, true, "1.1.31"],
+    "3/0/1": ["Floor energy", "13.013", (ms) => 128400 + Math.floor(kt(ms) / 6), true, "1.1.41"],
+    "3/0/2": ["Floor power", "14.056", (ms) => r(4200 + 600 * Math.sin(kt(ms) / 90), 1), true, "1.1.41"],
+    "4/0/1": ["Outdoor brightness", "9.004", (ms) => Math.round(18000 + 4000 * Math.sin(kt(ms) / 300)), true, "1.1.51"],
+    "4/0/2": ["Wind speed", "9.005", (ms) => r(3.2 + 1.5 * Math.abs(Math.sin(kt(ms) / 50)), 1), false, "1.1.51"],
+    "5/0/1": ["Floor name", "16.001", () => "Floor 3 East", true, "1.1.1"]};
+  const DPT_SIZE = {1: "bit", 2: "bit", 3: "bit", 4: 1, 5: 1, 6: 1, 7: 2, 8: 2, 9: 2, 10: 3, 11: 3, 12: 4, 13: 4, 14: 4, 16: 14, 17: 1, 18: 1, 19: 8, 20: 1, 29: 8, 232: 3, 251: 6};
+  const dptMain = (d) => Number(String(d || "").replace(/^DPS?T-/i, "").split(/[.-]/)[0]);
+  const gaNorm = (g) => { const s = String(g ?? "").trim(); if (/^\d+$/.test(s)) { const n = Number(s); return `${n >> 11}/${(n >> 8) & 7}/${n & 255}`; }
+    const p = s.split("/").map(Number); return p.length === 2 ? `${p[0]}/${p[1] >> 8}/${p[1] & 255}` : s; };
+  function knxAccess(cfg) {
+    const c = cfg.connection;
+    if (c.mode === "routing") return (c.multicast_group || "224.0.23.12") === KNXSIM.mcast && Number(c.port || 3671) === 3671 ? {}
+      : {error: {code: "CONN_TIMEOUT", message: `no telegrams on ${c.multicast_group}:${c.port || 3671} (in this demo the KNX IP routers use ${KNXSIM.mcast}:3671)`}};
+    if (c.host !== KNXSIM.host || Number(c.port || 3671) !== KNXSIM.port) return {error: {code: "CONN_TIMEOUT", message: `${c.host}:${c.port || 3671}: no DESCRIPTION_RESPONSE (is this a KNX IP interface or router? In this demo it is ${KNXSIM.host}:${KNXSIM.port})`}};
+    return {};
+  }
+  function knxDecodeFor(obj, dpt, ms) {
+    const want = DPT_SIZE[dptMain(dpt)], have = DPT_SIZE[dptMain(obj[1])];
+    if (want === undefined) return {v: null, q: 4, f: ["DPT_MISMATCH"]};
+    if (want !== have) return {v: null, q: 4, f: ["DPT_MISMATCH"]};
+    const v = obj[2](ms);
+    if (dptMain(dpt) !== dptMain(obj[1])) return {v: typeof v === "number" ? v : 0, q: 192};     // same size, other type: a different reading
+    return {v, q: 192};
+  }
+  function knxValue(cfg, p, ms) {
+    const obj = KNX_OBJ[gaNorm(p.address?.group_address)];
+    if (!obj) return {v: null, q: 0, f: ["NO_RESPONSE"]};
+    const x = knxDecodeFor(obj, p.address.dpt, ms);
+    if (x.q !== 192) return x;
+    const dt = p.data_type, v = x.v;
+    if (dt === "string") return {v: typeof v === "boolean" ? (v ? "on" : "off") : String(v), q: 192};
+    if (dt === "bool") return typeof v === "boolean" ? {v, q: 192} : (v === 0 || v === 1) ? {v: Boolean(v), q: 192} : {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    if (typeof v === "string") return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    if (dt === "int" || dt === "enum") return Number.isInteger(Number(v)) ? {v: Number(v), q: 192} : {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    return {v: Number(v), q: 192};
+  }
+  const knxGuess = (dpt, v) => { const m = dptMain(dpt); return m === 1 ? "1.001" : m === 5 ? "5.001" : m === 20 ? "5.001" : m === 9 ? "9.001" : m === 13 ? "13.001" : m === 14 ? "14.000" : m === 16 ? "16.001" : dpt; };
+  function knxBrowse(cfg) {
+    const ms = now();
+    return {items: Object.entries(KNX_OBJ).map(([ga, o]) => {
+      const g = knxGuess(o[1]), v = o[2](ms), dt = typeof v === "boolean" ? "bool" : typeof v === "string" ? "string" : [13, 12].includes(dptMain(g)) ? "int" : "float";
+      const alt = dptMain(o[1]) === 9 ? ` · 7.001 = ${Math.round(v * 3)}` : dptMain(o[1]) === 14 ? " · 13.001 = 1166213530" : dptMain(o[1]) === 13 ? " · 14.000 = 0.0" : dptMain(o[1]) === 5 ? ` · 5.010 = ${Math.round(v * 2.55)}` : "";
+      return {path: ga, name: ga, kind: "variable", has_children: false, address: {group_address: ga, dpt: g}, data_type: dt,
+        info: {sample: String(v), source: o[4], telegram: "write", count: 1 + Math.floor(kt(ms) / 10), description: `from ${o[4]} · ${g} = ${v}${alt}`, ...(KNX_UNITS_MOCK[g] ? {unit: KNX_UNITS_MOCK[g]} : {})}};
+    })};
+  }
+  const KNX_UNITS_MOCK = {"9.001": "°C", "5.001": "%", "14.000": ""};
+
+  const LONSIM = {host: "127.0.0.1", port: 11628, domain: "4f"};
+  const s16b = (v) => { const b = new DataView(new ArrayBuffer(2)); b.setInt16(0, Math.round(v)); return new Uint8Array(b.buffer); };
+  const u16b = (v) => { const b = new DataView(new ArrayBuffer(2)); b.setUint16(0, Math.round(v)); return new Uint8Array(b.buffer); };
+  const s32b = (v) => { const b = new DataView(new ArrayBuffer(4)); b.setInt32(0, Math.round(v)); return new Uint8Array(b.buffer); };
+  const LON_NODES = [
+    {id: "ahu-1", name: "AHU-1 controller", subnet: 1, node: 10, neuron: "0400aa000101", model: 24, nvs: [
+      (ms) => s16b((16.5 + 1.2 * Math.sin(kt(ms) / 90)) * 100), (ms) => s16b((23 + 0.6 * Math.sin(kt(ms) / 150)) * 100),
+      (ms) => Uint8Array.of(2 * (60 + 20 * (Math.floor(kt(ms) / 120) % 2)), 1), (ms) => Uint8Array.of(Math.floor(kt(ms) / 300) % 2 === 0 ? 3 : 1),
+      (ms) => Uint8Array.of(Math.floor(kt(ms) / 200) % 3 ? 0 : 1), (ms) => s16b((35 + 15 * Math.sin(kt(ms) / 60)) / 0.005)]},
+    {id: "meter-1", name: "Main meter", subnet: 1, node: 20, neuron: "0400aa000202", model: 32, nvs: [
+      (ms) => u16b((48 + 6 * Math.sin(kt(ms) / 45)) * 10), (ms) => s32b((982400 + kt(ms) / 60) * 10), (ms) => s16b((230.4 + 1.5 * Math.sin(kt(ms) / 30)) * 10),
+      () => u16b(500), (ms) => s16b((69.5 + 8 * Math.sin(kt(ms) / 45)) * 10)]},
+    {id: "light-3-12", name: "Office light 3.12", subnet: 2, node: 5, neuron: "04a1b2c3d4e5", model: 49, nvs: [
+      (ms) => Uint8Array.of(Math.floor(kt(ms) / 40) % 2 === 0 ? 200 : 0, Math.floor(kt(ms) / 40) % 2 === 0 ? 1 : 0),
+      (ms) => u16b(420 + 80 * Math.sin(kt(ms) / 120)), (ms) => Uint8Array.of(Math.floor(kt(ms) / 40) % 2)]}];
+  const dv = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const sc16 = (k, inv) => (b) => { const x = dv(b).getInt16(0); if (inv !== undefined && x === inv) throw new Error("invalid"); return r(x * k, 6); };
+  const uc16 = (k, off = 0) => (b) => r(dv(b).getUint16(0) * k + off, 6);
+  const f32 = (b) => r(dv(b).getFloat32(0), 6);
+  const SNVT_JS = {SNVT_temp_p: [2, sc16(0.01, 0x7FFF)], SNVT_temp: [2, uc16(0.1, -274)], SNVT_temp_f: [4, f32],
+    SNVT_switch: [2, (b) => { const st = dv(b).getInt8(1); if (st === -1) throw new Error("invalid"); return {value: r(b[0] * 0.5, 1), state: st, on: Boolean(st)}; }],
+    SNVT_lev_percent: [2, sc16(0.005, 0x7FFF)], SNVT_lev_cont: [1, (b) => r(b[0] * 0.5, 1)], SNVT_lev_disc: [1, (b) => b[0]], SNVT_hvac_mode: [1, (b) => b[0]],
+    SNVT_occupancy: [1, (b) => dv(b).getInt8(0)], SNVT_amp: [2, sc16(0.1)], SNVT_amp_f: [4, f32], SNVT_volt: [2, sc16(0.1)], SNVT_volt_f: [4, f32],
+    SNVT_power: [2, uc16(0.1)], SNVT_power_f: [4, f32], SNVT_power_kilo: [2, uc16(0.1)], SNVT_elec_kwh: [2, uc16(1)],
+    SNVT_elec_kwh_l: [4, (b) => { const x = dv(b).getInt32(0); if (x === 0x7FFFFFFF) throw new Error("invalid"); return r(x * 0.1, 1); }], SNVT_elec_whr_f: [4, f32],
+    SNVT_freq_hz: [2, uc16(0.1)], SNVT_press_p: [2, sc16(1)], SNVT_press_f: [4, f32], SNVT_flow: [2, uc16(1)], SNVT_flow_f: [4, f32], SNVT_lux: [2, uc16(1)],
+    SNVT_ppm: [2, uc16(1)], SNVT_rpm: [2, uc16(1)], SNVT_count: [2, uc16(1)], SNVT_count_f: [4, f32],
+    SNVT_state: [2, (b) => { const bits = dv(b).getUint16(0); const o = {bits}; for (let i = 0; i < 16; i++) o[`bit${i}`] = Boolean(bits & (0x8000 >> i)); return o; }],
+    SNVT_time_stamp: [7, (b) => `${dv(b).getUint16(0)}-${String(b[2]).padStart(2, "0")}-${String(b[3]).padStart(2, "0")}T${String(b[4]).padStart(2, "0")}:${String(b[5]).padStart(2, "0")}:${String(b[6]).padStart(2, "0")}`],
+    "raw:u8": [1, (b) => b[0]], "raw:s8": [1, (b) => dv(b).getInt8(0)], "raw:u16": [2, (b) => dv(b).getUint16(0)], "raw:s16": [2, (b) => dv(b).getInt16(0)],
+    "raw:u32": [4, (b) => dv(b).getUint32(0)], "raw:s32": [4, (b) => dv(b).getInt32(0)], "raw:f32": [4, f32], "raw:hex": [0, (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")]};
+  const lonFieldDefault = {SNVT_switch: "value", SNVT_state: "bits"};
+  function lonNode(d) { return LON_NODES.find((n) => (d.neuron_id && n.neuron === String(d.neuron_id).toLowerCase()) || (!d.neuron_id && n.subnet === Number(d.subnet) && n.node === Number(d.node))); }
+  function lonAccess(cfg, dev) {
+    const c = cfg.connection;
+    if (!(c.routers || []).some((x) => x.host === LONSIM.host && Number(x.port || 1628) === LONSIM.port))
+      return {error: {code: "CONN_TIMEOUT", message: `no response from the channel (in this demo the LON/IP router is ${LONSIM.host}:${LONSIM.port})`}};
+    if (String(c.domain?.id || "").toLowerCase() !== LONSIM.domain) return {error: {code: "CONN_TIMEOUT", message: `${dev ? (dev.neuron_id ? `neuron ${dev.neuron_id}` : `subnet ${dev.subnet} node ${dev.node}`) : "the devices"}: no response after ${(c.retries ?? 2) + 1} attempt(s) (in this demo the domain is ${LONSIM.domain})`}};
+    if (dev && !lonNode(dev)) return {error: {code: "CONN_TIMEOUT", message: `${dev.neuron_id ? `neuron ${dev.neuron_id}` : `subnet ${dev.subnet} node ${dev.node}`}: no response after ${(c.retries ?? 2) + 1} attempt(s)`}};
+    return {};
+  }
+  function lonDecode(type, bytes, field) {
+    const t = SNVT_JS[type];
+    if (!t) return {v: null, q: 4, f: ["TYPE_SIZE"]};
+    if (t[0] && t[0] !== bytes.length) return {v: null, q: 4, f: ["TYPE_SIZE"]};
+    try { let v = t[1](bytes); if (v && typeof v === "object") v = v[field || lonFieldDefault[type]]; return {v, q: 192}; } catch (e) { return {v: null, q: 0, f: ["INVALID"]}; }
+  }
+  function lonValue(cfg, p, ms) {
+    const d = (cfg.connection.devices || []).find((x) => x.id === p.address?.device), n = d && lonNode(d);
+    if (!n) return {v: null, q: 24};
+    const fn = n.nvs[Number(p.address.index)];
+    if (!fn) return {v: null, q: 4, f: ["NV_NOT_FOUND"]};
+    const x = lonDecode(p.address.type, fn(ms), p.address.field);
+    if (x.q !== 192) return x;
+    const dt = p.data_type, v = x.v;
+    if (dt === "string") return {v: String(v), q: 192};
+    if (dt === "bool") return typeof v === "boolean" ? {v, q: 192} : (v === 0 || v === 1) ? {v: Boolean(v), q: 192} : {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    if (typeof v === "string") return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    if (dt === "int" || dt === "enum") return Number.isInteger(Number(v)) ? {v: Number(v), q: 192} : {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    return {v: Number(v), q: 192};
+  }
+  function lonBrowse(cfg, args) {
+    const acc = lonAccess(cfg);
+    if (acc.error) return {error: acc.error};
+    const devs = cfg.connection.devices || [], path = String(args.path || ""), ms = now();
+    if (!path) return {items: devs.map((d) => { const n = lonNode(d);
+      return {path: d.id, name: d.name || d.id, kind: "folder", has_children: Boolean(n), info: {address: d.neuron_id ? `neuron ${d.neuron_id}` : `subnet ${d.subnet} node ${d.node}`,
+        ...(n ? {node_state: "configured, online", model_number: n.model} : {error: "no response after 3 attempt(s)"})}}; })};
+    const d = devs.find((x) => x.id === path.split(">")[0]), n = d && lonNode(d);
+    if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+    if (!n) return {error: {code: "CONN_TIMEOUT", message: `${d.id}: no response`}};
+    return {items: n.nvs.map((fn, i) => { const b = fn(ms), typ = {1: "raw:u8", 2: "raw:s16", 4: "raw:s32"}[b.length] || "raw:hex", raw = lonDecode(typ, b).v;
+      const fits = ["SNVT_temp_p", "SNVT_switch", "SNVT_lev_percent", "SNVT_power", "SNVT_count", "SNVT_temp_f", "SNVT_elec_kwh_l", "SNVT_hvac_mode", "SNVT_occupancy"]
+        .filter((t) => SNVT_JS[t][0] === b.length).map((t) => [t, lonDecode(t, b)]).filter(([, x]) => x.q === 192).map(([t, x]) => `${t} = ${x.v}`);
+      return {path: `${d.id}/${i}`, name: `NV ${i}`, kind: "variable", has_children: false, address: {device: d.id, index: i, type: typ}, data_type: typ === "raw:hex" ? "string" : "int",
+        info: {bytes: b.length, raw: Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""), sample: String(raw), type: `${b.length} byte(s)`,
+          description: fits.slice(0, 4).join(" · ") || "no SNVT of this size in the list: use raw", candidates: fits}}; })};
+  }
+  async function bldTest(cfg) {
+    await sleep(rnd(200, 500));
+    if (cfg.type === "knx") {
+      const e = knxAccess(cfg).error;
+      if (e) { await sleep(800); return {devices: [{id: "bus", ok: false, latency_ms: 3000, error: e}]}; }
+      if (cfg.connection.mode === "routing") return {devices: [{id: "bus", ok: true, latency_ms: 3001, info: {mode: "routing", multicast: `${KNXSIM.mcast}:3671`, telegrams: 9, group_addresses: 7, secure_frames: 0}}]};
+      return {devices: [{id: "bus", ok: true, latency_ms: r(rnd(2, 9), 1), info: {mode: "tunnelling", medium: "KNX IP", programming_mode: false, individual_address: "1.1.0",
+        serial: "00fa12345678", multicast: KNXSIM.mcast, mac: "02:00:c0:a8:01:05", name: KNXSIM.name, services: {core: 2, "device management": 2, tunnelling: 2, routing: 2}, tunnel_address: "1.1.251"}}]};
+    }
+    return {devices: (cfg.connection.devices || []).map((d) => { const e = lonAccess(cfg, d).error, n = lonNode(d);
+      return e ? {id: d.id, ok: false, latency_ms: r(((cfg.connection.response_timeout_ms ?? 2000) * ((cfg.connection.retries ?? 2) + 1)), 1), error: e}
+        : {id: d.id, ok: true, latency_ms: r(rnd(3, 12), 1), info: {node_state: "configured, online", online: true, reset_cause: "power-up reset", version: 16, error_log: 0,
+          model_number: n.model, transmission_errors: 0, transaction_timeouts: 2, receive_transaction_full: 0, lost_messages: 0, missed_messages: 1,
+          responded_from: `subnet ${n.subnet} node ${n.node}`, nv0_bytes: n.nvs[0](now()).length}}; })};
+  }
+  function validateBuilding(cfg, e) {
+    const c = cfg.connection || {};
+    if (cfg.type === "knx") {
+      if ((c.mode || "tunnel") === "tunnel" && !c.host) e.push("connection: 'host' is required for tunnelling (the KNX IP interface)");
+      (cfg.points || []).forEach((p, i) => {
+        if (!/^([0-9]|[12][0-9]|3[01])\/[0-7]\/([0-9]{1,2}|1[0-9]{2}|2[0-4][0-9]|25[0-5])$/.test(gaNorm(p.address?.group_address))) e.push(`points/${i}/address/group_address: '${p.address?.group_address}' is not a group address (main/middle/sub, e.g. 1/2/3)`);
+        if (!DPT_SIZE[dptMain(p.address?.dpt)]) e.push(`${p.tag_id}: datapoint type ${p.address?.dpt} is not supported`);
+        else if ([4, 10, 11, 16, 19, 232, 251].includes(dptMain(p.address.dpt)) && p.data_type !== "string") e.push(`${p.tag_id}: DPT ${p.address.dpt} is text: use data type 'string'`);
+      });
+    }
+    if (cfg.type === "lon") {
+      const ids = new Set((c.devices || []).map((d) => d.id));
+      if (!/^([0-9a-fA-F]{2}|[0-9a-fA-F]{6}|[0-9a-fA-F]{12})?$/.test(c.domain?.id || "")) e.push("connection/domain/id: a domain ID has 0, 1, 3 or 6 bytes (hex)");
+      (c.devices || []).forEach((d, i) => { if (!(d.subnet && d.node) && !/^[0-9a-fA-F]{12}$/.test(d.neuron_id || "")) e.push(`connection/devices/${i}: give subnet and node, or the Neuron ID`);
+        if (!d.neuron_id && Number(d.subnet) === Number(c.domain?.subnet) && Number(d.node) === Number(c.domain?.node)) e.push(`connection/devices: ${d.id} has the edge node's own address (subnet ${d.subnet} node ${d.node})`); });
+      (cfg.points || []).forEach((p, i) => {
+        if (!ids.has(p.address?.device)) e.push(`${p.tag_id}: unknown device '${p.address?.device}'`);
+        if (!SNVT_JS[p.address?.type]) e.push(`${p.tag_id}: type ${p.address?.type} is not supported (use a SNVT listed in the documentation or raw:...)`);
+        if (!Number.isInteger(Number(p.address?.index))) e.push(`points/${i}/address/index: must be a whole number from 0 to 4095`);
+        if ((p.address?.type === "SNVT_time_stamp" || p.address?.type === "raw:hex") && p.data_type !== "string") e.push(`${p.tag_id}: ${p.address.type} is text: use data type 'string'`);
+      });
+    }
+  }
+
   function validateOther(cfg) {
     const e = [], c = cfg.connection || {};
     if (!cfg.name) e.push("name: 'name' is a required property");
     if (!ID_RE.test(cfg.source_id || "")) e.push(`source_id: '${cfg.source_id || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
     if (!ID_RE.test(cfg.site || "")) e.push(`site: '${cfg.site || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
-    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : MED_TYPES.includes(cfg.type) ? medDevices(cfg).map((d) => ({...d, host: d.host || "x"})) : c.devices) || [],
+    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : cfg.type === "knx" ? [{id: "bus", host: "x"}]
+      : cfg.type === "lon" ? (c.devices || []).map((d) => ({...d, host: "x"})) : MED_TYPES.includes(cfg.type) ? medDevices(cfg).map((d) => ({...d, host: d.host || "x"})) : c.devices) || [],
       what = cfg.type === "udp" || ((cfg.type === "hl7" || cfg.type === "astm") && pushedListen(cfg)) ? "senders" : "devices";
     if (RECORD_TYPES.includes(cfg.type)) validateRecords(cfg, e);
     if (MED_TYPES.includes(cfg.type)) validateMedical(cfg, e);
+    if (BLD_TYPES.includes(cfg.type)) validateBuilding(cfg, e);
     if (!devs.length) e.push(`connection/${what}: at least one is required`);
     if (cfg.type === "mqtt") {
       if (!/^mqtts?:\/\/[^/:]+(:\d+)?\/?$/.test(c.broker_url || "")) e.push("connection/broker_url: must be mqtt://host[:port] or mqtts://host[:port]");
@@ -1448,7 +1629,7 @@
       if (!TAG_RE.test(p.tag_id || "")) e.push(`points/${i}/tag_id: '${p.tag_id}' does not match the tag pattern (lower case, dot-separated)`);
       if (seen.has(p.tag_id)) e.push(`points/${i}/tag_id: duplicate tag_id '${p.tag_id}'`);
       seen.add(p.tag_id);
-      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
+      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
       if (cfg.type === "snmp" && !/^\.?[0-2](\.(0|[1-9]\d{0,9}))+$/.test(a.oid || "")) e.push(`points/${i}/address/oid: '${a.oid || ""}' is not a numeric OID`);
       if (cfg.type === "udp" && a.format === "json" && !/^(\/[^/]*)*$/.test(a.value_pointer || "x")) e.push(`points/${i}/address/value_pointer: must start with /`);
       if (cfg.type === "udp" && a.format === "nmea" && !(a.sentence && a.field >= 1)) e.push(`points/${i}/address: NMEA needs a sentence and a field from 1`);
@@ -1482,6 +1663,8 @@
     if (cfg.type === "bacnet") return (cfg.connection.devices || []).some((d) => !bmsDevice(d).error);
     if (cfg.type === "camera") return !camWhich(cfg).error;
     if (RECORD_TYPES.includes(cfg.type)) return !recordAccess(cfg).error;
+    if (cfg.type === "knx") return !knxAccess(cfg).error;
+    if (cfg.type === "lon") return !lonAccess(cfg, dev).error;
     if (MED_TYPES.includes(cfg.type)) return !medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : dev).error;
     if (cfg.type === "snmp") return !snmpAccess(cfg, dev).error;
     if (cfg.source_id === "modbus-mcc-01") return !(dev.id === "feeder-2" && feeder2Down(ms));
@@ -1500,6 +1683,8 @@
     if (cfg.type === "rest") return restValue(cfg, p, ms);
     if (cfg.type === "file") return fileValue(cfg, p, ms);
     if (MED_TYPES.includes(cfg.type)) return medValue(cfg, p, ms);
+    if (cfg.type === "knx") return knxValue(cfg, p, ms);
+    if (cfg.type === "lon") return lonValue(cfg, p, ms);
     if (cfg.type === "snmp") {
       const dev = cfg.connection.devices.find((d) => d.id === p.address.device), acc = dev ? snmpAccess(cfg, dev) : {};
       return acc.kind ? snmpConvert(p, mib(acc.kind, ms)[String(p.address.oid).replace(/^\./, "")], s, ms) : null;
@@ -1525,7 +1710,7 @@
         }
         s.devState[d.id] = up ? "connected" : "unreachable";
         if (up) s.lastOk[d.id] = iso(ms);
-        const e = up ? null : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
+        const e = up ? null : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
           : cfg.type === "snmp" ? snmpAccess(cfg, d).error : cfg.type === "udp"
           ? {code: "CONN_TIMEOUT", message: `no datagram from sender ${d.id} for ${cfg.connection.silence_timeout_s ?? 60} s`}
           : {code: "CONN_TIMEOUT", message: `No response from unit ${d.unit_id} within ${cfg.acquisition?.request_timeout_ms ?? 1000} ms`};
@@ -1621,7 +1806,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -1633,10 +1818,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["astm", "bacnet", "camera", "dnp3", "fhir", "file", "hl7", "iec104", "iec61850", "modbus", "mqtt", "opcua", "rest", "sdc", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["astm", "bacnet", "camera", "dnp3", "fhir", "file", "hl7", "iec104", "iec61850", "knx", "lon", "modbus", "mqtt", "opcua", "rest", "sdc", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -1687,6 +1872,19 @@
       {type: "fhir", name: "Hospital FHIR server (vitals)", base_url: MEDSIM.fhir.base, auth: "bearer", secrets: {token: MEDSIM.fhir.token},
         searches: [{id: "icu-vitals", params: {category: "vital-signs", device: "Device/monitor-1"}, mode: "latest", scan_ms: 30000}],
         description: "token tok-fhir; vital-signs Observations of two ICU monitors, a new set every 30 s (patients pseudonymised)"},
+      {type: "knx", name: "Office floor 3 (KNX IP)", mode: "tunnel", host: KNXSIM.host, port: KNXSIM.port,
+        tags: [{name: "room-101-temp", address: {group_address: "1/1/1", dpt: "9.001"}, data_type: "float", unit: "°C"},
+          {name: "room-101-setpoint", address: {group_address: "1/1/2", dpt: "9.001"}, data_type: "float", unit: "°C"},
+          {name: "office-lights", address: {group_address: "0/0/1", dpt: "1.001"}, data_type: "bool"},
+          {name: "blinds-position", address: {group_address: "2/1/1", dpt: "5.001"}, data_type: "float", unit: "%"},
+          {name: "floor-power", address: {group_address: "3/0/2", dpt: "14.056"}, data_type: "float", unit: "W"},
+          {name: "floor-energy", address: {group_address: "3/0/1", dpt: "13.013", read: "poll"}, data_type: "int", unit: "kWh"}],
+        description: "room temperature and set point, lights, dimmer, blinds, HVAC mode, CO2, energy, weather; try Import ETS group addresses and Listen on the bus"},
+      {type: "lon", name: "Building B (LonWorks)", bind_port: 1628, routers: [{id: "lip-1", host: LONSIM.host, port: LONSIM.port, name: "LON/IP router"}],
+        domain: {id: LONSIM.domain, subnet: 1, node: 126},
+        devices: [{id: "ahu-1", subnet: 1, node: 10, name: "AHU-1 controller"}, {id: "main-meter", subnet: 1, node: 20, name: "Main meter"},
+          {id: "light-3-12", neuron_id: "04a1b2c3d4e5", name: "Office light 3.12"}],
+        description: "AHU, meter and a light addressed by Neuron ID; Browse lists each device's network variables and the SNVTs that fit"},
       {type: "udp", name: "GNSS and weather station", bind_port: STATION.port, senders: [{id: "station", host: "127.0.0.1", name: "GNSS + weather station"}]}]}};
   }
 
@@ -1701,7 +1899,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['astm', 'bacnet', 'camera', 'dnp3', 'fhir', 'file', 'hl7', 'iec104', 'iec61850', 'modbus', 'mqtt', 'opcua', 'rest', 'sdc', 'snmp', 'sql', 'udp']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['astm', 'bacnet', 'camera', 'dnp3', 'fhir', 'file', 'hl7', 'iec104', 'iec61850', 'knx', 'lon', 'modbus', 'mqtt', 'opcua', 'rest', 'sdc', 'snmp', 'sql', 'udp']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -1726,6 +1924,7 @@
   async function testConnection(cfg) {
     if (RECORD_TYPES.includes(cfg.type)) return recordsTest(cfg);
     if (MED_TYPES.includes(cfg.type)) return medTest(cfg);
+    if (BLD_TYPES.includes(cfg.type)) return bldTest(cfg);
     if (cfg.type === "camera") {
       await sleep(rnd(400, 800));
       const w = camWhich(cfg);
@@ -2046,6 +2245,11 @@
     if (doc.type === "camera") {
       await sleep(args.path ? rnd(400, 700) : Math.min(4, args.listen_s || 5) * 500);
       const out = camBrowse(doc, args);
+      return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
+    }
+    if (BLD_TYPES.includes(doc.type)) {
+      await sleep(doc.type === "knx" && !args.path ? Math.min(10, args.listen_s || 10) * 200 : rnd(250, 600));
+      const out = doc.type === "knx" ? (knxAccess(doc).error ? {error: knxAccess(doc).error} : knxBrowse(doc)) : lonBrowse(doc, args);
       return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (MED_TYPES.includes(doc.type)) {

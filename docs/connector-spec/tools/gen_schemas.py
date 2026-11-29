@@ -57,7 +57,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
                "DEVICE_BUSY", "OP_UNSUPPORTED", "OP_FORBIDDEN", "TIMEOUT", "PROTOCOL_ERROR", "INTERNAL"]
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
-         "hl7", "astm", "sdc", "fhir"]
+         "hl7", "astm", "sdc", "fhir", "knx", "lon"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -510,6 +510,46 @@ protocol("bacnet", "BACnet/IP client configuration",
          acq_extra={"cov": {"type": "boolean", "default": False}, "cov_lifetime_s": integer(60, 86400, 300),
                     "cov_confirmed": {"type": "boolean", "default": False},
                     "read_status_flags": {"type": "boolean", "default": True}})
+
+INDIVIDUAL = {"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
+protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
+         ({"mode": enum(["tunnel", "routing"], "tunnel"),
+           "host": P("host"), "port": {**P("port"), "default": 3671},
+           "nat": {"type": "boolean", "default": True},
+           "multicast_group": {"type": "string", "default": "224.0.23.12", "pattern": r"^2(2[4-9]|3[0-9])(\.[0-9]{1,3}){3}$"},
+           "interface": {"type": "string", "default": "0.0.0.0", "maxLength": 64},
+           "individual_address": {**INDIVIDUAL, "default": "15.15.250"},
+           "reads_per_s": {"type": "number", "minimum": 0.1, "maximum": 50, "default": 5},
+           "heartbeat_s": integer(10, 120, 60)},
+          [], ),
+         ({"group_address": {"anyOf": [{"type": "string", "pattern": r"^[0-9]{1,2}/[0-9]{1,4}(/[0-9]{1,3})?$"},
+                                       {"type": "integer", "minimum": 1, "maximum": 65535}]},
+           "dpt": {"type": "string", "pattern": r"^([0-9]{1,3}(\.[0-9]{1,5})?|DPS?T-[0-9]{1,3}(-[0-9]{1,5})?)$"},
+           "read": enum(["start", "poll", "never"], "start"),
+           "source": INDIVIDUAL},
+          ["group_address", "dpt"]),
+         conn_rules=[{"if": {"not": {"properties": {"mode": {"const": "routing"}}, "required": ["mode"]}},
+                      "then": {"required": ["host"]}}])
+
+protocol("lon", "LonWorks / LON over IP (ISO/IEC 14908-4, CEA-852) client configuration (network variable fetch only)",
+         ({"bind_port": integer(0, 65535, 1628),
+           "routers": {"type": "array", "minItems": 1, "maxItems": 50, "items": obj(
+               {"id": DEVICE_ID, "host": P("host"), "port": {**P("port"), "default": 1628},
+                "name": {"type": "string", "maxLength": 100}}, ["host"])},
+           "domain": obj({"id": {"type": "string", "pattern": r"^([0-9a-fA-F]{2}|[0-9a-fA-F]{6}|[0-9a-fA-F]{12})?$", "default": ""},
+                          "subnet": integer(1, 255), "node": integer(1, 127)}, ["subnet", "node"]),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 1000, "items": obj(
+               {"id": DEVICE_ID, "subnet": integer(1, 255), "node": integer(1, 127),
+                "neuron_id": {"type": "string", "pattern": r"^[0-9a-fA-F]{12}$"},
+                "name": {"type": "string", "maxLength": 100}}, ["id"],
+               anyOf=[{"required": ["subnet", "node"]}, {"required": ["neuron_id"]}])},
+           "response_timeout_ms": integer(100, 30000, 2000),
+           "retries": integer(0, 5, 2)},
+          ["routers", "domain", "devices"]),
+         ({"device": DEVICE_ID, "index": integer(0, 4095),
+           "type": {"type": "string", "pattern": r"^(SNVT_[a-z0-9_]{1,40}|raw:(u8|s8|u16|s16|u32|s32|f32|hex))$"},
+           "field": {"type": "string", "pattern": r"^[a-z_]{1,32}$"}},
+          ["device", "index", "type"]))
 
 RECORD_ID = {"type": "string", "pattern": r"^[a-z0-9][a-z0-9_-]{0,62}$"}
 COLUMN = {"type": "string", "minLength": 1, "maxLength": 128}

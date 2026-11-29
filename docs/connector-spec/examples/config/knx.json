@@ -1,0 +1,76 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "tower-floor3",
+  "type": "knx",
+  "name": "Tower floor 3 KNX",
+  "enabled": true,
+  "connection": {
+    "mode": "tunnel",
+    "host": "10.40.3.20",
+    "port": 3671,
+    "reads_per_s": 5
+  },
+  "acquisition": {
+    "default_scan_ms": 300000,
+    "request_timeout_ms": 3000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.floor3.room-301-temp",
+      "address": {
+        "group_address": "1/1/1",
+        "dpt": "9.001"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "hq-cairo.floor3.room-301-setpoint",
+      "address": {
+        "group_address": "1/1/2",
+        "dpt": "9.001"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "hq-cairo.floor3.lights-east",
+      "address": {
+        "group_address": "0/0/1",
+        "dpt": "1.001"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.floor3.blinds-south",
+      "address": {
+        "group_address": "2/1/1",
+        "dpt": "5.001"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "hq-cairo.floor3.energy",
+      "address": {
+        "group_address": "3/0/1",
+        "dpt": "13.013",
+        "read": "poll"
+      },
+      "data_type": "int",
+      "unit": "kWh"
+    },
+    {
+      "tag_id": "hq-cairo.floor3.wind",
+      "address": {
+        "group_address": "4/0/2",
+        "dpt": "9.005",
+        "read": "never"
+      },
+      "data_type": "float",
+      "unit": "m/s"
+    }
+  ]
+}
