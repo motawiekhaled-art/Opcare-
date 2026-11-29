@@ -333,6 +333,72 @@
     return {items};
   }
 
+  // ---- IP cameras (as run_demo.py demo_cameras): Gate 1 (ONVIF + events) and Loading bay (RTSP only)
+  const CAM = {host: "127.0.0.1", user: "viewer", password: "viewer", discovery: "127.0.0.1:13702",
+    gate: {port: 18080, rtsp: "rtsp://127.0.0.1:18554/stream1", res: "1920x1080", fps: 25, kbps: 2048, name: "Gate 1 camera"},
+    bay: {rtsp: "rtsp://127.0.0.1:18555/bay", res: "1280x720", fps: 15, kbps: 1024, name: "Loading bay camera"}};
+  const CAM_TOPICS = ["tns1:VideoSource/MotionAlarm", "tns1:RuleEngine/CellMotionDetector/Motion",
+    "tns1:VideoSource/ImageTooBlurry/ImagingService", "tns1:Device/Trigger/DigitalInput"];
+  const camT = (ms) => (ms - t0) / 1000;
+  const camEvent = (topic, ms) => {
+    const t = camT(ms);
+    if (/MotionAlarm|CellMotion/.test(topic)) return {v: t % 90 < 12, since: t0 + (Math.floor(t / 90) * 90 + (t % 90 < 12 ? 0 : 12)) * 1000};
+    if (/DigitalInput/.test(topic)) return {v: t % 240 > 210, since: t0 + (Math.floor(t / 240) * 240 + (t % 240 > 210 ? 210 : 0)) * 1000};
+    return {v: false, since: t0};
+  };
+  function camWhich(cfg) {
+    const c = cfg.connection;
+    const user = c.username, pw = c.password_ref ? secrets.get(c.password_ref) : undefined;
+    if (c.onvif) {
+      if (c.host !== CAM.host || Number(c.onvif_port ?? 80) !== CAM.gate.port) return {error: {code: "CONN_TIMEOUT", message: `no answer from ${c.host}:${c.onvif_port ?? 80} within 10 s (in this demo the ONVIF camera is ${CAM.host}:${CAM.gate.port})`}};
+      if (c.tls?.enabled) return {error: {code: "TLS_FAILED", message: `TLS with ${c.host}:${c.onvif_port} failed: the demo camera answers plain http`}};
+      if (user !== CAM.user || pw !== CAM.password) return {error: {code: "AUTH_FAILED", message: "the camera refused the user name or password (GetCapabilities: Sender not Authorized)"}, auth: true};
+      if (c.profile_token && !["main", "sub"].includes(c.profile_token)) return {error: {code: "ADDR_INVALID", message: `the camera has no media profile '${c.profile_token}' (it has main, sub)`}};
+      return {cam: c.profile_token === "sub" ? {...CAM.gate, res: "640x360", fps: 15, kbps: 512} : CAM.gate, onvif: true};
+    }
+    const url = String(c.rtsp_url || "").replace(/\/\/[^@/]*@/, "//");
+    const cam = [CAM.gate, CAM.bay].find((x) => x.rtsp === url);
+    if (!cam) return {error: {code: "CONN_REFUSED", message: `cannot connect to RTSP ${url.split("/")[2] || "?"}: Connection refused (in this demo the streams are ${CAM.gate.rtsp} and ${CAM.bay.rtsp})`}};
+    if (user !== CAM.user || pw !== CAM.password) return {error: {code: "AUTH_FAILED", message: "the camera refused the RTSP user name or password (DESCRIBE)"}, auth: true};
+    return {cam, onvif: false};
+  }
+  const bayDown = (ms) => camT(ms) % 480 > 440;
+  function camValue(cfg, p, ms) {
+    const w = camWhich(cfg), a = p.address || {}, dt = p.data_type;
+    if (w.auth) return {v: null, q: 0, f: ["AUTH"]};
+    const down = w.error || (w.cam === CAM.bay && bayDown(ms));
+    if (a.metric === "onvif_event") {
+      if (!w.onvif) return {v: null, q: 4, f: ["NO_EVENTS"]};
+      const e = camEvent(a.topic || "", ms);
+      return {v: dt === "string" ? String(e.v) : dt === "int" ? Number(e.v) : e.v, q: 192, ts: new Date(e.since).toISOString()};
+    }
+    if (a.metric === "online") return {v: dt === "string" ? String(!down) : dt === "int" ? Number(!down) : !down, q: 192};
+    if (down) return {v: null, q: 24};
+    const v = {fps: r(w.cam.fps + rnd(-0.05, 0.05), 2), bitrate_kbps: r(w.cam.kbps * rnd(0.97, 1.03), 1), resolution: w.cam.res, codec: "H.264"}[a.metric];
+    return {v: dt === "int" ? Math.round(v) : v, q: 192};
+  }
+  function camBrowse(cfg, args) {
+    const path = args.path || "", ms = now();
+    if (!path) {
+      const addr = args.address ? String(args.address).trim() : "";
+      if (addr && addr !== CAM.discovery && addr !== CAM.host) return {items: []};
+      return {items: [{path: `${CAM.host}:${CAM.gate.port}`, name: `${CAM.gate.name} (${CAM.host})`, kind: "folder", has_children: true,
+        info: {host: CAM.host, onvif_port: CAM.gate.port, manufacturer: "Opcare", model: "SIM-CAM 4K", xaddr: `http://${CAM.host}:${CAM.gate.port}/onvif/device_service`}}]};
+    }
+    const [host, port] = path.split(":");
+    const w = camWhich({...cfg, connection: {...cfg.connection, host, onvif: true, onvif_port: Number(port || 80)}});
+    if (w.error) return {error: w.error};
+    const metric = (m, name, dt, sample) => ({path: `${path}/${m}`, name, kind: "variable", has_children: false, address: {metric: m}, data_type: dt,
+      info: {type: "stream health", sample: String(sample)}});
+    return {items: [metric("online", "Online", "bool", "true"), metric("fps", "Frames per second", "float", w.cam.fps),
+      metric("bitrate_kbps", "Bitrate (kbit/s)", "float", w.cam.kbps), metric("resolution", "Resolution", "string", w.cam.res), metric("codec", "Codec", "string", "H.264"),
+      ...[["main", "MainStream", "1920x1080", 25, 2048, CAM.gate.rtsp], ["sub", "SubStream", "640x360", 15, 512, "rtsp://127.0.0.1:18554/stream2"]].map(([tok, name, res, fps, br, uri]) => ({
+        path: `${path}/profile/${tok}`, name: `Profile ${name} (${tok})`, kind: "object", has_children: false,
+        info: {encoding: "H264", resolution: res, fps_limit: fps, bitrate_limit_kbps: br, stream_uri: uri, used: (cfg.connection.profile_token || "main") === tok}})),
+      ...CAM_TOPICS.map((t) => ({path: `${path}/event/${t}`, name: t.split(":")[1], kind: "variable", has_children: false, address: {metric: "onvif_event", topic: t},
+        data_type: "bool", info: {type: "ONVIF event", sample: String(camEvent(t, ms).v)}}))]};
+  }
+
   // ---- BACnet building (as run_demo.py building_bms): AHU-1 on BACnet/IP, router to MS/TP network 5 with two VAVs
   const BMS = {host: "127.0.0.1", port: 47808, network: 5};
   const bmsLoad = (ms) => 0.5 + 0.5 * Math.sin((ms - t0) / 600000 * 2 * Math.PI);
@@ -669,8 +735,8 @@
     if (dt === "string") return {v: String(val), q: 192};
     return {v: scale(p, val), q: 192};
   }
-  const devOfPoint = (cfg, p) => cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : p.address.device;
-  const devicesOf = (cfg) => cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.connection.devices;
+  const devOfPoint = (cfg, p) => cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : p.address.device;
+  const devicesOf = (cfg) => cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : cfg.connection.devices;
   function walk(cfg, path, maxItems) {
     const [devId, rest = "1.3.6.1.2.1"] = String(path || "").split(/\/(.*)/s);
     const dev = cfg.connection.devices.find((d) => d.id === (devId || cfg.connection.devices[0].id));
@@ -712,7 +778,7 @@
     if (!cfg.name) e.push("name: 'name' is a required property");
     if (!ID_RE.test(cfg.source_id || "")) e.push(`source_id: '${cfg.source_id || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
     if (!ID_RE.test(cfg.site || "")) e.push(`site: '${cfg.site || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
-    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : c.devices) || [], what = cfg.type === "udp" ? "senders" : "devices";
+    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : c.devices) || [], what = cfg.type === "udp" ? "senders" : "devices";
     if (!devs.length) e.push(`connection/${what}: at least one is required`);
     if (cfg.type === "mqtt") {
       if (!/^mqtts?:\/\/[^/:]+(:\d+)?\/?$/.test(c.broker_url || "")) e.push("connection/broker_url: must be mqtt://host[:port] or mqtts://host[:port]");
@@ -731,6 +797,20 @@
       (cfg.points || []).forEach((p, i) => {
         if (!/^[A-Za-z0-9_]{1,64}\/[A-Za-z0-9_]+(\.[A-Za-z0-9_\[\]]+)+$/.test(p.address?.object_ref || "")) e.push(`points/${i}/address/object_ref: '${p.address?.object_ref || ""}' is not an IEC 61850 reference LD/LN.DO[.DA]`);
         if (!["MX", "ST", "CF", "DC", "EX"].includes(p.address?.fc)) e.push(`points/${i}/address/fc: must be MX, ST, CF, DC or EX`);
+      });
+    }
+    if (cfg.type === "camera") {
+      if (!c.host) e.push("connection: 'host' is a required property");
+      if (c.onvif === false && !/^rtsps?:\/\//.test(c.rtsp_url || "")) e.push("connection: 'rtsp_url' is required without ONVIF (rtsp://…)");
+      if (c.rtsp_transport === "udp") e.push("connection/rtsp_transport: 'udp' is not supported by camera connector 1.0 (use 'tcp')");
+      if (c.username && !c.password_ref) e.push("connection: a user name needs password_ref");
+      const types = {online: ["bool", "int", "string"], fps: ["float", "int"], bitrate_kbps: ["float", "int"], resolution: ["string"], codec: ["string"], onvif_event: ["bool", "int", "string"]};
+      (cfg.points || []).forEach((p, i) => {
+        const m = p.address?.metric;
+        if (!types[m]) { e.push(`points/${i}/address/metric: '${m}' is not one of online, fps, bitrate_kbps, resolution, codec, onvif_event`); return; }
+        if (!types[m].includes(p.data_type)) e.push(`${p.tag_id}: '${m}' cannot be '${p.data_type}' (use ${types[m].join(" or ")})`);
+        if (m === "onvif_event" && !p.address.topic) e.push(`points/${i}/address: 'topic' is a required property`);
+        if (m === "onvif_event" && !c.onvif) e.push(`${p.tag_id}: ONVIF events need connection.onvif = true`);
       });
     }
     if (cfg.type === "bacnet") {
@@ -804,7 +884,7 @@
       if (!TAG_RE.test(p.tag_id || "")) e.push(`points/${i}/tag_id: '${p.tag_id}' does not match the tag pattern (lower case, dot-separated)`);
       if (seen.has(p.tag_id)) e.push(`points/${i}/tag_id: duplicate tag_id '${p.tag_id}'`);
       seen.add(p.tag_id);
-      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104"].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
+      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera"].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
       if (cfg.type === "snmp" && !/^\.?[0-2](\.(0|[1-9]\d{0,9}))+$/.test(a.oid || "")) e.push(`points/${i}/address/oid: '${a.oid || ""}' is not a numeric OID`);
       if (cfg.type === "udp" && a.format === "json" && !/^(\/[^/]*)*$/.test(a.value_pointer || "x")) e.push(`points/${i}/address/value_pointer: must start with /`);
       if (cfg.type === "udp" && a.format === "nmea" && !(a.sentence && a.field >= 1)) e.push(`points/${i}/address: NMEA needs a sentence and a field from 1`);
@@ -836,6 +916,7 @@
     if (cfg.type === "iec61850") return !iecAccess(cfg).error;
     if (cfg.type === "iec104") return !gwAccess(cfg).error;
     if (cfg.type === "bacnet") return (cfg.connection.devices || []).some((d) => !bmsDevice(d).error);
+    if (cfg.type === "camera") return !camWhich(cfg).error;
     if (cfg.type === "snmp") return !snmpAccess(cfg, dev).error;
     if (cfg.source_id === "modbus-mcc-01") return !(dev.id === "feeder-2" && feeder2Down(ms));
     return isPump(cfg.connection) && Number(dev.unit_id) === PUMP.unit;
@@ -848,6 +929,7 @@
     if (cfg.type === "iec61850") return iecValue(cfg, p, ms);
     if (cfg.type === "iec104") return gwValue(cfg, p, ms);
     if (cfg.type === "bacnet") return bmsValue(cfg, p, ms);
+    if (cfg.type === "camera") return camValue(cfg, p, ms);
     if (cfg.type === "snmp") {
       const dev = cfg.connection.devices.find((d) => d.id === p.address.device), acc = dev ? snmpAccess(cfg, dev) : {};
       return acc.kind ? snmpConvert(p, mib(acc.kind, ms)[String(p.address.oid).replace(/^\./, "")], s, ms) : null;
@@ -980,10 +1062,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["bacnet", "dnp3", "iec104", "iec61850", "modbus", "mqtt", "opcua", "snmp", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["bacnet", "camera", "dnp3", "iec104", "iec61850", "modbus", "mqtt", "opcua", "snmp", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -991,6 +1073,10 @@
         subscriptions: [{topic_filter: "meters/+/telemetry", qos: 1}, {topic_filter: "spBv1.0/solar/#", qos: 0}]},
       {type: "iec61850", name: "Feeder 21 relay", host: IED.host, port: IED.port, ied_name: IED.name,
         description: "protection relay: measurements, breaker, overcurrent; trips every 4 min; 2 reports"},
+      {type: "camera", name: "Gate 1 camera", host: CAM.host, onvif: true, onvif_port: CAM.gate.port, username: CAM.user, password: CAM.password,
+        probe_address: CAM.discovery, description: "1080p H.264; motion every 90 s, barrier input every 4 min"},
+      {type: "camera", name: "Loading bay camera", host: CAM.host, onvif: false, rtsp_url: CAM.bay.rtsp, username: CAM.user, password: CAM.password,
+        description: "RTSP only, 720p; the stream drops for 40 s every 8 min"},
       {type: "bacnet", name: "Building A BMS", devices: [{id: "ahu-1", host: BMS.host, port: BMS.port, name: "AHU-1 controller"},
         {id: "vav-3-12", host: BMS.host, port: BMS.port, network: 5, mac: "0c", device_instance: 3012, name: "VAV 3-12"},
         {id: "vav-3-13", host: BMS.host, port: BMS.port, network: 5, mac: "0d", device_instance: 3013, name: "VAV 3-13"}],
@@ -1015,7 +1101,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['bacnet', 'dnp3', 'iec104', 'iec61850', 'modbus', 'mqtt', 'opcua', 'snmp', 'udp']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['bacnet', 'camera', 'dnp3', 'iec104', 'iec61850', 'modbus', 'mqtt', 'opcua', 'snmp', 'udp']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -1038,6 +1124,15 @@
     return pointValue(cfg, {tag_id: "adhoc", address: {...address, transform: "none"}, data_type}, now()) || {v: null, q: 4};
   }
   async function testConnection(cfg) {
+    if (cfg.type === "camera") {
+      await sleep(rnd(400, 800));
+      const w = camWhich(cfg);
+      if (w.error) { await sleep(w.error.code === "CONN_TIMEOUT" ? 900 : 100); return {devices: [{id: "camera", ok: false, latency_ms: w.error.code === "CONN_TIMEOUT" ? 10000 : r(rnd(8, 20), 1), error: w.error}]}; }
+      if (w.cam === CAM.bay && bayDown(now())) return {devices: [{id: "camera", ok: false, latency_ms: r(rnd(5, 9), 1), error: {code: "PROTOCOL_ERROR", message: "RTSP DESCRIBE answered 503"}}]};
+      return {devices: [{id: "camera", ok: true, latency_ms: r(rnd(40, 90), 1), info: {...(w.onvif ? {manufacturer: "Opcare", model: "SIM-CAM 4K", firmware: "2.4.1",
+        serial: "SIM18080", hardware: "SIM-HW-1", profile: cfg.connection.profile_token === "sub" ? "SubStream (sub)" : "MainStream (main)", profiles: 2, event_topics: 4} : {}),
+        stream_uri: w.onvif ? (cfg.connection.profile_token === "sub" ? "rtsp://127.0.0.1:18554/stream2" : CAM.gate.rtsp) : w.cam.rtsp, codec: "H.264", resolution: w.cam.res}}]};
+    }
     if (cfg.type === "bacnet") {
       await sleep(rnd(200, 400));
       return {devices: await Promise.all((cfg.connection.devices || []).map(async (d) => {
@@ -1345,6 +1440,11 @@
       await sleep(rnd(150, 350));
       const a = iecAccess(doc);
       return a.error ? json({...res, ok: false, error: a.error}, 502) : json({...res, ok: true, result: iecBrowse(args.path)});
+    }
+    if (doc.type === "camera") {
+      await sleep(args.path ? rnd(400, 700) : Math.min(4, args.listen_s || 5) * 500);
+      const out = camBrowse(doc, args);
+      return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (doc.type === "bacnet") {
       await sleep(rnd(250, 500));

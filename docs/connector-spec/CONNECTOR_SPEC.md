@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document | OSS-DAQ-CON-001 |
-| Spec version | **1.0.0-draft.5** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10) |
+| Spec version | **1.0.0-draft.6** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse) |
 | Date | 28 November 2026 |
 | Parent documents | MVP Scope OSS-DAQ-MVP-001 v0.2 · Architecture OSS-DAQ-ARC-001 v0.1 (section 7) |
 | Status | Draft for engineering review |
@@ -628,9 +628,13 @@ The camera connector registers cameras and watches their health. **It does not a
 
 **address**: `{metric}` one of `online` (`bool`), `fps` (`float`), `bitrate_kbps` (`float`), `resolution` (`string`, e.g. `1920x1080`), `codec` (`string`), `onvif_event` (with `topic`, e.g. `tns1:VideoSource/MotionAlarm`, as `bool`).
 
-**Quality**: stream received → 192 · stream connect fails → 24 · ONVIF auth error → 0 with `f: ["AUTH"]`.
+**acquisition** extras (draft.6): `stream_sample_s` (5, 1–60). Every `default_scan_ms` (60000 is usual) the connector plays the stream for `stream_sample_s` seconds over RTSP (RTP interleaved on the RTSP TCP connection), measures it and tears it down; it never records or decodes video. `fps` counts distinct RTP timestamps against the clock rate; `bitrate_kbps` counts RTP bytes; `resolution`, `codec` come from the H.264 / H.265 sequence parameter set (SDP or in-band), else from the ONVIF profile. `rtsp_transport: "udp"` is rejected by connector 1.0 (it would need extra UDP ports).
 
-**Browse**: `path` empty → WS-Discovery probe on the local network for `listen_s` (default 5) seconds, returns cameras found (address, manufacturer, model); `path` = camera host → its media profiles with resolution, codec and stream URI.
+**Events** (draft.6): with ONVIF and at least one `onvif_event` point, the connector keeps one pull-point subscription (renewed at half its 60 s lifetime). Topics are compared without namespace prefixes. The value is the first data item reading true/false (`State`, `IsMotion`, `LogicalState`…), the time stamp the message's `UtcTime`; `Initialized` messages give the current state at subscription. A camera without an event service → event points 4 with `NO_EVENTS` and event `config.rejected`.
+
+**Quality**: stream received → 192 · stream connect fails → device `unreachable`: `online` = `false` with 192, the other stream metrics 24 · no video frames in the sample → `fps` 24 with `NO_VIDEO` · ONVIF or RTSP auth error → every point 0 with `f: ["AUTH"]`.
+
+**Browse**: `path` empty → WS-Discovery probe on the local network (multicast 239.255.255.250:3702, or the one `address` `host[:port]` given where multicast is blocked) for `listen_s` (default 5, at most 30) seconds, returns cameras found as folders `host:onvif_port` (name, manufacturer, model, location); `path` = `host[:port]` → the stream-health metrics (variables), its media profiles with resolution, codec, limits and stream URI (objects, information only), and its event topics from GetEventProperties (variables with `metric: onvif_event`).
 
 **Allowed requests (ONVIF)**: GetSystemDateAndTime, GetCapabilities, GetServices, GetDeviceInformation, GetNetworkInterfaces, GetProfiles, GetStreamUri, GetSnapshotUri, GetVideoSources, GetEventProperties, CreatePullPointSubscription, PullMessages, Renew, Unsubscribe; WS-Discovery Probe; RTSP OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER (keep-alive). **Forbidden**: every `Set*`, `Create*` other than the pull-point subscription, `Delete*`, PTZ operations (ContinuousMove, AbsoluteMove, GotoPreset, SetPreset…), SystemReboot, SetSystemFactoryDefault, firmware upgrade, relay outputs (SetRelayOutputState), RTSP ANNOUNCE/RECORD/SET_PARAMETER.
 

@@ -79,6 +79,10 @@
               },
               "config": {
                 "type": "object"
+              },
+              "address": {
+                "type": "string",
+                "maxLength": 255
               }
             },
             "additionalProperties": false

@@ -208,6 +208,30 @@ jobs:
       - name: Interoperability tests (ReadPropertyMultiple, COV, polling fallback, browse)
         run: python -m pytest connectors/bacnet/tests -v -rs
 
+  camera-interop:
+    name: Camera · RTSP with mediamtx + ffmpeg, ONVIF with onvif-zeep-async (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test-only opponents (never in the product)
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          mkdir -p "$RUNNER_TEMP/mediamtx"
+          curl -sSL https://github.com/bluenviron/mediamtx/releases/download/v1.9.3/mediamtx_v1.9.3_linux_amd64.tar.gz \
+            | tar xz -C "$RUNNER_TEMP/mediamtx" mediamtx mediamtx.yml
+          python -m venv "$RUNNER_TEMP/onvif"
+          "$RUNNER_TEMP/onvif/bin/pip" install "onvif-zeep-async==4.3.0"
+          echo "OPCARE_CAMERA_MEDIAMTX=$RUNNER_TEMP/mediamtx/mediamtx" >> "$GITHUB_ENV"
+          echo "OPCARE_CAMERA_ONVIF_PY=$RUNNER_TEMP/onvif/bin/python" >> "$GITHUB_ENV"
+      - name: Install packages
+        run: pip install jsonschema referencing pytest "paho-mqtt>=2.1,<3"
+      - name: Interoperability tests (H.264 and H.265 streams, ONVIF device / media / events)
+        run: python -m pytest connectors/camera/tests -v -rs
+
   docker:
     name: Container images build
     runs-on: ubuntu-latest
@@ -246,6 +270,12 @@ jobs:
         run: |
           docker run --rm --entrypoint python opcare/connector-bacnet:ci -c \
             "import importlib.util as u, sys; bad=[m for m in ('bacpypes','bacpypes3','BAC0','bacnet') if u.find_spec(m)]; print('found', bad); sys.exit(1 if bad else 0)"
+      - name: Camera connector image
+        run: docker build -f connectors/camera/Dockerfile -t opcare/connector-camera:ci .
+      - name: "Camera image holds no video or ONVIF library (Opcare's own code only)"
+        run: |
+          docker run --rm --entrypoint sh opcare/connector-camera:ci -c \
+            "! command -v ffmpeg && ! command -v gst-launch-1.0 && python -c \"import importlib.util as u, sys; bad=[m for m in ('cv2','av','zeep','onvif','gi') if u.find_spec(m)]; print('found', bad); sys.exit(1 if bad else 0)\""
       - name: OPC UA connector image
         run: docker build -f connectors/opcua/Dockerfile -t opcare/connector-opcua:ci .
       - name: "OPC UA image holds no OPC UA library (Opcare's own stack only)"
@@ -257,7 +287,7 @@ jobs:
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"

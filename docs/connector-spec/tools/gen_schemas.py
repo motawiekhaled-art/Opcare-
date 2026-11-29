@@ -219,7 +219,8 @@ write("admin-request.schema.json", {
             {"if": {"properties": {"op": {"const": "browse"}}},
              "then": {"properties": {"args": obj({
                  "path": {"type": "string"}, "depth": integer(1, 3, 1), "max_items": integer(1, 5000, 500),
-                 "cursor": {"type": "string"}, "listen_s": integer(1, 60), "config": {"type": "object"}})}}},
+                 "cursor": {"type": "string"}, "listen_s": integer(1, 60), "config": {"type": "object"},
+                 "address": {"type": "string", "maxLength": 255}})}}},
             {"if": {"properties": {"op": {"const": "read_now"}}},
              "then": {"properties": {"args": obj({
                  "tag_ids": {"type": "array", "items": ref("tagId"), "maxItems": 100},
@@ -427,6 +428,7 @@ protocol("camera", "IP camera (ONVIF / RTSP) configuration",
          ({"metric": enum(["online", "fps", "bitrate_kbps", "resolution", "codec", "onvif_event"]),
            "topic": {"type": "string"}},
           ["metric"]),
+         acq_extra={"stream_sample_s": integer(1, 60, 5)},
          conn_rules=[{"if": {"properties": {"onvif": {"const": False}}}, "then": {"required": ["rtsp_url"]}}],
          addr_rules=[{"if": {"properties": {"metric": {"const": "onvif_event"}}}, "then": {"required": ["topic"]}}])
 

@@ -35,7 +35,7 @@ import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "connectors/udp", "connectors/snmp", "connectors/mqtt",
-          "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "connectors/bacnet", "tools/simulators"):
+          "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "connectors/bacnet", "connectors/camera", "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
 import uvicorn  # noqa: E402
@@ -62,6 +62,8 @@ from iec61850_server import Iec61850Server  # noqa: E402
 from dnp3_outstation import Dnp3Outstation  # noqa: E402
 from iec104_connector import Iec104Connector  # noqa: E402
 from bacnet_connector import BacnetConnector  # noqa: E402
+from camera_connector import CameraConnector  # noqa: E402
+from onvif_camera import OnvifCamera  # noqa: E402
 from bacnet_device import BacnetSite  # noqa: E402
 from iec104_station import Iec104Station  # noqa: E402
 from opcua_connector import OpcUaConnector  # noqa: E402
@@ -310,6 +312,32 @@ GATEWAY_104 = [  # (ioa, type, value, name) of the substation gateway, common ad
     (2002, "M_DP_NA_1", 2, "Bus coupler breaker"), (2101, "M_SP_NA_1", False, "Buchholz alarm"),
     (2102, "M_SP_NA_1", False, "Overcurrent trip"), (2103, "M_SP_NA_1", False, "SF6 low pressure"),
     (2201, "M_ST_NA_1", 9, "Transformer T1 tap position"), (3001, "M_IT_NA_1", 1_284_400, "Transformer T1 energy import (kWh)")]
+
+
+def demo_cameras(http_port: int, rtsp_port: int, discovery_port: int, rtsp2_port: int) -> tuple[OnvifCamera, OnvifCamera]:
+    """Gate 1 camera (ONVIF, 1080p H.264, motion and gate-input events) and Loading bay camera (RTSP only, 720p)."""
+    gate = OnvifCamera(http_port=http_port, rtsp_port=rtsp_port, discovery_port=discovery_port, name="Gate 1 camera",
+                       manufacturer="Opcare", model="SIM-CAM 4K", username="viewer", password="viewer", fps=25, bitrate_kbps=2048)
+    bay = OnvifCamera(rtsp_port=rtsp2_port, name="Loading bay camera", model="SIM-CAM 2MP", username="viewer", password="viewer",
+                      width=1280, height=720, fps=15, bitrate_kbps=1024, events=False, path="/bay")
+    return gate, bay
+
+
+async def drive_cameras(gate: OnvifCamera, bay: OnvifCamera) -> None:
+    """Motion at the gate every 90 s for 12 s; the gate input (barrier open) every 4 min for 30 s; the loading bay
+    stream drops for 40 s every 8 minutes."""
+    t0 = time.time()
+    while True:
+        await asyncio.sleep(1)
+        t = time.time() - t0
+        motion = t % 90 < 12
+        if motion != gate.state["tns1:VideoSource/MotionAlarm"]:
+            gate.event("tns1:VideoSource/MotionAlarm", motion)
+            gate.event("tns1:RuleEngine/CellMotionDetector/Motion", motion)
+        barrier = t % 240 > 210
+        if barrier != gate.state["tns1:Device/Trigger/DigitalInput"]:
+            gate.event("tns1:Device/Trigger/DigitalInput", barrier)
+        bay.stream_up = not (t % 480 > 440)
 
 
 def building_bms(port: int) -> BacnetSite:
@@ -655,6 +683,11 @@ async def main() -> int:
     relay = feeder_relay(pick_port("127.0.0.1", 10102))
     await relay.start()
     relay_task = asyncio.create_task(drive_relay(relay))
+    gate_cam, bay_cam = demo_cameras(pick_port("127.0.0.1", 18080), pick_port("127.0.0.1", 18554),
+                                     pick_udp_port("127.0.0.1", 13702), pick_port("127.0.0.1", 18555))
+    await gate_cam.start()
+    await bay_cam.start()
+    cams_task = asyncio.create_task(drive_cameras(gate_cam, bay_cam))
     bms = building_bms(pick_udp_port("127.0.0.1", 47808))
     await bms.start()
     bms_task = asyncio.create_task(drive_bms(bms))
@@ -680,6 +713,11 @@ async def main() -> int:
          "subscriptions": [{"topic_filter": "meters/+/telemetry", "qos": 1}, {"topic_filter": "spBv1.0/solar/#", "qos": 0}]},
         {"type": "iec61850", "name": "Feeder 21 relay", "host": "127.0.0.1", "port": relay.port, "ied_name": "FDR21",
          "description": "protection relay: measurements, breaker, overcurrent; trips every 4 min; 2 reports"},
+        {"type": "camera", "name": "Gate 1 camera", "host": "127.0.0.1", "onvif": True, "onvif_port": gate_cam.http_port,
+         "username": "viewer", "password": "viewer", "probe_address": f"127.0.0.1:{gate_cam.discovery_port}",
+         "description": "1080p H.264; motion every 90 s, barrier input every 4 min"},
+        {"type": "camera", "name": "Loading bay camera", "host": "127.0.0.1", "onvif": False, "rtsp_url": bay_cam.rtsp_url,
+         "username": "viewer", "password": "viewer", "description": "RTSP only, 720p; the stream drops for 40 s every 8 min"},
         {"type": "bacnet", "name": "Building A BMS", "devices": [
             {"id": "ahu-1", "host": "127.0.0.1", "port": bms.port, "name": "AHU-1 controller"},
             {"id": "vav-3-12", "host": "127.0.0.1", "port": bms.port, "network": 5, "mac": "0c", "device_instance": 3012, "name": "VAV 3-12"},
@@ -699,11 +737,11 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
-                                "iec61850": Iec61850Connector, "iec104": Iec104Connector, "bacnet": BacnetConnector}, validator,
+                                "iec61850": Iec61850Connector, "iec104": Iec104Connector, "bacnet": BacnetConnector, "camera": CameraConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
 
@@ -755,6 +793,9 @@ async def main() -> int:
         await gateway.stop()
         bms_task.cancel()
         await bms.stop()
+        cams_task.cancel()
+        await gate_cam.stop()
+        await bay_cam.stop()
         relay_task.cancel()
         await relay.stop()
         await opcua.stop()

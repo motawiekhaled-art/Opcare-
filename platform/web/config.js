@@ -283,6 +283,7 @@
     if (c.type === "iec61850") return h("div", {class: "step2"}, demoBoxFor("iec61850"), basics, ...iecConnection(), testPanel());
     if (c.type === "iec104") return h("div", {class: "step2"}, demoBoxFor("iec104"), basics, ...iec104Connection(), testPanel());
     if (c.type === "bacnet") return h("div", {class: "step2"}, demoBoxFor("bacnet"), basics, ...bacnetConnection(), testPanel());
+    if (c.type === "camera") return h("div", {class: "step2"}, demoBoxFor("camera"), basics, ...cameraConnection(), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -337,6 +338,7 @@
   }
   function okText(d) {
     if (st.cfg.type === "iec61850") return `Connected · ${d.latency_ms} ms · ${(d.info?.logical_devices || []).join(", ")}${d.info?.vendor ? ` · ${d.info.vendor}${d.info.software ? " " + d.info.software : ""}` : ""} · ${d.info?.report_control_blocks ?? 0} report block(s), ${d.info?.datasets ?? 0} dataset(s)`;
+    if (st.cfg.type === "camera") return `Connected · ${d.latency_ms} ms${d.info?.manufacturer ? ` · ${d.info.manufacturer} ${d.info.model || ""}` : ""}${d.info?.resolution ? ` · ${d.info.resolution}` : ""}${d.info?.codec ? ` ${d.info.codec}` : ""}${d.info?.profiles ? ` · ${d.info.profiles} profile(s), ${d.info.event_topics ?? 0} event topic(s)` : ""}`;
     if (st.cfg.type === "bacnet") return `Connected · ${d.latency_ms} ms · device ${d.info?.device_instance}${d.info?.name ? ` “${d.info.name}”` : ""}${d.info?.vendor ? ` · ${d.info.vendor}${d.info.model ? " " + d.info.model : ""}` : ""} · ${d.info?.objects ?? "?"} object(s)${d.info?.via ? ` · via router, ${d.info.via}` : ""}`;
     if (st.cfg.type === "iec104") return `Connected · ${d.latency_ms} ms · ${d.info?.host}${d.info?.tls ? " · TLS" : ""} · common address ${(d.info?.common_addresses || []).join(", ")} · ${Object.entries(d.info?.objects || {}).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(", ") || "no objects"}`;
     if (st.cfg.type === "dnp3") return `Connected · ${d.latency_ms} ms · outstation ${d.info?.outstation}${d.info?.tls ? " · TLS" : ""} · ${Object.entries(d.info?.points || {}).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(", ") || "no points"} · IIN ${(d.info?.iin || []).join(", ")}`;
@@ -365,6 +367,7 @@
     if (st.cfg.type === "iec61850") return step3iec();
     if (st.cfg.type === "iec104") return step3iec104();
     if (st.cfg.type === "bacnet") return step3bacnet();
+    if (st.cfg.type === "camera") return step3camera();
     const c = st.cfg, devs = c.connection.devices.map((d) => [d.id, d.id]);
     const prefix = `${c.site || "site"}.${c.source_id || "source"}.`;
     const rows = c.points.map((p, i) => {
@@ -482,6 +485,7 @@
     if (cfg.type === "udp") return `${c.syslog ? "Syslog" : "UDP"} · port ${c.bind_port}`;
     if (cfg.type === "snmp") return `SNMP ${c.version === "3" ? "v3" : "v" + c.version}`;
     if (cfg.type === "bacnet") return `BACnet/IP · ${(c.devices || []).length} device(s)`;
+    if (cfg.type === "camera") return `Camera · ${c.onvif ? "ONVIF" : "RTSP"} · ${c.host || "?"}`;
     if (cfg.type === "mqtt") return `MQTT · ${String(c.broker_url || "").replace(/^mqtts?:\/\//, "")}`;
     if (cfg.type === "iec61850") return `IEC 61850 · ${c.ied_name || "?"} · ${c.host || "?"}`;
     if (cfg.type === "iec104") return `IEC 104 · ${c.hosts?.[0]?.host || "?"}:${c.hosts?.[0]?.port || 2404} · CA ${(c.common_addresses || []).join(", ")}`;
@@ -496,6 +500,8 @@
       return c;
     }
     if (p.connector === "iec61850") return {host: "", port: p.port || 102, ied_name: "", timeout_ms: 10000};
+    if (p.connector === "camera") return p.preset?.onvif ? {host: "", onvif: true, onvif_port: p.port || 80, username: "admin", rtsp_transport: "tcp"}
+      : {host: "", onvif: false, rtsp_url: "", username: "admin", rtsp_transport: "tcp"};
     if (p.connector === "bacnet") return {devices: [{id: "device-1", host: "", name: ""}], apdu_timeout_ms: 3000, retries: 2};
     if (p.connector === "iec104") return {hosts: [{host: "", port: p.port || 2404}], common_addresses: [1], originator_address: 0,
       k: 12, w: 8, t0_s: 30, t1_s: 15, t2_s: 10, t3_s: 20, device_time_zone: "UTC"};
@@ -513,6 +519,7 @@
     if (type === "snmp") return {...base, default_scan_ms: 10000, request_timeout_ms: 2000};
     if (type === "mqtt") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
     if (type === "iec61850") return {...base, default_scan_ms: 1000, request_timeout_ms: 10000, reports: [], poll_unreported: true, gi_on_connect: true};
+    if (type === "camera") return {...base, default_scan_ms: 60000, request_timeout_ms: 10000, stream_sample_s: 5};
     if (type === "bacnet") return {...base, default_scan_ms: 10000, request_timeout_ms: 3000, cov: true, cov_lifetime_s: 300, cov_confirmed: false, read_status_flags: true};
     if (type === "iec104") return {...base, default_scan_ms: 1000, request_timeout_ms: 15000, gi_on_connect: true, gi_period_s: 900, counter_interrogation_period_s: 0};
     if (type === "dnp3") return {...base, default_scan_ms: 5000, request_timeout_ms: 5000, integrity_on_connect: true, integrity_period_s: 3600,
@@ -559,6 +566,9 @@
         && (auth !== "username" || (conn.username && hasSecret(conn.password_ref, "password")))
         && (auth !== "certificate" || (hasSecret(conn.user_cert_ref, "user-cert") && hasSecret(conn.user_key_ref, "user-key")));
     }
+    if (c.type === "camera") {
+      return Boolean(conn.host) && (conn.onvif || /^rtsps?:\/\/./.test(conn.rtsp_url || "")) && (!conn.username || hasSecret(conn.password_ref, "password"));
+    }
     if (c.type === "bacnet") {
       const ok = (x, lo, hi) => x === undefined || x === "" || (Number.isInteger(Number(x)) && Number(x) >= lo && Number(x) <= hi);
       return conn.devices?.length > 0 && conn.devices.every((d) => d.id && d.host && ok(d.port, 1, 65535) && ok(d.device_instance, 0, 4194302)
@@ -597,6 +607,11 @@
     }
     if (c.type === "opcua") return `${conn.endpoint_url} · ${secLabel(conn)} · sign-in ${conn.auth || "anonymous"}${(conn.trusted_server_thumbprints || []).length ? ` · trusts ${conn.trusted_server_thumbprints.length} server certificate(s)` : ""}`;
     if (c.type === "mqtt") return `${conn.broker_url} · MQTT ${conn.protocol_version === "3.1.1" ? "3.1.1" : "5.0"} · ${conn.auth || "anonymous"}`;
+    if (c.type === "camera") {
+      const a = c.acquisition;
+      return `${conn.onvif ? `ONVIF ${conn.tls?.enabled ? "https" : "http"}://${conn.host}:${conn.onvif_port ?? 80}` : "RTSP"}${conn.username ? ` · user ${conn.username}` : ""}`
+        + ` · stream checked every ${a.default_scan_ms / 1000} s for ${a.stream_sample_s ?? 5} s${conn.profile_token ? ` · profile ${conn.profile_token}` : ""}`;
+    }
     if (c.type === "bacnet") {
       const a = c.acquisition;
       return `BACnet/IP · ${a.cov ? `change-of-value subscriptions (renewed every ${Math.round((a.cov_lifetime_s || 300) * 2 / 3 / 60)} min), other values ` : ""}read every ${a.default_scan_ms / 1000} s`
@@ -609,6 +624,7 @@
     const conn = c.connection;
     if (c.type === "udp") return conn.senders.map((x) => `${x.id} (${x.host})`).join(", ");
     if (c.type === "snmp") return conn.devices.map((d) => `${d.id} (${d.host}${d.port ? ":" + d.port : ""})`).join(", ");
+    if (c.type === "camera") return conn.onvif ? `ONVIF camera at ${conn.host}` : `RTSP stream ${String(conn.rtsp_url).replace(/\/\/[^@/]*@/, "//")}`;
     if (c.type === "bacnet") return conn.devices.map((d) => `${d.id} (${d.host}${d.port ? ":" + d.port : ""}${d.device_instance !== undefined ? `, device ${d.device_instance}` : ""}${d.network ? `, network ${d.network} MAC ${d.mac}` : ""})`).join(", ");
     if (c.type === "opcua") return "OPC UA server";
     if (c.type === "dnp3") return `DNP3 outstation ${c.connection.outstation_address}`;
@@ -626,6 +642,7 @@
       : type === "snmp" ? `${d.devices.map((x) => `${x.host}:${x.port}`).join(", ")} · community "${d.community}"${d.v3 ? ` · v3 user ${d.v3.username}` : ""}`
       : type === "mqtt" ? `broker ${d.broker_url} · ${d.subscriptions.map((x) => x.topic_filter).join(", ")}`
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
+      : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
       : type === "bacnet" ? `${d.devices.map((x) => `${x.id} ${x.host}:${x.port}${x.network ? ` (network ${x.network}, MAC ${x.mac})` : ""}`).join(", ")} · ${d.description}`
       : type === "iec104" ? `${d.host}:${d.port} · common address ${d.common_addresses.join(", ")} · ${d.description}`
       : type === "dnp3" ? `${d.host}:${d.port} · outstation ${d.outstation_address}, master ${d.master_address} · ${d.description}`
@@ -645,6 +662,11 @@
       Object.assign(conn, {host: d.host, port: d.port, ied_name: d.ied_name});
     } else if (d.type === "bacnet") {
       conn.devices = d.devices.map((x) => ({...x}));
+    } else if (d.type === "camera") {
+      Object.assign(conn, {host: d.host, onvif: d.onvif, username: d.username, ...(d.onvif ? {onvif_port: d.onvif_port} : {rtsp_url: d.rtsp_url})});
+      if (!d.onvif) delete conn.onvif_port;
+      st.secrets.password = d.password;
+      st.probeAddress = d.probe_address || st.probeAddress;
     } else if (d.type === "iec104") {
       Object.assign(conn, {hosts: [{host: d.host, port: d.port}], common_addresses: [...d.common_addresses], device_time_zone: d.device_time_zone || "UTC"});
     } else if (d.type === "dnp3") {
@@ -684,6 +706,11 @@
     }
     if (st.cfg.type === "dnp3" || st.cfg.type === "iec104") {
       if (conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"], ["client-cert", conn.tls, "client_cert_ref"], ["client-key", conn.tls, "client_key_ref"]);
+      return out;
+    }
+    if (st.cfg.type === "camera") {
+      if (conn.username) out.push(["password", conn, "password_ref"]);
+      if (conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"]);
       return out;
     }
     if (st.cfg.type === "opcua") {
@@ -913,6 +940,10 @@
     if (st.cfg.type === "iec61850") {
       p.tag_id = uniqueTag(a.object_ref.split("/").pop().replace(/\.(mag|cVal|stVal|general|f|i)(?=\.|$)/g, "").replace(/\./g, "-"));
     }
+    if (st.cfg.type === "camera") {
+      p.tag_id = uniqueTag(a.metric === "onvif_event" ? a.topic.split("/").slice(-2).join("-").replace(/^tns1:/, "") : a.metric.replace("_", "-"));
+      p.data_type = item.data_type;
+    }
     if (st.cfg.type === "bacnet") {
       p.tag_id = uniqueTag(`${a.device}-${item.name}`);
       p.data_type = item.data_type || "float";
@@ -933,7 +964,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -998,6 +1029,68 @@
     const reps = (c.acquisition.reports || []).map((r) => r.rcb_ref.split("/").pop()).join(", ");
     return h("div", {class: "step3"}, tools, reps ? h("p", {class: "small"}, h("b", {}, "Reports in use: "), reps) : null, browsePanel(), errorList(),
       tagTable(["Tag ID", "Object reference", "FC", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [250, 360, 150, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+  }
+
+  // ---------------- step 2 and 3: IP camera, ONVIF / RTSP (spec 15.7)
+  const CAMERA_METRICS = [["online", "Online"], ["fps", "Frames per second"], ["bitrate_kbps", "Bitrate (kbit/s)"], ["resolution", "Resolution"],
+    ["codec", "Codec"], ["onvif_event", "ONVIF event"]];
+  const cameraDataType = (m) => ({online: "bool", fps: "float", bitrate_kbps: "float", resolution: "string", codec: "string", onvif_event: "bool"})[m];
+  function cameraConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, tls = conn.tls || {};
+    const num = (id, val, set, attrs) => inp(id, val ?? "", (v) => set(v === "" ? undefined : Number(v)), {type: "number", ...attrs});
+    const cam = h("fieldset", {}, h("legend", {}, "Camera"), h("div", {class: "form-grid"},
+      field("How to reach it", sel("f-cam-mode", conn.onvif ? "onvif" : "rtsp", [["onvif", "ONVIF (recommended)"], ["rtsp", "RTSP stream URL only"]], (v) => {
+        conn.onvif = v === "onvif";
+        if (conn.onvif) { conn.onvif_port = conn.onvif_port ?? 80; delete conn.rtsp_url; } else { conn.rtsp_url = conn.rtsp_url || `rtsp://${conn.host || ""}:554/`; delete conn.profile_token; }
+        st.cfg.points = st.cfg.points.filter((p) => conn.onvif || p.address.metric !== "onvif_event"); render(); }),
+        conn.onvif ? "Reads the camera's details, finds its stream and receives its events (motion, tampering, inputs…)." : "For cameras without ONVIF: only the stream is checked."),
+      field("IP address or host", inp("f-host", conn.host, (v) => { conn.host = v.trim(); }, {placeholder: "10.70.1.31"})),
+      conn.onvif ? field("ONVIF port", num("f-onvif-port", conn.onvif_port ?? 80, (v) => { conn.onvif_port = v; }, {min: 1, max: 65535}), "Usually 80 (443 with https).") : null,
+      conn.onvif ? null : field("RTSP URL", inp("f-rtsp-url", conn.rtsp_url, (v) => { conn.rtsp_url = v.trim(); }, {placeholder: "rtsp://10.70.1.31:554/Streaming/Channels/101", class: "mono"}),
+        "From the camera's manual or web page. Do not put the password in the URL — enter it below."),
+      field("User name", inp("f-cam-user", conn.username, (v) => { if (v) conn.username = v; else { delete conn.username; delete conn.password_ref; } }, {placeholder: "a read-only (viewer) user"}),
+        "Use a camera account with viewer rights only."),
+      conn.username ? secretField("Password", "password", conn, "password_ref", "Stored on the edge node, never in the configuration.") : null,
+      conn.onvif ? field("Media profile", inp("f-profile", conn.profile_token, (v) => { if (v) conn.profile_token = v.trim(); else delete conn.profile_token; }, {placeholder: "first H.264 / H.265 profile"}),
+        "Leave empty for the main stream; Test connection shows the profile used.") : null,
+      conn.onvif ? field("Secure ONVIF (https)", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-cam-tls", checked: Boolean(tls.enabled),
+        onchange: (e) => { if (e.target.checked) { conn.tls = {enabled: true}; if ((conn.onvif_port ?? 80) === 80) conn.onvif_port = 443; } else { delete conn.tls; if (conn.onvif_port === 443) conn.onvif_port = 80; } render(); }}), " The camera answers ONVIF over TLS")) : null),
+      tls.enabled ? h("div", {class: "form-grid"}, secretArea("CA certificate (PEM)", "ca-cert", conn.tls, "ca_cert_ref", "Only for a private CA. Empty = the system's trusted CAs.")) : null);
+    const timing = h("fieldset", {}, h("legend", {}, "Stream checks"), h("div", {class: "form-grid"},
+      field("Check the stream every (ms)", num("f-scan", acq.default_scan_ms, (v) => { acq.default_scan_ms = v; }, {min: 10000}), "60 s is usual."),
+      field("Play it for (s)", num("f-sample", acq.stream_sample_s ?? 5, (v) => { acq.stream_sample_s = v; }, {min: 1, max: 60}),
+        "The stream is played this long to measure frames per second and bitrate, then closed — little bandwidth."),
+      field("Answer timeout (ms)", num("f-timeout", acq.request_timeout_ms, (v) => { acq.request_timeout_ms = v; }, {min: 1000}))),
+      h("p", {class: "muted small"}, "Read-only: the connector never changes camera settings, never moves a PTZ camera, never switches its relays, never reboots it, "
+        + "and does not record, store or analyse video."));
+    return [cam, timing];
+  }
+  function step3camera() {
+    const c = st.cfg, onv = c.connection.onvif, canRead = st.mode === "edit" && st.sourceRunning;
+    const metrics = onv ? CAMERA_METRICS : CAMERA_METRICS.filter(([m]) => m !== "onvif_event");
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      h("td", {}, sel(`p-metric-${i}`, p.address.metric, metrics, (v) => { p.address.metric = v; p.data_type = cameraDataType(v);
+        if (v === "onvif_event") p.address.topic = p.address.topic || "tns1:VideoSource/MotionAlarm"; else delete p.address.topic; render(); })),
+      h("td", {}, p.address.metric === "onvif_event" ? inp(`p-topic-${i}`, p.address.topic, (v) => { p.address.topic = v.trim(); }, {class: "mono", "aria-label": "Event topic", placeholder: "tns1:VideoSource/MotionAlarm"}) : h("span", {class: "muted small"}, "—")),
+      typeCell(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const have = new Set(c.points.map((p) => p.address.metric));
+    const tools = h("div", {class: "toolbar wrap"},
+      h("button", {type: "button", class: "btn primary", id: "add-health", disabled: ["online", "fps", "bitrate_kbps", "resolution", "codec"].every((m) => have.has(m)), onclick: () => {
+        ["online", "fps", "bitrate_kbps", "resolution", "codec"].filter((m) => !have.has(m)).forEach((m) => c.points.push({tag_id: uniqueTag(m.replace("_", "-")), address: {metric: m}, data_type: cameraDataType(m)})); render(); }},
+        "Add stream health tags"),
+      h("button", {type: "button", class: "btn", id: "add-tag", onclick: () => { c.points.push({tag_id: uniqueTag(onv ? "motion" : "online"), address: onv ? {metric: "onvif_event", topic: "tns1:VideoSource/MotionAlarm"} : {metric: "online"}, data_type: "bool"}); render(); }}, "Add tag"),
+      onv ? h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = [{path: `${c.connection.host}:${c.connection.onvif_port ?? 80}`, name: c.connection.host}]; discover({path: `${c.connection.host}:${c.connection.onvif_port ?? 80}`}); }},
+        st.browse?.busy ? "Reading…" : "Read this camera's events") : null,
+      h("span", {class: "sep"}, "Find cameras:"), inp("probe-address", st.probeAddress || "", (v) => { st.probeAddress = v.trim(); }, {placeholder: "probe address (optional)", style: "width:170px", "aria-label": "Probe address"}),
+      h("button", {type: "button", class: "btn", id: "find-cameras", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({listen_s: 4, ...(st.probeAddress ? {address: st.probeAddress} : {})}); }}, "Find ONVIF cameras"));
+    return h("div", {class: "step3"}, tools,
+      h("p", {class: "muted small"}, "Stream health: online, frames per second, bitrate, resolution and codec, checked at the interval of step 2. ONVIF events (motion, tampering, inputs, analytics rules) arrive as they happen. "
+        + "Find cameras lists the ONVIF cameras on this network (another camera is a separate source)."),
+      browsePanel(), errorList(),
+      tagTable(["Tag ID", "Value", "Event topic", "Type", canRead ? "Value" : "", ""], rows, [280, 190, 380, 120, canRead ? 100 : 10, 44]));
   }
 
   // ---------------- step 2 and 3: BACnet/IP client (spec 15.10)
@@ -1441,6 +1534,12 @@
             (st.cfg.acquisition.reports = st.cfg.acquisition.reports || []).push({...it.report, trigger_options: ["dchg", "qchg", "gi"]}); render(); }},
           inUse ? "In use" : "Use this report")));
       }
+      if (NAV_TYPES.has(st.cfg.type) && it.kind !== "variable" && !it.has_children) {        // information only (camera profiles)
+        const inf = it.info || {};
+        return h("tr", {class: "group"}, h("td", {colspan: 4}, h("b", {}, it.name), h("span", {class: "muted small"},
+          ` · ${[inf.encoding, inf.resolution, inf.fps_limit ? `${inf.fps_limit} fps max` : "", inf.bitrate_limit_kbps ? `${inf.bitrate_limit_kbps} kbit/s max` : "", inf.used ? "used for the stream checks" : "", inf.error || ""].filter(Boolean).join(" · ")}`),
+          inf.stream_uri ? h("div", {class: "mono small sample"}, inf.stream_uri) : null));
+      }
       if (NAV_TYPES.has(st.cfg.type) && it.kind !== "variable") {
         return h("tr", {class: "group"}, h("td", {colspan: 3}, h("button", {type: "button", class: "linkish", onclick: () => browseInto(it)},
           h("b", {}, `${it.kind === "folder" ? "📁" : "▸"} ${it.name}`)), h("span", {class: "muted small"}, ` · ${it.kind}`)),
@@ -1473,7 +1572,7 @@
         h("td", {}, it.address?.device === "?" ? h("span", {class: "muted small"}, "allow the sender first") :
           h("button", {type: "button", class: "btn", disabled: added, onclick: () => addFromBrowse(it)}, added ? "Added" : "Add")));
     });
-    const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : "Objects";
+    const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found" : "Objects";
     const crumbs = NAV_TYPES.has(st.cfg.type) ? h("div", {class: "crumbs small"}, (st.uaPath || []).length ? [
       h("button", {type: "button", class: "linkish", onclick: () => { st.uaPath = []; discover({}); }}, root),
       ...st.uaPath.flatMap((x, i) => [" / ", h("button", {type: "button", class: "linkish", onclick: () => { st.uaPath = st.uaPath.slice(0, i + 1); discover({path: x.path}); }}, x.name)])] : root,
@@ -1482,7 +1581,7 @@
     return h("div", {class: "browse"}, crumbs, h("div", {class: "row"}, h("b", {}, b.busy ? "Reading…" : NAV_TYPES.has(st.cfg.type) && !items.some((i) => i.kind === "variable") ? `${items.length} item(s)` : `${items.filter((i) => i.kind === "variable").length} value(s) found`),
       b.next ? h("button", {type: "button", class: "btn", onclick: () => discover({path: b.next, max_items: 200, append: true})}, "More") : null, close),
       items.length ? h("div", {class: "table-wrap plain browse-list"}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Value", "Type", "Sample", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
-        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
+        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
   }
 
   // ------------------------------------------------------------------ step 4: review and save
@@ -1523,6 +1622,7 @@
       h("dt", {}, c.type === "udp" ? "Senders" : "Devices"), h("dd", {}, devicesSummary(c)),
       h("dt", {}, "Tags"), h("dd", {}, c.type === "udp" ? `${c.points.length} tag(s), updated whenever a datagram arrives`
         : c.type === "iec61850" ? `${c.points.length} tag(s): ${(c.acquisition.reports || []).length ? "values in the reports' datasets are sent by the IED on change (general interrogation on connect)" : "no reports"}${c.acquisition.poll_unreported === false ? "" : `, the others read every ${c.acquisition.default_scan_ms} ms`}`
+        : c.type === "camera" ? `${c.points.length} tag(s): stream checked every ${c.acquisition.default_scan_ms / 1000} s (played ${c.acquisition.stream_sample_s ?? 5} s, then closed)${c.points.some((p) => p.address.metric === "onvif_event") ? "; ONVIF events as they happen, with the camera's time" : ""}`
         : c.type === "bacnet" ? `${c.points.length} tag(s)${c.acquisition.cov ? ": changes sent by the devices (change of value), the rest" : ":"} read every ${c.acquisition.default_scan_ms / 1000} s with ReadPropertyMultiple`
         : c.type === "iec104" ? `${c.points.length} tag(s): general interrogation on connect${c.acquisition.gi_period_s ? ` and every ${c.acquisition.gi_period_s / 60} min` : ""}, changes sent spontaneously by the station with its time tags${c.acquisition.counter_interrogation_period_s ? `, counters read every ${c.acquisition.counter_interrogation_period_s / 60} min` : ""}`
         : c.type === "dnp3" ? `${c.points.length} tag(s): full read on connect${c.acquisition.integrity_period_s ? ` and every ${c.acquisition.integrity_period_s / 60} min` : ""}, changes ${c.acquisition.unsolicited ? "reported by the outstation" : "fetched by class polls"} with the outstation's time stamps`
