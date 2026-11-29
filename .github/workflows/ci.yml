@@ -363,11 +363,20 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q knxd
-          sudo systemctl stop knxd.service knxd.socket 2>/dev/null || true
+          # the package starts knxd and its socket units (port 3671); this test runs its own
+          sudo systemctl stop knxd.service knxd.socket knxd-net.socket 2>/dev/null || true
+          sudo systemctl disable knxd.service knxd.socket knxd-net.socket 2>/dev/null || true
+          sudo pkill -x knxd || true
+          sleep 1
+          ss -lunp | grep 3671 || echo "port 3671 is free"
           knxd --version || true
-          nohup knxd -e 0.0.1 -E 0.0.2:8 -D -T -S -b dummy: -f9 -t1023 > "$RUNNER_TEMP/knxd.log" 2>&1 &
-          for i in $(seq 1 20); do ss -lun | grep -q ':3671 ' && echo "knxd ready" && exit 0; sleep 1; done
-          cat "$RUNNER_TEMP/knxd.log"; exit 1
+          for backend in "dummy:" "ip:"; do
+            echo "trying knxd with backend $backend"
+            nohup knxd -e 0.0.1 -E 0.0.2:8 -T -S -b "$backend" -f9 -t1023 > "$RUNNER_TEMP/knxd.log" 2>&1 &
+            for i in $(seq 1 10); do ss -lun | grep -q ':3671 ' && echo "knxd ready ($backend)" && exit 0; sleep 1; done
+            cat "$RUNNER_TEMP/knxd.log"; pkill -x knxd || true; sleep 1
+          done
+          exit 1
       - name: KNX and LonWorks tests (simulators, xknx, knxd; nothing is skipped)
         env:
           OPCARE_KNXD_PORT: "3671"
