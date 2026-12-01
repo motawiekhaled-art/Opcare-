@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document | OSS-DAQ-CON-001 |
-| Spec version | **1.0.0-draft.10** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4); draft.10 adds the PLC profiles `enip` and `profinet` (15.20, 15.21) and raw Ethernet for `profinet` (2 rule 4) |
+| Spec version | **1.0.0-draft.11** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4); draft.10 adds the PLC profiles `enip` and `profinet` (15.20, 15.21) and raw Ethernet for `profinet` (2 rule 4); draft.11 adds the native PLC profiles `s7`, `melsec` and `fins` (15.22–15.24) |
 | Date | 29 November 2026 |
 | Parent documents | MVP Scope OSS-DAQ-MVP-001 v0.2 · Architecture OSS-DAQ-ARC-001 v0.1 (section 7) |
 | Status | Draft for engineering review |
@@ -1050,6 +1050,63 @@ For PROFINET IO networks (IEC 61158-6-10, PI): Siemens SIMATIC ET 200 remote I/O
 **Browse**: `""` → the configured devices (online or not) and every other device that answered Identify, each with its MAC, IP, vendor, device ID, type and role, and a `device_entry` for those with a NameOfStation (a device without one is listed as `(no name) <MAC>`: its controller has not named it yet). A device → its values with a sample of each.
 
 **Allowed requests** (guard names): `DCP_IDENTIFY` (Identify All or by NameOfStation, multicast), `DCP_GET` (unicast), `RPC_READ_IMPLICIT` (DCE/RPC opnum 5, the indices above). **Forbidden**: DCP Set (NameOfStation, IP, signal / blink, reset to factory), DCP Hello, RPC Connect, Write, Control and Release, alarms and every frame of the real-time classes (cyclic I/O).
+
+### 15.22 Siemens S7 — type `s7`
+
+For Siemens SIMATIC CPUs over S7 communication (S7comm on ISO-on-TCP, RFC 1006, TCP 102): S7-300, S7-400, ET 200 CPUs, S7-1200 and S7-1500, WinAC / PLCSIM Advanced, LOGO! 0BA7 and later, S7-200 SMART. S7-1200 / S7-1500 need **PUT/GET communication** allowed in the CPU's Protection & Security settings, and data blocks without **optimized block access** (absolute addresses exist only in standard blocks); the symbolic S7comm-plus protocol is not used.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `devices[]` | — | `{id, host, port (102), cpu?, rack (0), slot?, connection_type (pg), local_tsap?, remote_tsap?, name?}`. `slot` defaults by `cpu`: s7-300 / et200 2, s7-400 3, others 1. `connection_type` `pg`, `op` or `basic` gives the remote TSAP (0x01 / 0x02 / 0x03, rack × 32 + slot); `local_tsap` / `remote_tsap` (4 hex digits, e.g. `0100` / `0200`) replace it for LOGO!, S7-200 and CPs |
+| `pdu_size` | 960 | Asked for in Setup Communication; the CPU's answer (240 for most S7-300, 480–960 for others) sets every request size |
+
+One TCP connection per device, Setup Communication once, then requests one at a time.
+
+**address**: `{device, address, type?, length?}` or `{device, status: "cpu_state"}`. `address`: `DB1.DBX4.3`, `DB1.DBB0`, `DB1.DBW2`, `DB1.DBD4`, `M0.1` / `MB` / `MW` / `MD`, `I` / `IB` / `IW` / `ID` (German `E`), `Q` (German `A`), `T5`, `C3` (German `Z`). `type`: BOOL, BYTE, USINT, SINT, CHAR, WORD, UINT, INT, S5TIME (seconds), DATE (days since 1990), DWORD, UDINT, DINT, REAL, TIME (ms), TOD (ms), LWORD, ULINT, LINT, LREAL, STRING (`length` = declared maximum, default 254); default from the size letter (X BOOL, B BYTE, W INT, D DINT). A W / D address must match a 2 / 4-byte type; a B address starts a value of any size. Timers are S5TIME, counters a BCD count. Values are big-endian.
+
+**Values**: addresses of one area within 32 bytes of each other are read as one Read Var item, and several items share one request within the PDU. Return codes per item: 0x0A object does not exist (missing DB) → 4 `NOT_FOUND`; 0x05 address out of range → 4 `OUT_OF_RANGE`; 0x03 access denied (optimized block, protection) → 4 `ACCESS_DENIED`; 0x06 / 0x07 → 4 `NOT_SUPPORTED` / `TYPE_MISMATCH`. A refused merged item is read again address by address. The whole request refused (error class 0x81 code 0x04: PUT/GET not allowed) → 4 `ACCESS_DENIED` for its points. `cpu_state` (SZL 0x0424): `RUN`, `STOP`, `STARTUP`, `HOLD`, `DEFECT`. Lost connection → 24.
+
+**Browse**: `""` → devices; a device → its operating mode, its data blocks (List Blocks of Type, block functions), and the M, I and Q areas; `DBn` → the block's size (found by single-byte reads at the end) and its words as INT with a sample, for the engineer to set the real types from the DB's layout; `M` → MW0…MW62; `I` / `Q` → the first 16 bytes. `test_connection`: order number and firmware (SZL 0x0011), module and station names, serial number (SZL 0x001C), operating mode, negotiated PDU, TSAPs.
+
+**Allowed requests** (guard names): `COTP_CONNECT`, `SETUP_COMMUNICATION` (0xF0), `READ_VAR` (0x04), `READ_SZL` (user data, CPU functions, subfunction 0x01), `LIST_BLOCKS` (user data, block functions, list blocks of type). **Forbidden**: Write Var (0x05), PLC control and stop (0x28, 0x29: start, stop, copy RAM to ROM, compress), block upload / download / delete, clock setting, password, forcing and every other function.
+
+### 15.23 Mitsubishi MELSEC — type `melsec`
+
+For Mitsubishi MELSEC Q, L, iQ-R and iQ-F (FX5) CPUs over the MC protocol (SLMP-compatible 3E frame, binary code) on their built-in Ethernet ports or Ethernet modules. The site opens an MC protocol port on the CPU (GX Works: Ethernet port settings, "MC protocol", binary, TCP or UDP, "enable online change" not needed) — often 5007 or 5000–5010. Device numbers are Q-compatible (3-byte); iQ-R extended devices (LT, LC, LZ, RD) are not in 1.0.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `devices[]` | — | `{id, host, port (5007), transport (tcp), network (0), station (255), module_io (0x03FF), module_station (0), monitoring_timer (4 × 250 ms), name?}`. The route fields reach other stations through the module (multidrop, CC-Link IE); the defaults address the CPU itself |
+
+**address**: `{device, address, type?, length?}`. `address`: a device as in GX Works — `D100`, `D100.F` (bit of a word, hexadecimal), `M10`, `X1F`, `Y0`, `B1A`, `W1A0`, `L0`, `F0`, `V0`, `SM400`, `SD203`, `R0`, `ZR20000`, `TN5` / `CN3` (current values), `TS` / `TC` / `CS` / `CC` (contacts, coils), `STN` / `STS` / `STC`, `SB`, `SW`, `DX`, `DY`, `Z`. X, Y, B, W, SB, SW, DX, DY and ZR numbers are hexadecimal, the others decimal. `type`: BOOL (bit devices and word bits), WORD, INT, UINT, BCD, DINT, UDINT, REAL, LREAL (two / four words, lowest first), STRING (`length` characters, default 32, two per word, first character in the low byte).
+
+**Values**: devices of one type within 16 points of each other are read with one Batch Read in word units (up to 960 words); bit devices are read 16 points per word. End codes: 0xC056 / 0x4031 beyond the device range → 4 `OUT_OF_RANGE`; 0xC05B / 0xC059 device or command not supported → 4 `NOT_SUPPORTED`; 0x4030 → 4 `NOT_FOUND`; remote password locked (0xC200–0xC204) → 4 `ACCESS_DENIED`. No answer → 24.
+
+**Browse**: `""` → devices; a device → the device types; a type → its first points with samples (D0–D31, M0–M31, X0–X1F …), and for SD / SM the usual status points (SD203 operating status, SM400 always ON …). `test_connection`: CPU model name and code (Read CPU Model Name).
+
+**Allowed requests** (guard names): `BATCH_READ` (0x0401, subcommand 0x0000: word units), `READ_CPU_MODEL` (0x0101). **Forbidden**: batch and random write (0x1401, 0x1402), monitor registration, remote RUN / STOP / PAUSE / latch clear / RESET (0x1001–0x1006), remote password unlock and lock, memory, buffer memory and file commands.
+
+### 15.24 Omron FINS — type `fins`
+
+For Omron CPUs over FINS (Factory Interface Network Service) on FINS/UDP or FINS/TCP, port 9600: CS1, CJ1, CJ2, CP1 / CP2, CV, and NJ / NX controllers with FINS enabled (their variables need AT-specified memory addresses to be reachable). Memory area codes are the CS / CJ word codes.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `devices[]` | — | `{id, host, port (9600), transport (udp), dest_net (0), dest_node?, dest_unit (0), src_net (0), src_node?, name?}`. UDP: `dest_node` defaults to the last octet of `host` and `src_node` to the last octet of the edge node's address (automatic IP address conversion); TCP: the node address handshake assigns `src_node`, and `dest_node` defaults to the node the PLC reports. Units that answer only to UDP port 9600 need the PLC's IP address table or a TCP connection |
+
+**address**: `{device, address, type?, length?}` or `{device, status: "run_mode"}`. `address`: `D100` (or `DM100`), `CIO10`, `CIO0.05`, `W5` (`WR`), `H20` (`HR`), `A262` (`AR`), `E0_100` (EM bank 0–F, word); `.bit` 00–15. `type`: BOOL (needs a bit), WORD, INT, UINT, BCD, DINT, UDINT, UDINT_BCD, REAL, LREAL (two / four words, lowest word first, as CX-Programmer and Sysmac Studio store them), STRING (`length` characters, default 32, first character in the high byte). `run_mode` (Controller Status Read): `PROGRAM`, `MONITOR`, `RUN`.
+
+**Values**: words of one area within 16 of each other are read with one Memory Area Read (up to 990 words). End codes: 1103 / 1104 beyond the area → 4 `OUT_OF_RANGE`; 1101 no such area (an EM bank the CPU does not have) → 4 `NOT_SUPPORTED`; 2101 / 2002 protected → 4 `ACCESS_DENIED`; routing errors (0101–0302: node not in network, no such unit …) → the device is unreachable (24) with the reason. The network relay and CPU error bits of the end code are not failures of the read.
+
+**Browse**: `""` → devices; a device → its operating mode and memory areas; an area → its first words with samples (D0–D31, CIO0–15, W0–15, H0–15, E0_0–15) and for A the usual status words (A262 cycle time …). `test_connection`: controller model and version (Controller Data Read), operating mode, node numbers.
+
+**Allowed requests** (guard names): `MEMORY_AREA_READ` (0101), `CONTROLLER_DATA_READ` (0501), `CONTROLLER_STATUS_READ` (0601), `NODE_ADDRESS` (FINS/TCP node address request). **Forbidden**: Memory Area Write / Fill / Transfer (0102–0105), parameter and program area writes, RUN / STOP (0401, 0402), clock write, message clear, access right acquire, forced set / reset, file commands and every other command.
 
 ## 16. Conformance kit
 

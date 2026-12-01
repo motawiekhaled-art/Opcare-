@@ -27,12 +27,15 @@ connectors/knx/             KNX IP client 1.0.0 with Opcare's own KNXnet/IP stac
 connectors/lon/             LonWorks client 1.0.0 with Opcare's own LonTalk / IP-852 stack: network variable fetch, SNVTs, Neuron ID addressing; read-only
 connectors/enip/            EtherNet/IP client 1.0.0 with Opcare's own CIP / PCCC stack: Logix tags (batched, fragmented, structures, programs), SLC / MicroLogix data files, CIP attributes, chassis routing, List Identity; unconnected reads only
 connectors/profinet/        PROFINET monitor 1.0.0 with Opcare's own DCP and DCE/RPC code: device discovery and presence, I&M0 identification, channel diagnosis and events; no I/O, no writes
+connectors/s7/              Siemens S7 client 1.0.0 with Opcare's own S7comm / ISO-on-TCP stack: data blocks, M / I / Q, timers, counters, CPU state, DB browse; Read Var only
+connectors/melsec/          Mitsubishi MELSEC client 1.0.0 with Opcare's own MC protocol (3E binary, TCP / UDP): word and bit devices; Batch Read only
+connectors/fins/            Omron FINS client 1.0.0 with Opcare's own FINS/UDP and FINS/TCP stack: DM / CIO / W / H / A / EM areas, run mode; Memory Area Read only
 connectors/udp/             UDP listener 1.0.0: NMEA 0183, CSV, JSON, binary telegrams and syslog pushed by devices
 connectors/snmp/            SNMP manager 1.0.0 (v1, v2c, v3): switches, servers, UPSs, firewalls; traps as events
 platform/                   Central platform: ingest, storage, configuration service, API, live-values and configuration screens
 edge/                       Edge agent: starts a connector per configured source, tests configurations before saving
 tools/simulators/           Device simulators (Modbus TCP, SNMP agent, MQTT broker, OPC UA server, DNP3 outstation, IEC 61850 server from SCL, IEC 104 station, BACnet device and router, ONVIF / RTSP camera, REST API, FTP / FTPS / SFTP servers, HL7 monitor gateway, ASTM analyzer, SDC monitor, FHIR server, KNX IP router, LON/IP router)
-tools/demo/                 One-command demo: substation, pump station, switch + UPS, GNSS/weather station, water meters + solar plant (MQTT), bottling line PLC (OPC UA), feeder RTU (DNP3), feeder relay (IEC 61850), substation gateway (IEC 104), building BMS (BACnet), gate and loading-bay cameras, tank farm portal (REST), lab and logger exports (files), ICU monitor gateway (HL7 v2), bed monitor (SDC), chemistry analyzer (ASTM), hospital FHIR server, office floor (KNX IP), building B (LonWorks), tank farm PLCs (EtherNet/IP) and PROFINET devices
+tools/demo/                 One-command demo: substation, pump station, switch + UPS, GNSS/weather station, water meters + solar plant (MQTT), bottling line PLC (OPC UA), feeder RTU (DNP3), feeder relay (IEC 61850), substation gateway (IEC 104), building BMS (BACnet), gate and loading-bay cameras, tank farm portal (REST), lab and logger exports (files), ICU monitor gateway (HL7 v2), bed monitor (SDC), chemistry analyzer (ASTM), hospital FHIR server, office floor (KNX IP), building B (LonWorks), tank farm PLCs (EtherNet/IP, Siemens S7), PROFINET devices, press line (MELSEC), bottling line (Omron FINS)
 ```
 
 Still to come: alarms, the container-based production edge agent, other connectors,

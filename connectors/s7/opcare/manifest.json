@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "s7",
+  "name": "Siemens S7: S7comm over ISO-on-TCP, Read Var only (Opcare stack)",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "poll"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": false,
+    "tls": false
+  },
+  "limits": {
+    "max_points": 20000,
+    "min_scan_ms": 100
+  }
+}

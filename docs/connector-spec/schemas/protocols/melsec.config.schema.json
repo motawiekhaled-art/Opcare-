@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/melsec.config.schema.json",
+  "title": "Mitsubishi MELSEC client configuration (MC protocol 3E binary frame; batch read and CPU model read only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "melsec"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "host": {
+                    "$ref": "../common.schema.json#/$defs/host"
+                  },
+                  "port": {
+                    "$ref": "../common.schema.json#/$defs/port",
+                    "default": 5007
+                  },
+                  "transport": {
+                    "enum": [
+                      "tcp",
+                      "udp"
+                    ],
+                    "default": "tcp"
+                  },
+                  "network": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 239,
+                    "default": 0
+                  },
+                  "station": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255,
+                    "default": 255
+                  },
+                  "module_io": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535,
+                    "default": 1023
+                  },
+                  "module_station": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255,
+                    "default": 0
+                  },
+                  "monitoring_timer": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535,
+                    "default": 4
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "id",
+                  "host"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 16,
+                    "pattern": "^\\s*[A-Za-z]{1,2}[0-9A-Fa-f]{1,7}(\\.([0-9]|1[0-5]|[A-Fa-f]))?\\s*$"
+                  },
+                  "type": {
+                    "enum": [
+                      "BOOL",
+                      "WORD",
+                      "INT",
+                      "UINT",
+                      "DINT",
+                      "UDINT",
+                      "REAL",
+                      "LREAL",
+                      "STRING",
+                      "BCD"
+                    ]
+                  },
+                  "length": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 960
+                  }
+                },
+                "required": [
+                  "device",
+                  "address"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
