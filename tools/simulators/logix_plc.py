@@ -378,8 +378,6 @@ class LogixPlc:
                 pass
             finally:
                 writer.close()
-        self.server = await asyncio.start_server(serve, self.host, self.port)
-        self.port = self.server.sockets[0].getsockname()[1]
         plc = self
 
         class U(asyncio.DatagramProtocol):
@@ -389,7 +387,17 @@ class LogixPlc:
             def datagram_received(self, data, addr):
                 if len(data) >= 24 and struct.unpack_from("<H", data)[0] == 0x0063:
                     self.tr.sendto(plc.encap(data), addr)
-        self.udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(U, local_addr=(self.host, self.port))
+        wanted = self.port
+        for attempt in range(20):           # List Identity answers on the UDP port with the TCP port's number
+            self.server = await asyncio.start_server(serve, self.host, wanted)
+            self.port = self.server.sockets[0].getsockname()[1]
+            try:
+                self.udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(U, local_addr=(self.host, self.port))
+                return self
+            except OSError:                 # that UDP port is taken or reserved (Windows WinError 10013): another one
+                self.server.close()
+                if wanted or attempt == 19:
+                    raise
         return self
 
     def stop(self) -> None:
