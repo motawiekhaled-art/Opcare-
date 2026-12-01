@@ -205,3 +205,22 @@ def test_interop_snap7_client_reads_the_simulator():
         assert "err" not in box, box
         assert 55 <= box["level"] <= 70 and box["order"] == b"6ES7 315-2EH14-0AB0" and box["state"] == "S7CpuStatusRun" and box["dbs"] == [1, 2, 3]
     asyncio.run(run())
+
+
+def test_connection_dropped_by_the_cpu_and_back():
+    """The CPU closes the connection (restart, too many clients): the device is unreachable, then read again."""
+    async def run():
+        plc = await S7Plc().start()
+        try:
+            async with Harness(S7Connector(), site=SITE) as h:
+                h.config(cfg(plc.port, points=POINTS[:2]))
+                await h.wait_for(lambda: h.mq.latest().get(f"{SITE}.s7.level", {}).get("q") == 192, 5, "first values")
+                plc.drop()
+                await h.wait_for(lambda: h.rt.c.devs["cpu"].state == "unreachable", 5, "device lost")
+                assert h.rt.c.devs["cpu"].tasks[0].done() is False                     # the device's loop is still running
+                await h.wait_for(lambda: h.rt.c.devs["cpu"].state == "connected", 10, "reconnected")
+                before = h.mq.latest()[f"{SITE}.s7.level"]["ts"]
+                await h.wait_for(lambda: h.mq.latest()[f"{SITE}.s7.level"]["ts"] != before, 5, "values again")
+        finally:
+            plc.stop()
+    asyncio.run(run())

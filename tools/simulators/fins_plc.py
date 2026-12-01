@@ -22,6 +22,7 @@ SIZES = {"D": 32768, "CIO": 6144, "W": 512, "H": 1536, "A": 960, "E0": 32768}
 
 class FinsPlc:
     def __init__(self, host: str = "127.0.0.1", port: int = 0, model: str = "CJ2M-CPU33", version: str = "02.10", node: int = 10):
+        self.clients: set = set()                                 # open client connections (drop())
         self.host, self.port, self.model, self.version, self.node = host, port, model, version, node
         self.commands: list[tuple[int, int]] = []
         self.t0 = time.time()
@@ -57,6 +58,12 @@ class FinsPlc:
         self.udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(U, local_addr=(self.host, self.port))
         return self
 
+    def drop(self) -> None:
+        """Close every client connection, as a PLC does when it restarts (the listener stays open)."""
+        for w in list(self.clients):
+            w.transport.abort()
+        self.clients.clear()
+
     def stop(self) -> None:
         if self.server:
             self.server.close()
@@ -64,6 +71,7 @@ class FinsPlc:
             self.udp.close()
 
     async def _serve_tcp(self, reader, writer) -> None:
+        self.clients.add(writer)
         try:
             while True:
                 head = await reader.readexactly(16)

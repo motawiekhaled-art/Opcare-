@@ -145,3 +145,22 @@ def test_interop_pymcprotocol_reads_the_simulator():
         assert "err" not in box, box
         assert box["cpu"] == ("Q03UDVCPU", "0366") and 1460 <= box["d"][0] <= 1500 and box["m"][0] == 1 and box["w"] == [0x1234]
     asyncio.run(run())
+
+
+def test_connection_dropped_by_the_plc_and_back():
+    """The PLC closes the TCP connection (restart, too many clients): the device is unreachable, then read again."""
+    async def run():
+        plc = await MelsecPlc().start()
+        try:
+            async with Harness(MelsecConnector(), site=SITE) as h:
+                h.config(cfg(plc.port, points=POINTS[:2]))
+                await h.wait_for(lambda: h.mq.latest().get(f"{SITE}.mc.level", {}).get("q") == 192, 5, "first values")
+                plc.drop()
+                await h.wait_for(lambda: h.rt.c.devs["plc"].state == "unreachable", 5, "device lost")
+                assert h.rt.c.devs["plc"].tasks[0].done() is False                     # the device's loop is still running
+                await h.wait_for(lambda: h.rt.c.devs["plc"].state == "connected", 10, "reconnected")
+                before = h.mq.latest()[f"{SITE}.mc.level"]["ts"]
+                await h.wait_for(lambda: h.mq.latest()[f"{SITE}.mc.level"]["ts"] != before, 5, "values again")
+        finally:
+            plc.stop()
+    asyncio.run(run())

@@ -184,7 +184,7 @@ class McClient:
             raise ConnectorError("CONN_TIMEOUT", f"{self.host}: no answer within {self.timeout_s:g} s") from None
         except (OSError, asyncio.IncompleteReadError):
             await self.close()
-            raise ConnectorError("CONN_LOST", f"{self.host}: connection closed") from None
+            raise ConnectorError("CONN_CLOSED", f"{self.host}: connection closed") from None
         self.stats["requests"] += 1
         self.last_ms = round((time.monotonic() - t0) * 1000, 1)
         return resp

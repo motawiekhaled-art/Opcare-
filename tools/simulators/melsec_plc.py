@@ -24,6 +24,7 @@ BITS = {"M", "X", "Y", "B", "SM"}
 
 class MelsecPlc:
     def __init__(self, host: str = "127.0.0.1", port: int = 0, model: str = "Q03UDVCPU", code: int = 0x0366):
+        self.clients: set = set()                                 # open client connections (drop())
         self.host, self.port, self.model, self.code = host, port, model, code
         self.commands: list[tuple[int, int]] = []
         self.t0 = time.time()
@@ -76,6 +77,12 @@ class MelsecPlc:
         self.udp_port = self.udp.get_extra_info("sockname")[1]
         return self
 
+    def drop(self) -> None:
+        """Close every client connection, as a PLC does when it restarts (the listener stays open)."""
+        for w in list(self.clients):
+            w.transport.abort()
+        self.clients.clear()
+
     def stop(self) -> None:
         if self.server:
             self.server.close()
@@ -83,6 +90,7 @@ class MelsecPlc:
             self.udp.close()
 
     async def _serve(self, reader, writer) -> None:
+        self.clients.add(writer)
         try:
             while True:
                 head = await reader.readexactly(9)

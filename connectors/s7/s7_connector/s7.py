@@ -302,7 +302,7 @@ class S7Client:
             raise ConnectorError("CONN_TIMEOUT", f"{self.host}: no answer within {self.timeout_s:g} s") from None
         except (OSError, asyncio.IncompleteReadError):
             await self.close()
-            raise ConnectorError("CONN_LOST", f"{self.host}: connection closed") from None
+            raise ConnectorError("CONN_CLOSED", f"{self.host}: connection closed") from None
 
     async def _job(self, pdu: bytes) -> S7Pdu:
         t0 = time.monotonic()

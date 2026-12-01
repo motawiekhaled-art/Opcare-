@@ -230,7 +230,7 @@ class FinsClient:
                     while True:
                         cmd, err, data = await self._tcp_read()
                         if err:
-                            raise ConnectorError("CONN_LOST", f"{self.host}: FINS/TCP error {err:#x}")
+                            raise ConnectorError("CONN_CLOSED", f"{self.host}: FINS/TCP error {err:#x}")
                         if cmd == 2 and len(data) >= 10 and data[9] == self.sid:
                             break
             except asyncio.TimeoutError:
@@ -239,7 +239,7 @@ class FinsClient:
                                                      f"{self.dest[1]} / {self.src_node} and the PLC's FINS settings)") from None
             except (OSError, asyncio.IncompleteReadError):
                 await self.close()
-                raise ConnectorError("CONN_LOST", f"{self.host}: connection closed") from None
+                raise ConnectorError("CONN_CLOSED", f"{self.host}: connection closed") from None
             self.stats["requests"] += 1
             self.last_ms = round((time.monotonic() - t0) * 1000, 1)
         _sid, _cmd, end, payload = parse_response(data)

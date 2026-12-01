@@ -27,6 +27,7 @@ def bcd(n: int) -> int:
 class S7Plc:
     def __init__(self, host: str = "127.0.0.1", port: int = 0, rack: int = 0, slot: int = 2, model: str = "CPU 315-2 PN/DP",
                  order: str = "6ES7 315-2EH14-0AB0", serial: str = "S C-X4U421302009", put_get: bool = True, pdu: int = 480):
+        self.clients: set = set()                                 # open client connections (drop())
         self.host, self.port, self.rack, self.slot, self.model, self.order, self.serial = host, port, rack, slot, model, order, serial
         self.put_get, self.max_pdu = put_get, pdu
         self.functions: list[int] = []
@@ -63,6 +64,12 @@ class S7Plc:
         self.port = self.server.sockets[0].getsockname()[1]
         return self
 
+    def drop(self) -> None:
+        """Close every client connection, as a PLC does when it restarts (the listener stays open)."""
+        for w in list(self.clients):
+            w.transport.abort()
+        self.clients.clear()
+
     def stop(self) -> None:
         if self.server:
             self.server.close()
@@ -76,6 +83,7 @@ class S7Plc:
         return bytes([3, 0]) + struct.pack(">H", len(payload) + 4) + payload
 
     async def _serve(self, reader, writer) -> None:
+        self.clients.add(writer)
         self.connections += 1
         pdu = self.max_pdu
         try:

@@ -147,3 +147,22 @@ def test_interop_fins_package_reads_the_simulator(transport):
         assert d[12:14] == b"\x00\x00" and 400 <= struct.unpack(">H", d[14:16])[0] <= 440
         assert box["unit"][14:24] == b"CJ2M-CPU33" and box["status"][14:16] == b"\x01\x04"
     asyncio.run(run())
+
+
+def test_connection_dropped_by_the_plc_and_back():
+    """The PLC closes the TCP connection (restart, too many clients): the device is unreachable, then read again."""
+    async def run():
+        plc = await FinsPlc().start()
+        try:
+            async with Harness(FinsConnector(), site=SITE) as h:
+                h.config(cfg(plc.port, points=POINTS[:2], transport="tcp"))
+                await h.wait_for(lambda: h.mq.latest().get(f"{SITE}.fins.level", {}).get("q") == 192, 5, "first values")
+                plc.drop()
+                await h.wait_for(lambda: h.rt.c.devs["plc"].state == "unreachable", 5, "device lost")
+                assert h.rt.c.devs["plc"].tasks[0].done() is False                     # the device's loop is still running
+                await h.wait_for(lambda: h.rt.c.devs["plc"].state == "connected", 10, "reconnected")
+                before = h.mq.latest()[f"{SITE}.fins.level"]["ts"]
+                await h.wait_for(lambda: h.mq.latest()[f"{SITE}.fins.level"]["ts"] != before, 5, "values again")
+        finally:
+            plc.stop()
+    asyncio.run(run())

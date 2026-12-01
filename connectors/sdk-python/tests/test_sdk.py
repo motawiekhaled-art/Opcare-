@@ -297,3 +297,18 @@ def test_every_connector_manifest_and_dockerfile_match_the_spec():
         folder = m.parents[1]
         assert (root / "docs/connector-spec/schemas/protocols" / f"{doc['type']}.config.schema.json").exists(), m
         assert f"protocols/{doc['type']}.config.schema.json /opcare/config.schema.json" in (folder / "Dockerfile").read_text(), m
+
+
+def test_every_error_code_used_by_a_connector_is_in_the_spec():
+    """ConnectorError rejects codes outside spec section 10; a wrong code raises ValueError instead, which would stop
+    a device's read loop. Check every literal code in every connector."""
+    from opcare_connector_sdk.core import ERROR_CODES
+    root = pathlib.Path(__file__).resolve().parents[2]
+    bad = []
+    for f in root.glob("*/**/*.py"):
+        if "/tests/" in str(f):
+            continue
+        for m in re.finditer(r'ConnectorError\(\s*"([A-Z_]+)"', f.read_text(encoding="utf-8")):
+            if m.group(1) not in ERROR_CODES:
+                bad.append(f"{f.relative_to(root)}: {m.group(1)}")
+    assert bad == []
