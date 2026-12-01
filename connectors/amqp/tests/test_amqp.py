@@ -386,7 +386,7 @@ def test_rabbitmq(version):
                                                              credentials=pika.PlainCredentials(user, pw)))
     ch = conn.channel()
     ch.exchange_declare("opcare-ci", "topic")
-    ch.queue_declare("opcare-ci-q")
+    ch.queue_declare("opcare-ci-q", durable=True)          # RabbitMQ 4 refuses transient non-exclusive queues
     ch.queue_purge("opcare-ci-q")
     ch.queue_bind("opcare-ci-q", "opcare-ci", "plant.#")
     pts = [("temp", {"format": "json", "routing_key": "plant.*.temp", "value_pointer": "/value"}, "float"),

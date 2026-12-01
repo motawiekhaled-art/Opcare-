@@ -130,14 +130,16 @@ def free_udp() -> int:
 
 
 @pytest.mark.skipif(not openssl_psk(), reason="openssl with DTLS PSK cipher suites not available")
+@pytest.mark.skipif(sys.platform == "win32", reason="openssl s_server on the Windows runners does not answer over DTLS; checked on Linux and macOS")
 @pytest.mark.parametrize("cipher,suite", [("PSK-AES128-CCM8", D.PSK_AES_128_CCM_8), ("PSK-AES128-CBC-SHA256", D.PSK_AES_128_CBC_SHA256)])
 def test_interop_openssl_server_and_client(cipher, suite):
-    """OpenSSL (an independent DTLS implementation) as the server for our client, and as the client of our server."""
+    """OpenSSL (an independent DTLS implementation) as the server for our client, and as the client of our server.
+    CCM_8 (the CoAP suite, 64-bit tags) is only offered at security level 0 by some OpenSSL builds, hence @SECLEVEL=0."""
     async def run():
         loop = asyncio.get_running_loop()
         port = free_udp()
         srv = subprocess.Popen(["openssl", "s_server", "-dtls1_2", "-accept", f"127.0.0.1:{port}", "-nocert", "-psk", KEY.hex(),
-                                "-psk_identity", "dev1", "-cipher", cipher, "-quiet"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                "-psk_identity", "dev1", "-cipher", f"{cipher}:@SECLEVEL=0", "-quiet"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             await asyncio.sleep(0.8)
             c = D.DtlsClient("127.0.0.1", port, b"dev1", KEY, timeout_s=8, suites=(suite,))
@@ -158,7 +160,7 @@ def test_interop_openssl_server_and_client(cipher, suite):
         got = loop.create_future()
         server.on_data = lambda peer, b: got.done() or got.set_result((peer, b))
         cli = subprocess.Popen(["openssl", "s_client", "-dtls1_2", "-connect", f"127.0.0.1:{port}", "-psk", KEY.hex(), "-psk_identity", "dev2",
-                                "-cipher", cipher, "-quiet"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                "-cipher", f"{cipher}:@SECLEVEL=0", "-quiet"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             await asyncio.sleep(1.0)
             cli.stdin.write(b"ping from openssl\n")
