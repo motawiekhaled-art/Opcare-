@@ -35,6 +35,18 @@ MELSEC_DEVICES = ["Mitsubishi MELSEC-Q (Q03UDV, Q04UDEH …) built-in Ethernet o
 FINS_DEVICES = ["Omron CJ2M / CJ2H, CJ1M, CS1 and CP1L-E / CP1H / CP2E CPUs (FINS/UDP or FINS/TCP)",
                 "Omron NJ / NX controllers with FINS enabled (AT-specified variables)",
                 "DM, CIO, W, H, A and EM memory areas; run mode (PROGRAM / MONITOR / RUN)"]
+COAP_DEVICES = ["Constrained sensor nodes and Thread / 6LoWPAN border routers (OpenThread, Zephyr, RIOT, Contiki-NG)",
+                "Smart meters and building controllers with CoAP resources (JSON, CBOR, SenML)",
+                "Industrial IoT gateways with CoAP over DTLS (pre-shared keys)",
+                "Any CoAP server: resource discovery through /.well-known/core, Observe for pushed values"]
+LWM2M_DEVICES = ["NB-IoT and LTE-M water, gas and electricity meters (OMA LwM2M 1.0 / 1.1)",
+                 "Asset trackers and fleet devices (Location object 6), environmental sensors (IPSO 3303 / 3304 / 3323)",
+                 "Cellular modules with built-in LwM2M clients (Nordic nRF91, Quectel, u-blox, Sierra Wireless)",
+                 "Devices built on Zephyr, Anjay, Wakaama or Leshan clients; queue mode for sleeping devices"]
+AMQP_DEVICES = ["RabbitMQ, LavinMQ and Amazon MQ telemetry exchanges and queues (AMQP 0-9-1)",
+                "Azure Event Hubs and Service Bus (AMQP 1.0, SAS key), Azure IoT Hub's built-in endpoint",
+                "RabbitMQ 4, Apache ActiveMQ Artemis and Qpid (AMQP 1.0)",
+                "MES, SCADA and IoT platforms that publish to a message broker (JSON or plain values)"]
 UDP_TELEMETRY = ["GNSS / GPS receivers and marine instruments (NMEA 0183)", "Weather stations and environmental sensors",
                  "Vibration and condition-monitoring sensors", "LiDAR, radar and level sensors with UDP output",
                  "Power-quality analysers, inverters and UPSs with UDP telemetry", "Custom IoT sensors (CSV or JSON)"]
@@ -175,10 +187,14 @@ CATALOG = [
                    P("SRT", "SRT Protocol"), P("WebRTC", "W3C WebRTC"), P("GigE Vision", "GigE Vision 2.x")]},
     {"id": "iot", "name": "IoT Sensors & Gateways", "short": "Edge devices, smart meters",
      "description": "Sensors, smart meters and gateways that publish telemetry over lightweight messaging.",
-     "standards": ["ISO/IEC 20922 (MQTT)", "Sparkplug B", "RFC 7252 (CoAP)"],
+     "standards": ["ISO/IEC 20922 (MQTT)", "Sparkplug B", "RFC 7252 (CoAP)", "RFC 6347 (DTLS 1.2)", "OMA LwM2M 1.2",
+                   "ISO/IEC 19464 (AMQP 1.0)", "AMQP 0-9-1"],
      "protocols": [MQTT,
                    P("UDP datagrams", "RFC 768 (NMEA 0183, CSV, JSON, binary)", "udp", {}, 5514, UDP_TELEMETRY),
-                   P("CoAP", "RFC 7252"), P("LwM2M", "OMA LwM2M 1.2"), P("AMQP", "ISO/IEC 19464")]},
+                   P("CoAP (UDP / DTLS)", "RFC 7252, RFC 7641 Observe, RFC 7959 block-wise, RFC 6347 DTLS 1.2 PSK", "coap", {}, 5683, COAP_DEVICES),
+                   P("LwM2M server", "OMA LwM2M 1.0 / 1.1 / 1.2 (registration, Read, Observe; DTLS PSK)", "lwm2m", {}, 5683, LWM2M_DEVICES),
+                   P("AMQP 0-9-1 (RabbitMQ)", "AMQP 0-9-1", "amqp", {"version": "0-9-1"}, 5672, AMQP_DEVICES),
+                   P("AMQP 1.0 (Event Hubs, Service Bus)", "ISO/IEC 19464 (OASIS AMQP 1.0)", "amqp", {"version": "1.0"}, 5671, AMQP_DEVICES)]},
     {"id": "it", "name": "IT & Network", "short": "Switches, servers, UPS, firewalls",
      "description": "IT and network infrastructure that the operation depends on: switches, routers, firewalls, servers, "
                     "UPSs, PDUs and industrial Ethernet. Health, traffic and alarms through SNMP polling, traps and syslog.",

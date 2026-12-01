@@ -1,0 +1,58 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "meters-lwm2m",
+  "type": "lwm2m",
+  "name": "NB-IoT water meters",
+  "enabled": true,
+  "connection": {
+    "port": 5683,
+    "dtls_port": 5684,
+    "accept_unknown": true,
+    "devices": [
+      {
+        "id": "wm-004117",
+        "endpoint": "urn:imei:356938035643809",
+        "security": "psk",
+        "psk_identity": "wm-004117",
+        "psk_key_ref": "wm-004117-psk",
+        "name": "Water meter, building B"
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 300000,
+    "request_timeout_ms": 10000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.b.water.temp",
+      "address": {
+        "device": "wm-004117",
+        "path": "/3303/0/5700"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "hq-cairo.b.water.battery",
+      "address": {
+        "device": "wm-004117",
+        "path": "/3/0/9",
+        "observe": false
+      },
+      "data_type": "int",
+      "unit": "%"
+    },
+    {
+      "tag_id": "hq-cairo.b.water.rssi",
+      "address": {
+        "device": "wm-004117",
+        "path": "/4/0/2"
+      },
+      "data_type": "int",
+      "unit": "dBm"
+    }
+  ]
+}

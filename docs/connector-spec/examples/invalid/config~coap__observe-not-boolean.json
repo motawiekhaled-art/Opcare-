@@ -1,0 +1,64 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "pumproom-coap",
+  "type": "coap",
+  "name": "Pump room CoAP gateways",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "gw",
+        "host": "10.50.1.20",
+        "security": "psk",
+        "psk_identity": "pump-room-gw",
+        "psk_key_ref": "pump-room-gw-psk",
+        "name": "Pump room gateway"
+      },
+      {
+        "id": "thread-br",
+        "host": "10.50.1.30",
+        "name": "Thread border router"
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 10000,
+    "request_timeout_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.pumproom.temp",
+      "address": {
+        "device": "gw",
+        "path": "sensors/temp?x",
+        "observe": "yes"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "hq-cairo.pumproom.power",
+      "address": {
+        "device": "gw",
+        "path": "/meter/energy",
+        "accept": "application/senml+json",
+        "pointer": "power"
+      },
+      "data_type": "float",
+      "unit": "W"
+    },
+    {
+      "tag_id": "hq-cairo.pumproom.battery",
+      "address": {
+        "device": "thread-br",
+        "path": "/status",
+        "accept": "application/cbor",
+        "pointer": "/battery"
+      },
+      "data_type": "int",
+      "unit": "%"
+    }
+  ]
+}

@@ -7,7 +7,7 @@ Layout follows Architecture document OSS-DAQ-ARC-001 section 13.1. Only the part
 
 ```
 docs/connector-spec/        Connector specification OSS-DAQ-CON-001: rulebook, schemas, AsyncAPI, examples
-connectors/sdk-python/      Python connector SDK (runtime, value pipeline, guard, test harness)
+connectors/sdk-python/      Python connector SDK (runtime, value pipeline, guard, test harness, CoAP and DTLS 1.2 PSK)
 connectors/modbus/          Modbus TCP / RTU connector 1.0.0 (reference connector)
 connectors/mqtt/            MQTT subscriber 1.0.0 (3.1.1 / 5.0, TLS): JSON, plain values and Sparkplug B from IoT and edge gateways
 connectors/opcua/           OPC UA client 1.0.0 with Opcare's own stack: all four security policies, subscriptions, browse
@@ -30,12 +30,15 @@ connectors/profinet/        PROFINET monitor 1.0.0 with Opcare's own DCP and DCE
 connectors/s7/              Siemens S7 client 1.0.0 with Opcare's own S7comm / ISO-on-TCP stack: data blocks, M / I / Q, timers, counters, CPU state, DB browse; Read Var only
 connectors/melsec/          Mitsubishi MELSEC client 1.0.0 with Opcare's own MC protocol (3E binary, TCP / UDP): word and bit devices; Batch Read only
 connectors/fins/            Omron FINS client 1.0.0 with Opcare's own FINS/UDP and FINS/TCP stack: DM / CIO / W / H / A / EM areas, run mode; Memory Area Read only
+connectors/coap/            CoAP client 1.0.0 with Opcare's own CoAP and DTLS 1.2 PSK code (in the SDK): Observe, block-wise, JSON / CBOR / SenML, resource discovery; GET only
+connectors/lwm2m/           LwM2M 1.0 / 1.1 server 1.0.0: registration over CoAP / DTLS PSK, Read and Observe, OMA / IPSO object names, queue mode; no writes or executes
+connectors/amqp/            AMQP consumer 1.0.0 with Opcare's own 0-9-1 and 1.0 code: RabbitMQ exchanges and queues, Event Hubs / Service Bus / Artemis links; never publishes
 connectors/udp/             UDP listener 1.0.0: NMEA 0183, CSV, JSON, binary telegrams and syslog pushed by devices
 connectors/snmp/            SNMP manager 1.0.0 (v1, v2c, v3): switches, servers, UPSs, firewalls; traps as events
 platform/                   Central platform: ingest, storage, configuration service, API, live-values and configuration screens
 edge/                       Edge agent: starts a connector per configured source, tests configurations before saving
-tools/simulators/           Device simulators (Modbus TCP, SNMP agent, MQTT broker, OPC UA server, DNP3 outstation, IEC 61850 server from SCL, IEC 104 station, BACnet device and router, ONVIF / RTSP camera, REST API, FTP / FTPS / SFTP servers, HL7 monitor gateway, ASTM analyzer, SDC monitor, FHIR server, KNX IP router, LON/IP router)
-tools/demo/                 One-command demo: substation, pump station, switch + UPS, GNSS/weather station, water meters + solar plant (MQTT), bottling line PLC (OPC UA), feeder RTU (DNP3), feeder relay (IEC 61850), substation gateway (IEC 104), building BMS (BACnet), gate and loading-bay cameras, tank farm portal (REST), lab and logger exports (files), ICU monitor gateway (HL7 v2), bed monitor (SDC), chemistry analyzer (ASTM), hospital FHIR server, office floor (KNX IP), building B (LonWorks), tank farm PLCs (EtherNet/IP, Siemens S7), PROFINET devices, press line (MELSEC), bottling line (Omron FINS)
+tools/simulators/           Device simulators (Modbus TCP, SNMP agent, MQTT broker, OPC UA server, DNP3 outstation, IEC 61850 server from SCL, IEC 104 station, BACnet device and router, ONVIF / RTSP camera, REST API, FTP / FTPS / SFTP servers, HL7 monitor gateway, ASTM analyzer, SDC monitor, FHIR server, KNX IP router, LON/IP router, EtherNet/IP, PROFINET and native PLCs, CoAP gateway, LwM2M devices, AMQP broker)
+tools/demo/                 One-command demo: substation, pump station, switch + UPS, GNSS/weather station, water meters + solar plant (MQTT), bottling line PLC (OPC UA), feeder RTU (DNP3), feeder relay (IEC 61850), substation gateway (IEC 104), building BMS (BACnet), gate and loading-bay cameras, tank farm portal (REST), lab and logger exports (files), ICU monitor gateway (HL7 v2), bed monitor (SDC), chemistry analyzer (ASTM), hospital FHIR server, office floor (KNX IP), building B (LonWorks), tank farm PLCs (EtherNet/IP, Siemens S7), PROFINET devices, press line (MELSEC), bottling line (Omron FINS), pump room CoAP gateway, NB-IoT meter and tracker (LwM2M), plant RabbitMQ and building meters (AMQP 0-9-1 / 1.0)
 ```
 
 Still to come: alarms, the container-based production edge agent, other connectors,

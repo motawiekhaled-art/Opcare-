@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/amqp.config.schema.json",
+  "title": "AMQP consumer configuration (0-9-1: RabbitMQ; 1.0: Event Hubs, Service Bus, RabbitMQ 4, Artemis)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "amqp"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "version": {
+              "enum": [
+                "0-9-1",
+                "1.0"
+              ],
+              "default": "0-9-1"
+            },
+            "host": {
+              "$ref": "../common.schema.json#/$defs/host"
+            },
+            "port": {
+              "$ref": "../common.schema.json#/$defs/port"
+            },
+            "tls": {
+              "$ref": "../common.schema.json#/$defs/tls"
+            },
+            "auth": {
+              "enum": [
+                "plain",
+                "anonymous",
+                "external"
+              ],
+              "default": "plain"
+            },
+            "username": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "vhost": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "heartbeat_s": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600,
+              "default": 30
+            },
+            "prefetch": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535,
+              "default": 200
+            },
+            "client_name": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "sources": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "exchange": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "binding_keys": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 255
+                    }
+                  },
+                  "headers_match": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "queue": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "selector": {
+                    "type": "string",
+                    "maxLength": 1024
+                  },
+                  "browse": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "host",
+            "sources"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "plain"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "username",
+                  "password_ref"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "enum": [
+                      "json",
+                      "raw"
+                    ]
+                  },
+                  "source": {
+                    "type": "string",
+                    "maxLength": 1024
+                  },
+                  "routing_key": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "value_pointer": {
+                    "type": "string",
+                    "pattern": "^(/[^/]*)*$"
+                  },
+                  "timestamp_pointer": {
+                    "type": "string",
+                    "pattern": "^(/[^/]*)*$"
+                  },
+                  "timestamp_format": {
+                    "enum": [
+                      "rfc3339",
+                      "epoch_ms",
+                      "epoch_s"
+                    ]
+                  }
+                },
+                "required": [
+                  "format"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

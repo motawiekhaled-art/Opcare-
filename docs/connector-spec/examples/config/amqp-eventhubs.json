@@ -1,0 +1,58 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "fleet-eventhubs",
+  "type": "amqp",
+  "name": "Fleet telemetry from Azure Event Hubs",
+  "enabled": true,
+  "connection": {
+    "version": "1.0",
+    "host": "opcare-fleet.servicebus.windows.net",
+    "port": 5671,
+    "tls": {
+      "enabled": true
+    },
+    "username": "opcare-listen",
+    "password_ref": "eventhubs-listen-key",
+    "sources": [
+      {
+        "address": "fleet/ConsumerGroups/opcare/Partitions/0",
+        "selector": "amqp.annotation.x-opt-offset > '@latest'"
+      },
+      {
+        "address": "fleet/ConsumerGroups/opcare/Partitions/1",
+        "selector": "amqp.annotation.x-opt-offset > '@latest'"
+      }
+    ]
+  },
+  "acquisition": {
+    "request_timeout_ms": 10000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.fleet.truck12.fuel",
+      "address": {
+        "format": "json",
+        "headers": {
+          "deviceId": "truck-12"
+        },
+        "value_pointer": "/fuel_pct"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "hq-cairo.fleet.truck12.speed",
+      "address": {
+        "format": "json",
+        "headers": {
+          "deviceId": "truck-12"
+        },
+        "value_pointer": "/speed_kmh"
+      },
+      "data_type": "float",
+      "unit": "km/h"
+    }
+  ]
+}

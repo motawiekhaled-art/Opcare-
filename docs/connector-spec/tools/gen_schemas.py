@@ -57,7 +57,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
                "DEVICE_BUSY", "OP_UNSUPPORTED", "OP_FORBIDDEN", "TIMEOUT", "PROTOCOL_ERROR", "INTERNAL"]
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
-         "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"]
+         "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -594,7 +594,60 @@ protocol("fins", "Omron FINS client configuration (FINS/UDP or FINS/TCP; memory 
            "status": enum(["run_mode"])},
           ["device"]))
 
-INDIVIDUAL = {"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
+PSK_IDENTITY = {"type": "string", "minLength": 1, "maxLength": 128}
+protocol("coap", "CoAP client configuration (UDP or DTLS 1.2 PSK; GET and Observe only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj(
+               {"id": DEVICE_ID, "host": P("host"), "port": P("port"),
+                "security": enum(["none", "psk"], "none"), "psk_identity": PSK_IDENTITY, "psk_key_ref": SECRET,
+                "name": {"type": "string", "maxLength": 100}}, ["id", "host"])}},
+          ["devices"]),
+         ({"device": DEVICE_ID, "path": {"type": "string", "pattern": r"^/[^?#\s]*(\?[^#\s]*)?$", "maxLength": 255},
+           "accept": {"oneOf": [enum(["text", "json", "cbor", "senml+json", "senml+cbor", "octets"]), integer(0, 65535)]},
+           "pointer": {"type": "string", "maxLength": 255}, "observe": {"type": "boolean", "default": False}},
+          ["device", "path"]))
+
+protocol("lwm2m", "LwM2M server configuration (devices register over CoAP / DTLS 1.2 PSK; Read, Observe and Discover only)",
+         ({"bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64},
+           "port": {"oneOf": [{**P("port"), "default": 5683}, {"type": "null"}]},
+           "dtls_port": {"oneOf": [{**P("port"), "default": 5684}, {"type": "null"}]},
+           "accept_unknown": {"type": "boolean", "default": True},
+           "devices": {"type": "array", "minItems": 1, "maxItems": 5000, "items": obj(
+               {"id": DEVICE_ID, "endpoint": {"type": "string", "minLength": 1, "maxLength": 128},
+                "security": enum(["psk", "none"], "psk"), "psk_identity": PSK_IDENTITY, "psk_key_ref": SECRET,
+                "name": {"type": "string", "maxLength": 100}}, ["id", "endpoint"])}},
+          ["devices"]),
+         ({"device": DEVICE_ID, "path": {"type": "string", "pattern": r"^/?[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}(/[0-9]{1,5})?$"},
+           "observe": {"type": "boolean", "default": True}},
+          ["device", "path"]))
+
+POINTER = {"type": "string", "pattern": r"^(/[^/]*)*$"}
+protocol("amqp", "AMQP consumer configuration (0-9-1: RabbitMQ; 1.0: Event Hubs, Service Bus, RabbitMQ 4, Artemis)",
+         ({"version": enum(["0-9-1", "1.0"], "0-9-1"),
+           "host": P("host"), "port": P("port"), "tls": TLS,
+           "auth": enum(["plain", "anonymous", "external"], "plain"),
+           "username": {"type": "string", "maxLength": 256}, "password_ref": SECRET,
+           "vhost": {"type": "string", "maxLength": 255},
+           "heartbeat_s": integer(0, 3600, 30), "prefetch": integer(1, 65535, 200),
+           "client_name": {"type": "string", "maxLength": 100},
+           "sources": {"type": "array", "minItems": 1, "maxItems": 64, "items": obj(
+               {"exchange": {"type": "string", "maxLength": 255},
+                "binding_keys": {"type": "array", "maxItems": 64, "items": {"type": "string", "maxLength": 255}},
+                "headers_match": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
+                "queue": {"type": "string", "minLength": 1, "maxLength": 255},
+                "address": {"type": "string", "minLength": 1, "maxLength": 1024},
+                "selector": {"type": "string", "maxLength": 1024},
+                "browse": {"type": "boolean", "default": False}}, [])}},
+          ["host", "sources"]),
+         ({"format": enum(["json", "raw"]), "source": {"type": "string", "maxLength": 1024},
+           "routing_key": {"type": "string", "maxLength": 255},
+           "headers": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
+           "value_pointer": POINTER, "timestamp_pointer": POINTER,
+           "timestamp_format": enum(["rfc3339", "epoch_ms", "epoch_s"])},
+          ["format"]),
+         conn_rules=[{"if": {"properties": {"auth": {"const": "plain"}}},
+                      "then": {"required": ["username", "password_ref"]}}])
+
+INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
          ({"mode": enum(["tunnel", "routing"], "tunnel"),
            "host": P("host"), "port": {**P("port"), "default": 3671},
