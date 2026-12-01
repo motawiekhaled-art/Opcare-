@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/profinet.config.schema.json",
+  "title": "PROFINET device monitoring (DCP Identify, Read Implicit of I&M0 and diagnosis; no process data, no writes)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "profinet"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "interface": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_.:@-]+$"
+            },
+            "identify_interval_s": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 3600,
+              "default": 30
+            },
+            "identify_timeout_s": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 10,
+              "default": 2
+            },
+            "missed_identifies": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "default": 2
+            },
+            "rpc_port": {
+              "$ref": "../common.schema.json#/$defs/port",
+              "default": 34964
+            },
+            "rpc_timeout_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 30000,
+              "default": 2000
+            },
+            "rpc_retries": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5,
+              "default": 1
+            },
+            "diagnosis_events": {
+              "type": "boolean",
+              "default": true
+            },
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 512,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "name_of_station": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240,
+                    "pattern": "^[a-z0-9][a-z0-9.-]*$"
+                  },
+                  "ip": {
+                    "type": "string",
+                    "format": "ipv4"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "id",
+                  "name_of_station"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "interface",
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "value": {
+                    "enum": [
+                      "online",
+                      "name_of_station",
+                      "ip_address",
+                      "mac_address",
+                      "vendor_id",
+                      "device_id",
+                      "vendor",
+                      "type_of_station",
+                      "device_role",
+                      "order_id",
+                      "serial_number",
+                      "hardware_revision",
+                      "software_revision",
+                      "revision_counter",
+                      "profile_id",
+                      "diagnosis_count",
+                      "diagnosis_active",
+                      "maintenance_required",
+                      "diagnosis_text"
+                    ]
+                  },
+                  "slot": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 32767
+                  },
+                  "subslot": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 40959
+                  }
+                },
+                "required": [
+                  "device",
+                  "value"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -57,7 +57,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
                "DEVICE_BUSY", "OP_UNSUPPORTED", "OP_FORBIDDEN", "TIMEOUT", "PROTOCOL_ERROR", "INTERNAL"]
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
-         "hl7", "astm", "sdc", "fhir", "knx", "lon"]
+         "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -510,6 +510,40 @@ protocol("bacnet", "BACnet/IP client configuration",
          acq_extra={"cov": {"type": "boolean", "default": False}, "cov_lifetime_s": integer(60, 86400, 300),
                     "cov_confirmed": {"type": "boolean", "default": False},
                     "read_status_flags": {"type": "boolean", "default": True}})
+
+protocol("enip", "EtherNet/IP client configuration (Logix tags, PCCC data files, CIP attributes; reads only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 200, "items": obj(
+               {"id": DEVICE_ID, "host": P("host"), "port": {**P("port"), "default": 44818},
+                "kind": enum(["logix", "pccc", "cip"], "logix"),
+                "slot": {"type": "integer", "minimum": 0, "maximum": 31},
+                "name": {"type": "string", "maxLength": 100}}, ["id", "host"])},
+           "batch": {"type": "boolean", "default": True}},
+          ["devices"]),
+         ({"device": DEVICE_ID,
+           "tag": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": r"^(Program:[A-Za-z_][A-Za-z0-9_]*\.)?[A-Za-z_][A-Za-z0-9_]*(\[[0-9, ]+\])?(\.([A-Za-z_][A-Za-z0-9_]*(\[[0-9, ]+\])?|[0-9]{1,2}))*$"},
+           "pccc": {"type": "string", "pattern": r"^(ST|[NFBTCSOILRnfbtcsoilr])[0-9]{0,3}:[0-9]{1,3}(\.(PRE|ACC|LEN|POS|pre|acc|len|pos))?(/[0-9]{1,2})?$"},
+           "class": integer(1, 0xFFFF), "instance": integer(0, 0xFFFF), "attribute": integer(1, 0xFFFF),
+           "cip_type": enum(["BOOL", "SINT", "INT", "DINT", "LINT", "USINT", "UINT", "UDINT", "ULINT", "REAL", "LREAL", "BYTE", "WORD",
+                             "DWORD", "LWORD", "SHORT_STRING", "STRING"], "UINT"),
+           "offset": integer(0, 65535, 0), "bit": integer(0, 63)},
+          ["device"]))
+
+protocol("profinet", "PROFINET device monitoring (DCP Identify, Read Implicit of I&M0 and diagnosis; no process data, no writes)",
+         ({"interface": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": r"^[A-Za-z0-9_.:@-]+$"},
+           "identify_interval_s": integer(5, 3600, 30), "identify_timeout_s": {"type": "number", "minimum": 0.5, "maximum": 10, "default": 2},
+           "missed_identifies": integer(1, 10, 2),
+           "rpc_port": {**P("port"), "default": 34964}, "rpc_timeout_ms": integer(100, 30000, 2000), "rpc_retries": integer(0, 5, 1),
+           "diagnosis_events": {"type": "boolean", "default": True},
+           "devices": {"type": "array", "minItems": 1, "maxItems": 512, "items": obj(
+               {"id": DEVICE_ID, "name_of_station": {"type": "string", "minLength": 1, "maxLength": 240, "pattern": r"^[a-z0-9][a-z0-9.-]*$"},
+                "ip": {"type": "string", "format": "ipv4"}, "name": {"type": "string", "maxLength": 100}}, ["id", "name_of_station"])}},
+          ["interface", "devices"]),
+         ({"device": DEVICE_ID,
+           "value": enum(["online", "name_of_station", "ip_address", "mac_address", "vendor_id", "device_id", "vendor", "type_of_station",
+                          "device_role", "order_id", "serial_number", "hardware_revision", "software_revision", "revision_counter", "profile_id",
+                          "diagnosis_count", "diagnosis_active", "maintenance_required", "diagnosis_text"]),
+           "slot": integer(0, 0x7FFF), "subslot": integer(1, 0x9FFF)},
+          ["device", "value"]))
 
 INDIVIDUAL = {"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",

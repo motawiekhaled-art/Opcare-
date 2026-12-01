@@ -1,0 +1,154 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "tank-farm-profinet",
+  "type": "profinet",
+  "name": "Tank farm PROFINET devices",
+  "enabled": true,
+  "connection": {
+    "interface": "eth1",
+    "identify_interval_s": 30,
+    "identify_timeout_s": 2,
+    "missed_identifies": 2,
+    "diagnosis_events": true,
+    "devices": [
+      {
+        "id": "io1",
+        "name_of_station": "et200sp-tank1",
+        "name": "Tank 1 remote I/O"
+      },
+      {
+        "id": "drive1",
+        "name_of_station": "g120-pump1",
+        "name": "Pump 1 drive"
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 10000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.pn.io1-online",
+      "address": {
+        "device": "io1",
+        "value": "online"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.pn.io1-order-id",
+      "address": {
+        "device": "io1",
+        "value": "order_id"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.pn.io1-serial-number",
+      "address": {
+        "device": "io1",
+        "value": "serial_number"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.pn.io1-software-revision",
+      "address": {
+        "device": "io1",
+        "value": "software_revision"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.pn.io1-diagnosis-active",
+      "address": {
+        "device": "io1",
+        "value": "diagnosis_active"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.pn.io1-maintenance-required",
+      "address": {
+        "device": "io1",
+        "value": "maintenance_required"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.pn.io1-diagnosis-text",
+      "address": {
+        "device": "io1",
+        "value": "diagnosis_text"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.pn.drive1-online",
+      "address": {
+        "device": "drive1",
+        "value": "online"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.pn.drive1-order-id",
+      "address": {
+        "device": "drive1",
+        "value": "order_id"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.pn.drive1-serial-number",
+      "address": {
+        "device": "drive1",
+        "value": "serial_number"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.pn.drive1-software-revision",
+      "address": {
+        "device": "drive1",
+        "value": "software_revision"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.pn.drive1-diagnosis-active",
+      "address": {
+        "device": "drive1",
+        "value": "diagnosis_active"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.pn.drive1-maintenance-required",
+      "address": {
+        "device": "drive1",
+        "value": "maintenance_required"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.pn.drive1-diagnosis-text",
+      "address": {
+        "device": "drive1",
+        "value": "diagnosis_text"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.pn.io1-slot2-diag",
+      "address": {
+        "device": "io1",
+        "value": "diagnosis_count",
+        "slot": 2
+      },
+      "data_type": "int"
+    }
+  ]
+}

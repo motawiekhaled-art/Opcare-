@@ -80,7 +80,9 @@
         "sdc",
         "fhir",
         "knx",
-        "lon"
+        "lon",
+        "enip",
+        "profinet"
       ]
     },
     "errorCode": {

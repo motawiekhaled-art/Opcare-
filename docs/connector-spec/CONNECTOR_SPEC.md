@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document | OSS-DAQ-CON-001 |
-| Spec version | **1.0.0-draft.9** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4) |
+| Spec version | **1.0.0-draft.10** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4); draft.10 adds the PLC profiles `enip` and `profinet` (15.20, 15.21) and raw Ethernet for `profinet` (2 rule 4) |
 | Date | 29 November 2026 |
 | Parent documents | MVP Scope OSS-DAQ-MVP-001 v0.2 · Architecture OSS-DAQ-ARC-001 v0.1 (section 7) |
 | Status | Draft for engineering review |
@@ -57,7 +57,7 @@ Where this text and a schema disagree, **the schema wins** and the text must be 
 3. The container **MUST** run as a non-root user (UID `10001`), **MUST** work with a read-only root file system, and **MAY** write only to:
    - `/data` (persistent, per source; at most 100 MB) — e.g. the read positions of `sql` history queries and `file` logs (draft.7), which **MUST** survive a restart so rows are neither repeated nor lost
    - `/tmp` (tmpfs)
-4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8), `snmp` with traps enabled (section 15.9) and `bacnet` with `local_port` set (section 15.10) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). `hl7` in mode `listen` (15.14) and `astm` with transport `tcp_listen` (15.15) **MAY** bind the one TCP port named in their configuration (draft.8): a connection from an address that is not a configured sender **MUST** be closed at once, before anything is read (counted in diagnostics). `knx` in mode `routing` (15.18) **MAY** bind the KNX IP multicast port of its configuration (3671) and join its multicast group, and `lon` (15.19) **MAY** bind its IP-852 channel port (`bind_port`, 1628) (draft.9); `knx` tunnelling and `lon` **MUST** drop datagrams that do not come from the configured interface or routers. Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
+4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8), `snmp` with traps enabled (section 15.9) and `bacnet` with `local_port` set (section 15.10) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). `hl7` in mode `listen` (15.14) and `astm` with transport `tcp_listen` (15.15) **MAY** bind the one TCP port named in their configuration (draft.8): a connection from an address that is not a configured sender **MUST** be closed at once, before anything is read (counted in diagnostics). `knx` in mode `routing` (15.18) **MAY** bind the KNX IP multicast port of its configuration (3671) and join its multicast group, and `lon` (15.19) **MAY** bind its IP-852 channel port (`bind_port`, 1628) (draft.9); `knx` tunnelling and `lon` **MUST** drop datagrams that do not come from the configured interface or routers. `profinet` (15.21) binds no port but reads and sends raw Ethernet frames of the PROFINET EtherType (0x8892) on one interface (draft.10): its container **MUST** be given `CAP_NET_RAW` and the host network (or a macvlan interface on the PROFINET segment) and no other capability; it **MUST** ignore every other EtherType. Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
 5. **One container runs exactly one source.** Scaling is done by running more containers.
 6. The image **MUST** carry OCI labels `org.opencontainers.image.version` and `org.opencontainers.image.licenses` (SPDX expression).
 7. **GPL rule.** A connector that links GPL code (none today: `iec104` uses Opcare's own IEC 104 stack since draft.4) **MUST** live in its own repository with its own licence file, **MUST** depend on the platform only through this specification (MQTT messages), and **MUST NOT** import any code from the closed platform repositories, including `sdk-python`. Such a connector implements the generic behaviour of this spec itself (the C SDK is released with it under GPL).
@@ -1000,6 +1000,56 @@ CN/IP data packets carry the LonTalk frame after the 20-byte header; the connect
 **Browse**: `""` → the devices with their state (Query Status); a device → its network variables by index (fetch 0, 1, 2 … until the node refuses, `max_items` default 64), each with size, raw bytes and the SNVTs of that size with the value each would give. The suggested type is raw, since a size alone does not identify a SNVT.
 
 **Allowed requests** (guard names): `NV_FETCH` (network management 0x73), `QUERY_STATUS` (diagnostic 0x51), each as an SPDU request. **Forbidden**: network variable updates and polls, memory reads and writes, domain / address / key / group updates, NV configuration, set node mode, wink, service pin and every other command.
+
+### 15.20 EtherNet/IP (CIP) — type `enip`
+
+For PLCs and devices that speak CIP over EtherNet/IP (ODVA, IEC 61158 type 2): Rockwell ControlLogix, CompactLogix and Micro800 controllers (Logix tags), MicroLogix, SLC 500 and PLC-5 controllers and the 1756-DHRIO / ENBT bridges (PCCC data files), and any CIP device — drives, I/O adapters, meters, robots — by class, instance and attribute. All requests are *unconnected* explicit messages (SendRRData on TCP 44818); the connector opens no CIP connection (no Forward Open), so it never takes one of the controller's connections.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `devices[]` | — | `{id, host, port (44818), kind, slot?, name?}`. `kind`: `logix` (tags), `pccc` (data files), `cip` (attributes only). `slot`: the controller's slot in a ControlLogix chassis, reached through the Ethernet module with an Unconnected Send (route port 1 / slot); none for CompactLogix, Micro800 and devices |
+| `batch` | true | Logix: several tags per Multiple Service Packet, up to about 480 bytes of reply each |
+
+One TCP connection and one EtherNet/IP session per device (RegisterSession at connect, UnRegisterSession at stop); a lost connection marks the device unreachable (24) and is retried with back-off (section 9).
+
+**address**: `{device, tag | pccc | class + instance + attribute, …}`.
+- `tag` (Logix): `Tank_Level`, `Program:MainProgram.Step`, `Temps[3]`, `Pump1.Speed`, `Pumps[2].Fault`, `Status_Word.5` (a bit of an integer). Atomic types BOOL, SINT, INT, DINT, LINT, USINT … ULINT, REAL, LREAL, BYTE … LWORD (BOOL arrays are read as DWORD words: use `.bit`) and STRING (the standard 82-character type). A whole structure is not a value: address its members.
+- `pccc` (MicroLogix / SLC / PLC-5): `N7:0`, `F8:3`, `B3:0/5`, `T4:0.ACC`, `C5:1.PRE`, `S2:1`, `L9:0`, `ST10:0`, `O0:0`, `I1:0` (file letter and number, element, sub-element or bit), read with PCCC *typed logical read* (CMD 0x0F, FNC 0xA2) over Execute PCCC (class 0x67).
+- `class`, `instance`, `attribute` (any CIP device): Get Attribute Single; `cip_type` (default `UINT`) decodes it, `offset` picks a value inside a larger attribute, `bit` a bit of it.
+
+**Values**: decoded by the CIP type the device returns (Logix) or the given `cip_type`, converted to the point's data type. Tag or file not found (general status 0x04, 0x05, 0x14, 0x16 or PCCC "no such file") → 4 `NOT_FOUND`; a structure without a member → 4 `STRUCTURE`; type cannot be converted → 4 `TYPE_MISMATCH`; privilege violation (0x0F, e.g. an External Access "None" tag) → 4 `PRIVILEGE`; service not supported → 4 `NOT_SUPPORTED`; other CIP errors → 0 `CIP_0xNN`. Arrays larger than one reply are read with Read Tag Fragmented. Logix tags do not carry time stamps (`device_timestamps: false`).
+
+**Browse**: `""` → the configured devices and, when the request names `address` (a host or a broadcast address such as `10.1.2.255`; `port` 44818, `listen_s` 2, at most 5), the other devices that answer List Identity over UDP, each with vendor, product and a `device_entry`. A `logix` device → its controller tags and programs (symbol class 0x6B; system and hidden tags left out); a program → its tags; a structure → its members (template class 0x6C); an array → its elements, each with a sample value and the suggested `tag`. A `pccc` device → the usual files (N7, F8, B3, T4, C5, S2, I1, O0, N10, N11, F12, L9, ST9) that answer a read of their first elements; other addresses are added by hand. A `cip` device → the identity object's attributes.
+
+**Allowed requests** (guard names): `LIST_IDENTITY`, `REGISTER_SESSION`, `UNREGISTER_SESSION`, `UNCONNECTED_SEND` (routing only), `READ_TAG` (0x4C), `READ_TAG_FRAGMENTED` (0x52), `MULTIPLE_SERVICE` (0x0A, read services only inside), `GET_ATTRIBUTE_SINGLE` (0x0E), `GET_ATTRIBUTE_LIST` (0x03), `GET_INSTANCE_ATTRIBUTE_LIST` (0x55, symbol list), `PCCC_READ` (0x4B with CMD 0x0F FNC 0xA2 only). **Forbidden**: Write Tag, Read Modify Write, Set Attribute, Forward Open (connected I/O or messaging), PCCC writes and every other PCCC function, mode changes (run / program), Reset and every other service.
+
+### 15.21 PROFINET (discovery and diagnosis) — type `profinet`
+
+For PROFINET IO networks (IEC 61158-6-10, PI): Siemens SIMATIC ET 200 remote I/O and SINAMICS drives, valve terminals, switches, gateways and any PROFINET IO device. The connector watches the devices, their identification and their diagnosis next to the IO controller, without an application relationship: it never joins the cyclic I/O exchange, and process values stay with the controller (read them from the PLC, e.g. with `enip`, `modbus` or `opcua`). The edge node needs a port on the PROFINET network (a switch port or a mirror is not needed: DCP and RPC are ordinary frames).
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `interface` | — | The edge node's network interface on the PROFINET segment (2 rule 4: raw Ethernet) |
+| `identify_interval_s`, `identify_timeout_s` | 30, 2 | DCP Identify All every interval; answers collected for the timeout |
+| `missed_identifies` | 2 | A configured device that misses this many Identify rounds is offline |
+| `rpc_port`, `rpc_timeout_ms`, `rpc_retries` | 34964, 2000, 1 | DCE/RPC (connectionless, UDP) for Read Implicit |
+| `diagnosis_events` | true | Raise `profinet.diagnosis` events when a diagnosis appears or goes |
+| `devices[]` | — | `{id, name_of_station, ip?, name?}`: devices are found by their NameOfStation; `ip` only if DCP does not report it |
+
+**address**: `{device, value, slot?, subslot?}`. `value`:
+- from DCP Identify: `online` (bool, always quality 192), `name_of_station`, `ip_address`, `mac_address`, `vendor_id`, `device_id`, `vendor`, `type_of_station`, `device_role`;
+- from I&M0 (record 0xAFF0, read at start and every 10 minutes; `slot` / `subslot` for a module, default 0 / 1): `order_id`, `serial_number`, `hardware_revision`, `software_revision`, `revision_counter`, `profile_id`;
+- from the diagnosis record (0xF80C for the device, else 0xF00C for API 0; every `default_scan_ms`, at least 1 s; `slot` / `subslot` filter it): `diagnosis_count`, `diagnosis_active` (a fault), `maintenance_required` (maintenance required or demanded), `diagnosis_text` (e.g. `slot 2.1 channel 3: line break`).
+
+**Values**: an offline device → `online` false and every other value `null`, 24. A device that answers DCP but not RPC → its DCP values 192, the record values `null`, 24 `RPC_NO_ANSWER`; before the first read → 64 `NOT_READ_YET`; a record the device refuses (PNIO status) → 4 `NOT_FOUND`. Events: `profinet.diagnosis` with `device`, `slot`, `subslot`, `channel`, `error_type`, `maintenance` and `appears`; severity high for a fault, medium for maintenance demanded, low for maintenance required, info when it goes.
+
+**Browse**: `""` → the configured devices (online or not) and every other device that answered Identify, each with its MAC, IP, vendor, device ID, type and role, and a `device_entry` for those with a NameOfStation (a device without one is listed as `(no name) <MAC>`: its controller has not named it yet). A device → its values with a sample of each.
+
+**Allowed requests** (guard names): `DCP_IDENTIFY` (Identify All or by NameOfStation, multicast), `DCP_GET` (unicast), `RPC_READ_IMPLICIT` (DCE/RPC opnum 5, the indices above). **Forbidden**: DCP Set (NameOfStation, IP, signal / blink, reset to factory), DCP Hello, RPC Connect, Write, Control and Release, alarms and every frame of the real-time classes (cyclic I/O).
 
 ## 16. Conformance kit
 

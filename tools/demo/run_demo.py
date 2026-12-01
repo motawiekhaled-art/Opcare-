@@ -39,7 +39,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "connectors/udp", "connectors/snmp", "connectors/mqtt",
           "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "connectors/bacnet", "connectors/camera",
           "connectors/sql", "connectors/rest", "connectors/file", "connectors/hl7", "connectors/astm", "connectors/sdc", "connectors/fhir",
-          "connectors/knx", "connectors/lon",
+          "connectors/knx", "connectors/lon", "connectors/enip", "connectors/profinet",
           "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
@@ -86,6 +86,11 @@ from knx_connector import KnxConnector  # noqa: E402
 from knx_gateway import KnxGateway  # noqa: E402
 from lon_connector import LonConnector  # noqa: E402
 from lon_router import LonRouter  # noqa: E402
+from enip_connector import EnipConnector  # noqa: E402
+from logix_plc import LogixPlc  # noqa: E402
+from profinet_connector import ProfinetConnector  # noqa: E402
+from profinet_connector import dcp as pn_dcp  # noqa: E402
+from profinet_device import ProfinetDevices  # noqa: E402
 
 KNX_DEMO_TAGS = [
     {"name": "room-101-temp", "address": {"group_address": "1/1/1", "dpt": "9.001"}, "data_type": "float", "unit": "°C"},
@@ -824,6 +829,13 @@ async def main() -> int:
     fhir = FhirServer(port=pick_port("127.0.0.1", 18089), auth="bearer", period_s=30).start()
     knx_gw = await KnxGateway(port=pick_udp_port("127.0.0.1", 13671), name="Floor 3 KNX IP router").start()
     lon_router = await LonRouter(port=pick_udp_port("127.0.0.1", 11628)).start()
+    # PLCs: a ControlLogix (slot 0) and an SLC 5/05 on EtherNet/IP; PROFINET devices on an in-memory Ethernet segment
+    clx = await LogixPlc(port=pick_port("127.0.0.1", 14818), slot=0, name="OPCARE_TANK_FARM").start()
+    slc = await LogixPlc(port=pick_port("127.0.0.1", 14819), personality="slc", slot=None).start()
+    pn_segment = pn_dcp.Segment()
+    pn_dcp.open_link = lambda interface: pn_segment.join()            # the demo network: no raw sockets needed
+    pn_devices = await ProfinetDevices(rpc_port=pick_udp_port("127.0.0.1", 14964)).start()
+    pn_devices.attach(pn_segment.join())
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -882,6 +894,14 @@ async def main() -> int:
          "devices": [{"id": "ahu-1", "subnet": 1, "node": 10, "name": "AHU-1 controller"}, {"id": "main-meter", "subnet": 1, "node": 20, "name": "Main meter"},
                      {"id": "light-3-12", "neuron_id": "04a1b2c3d4e5", "name": "Office light 3.12"}],
          "description": "AHU (SNVT_temp_p, SNVT_switch, HVAC mode), meter (power, energy, voltage), light by Neuron ID; browse lists their variables"},
+        {"type": "enip", "name": "Tank farm PLCs (EtherNet/IP)",
+         "devices": [{"id": "clx", "host": "127.0.0.1", "port": clx.port, "slot": 0, "kind": "logix", "name": "ControlLogix tank farm"},
+                     {"id": "slc", "host": "127.0.0.1", "port": slc.port, "kind": "pccc", "name": "SLC 5/05 wellhead"},
+                     {"id": "drive", "host": "127.0.0.1", "port": clx.port, "slot": 0, "kind": "cip", "name": "Identity object (CIP)"}],
+         "description": "ControlLogix in slot 0 (tank level, pressure, pumps as structures, programs) and an SLC (N7, F8, B3, T4, ST10); browse lists the tags"},
+        {"type": "profinet", "name": "Tank farm PROFINET devices", "interface": "pn0", "rpc_port": pn_devices.rpc_port,
+         "devices": [{"id": "io1", "name_of_station": "et200sp-tank1", "name": "Tank 1 remote I/O"}],
+         "description": "ET 200SP (channel line break 1 min in 3), SINAMICS G120 (maintenance warning) and an unnamed device; browse finds them"},
         {"type": "udp", "name": "GNSS and weather station", "bind_port": udp_port,
          "senders": [{"id": "station", "host": "127.0.0.1", "name": "GNSS + weather station"}]}]}
 
@@ -889,14 +909,14 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
                                 "iec61850": Iec61850Connector, "iec104": Iec104Connector, "bacnet": BacnetConnector, "camera": CameraConnector,
                              "sql": SqlConnector, "rest": RestConnector, "file": FileConnector,
                              "hl7": Hl7Connector, "astm": AstmConnector, "sdc": SdcConnector, "fhir": FhirConnector,
-                             "knx": KnxConnector, "lon": LonConnector}, validator,
+                             "knx": KnxConnector, "lon": LonConnector, "enip": EnipConnector, "profinet": ProfinetConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
 
@@ -949,6 +969,9 @@ async def main() -> int:
         sdc_mon.stop()
         knx_gw.stop()
         lon_router.stop()
+        clx.stop()
+        slc.stop()
+        pn_devices.stop()
         fhir.stop()
         opcua_task.cancel()
         rtu_task.cancel()
