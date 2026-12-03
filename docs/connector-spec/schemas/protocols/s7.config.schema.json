@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/s7.config.schema.json",
+  "title": "Siemens S7 client configuration (S7comm over ISO-on-TCP; Read Var and Read SZL only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "s7"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "host": {
+                    "$ref": "../common.schema.json#/$defs/host"
+                  },
+                  "port": {
+                    "$ref": "../common.schema.json#/$defs/port",
+                    "default": 102
+                  },
+                  "cpu": {
+                    "enum": [
+                      "s7-300",
+                      "s7-400",
+                      "s7-1200",
+                      "s7-1500",
+                      "et200",
+                      "logo",
+                      "s7-200"
+                    ]
+                  },
+                  "rack": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 7,
+                    "default": 0
+                  },
+                  "slot": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 31
+                  },
+                  "connection_type": {
+                    "enum": [
+                      "pg",
+                      "op",
+                      "basic"
+                    ],
+                    "default": "pg"
+                  },
+                  "local_tsap": {
+                    "type": "string",
+                    "pattern": "^[0-9A-Fa-f]{2}\\.?[0-9A-Fa-f]{2}$"
+                  },
+                  "remote_tsap": {
+                    "type": "string",
+                    "pattern": "^[0-9A-Fa-f]{2}\\.?[0-9A-Fa-f]{2}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "id",
+                  "host"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "pdu_size": {
+              "type": "integer",
+              "minimum": 240,
+              "maximum": 960,
+              "default": 960
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 24,
+                    "pattern": "^\\s*([Dd][Bb][0-9]+\\.[Dd][Bb][XxBbWwDd][0-9]+(\\.[0-7])?|[IiEeQqAaMm][BbWwDd]?[0-9]+(\\.[0-7])?|[TtCcZz][0-9]+)\\s*$"
+                  },
+                  "type": {
+                    "enum": [
+                      "BOOL",
+                      "BYTE",
+                      "USINT",
+                      "SINT",
+                      "CHAR",
+                      "WORD",
+                      "UINT",
+                      "INT",
+                      "S5TIME",
+                      "DATE",
+                      "DWORD",
+                      "UDINT",
+                      "DINT",
+                      "REAL",
+                      "TIME",
+                      "TOD",
+                      "LWORD",
+                      "ULINT",
+                      "LINT",
+                      "LREAL",
+                      "STRING"
+                    ]
+                  },
+                  "length": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 254
+                  },
+                  "status": {
+                    "enum": [
+                      "cpu_state"
+                    ]
+                  }
+                },
+                "required": [
+                  "device"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

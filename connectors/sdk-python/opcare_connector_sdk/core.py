@@ -328,6 +328,9 @@ ALLOW = {
     "enip": frozenset({"LIST_IDENTITY", "REGISTER_SESSION", "UNREGISTER_SESSION", "UNCONNECTED_SEND", "READ_TAG", "READ_TAG_FRAGMENTED",
                        "MULTIPLE_SERVICE", "GET_ATTRIBUTE_SINGLE", "GET_ATTRIBUTE_LIST", "GET_INSTANCE_ATTRIBUTE_LIST", "PCCC_READ"}),
     "profinet": frozenset({"DCP_IDENTIFY", "DCP_GET", "RPC_READ_IMPLICIT"}),
+    "s7": frozenset({"COTP_CONNECT", "SETUP_COMMUNICATION", "READ_VAR", "READ_SZL", "LIST_BLOCKS"}),
+    "melsec": frozenset({"READ_CPU_MODEL", "BATCH_READ"}),
+    "fins": frozenset({"NODE_ADDRESS", "MEMORY_AREA_READ", "CONTROLLER_DATA_READ", "CONTROLLER_STATUS_READ"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),

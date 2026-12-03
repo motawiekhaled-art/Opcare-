@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/fins.config.schema.json",
+  "title": "Omron FINS client configuration (FINS/UDP or FINS/TCP; memory area read and controller data read only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "fins"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "host": {
+                    "$ref": "../common.schema.json#/$defs/host"
+                  },
+                  "port": {
+                    "$ref": "../common.schema.json#/$defs/port",
+                    "default": 9600
+                  },
+                  "transport": {
+                    "enum": [
+                      "udp",
+                      "tcp"
+                    ],
+                    "default": "udp"
+                  },
+                  "dest_net": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 127,
+                    "default": 0
+                  },
+                  "dest_node": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 254
+                  },
+                  "dest_unit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255,
+                    "default": 0
+                  },
+                  "src_net": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 127,
+                    "default": 0
+                  },
+                  "src_node": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 254
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "id",
+                  "host"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "address": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 20,
+                    "pattern": "^\\s*([Dd][Mm]?|[Cc][Ii][Oo]|[Ww][Rr]?|[Hh][Rr]?|[Aa][Rr]?|[Ee][0-9A-Fa-f]{1,2}_)[0-9]{1,5}(\\.(0?[0-9]|1[0-5]))?\\s*$"
+                  },
+                  "type": {
+                    "enum": [
+                      "BOOL",
+                      "WORD",
+                      "INT",
+                      "UINT",
+                      "DINT",
+                      "UDINT",
+                      "REAL",
+                      "LREAL",
+                      "STRING",
+                      "BCD",
+                      "UDINT_BCD"
+                    ]
+                  },
+                  "length": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 999
+                  },
+                  "status": {
+                    "enum": [
+                      "run_mode"
+                    ]
+                  }
+                },
+                "required": [
+                  "device"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -24,6 +24,17 @@ PROFINET_DEVICES = ["Siemens SIMATIC ET 200SP / ET 200MP / ET 200eco remote I/O"
                     "Valve terminals and I/O blocks (Festo CPX, Turck, Murrelektronik, Balluff, Pepperl+Fuchs)",
                     "PROFINET switches and gateways (SCALANCE, Phoenix Contact, Hilscher, HMS Anybus)",
                     "Any PROFINET IO device: presence, I&M0 identification and channel diagnosis"]
+S7_DEVICES = ["Siemens S7-300 / S7-400 and ET 200 CPUs (rack 0 slot 2 / 3)",
+              "Siemens S7-1200 / S7-1500 with PUT/GET allowed and standard (not optimized) data blocks",
+              "LOGO! 0BA7 / 0BA8 / LOGO! 8 and S7-200 SMART (TSAP addressing)",
+              "WinAC, S7-PLCSIM Advanced and S7-compatible CPUs (VIPA / Yaskawa, INSEVIS)"]
+MELSEC_DEVICES = ["Mitsubishi MELSEC-Q (Q03UDV, Q04UDEH …) built-in Ethernet or QJ71E71",
+                  "MELSEC-L (L02CPU, L26CPU-BT) and iQ-R (R04CPU, R08CPU …) in Q-compatible addressing",
+                  "MELSEC iQ-F FX5U / FX5UC / FX5UJ built-in Ethernet (SLMP / MC protocol port)",
+                  "Data registers D, file registers R / ZR, relays M / X / Y / B, timers and counters"]
+FINS_DEVICES = ["Omron CJ2M / CJ2H, CJ1M, CS1 and CP1L-E / CP1H / CP2E CPUs (FINS/UDP or FINS/TCP)",
+                "Omron NJ / NX controllers with FINS enabled (AT-specified variables)",
+                "DM, CIO, W, H, A and EM memory areas; run mode (PROGRAM / MONITOR / RUN)"]
 UDP_TELEMETRY = ["GNSS / GPS receivers and marine instruments (NMEA 0183)", "Weather stations and environmental sensors",
                  "Vibration and condition-monitoring sensors", "LiDAR, radar and level sensors with UDP output",
                  "Power-quality analysers, inverters and UPSs with UDP telemetry", "Custom IoT sensors (CSV or JSON)"]
@@ -152,6 +163,9 @@ CATALOG = [
                      ["Sparkplug B edge nodes and SCADA (Ignition, Inductive Automation)", "PLC and drive gateways publishing MQTT",
                       "Unified Namespace (UNS) brokers in manufacturing"]),
                    P("EtherNet/IP (CIP)", "ODVA EtherNet/IP, IEC 61158 / 61784 CPF 2 (CIP, PCCC)", "enip", {}, 44818, ENIP_DEVICES),
+                   P("Siemens S7 (S7comm)", "S7 communication over ISO-on-TCP (RFC 1006, ISO 8073)", "s7", {}, 102, S7_DEVICES),
+                   P("Mitsubishi MELSEC (MC protocol)", "MELSEC communication protocol / SLMP, 3E frame binary", "melsec", {}, 5007, MELSEC_DEVICES),
+                   P("Omron FINS", "FINS (Factory Interface Network Service) over UDP / TCP", "fins", {}, 9600, FINS_DEVICES),
                    P("PROFINET (discovery and diagnosis)", "IEC 61158-6-10 / 61784 CPF 3 (DCP, I&M, diagnosis)", "profinet", {}, None, PROFINET_DEVICES)]},
     {"id": "cam", "name": "Video & Cameras", "short": "IP, PTZ, thermal cameras",
      "description": "IP and thermal cameras and NVRs, for live video and AI video analytics.",

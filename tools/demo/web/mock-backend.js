@@ -735,8 +735,8 @@
     if (dt === "string") return {v: String(val), q: 192};
     return {v: scale(p, val), q: 192};
   }
-  const devOfPoint = (cfg, p) => cfg.type === "knx" ? "bus" : PLC_TYPES.includes(cfg.type) ? p.address.device : cfg.type === "lon" ? p.address.device : MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
-  const devicesOf = (cfg) => cfg.type === "knx" ? [{id: "bus"}] : PLC_TYPES.includes(cfg.type) ? cfg.connection.devices : cfg.type === "lon" ? cfg.connection.devices : MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
+  const devOfPoint = (cfg, p) => cfg.type === "knx" ? "bus" : PLC_TYPES.includes(cfg.type) || AREA_TYPES.includes(cfg.type) ? p.address.device : cfg.type === "lon" ? p.address.device : MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
+  const devicesOf = (cfg) => cfg.type === "knx" ? [{id: "bus"}] : PLC_TYPES.includes(cfg.type) || AREA_TYPES.includes(cfg.type) ? cfg.connection.devices : cfg.type === "lon" ? cfg.connection.devices : MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
   function walk(cfg, path, maxItems) {
     const [devId, rest = "1.3.6.1.2.1"] = String(path || "").split(/\/(.*)/s);
     const dev = cfg.connection.devices.find((d) => d.id === (devId || cfg.connection.devices[0].id));
@@ -1773,6 +1773,188 @@
     }
   }
 
+  // ------------------------------------------------------------------ native PLCs: Siemens S7, Mitsubishi MELSEC, Omron FINS
+  const AREA_TYPES = ["s7", "melsec", "fins"];
+  const AREASIM = {s7: {host: "10.20.2.10", port: 102, slot: 2, label: "S7-300 CPU 315-2 PN/DP"}, melsec: {host: "10.30.1.10", port: 5007, label: "Q03UDVCPU"},
+    fins: {host: "10.40.1.10", port: 9600, label: "CJ2M-CPU33"}};
+  const at = (ms) => (ms - t0) / 1000;
+  const bytesOf = (n) => new DataView(new ArrayBuffer(n));
+  function s7Mem(ms) {
+    const t = at(ms), db1 = bytesOf(40), db2 = bytesOf(12), m = bytesOf(40), name = "Crude blend A";
+    db1.setFloat32(0, 62.5 + 7.5 * Math.sin(t / 60)); db1.setFloat32(4, 4.2 + 0.3 * Math.sin(t / 25)); db1.setFloat32(8, 118 + 6 * Math.sin(t / 35));
+    db1.setInt32(12, 1200 + Math.floor(t / 10)); db1.setInt16(16, Math.round(1480 + 15 * Math.sin(t / 20)));
+    db1.setUint8(18, 0b0011 | ((t % 120) > 90 ? 0b1000 : 0)); db1.setUint8(20, 16); db1.setUint8(21, name.length);
+    [...name].forEach((ch, k) => db1.setUint8(22 + k, ch.charCodeAt(0)));
+    db2.setFloat64(0, 182340.5 + t / 36); db2.setUint32(8, 86400 + Math.floor(t));
+    m.setUint16(10, 4321); m.setUint8(20, Math.floor(t) % 2); m.setFloat32(30, 31.5 + 2 * Math.sin(t / 300));
+    const i = bytesOf(4); i.setUint8(0, Math.floor(t / 30) % 2 ? 0b0101 : 0b0001); i.setUint8(2, 0x12); i.setUint8(3, 0x34);
+    const q = bytesOf(2); q.setUint8(0, 0b0011); q.setUint8(1, 0x80);
+    return {"DB1": db1, "DB2": db2, "M": m, "I": i, "Q": q};
+  }
+  const S7_SIZE = {BOOL: 1, BYTE: 1, USINT: 1, SINT: 1, CHAR: 1, WORD: 2, UINT: 2, INT: 2, S5TIME: 2, DATE: 2, DWORD: 4, UDINT: 4, DINT: 4, REAL: 4, TIME: 4, TOD: 4, LWORD: 8, ULINT: 8, LINT: 8, LREAL: 8};
+  function s7Parse(a) {
+    const m = String(a.address || "").trim().toUpperCase().match(/^(?:DB(\d{1,5})\.DB([XBWD])(\d{1,5})(?:\.([0-7]))?|([IEQAM])([BWD]?)(\d{1,5})(?:\.([0-7]))?|([TCZ])(\d{1,5}))$/);
+    if (!m) return null;
+    if (m[1]) return {area: `DB${Number(m[1])}`, byte: Number(m[3]), bit: m[4] !== undefined ? Number(m[4]) : null, size: m[2]};
+    if (m[5]) return {area: {E: "I", A: "Q"}[m[5]] || m[5], byte: Number(m[7]), bit: m[8] !== undefined ? Number(m[8]) : null, size: m[6] || "X"};
+    return {area: m[9] === "T" ? "T" : "C", byte: Number(m[10]), bit: null, size: "W"};
+  }
+  function s7Read(a, ms) {
+    const ad = s7Parse(a);
+    if (!ad) return {f: ["ADDR_INVALID"]};
+    if (ad.area === "T") return ad.byte === 5 ? {v: 25} : {v: 0};
+    if (ad.area === "C") return ad.byte === 3 ? {v: 17} : {v: 0};
+    if (ad.area === "DB3") return {f: ["ACCESS_DENIED"]};
+    const blk = s7Mem(ms)[ad.area];
+    if (!blk) return {f: ["NOT_FOUND"]};
+    const t = (a.type || {X: "BOOL", B: "BYTE", W: "INT", D: "DINT"}[ad.size]).toUpperCase(), n = t === "STRING" ? 2 + (a.length || 254) : S7_SIZE[t];   // a STRING takes its declared size
+    if (ad.byte + n > blk.byteLength) return {f: ["OUT_OF_RANGE"]};
+    if (t === "BOOL") return {v: Boolean(blk.getUint8(ad.byte) >> ad.bit & 1)};
+    if (t === "STRING") { const cur = blk.getUint8(ad.byte + 1); let s = ""; for (let k = 0; k < cur && ad.byte + 2 + k < blk.byteLength; k++) s += String.fromCharCode(blk.getUint8(ad.byte + 2 + k)); return {v: s}; }
+    const o = ad.byte;
+    const v = {BYTE: () => blk.getUint8(o), USINT: () => blk.getUint8(o), SINT: () => blk.getInt8(o), CHAR: () => String.fromCharCode(blk.getUint8(o)), WORD: () => blk.getUint16(o),
+      UINT: () => blk.getUint16(o), INT: () => blk.getInt16(o), DATE: () => blk.getUint16(o), DWORD: () => blk.getUint32(o), UDINT: () => blk.getUint32(o),
+      DINT: () => blk.getInt32(o), TIME: () => blk.getInt32(o), TOD: () => blk.getUint32(o), REAL: () => r(blk.getFloat32(o), 4), LREAL: () => r(blk.getFloat64(o), 4),
+      LWORD: () => Number(blk.getBigUint64(o)), ULINT: () => Number(blk.getBigUint64(o)), LINT: () => Number(blk.getBigInt64(o)), S5TIME: () => 0}[t];
+    return v ? {v: v()} : {f: ["NOT_SUPPORTED"]};
+  }
+  const MC_HEX = new Set(["X", "Y", "B", "W", "SB", "SW", "DX", "DY", "ZR"]);
+  const MC_BIT = new Set(["SM", "X", "Y", "M", "L", "F", "V", "B", "TS", "TC", "STS", "STC", "CS", "CC", "SB", "DX", "DY"]);
+  const MC_SIZE = {D: 12288, R: 12288, ZR: 65536, M: 8192, X: 8192, Y: 8192, W: 8192, B: 8192, TN: 1024, CN: 1024, SD: 2048, SM: 2048};
+  function mcWords(dev, ms) {
+    const t = at(ms);
+    if (dev === "D") {
+      const f = bytesOf(4); f.setFloat32(0, 62.5 + 7.5 * Math.sin(t / 60), true);
+      const c = bytesOf(4); c.setInt32(0, 1200 + Math.floor(t / 10), true);
+      const out = {100: f.getUint16(0, true), 101: f.getUint16(2, true), 102: Math.round(1480 + 15 * Math.sin(t / 20)), 104: c.getUint16(0, true), 105: c.getUint16(2, true), 120: 0x1234};
+      const name = "LINE 3 PRESS".padEnd(16, "\0"); for (let k = 0; k < 8; k++) out[110 + k] = name.charCodeAt(2 * k) | name.charCodeAt(2 * k + 1) << 8;
+      return out;
+    }
+    return {M: {0: 1, 1: (t % 90) > 45 ? 1 : 0, 10: 0, 11: 1, 12: 0, 13: 1, 14: 0, 15: 1}, X: {0x1A: 1, 0: Math.floor(t / 30) % 2}, Y: {0: 1, 3: 1}, W: {0x1A0: 0x1234},
+      R: {0: 777}, TN: {5: 42}, CN: {3: 17}, SD: {203: 0, 200: 0}, SM: {400: 1}}[dev] || {};
+  }
+  function mcRead(a, ms) {
+    const m = String(a.address || "").trim().toUpperCase().match(/^(STS|STC|STN|SM|SD|SB|SW|TS|TC|TN|CS|CC|CN|DX|DY|ZR|X|Y|M|L|F|V|B|D|W|R|Z)([0-9A-F]{1,7})(?:\.([0-9A-F]))?$/);
+    if (!m) return {f: ["ADDR_INVALID"]};
+    const dev = m[1], n = parseInt(m[2], MC_HEX.has(dev) ? 16 : 10), bit = m[3] !== undefined ? parseInt(m[3], 16) : null;
+    if (!(dev in MC_SIZE)) return {f: ["NOT_SUPPORTED"]};
+    const t = (a.type || (MC_BIT.has(dev) || bit !== null ? "BOOL" : "INT")).toUpperCase(), words = {DINT: 2, UDINT: 2, REAL: 2, LREAL: 4, STRING: Math.ceil((a.length || 32) / 2)}[t] || 1;
+    if (n + (MC_BIT.has(dev) ? 1 : words) > MC_SIZE[dev]) return {f: ["OUT_OF_RANGE"]};
+    const w = mcWords(dev, ms), word = (k) => w[k] || 0;
+    if (MC_BIT.has(dev)) return {v: Boolean(word(n))};
+    if (bit !== null) return {v: Boolean(word(n) >> bit & 1)};
+    const dv = bytesOf(words * 2); for (let k = 0; k < words; k++) dv.setUint16(2 * k, word(n + k), true);
+    if (t === "STRING") { let s = ""; for (let k = 0; k < words * 2; k++) { const c = dv.getUint8(k); if (!c) break; s += String.fromCharCode(c); } return {v: s.trimEnd()}; }
+    if (t === "BCD") return {v: Number(word(n).toString(16))};
+    return {v: {WORD: () => dv.getUint16(0, true), UINT: () => dv.getUint16(0, true), INT: () => dv.getInt16(0, true), DINT: () => dv.getInt32(0, true),
+      UDINT: () => dv.getUint32(0, true), REAL: () => r(dv.getFloat32(0, true), 4), LREAL: () => r(dv.getFloat64(0, true), 4)}[t]()};
+  }
+  const FINS_SIZE = {D: 32768, CIO: 6144, W: 512, H: 1536, A: 960, E0: 32768};
+  function finsWords(area, ms) {
+    const t = at(ms);
+    if (area === "D") {
+      const f = bytesOf(4); f.setFloat32(0, 62.5 + 7.5 * Math.sin(t / 60));
+      const c = bytesOf(4); c.setInt32(0, 48000 + Math.floor(t * 2));
+      const out = {100: f.getUint16(2), 101: f.getUint16(0), 102: Math.round(420 + 10 * Math.sin(t / 20)), 104: c.getUint16(2), 105: c.getUint16(0), 120: 0x4321};
+      const name = "FILLER 2".padEnd(16, "\0"); for (let k = 0; k < 8; k++) out[110 + k] = name.charCodeAt(2 * k) << 8 | name.charCodeAt(2 * k + 1);
+      return out;
+    }
+    return {CIO: {0: 0x0001 | (Math.floor(t / 30) % 2 ? 0x0020 : 0), 100: 0x00FF}, W: {10: 55}, H: {20: 0x8001}, A: {262: 35, 264: 12}, E0: {0: 2468}}[area] || {};
+  }
+  function finsRead(a, ms) {
+    const m = String(a.address || "").trim().toUpperCase().match(/^(DM|D|CIO|WR|W|HR|H|AR|A|E([0-9A-F]{1,2})_)(\d{1,5})(?:\.(\d{1,2}))?$/);
+    if (!m) return {f: ["ADDR_INVALID"]};
+    const area = {DM: "D", D: "D", CIO: "CIO", WR: "W", W: "W", HR: "H", H: "H", AR: "A", A: "A"}[m[1]] || `E${parseInt(m[2], 16).toString(16).toUpperCase()}`;
+    const n = Number(m[3]), bit = m[4] !== undefined ? Number(m[4]) : null;
+    if (!(area in FINS_SIZE)) return {f: ["NOT_SUPPORTED"]};
+    const t = (a.type || (bit !== null ? "BOOL" : "INT")).toUpperCase(), words = {DINT: 2, UDINT: 2, UDINT_BCD: 2, REAL: 2, LREAL: 4, STRING: Math.ceil((a.length || 32) / 2)}[t] || 1;
+    if (n + words > FINS_SIZE[area]) return {f: ["OUT_OF_RANGE"]};
+    const w = finsWords(area, ms), word = (k) => w[k] || 0;
+    if (t === "BOOL") return {v: Boolean(word(n) >> bit & 1)};
+    if (t === "STRING") { let s = ""; for (let k = 0; k < words; k++) for (const c of [word(n + k) >> 8, word(n + k) & 0xFF]) { if (!c) return {v: s.trimEnd()}; s += String.fromCharCode(c); } return {v: s.trimEnd()}; }
+    if (t === "BCD") return {v: Number(word(n).toString(16))};
+    if (t === "UDINT_BCD") return {v: Number(word(n).toString(16)) + 10000 * Number(word(n + 1).toString(16))};
+    const dv = bytesOf(words * 2); for (let k = 0; k < words; k++) dv.setUint16(2 * (words - 1 - k), word(n + k));      // lowest word first
+    return {v: {WORD: () => word(n), UINT: () => word(n), INT: () => (word(n) << 16) >> 16, DINT: () => dv.getInt32(0), UDINT: () => dv.getUint32(0),
+      REAL: () => r(dv.getFloat32(0), 4), LREAL: () => r(dv.getFloat64(0), 4)}[t]()};
+  }
+  function areaSim(cfg, d) {
+    const x = AREASIM[cfg.type], port = Number(d?.port || x.port);
+    if (!d || String(d.host || "").trim() !== x.host || port !== x.port)
+      return {error: {code: "CONN_TIMEOUT", message: `${d?.host || "?"}:${port}: no answer (in this demo the ${x.label} is ${x.host}:${x.port})`}};
+    if (cfg.type === "s7" && !d.remote_tsap && Number(d.slot ?? {"s7-300": 2, "s7-400": 3, "et200": 2}[d.cpu] ?? 1) !== x.slot)
+      return {error: {code: "CONN_REFUSED", message: `${x.host}: the CPU refused the ISO connection (TSAP 01${(Number(d.rack || 0) * 32 + Number(d.slot ?? 1)).toString(16).padStart(2, "0").toUpperCase()}: check rack and slot, or the connection type) — this CPU is in rack 0 slot 2`}};
+    return {};
+  }
+  function areaValue(cfg, p, ms) {
+    const a = p.address || {}, d = (cfg.connection.devices || []).find((x) => x.id === a.device);
+    if (!d || areaSim(cfg, d).error) return {v: null, q: 24};
+    if (a.status) return {v: a.status === "cpu_state" ? "RUN" : "RUN", q: 192};
+    const got = cfg.type === "s7" ? s7Read(a, ms) : cfg.type === "melsec" ? mcRead(a, ms) : finsRead(a, ms);
+    if (got.f) return {v: null, q: 4, f: got.f};
+    return plcConvert(p.data_type, got.v);
+  }
+  async function areaTest(cfg) {
+    await sleep(rnd(200, 500));
+    return {devices: (cfg.connection.devices || []).map((d) => { const e = areaSim(cfg, d).error;
+      if (e) return {id: d.id, ok: false, latency_ms: e.code === "CONN_TIMEOUT" ? (cfg.acquisition?.request_timeout_ms ?? 3000) : r(rnd(2, 6), 1), error: e};
+      const info = cfg.type === "s7" ? {pdu_size: Math.min(cfg.connection.pdu_size || 960, 480), tsap: "0100 → 0102", order_number: "6ES7 315-2EH14-0AB0", firmware: "V3.3.14",
+          as_name: "S7-300 station", module_name: "CPU 315-2 PN/DP", plant_id: "TANK FARM WEST", serial_number: "S C-X4U421302009", module_type: "CPU 315-2 PN/DP", cpu_state: "RUN",
+          route: `rack ${d.rack || 0} slot ${d.slot ?? 2}`}
+        : cfg.type === "melsec" ? {frame: `3E binary over ${(d.transport || "tcp").toUpperCase()}`, route: "network 0, station 255, module I/O 0x03FF", model: "Q03UDVCPU", model_code: "0366"}
+        : {transport: `FINS/${(d.transport || "udp").toUpperCase()}`, nodes: `0.${d.transport === "tcp" ? 34 : 7} → 0.${d.dest_node ?? 10}.0`, model: "CJ2M-CPU33", version: "02.10", run_mode: "RUN"};
+      return {id: d.id, ok: true, latency_ms: r(rnd(2, 9), 1), info}; })};
+  }
+  function areaBrowse(cfg, args) {
+    const ds = cfg.connection.devices || [], path = String(args.path || ""), ms = now(), t = cfg.type;
+    if (!path) return {items: ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {host: d.host}}))};
+    const [devId, rest] = [path.split("/")[0], path.split("/").slice(1).join("/")], d = ds.find((x) => x.id === devId);
+    if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${devId}'`}};
+    const e = areaSim(cfg, d).error;
+    if (e) return {error: e};
+    const probe = (cands) => cands.map(([name, addr, dt, desc]) => [name, addr, dt, desc, areaValue(cfg, {address: {device: devId, ...addr}, data_type: dt}, ms)])
+      .filter((x) => x[4].q === 192).map(([name, addr, dt, desc, v]) => ({path: `${devId}/${name}`, name, kind: "variable", has_children: false, address: {device: devId, ...addr}, data_type: dt,
+        info: {sample: String(v.v), ...(desc ? {description: desc} : {})}}));
+    if (t === "s7") {
+      if (!rest) return {items: [...probe([["CPU operating mode", {status: "cpu_state"}, "string", "RUN / STOP …"]]),
+        ...[1, 2, 3].map((n) => ({path: `${devId}/DB${n}`, name: `DB${n}`, kind: "folder", has_children: true, info: {type: "data block"}})),
+        ...[["M", "Markers (M)"], ["I", "Inputs (I)"], ["Q", "Outputs (Q)"]].map(([k, n]) => ({path: `${devId}/${k}`, name: n, kind: "folder", has_children: true, info: {type: "memory area"}}))]};
+      if (rest === "DB3") return {error: {code: "ADDR_INVALID", message: "DB3 cannot be read (missing, or optimized block access: switch it off in TIA Portal)"}};
+      if (/^DB[12]$/.test(rest)) { const size = rest === "DB1" ? 40 : 12;
+        return {items: probe(Array.from({length: size / 2}, (_, k) => [`${rest}.DBW${2 * k}`, {address: `${rest}.DBW${2 * k}`, type: "INT"}, "int", ""])), info: {size_bytes: size},
+          note: `${rest} has ${size} bytes. Shown as INT words; set the type (REAL, DINT, BOOL …) from the DB's layout in TIA Portal / STEP 7`}; }
+      const [kind, step, n] = rest === "M" ? ["MW", 2, 20] : [`${rest}B`, 1, rest === "I" ? 4 : 2];
+      return {items: probe(Array.from({length: n}, (_, k) => [`${kind}${k * step}`, {address: `${kind}${k * step}`, ...(rest === "M" ? {type: "INT"} : {})}, "int", ""]))};
+    }
+    if (t === "melsec") {
+      const kinds = [["D", "data registers"], ["M", "internal relays"], ["X", "inputs"], ["Y", "outputs"], ["W", "link registers"], ["B", "link relays"], ["R", "file registers"],
+        ["TN", "timer current values"], ["CN", "counter current values"], ["SD", "special registers"], ["SM", "special relays"]];
+      if (!rest) return {items: kinds.map(([k, n]) => ({path: `${devId}/${k}`, name: `${k} · ${n}`, kind: "folder", has_children: true, info: {type: MC_BIT.has(k) ? "bit device" : "word device"}})),
+        note: "Shows the first points of each device type; add any other device (D2000, M1500, ZR…) by hand"};
+      const bit = MC_BIT.has(rest), fmt = (k) => MC_HEX.has(rest) ? `${rest}${k.toString(16).toUpperCase()}` : `${rest}${k}`;
+      const special = {SD: [[200, "RUN / STOP switch (0 RUN, 1 STOP)"], [203, "operating status (0 RUN, 2 STOP, 3 PAUSE)"]], SM: [[400, "always ON"], [412, "1 s clock"]]}[rest];
+      const list = special ? special : Array.from({length: ["W", "R", "TN", "CN"].includes(rest) ? 16 : 32}, (_, k) => [k, ""]);
+      return {items: probe(list.map(([k, desc]) => [fmt(k), {address: fmt(k), ...(bit ? {} : {type: "INT"})}, bit ? "bool" : "int", desc]))};
+    }
+    if (!rest) return {items: [...probe([["Operating mode", {status: "run_mode"}, "string", "PROGRAM / MONITOR / RUN"]]),
+      ...[["D", "data memory (DM)"], ["CIO", "core I/O"], ["W", "work area"], ["H", "holding area"], ["A", "auxiliary area"], ["E0", "extended data memory bank 0"]]
+        .map(([k, n]) => ({path: `${devId}/${k}`, name: `${k} · ${n}`, kind: "folder", has_children: true, info: {type: "memory area"}}))]};
+    const pre = rest === "E0" ? "E0_" : rest;
+    const list = rest === "A" ? [[262, "maximum cycle time (0.1 ms)"], [264, "present cycle time (0.1 ms)"]] : Array.from({length: rest === "D" ? 32 : 16}, (_, k) => [k, ""]);
+    return {items: probe(list.map(([k, desc]) => [`${pre}${k}`, {address: `${pre}${k}`}, "int", desc])),
+      note: "Shown as INT words; set DINT / REAL (two words, lowest first), BCD, STRING or a bit (D100.03) from the program's symbols"};
+  }
+  function validateArea(cfg, e) {
+    const ids = new Set((cfg.connection.devices || []).map((d) => d.id));
+    (cfg.connection.devices || []).forEach((d, i) => { if (!d.host) e.push(`connection/devices/${i}: 'host' is a required property`); });
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if (!ids.has(a.device)) { e.push(`${p.tag_id}: unknown device '${a.device}'`); return; }
+      if (a.status) { if (p.data_type !== "string") e.push(`${p.tag_id}: ${a.status} is text: use data type 'string'`); return; }
+      const ok = cfg.type === "s7" ? s7Parse(a) : (cfg.type === "melsec" ? mcRead : finsRead)(a, now()).f?.[0] !== "ADDR_INVALID";
+      if (!ok) e.push(`points/${i}/address/address: '${a.address || ""}' is not ${cfg.type === "s7" ? "an S7 address (e.g. DB1.DBD0, MW10, I0.0)" : cfg.type === "melsec" ? "a MELSEC device (e.g. D100, M10, X1F)" : "a FINS address (e.g. D100, CIO0.05)"}`);
+      if ((a.type === "STRING" || a.type === "CHAR") && p.data_type !== "string") e.push(`${p.tag_id}: ${a.type} is text: use data type 'string'`); });
+  }
+
   function validateOther(cfg) {
     const e = [], c = cfg.connection || {};
     if (!cfg.name) e.push("name: 'name' is a required property");
@@ -1785,6 +1967,7 @@
     if (MED_TYPES.includes(cfg.type)) validateMedical(cfg, e);
     if (BLD_TYPES.includes(cfg.type)) validateBuilding(cfg, e);
     if (PLC_TYPES.includes(cfg.type)) validatePlc(cfg, e);
+    if (AREA_TYPES.includes(cfg.type)) validateArea(cfg, e);
     if (!devs.length) e.push(`connection/${what}: at least one is required`);
     if (cfg.type === "mqtt") {
       if (!/^mqtts?:\/\/[^/:]+(:\d+)?\/?$/.test(c.broker_url || "")) e.push("connection/broker_url: must be mqtt://host[:port] or mqtts://host[:port]");
@@ -1890,7 +2073,7 @@
       if (!TAG_RE.test(p.tag_id || "")) e.push(`points/${i}/tag_id: '${p.tag_id}' does not match the tag pattern (lower case, dot-separated)`);
       if (seen.has(p.tag_id)) e.push(`points/${i}/tag_id: duplicate tag_id '${p.tag_id}'`);
       seen.add(p.tag_id);
-      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES, ...PLC_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
+      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES, ...PLC_TYPES, ...AREA_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
       if (cfg.type === "snmp" && !/^\.?[0-2](\.(0|[1-9]\d{0,9}))+$/.test(a.oid || "")) e.push(`points/${i}/address/oid: '${a.oid || ""}' is not a numeric OID`);
       if (cfg.type === "udp" && a.format === "json" && !/^(\/[^/]*)*$/.test(a.value_pointer || "x")) e.push(`points/${i}/address/value_pointer: must start with /`);
       if (cfg.type === "udp" && a.format === "nmea" && !(a.sentence && a.field >= 1)) e.push(`points/${i}/address: NMEA needs a sentence and a field from 1`);
@@ -1927,6 +2110,7 @@
     if (cfg.type === "knx") return !knxAccess(cfg).error;
     if (cfg.type === "lon") return !lonAccess(cfg, dev).error;
     if (PLC_TYPES.includes(cfg.type)) return plcReachable(cfg, dev);
+    if (AREA_TYPES.includes(cfg.type)) return !areaSim(cfg, dev).error;
     if (MED_TYPES.includes(cfg.type)) return !medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : dev).error;
     if (cfg.type === "snmp") return !snmpAccess(cfg, dev).error;
     if (cfg.source_id === "modbus-mcc-01") return !(dev.id === "feeder-2" && feeder2Down(ms));
@@ -1948,6 +2132,7 @@
     if (cfg.type === "knx") return knxValue(cfg, p, ms);
     if (cfg.type === "lon") return lonValue(cfg, p, ms);
     if (PLC_TYPES.includes(cfg.type)) return plcValue(cfg, p, ms);
+    if (AREA_TYPES.includes(cfg.type)) return areaValue(cfg, p, ms);
     if (cfg.type === "snmp") {
       const dev = cfg.connection.devices.find((d) => d.id === p.address.device), acc = dev ? snmpAccess(cfg, dev) : {};
       return acc.kind ? snmpConvert(p, mib(acc.kind, ms)[String(p.address.oid).replace(/^\./, "")], s, ms) : null;
@@ -1973,7 +2158,7 @@
         }
         s.devState[d.id] = up ? "connected" : "unreachable";
         if (up) s.lastOk[d.id] = iso(ms);
-        const e = up ? null : cfg.type === "enip" ? enipAccess(cfg, d).error : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
+        const e = up ? null : AREA_TYPES.includes(cfg.type) ? areaSim(cfg, d).error : cfg.type === "enip" ? enipAccess(cfg, d).error : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
           : cfg.type === "snmp" ? snmpAccess(cfg, d).error : cfg.type === "udp"
           ? {code: "CONN_TIMEOUT", message: `no datagram from sender ${d.id} for ${cfg.connection.silence_timeout_s ?? 60} s`}
           : {code: "CONN_TIMEOUT", message: `No response from unit ${d.unit_id} within ${cfg.acquisition?.request_timeout_ms ?? 1000} ms`};
@@ -2070,7 +2255,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -2082,10 +2267,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["astm", "bacnet", "camera", "dnp3", "enip", "fhir", "file", "hl7", "iec104", "iec61850", "knx", "lon", "modbus", "mqtt", "opcua", "profinet", "rest", "sdc", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["astm", "bacnet", "camera", "dnp3", "enip", "fhir", "file", "fins", "hl7", "iec104", "iec61850", "knx", "lon", "melsec", "modbus", "mqtt", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -2155,6 +2340,16 @@
       {type: "profinet", name: "Tank farm PROFINET devices", interface: PNSIM.iface,
         devices: [{id: "io1", name_of_station: "et200sp-tank1", name: "Tank 1 remote I/O"}],
         description: "ET 200SP (channel line break 1 min in 3), SINAMICS G120 (maintenance warning), Festo valve terminal and an unnamed device; Browse finds them"},
+      {type: "s7", name: "Tank farm S7-300 (Siemens S7)", devices: [{id: "cpu315", host: AREASIM.s7.host, cpu: "s7-300", name: "CPU 315-2 PN/DP"}],
+        tags: [{name: "tank-level", address: {address: "DB1.DBD0", type: "REAL"}, data_type: "float", unit: "m"}, {name: "pump-running", address: {address: "DB1.DBX18.0"}, data_type: "bool"},
+          {name: "cpu-state", address: {status: "cpu_state"}, data_type: "string"}],
+        description: "DB1 process data, DB2 energy, an optimized DB3 (refused), markers, I/O, T5, C3; Browse memory lists the DBs; try Paste tag list"},
+      {type: "melsec", name: "Press line 3 (MELSEC Q)", devices: [{id: "q03", host: AREASIM.melsec.host, port: 5007, transport: "tcp", name: "Q03UDVCPU"}],
+        tags: [{name: "press-level", address: {address: "D100", type: "REAL"}, data_type: "float"}, {name: "press-running", address: {address: "M0"}, data_type: "bool"}],
+        description: "D100 REAL, D102 speed, D104 DINT, D110 text, M / X / Y bits, W1A0, R0, TN5, CN3, SD203 status"},
+      {type: "fins", name: "Bottling line (Omron CJ2M)", devices: [{id: "cj2m", host: AREASIM.fins.host, transport: "udp", name: "CJ2M-CPU33"}],
+        tags: [{name: "filler-level", address: {address: "D100", type: "REAL"}, data_type: "float"}, {name: "run-mode", address: {status: "run_mode"}, data_type: "string"}],
+        description: "D100 REAL, D102 speed, D104 DINT bottles, D110 text, D120 BCD, CIO bits, W, H, A262 cycle time, EM bank 0"},
       {type: "udp", name: "GNSS and weather station", bind_port: STATION.port, senders: [{id: "station", host: "127.0.0.1", name: "GNSS + weather station"}]}]}};
   }
 
@@ -2169,7 +2364,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['astm', 'bacnet', 'camera', 'dnp3', 'enip', 'fhir', 'file', 'hl7', 'iec104', 'iec61850', 'knx', 'lon', 'modbus', 'mqtt', 'opcua', 'profinet', 'rest', 'sdc', 'snmp', 'sql', 'udp']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['astm', 'bacnet', 'camera', 'dnp3', 'enip', 'fhir', 'file', 'fins', 'hl7', 'iec104', 'iec61850', 'knx', 'lon', 'melsec', 'modbus', 'mqtt', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'udp']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -2196,6 +2391,7 @@
     if (MED_TYPES.includes(cfg.type)) return medTest(cfg);
     if (BLD_TYPES.includes(cfg.type)) return bldTest(cfg);
     if (PLC_TYPES.includes(cfg.type)) return plcTest(cfg);
+    if (AREA_TYPES.includes(cfg.type)) return areaTest(cfg);
     if (cfg.type === "camera") {
       await sleep(rnd(400, 800));
       const w = camWhich(cfg);
@@ -2521,6 +2717,11 @@
     if (BLD_TYPES.includes(doc.type)) {
       await sleep(doc.type === "knx" && !args.path ? Math.min(10, args.listen_s || 10) * 200 : rnd(250, 600));
       const out = doc.type === "knx" ? (knxAccess(doc).error ? {error: knxAccess(doc).error} : knxBrowse(doc)) : lonBrowse(doc, args);
+      return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
+    }
+    if (AREA_TYPES.includes(doc.type)) {
+      await sleep(rnd(250, 600));
+      const out = areaBrowse(doc, args);
       return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (PLC_TYPES.includes(doc.type)) {
