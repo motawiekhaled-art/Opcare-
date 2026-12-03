@@ -735,8 +735,8 @@
     if (dt === "string") return {v: String(val), q: 192};
     return {v: scale(p, val), q: 192};
   }
-  const devOfPoint = (cfg, p) => cfg.type === "knx" ? "bus" : PLC_TYPES.includes(cfg.type) || AREA_TYPES.includes(cfg.type) ? p.address.device : cfg.type === "lon" ? p.address.device : MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
-  const devicesOf = (cfg) => cfg.type === "knx" ? [{id: "bus"}] : PLC_TYPES.includes(cfg.type) || AREA_TYPES.includes(cfg.type) ? cfg.connection.devices : cfg.type === "lon" ? cfg.connection.devices : MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
+  const devOfPoint = (cfg, p) => IOT_TYPES.includes(cfg.type) ? iotDevOf(cfg, p) : cfg.type === "knx" ? "bus" : PLC_TYPES.includes(cfg.type) || AREA_TYPES.includes(cfg.type) ? p.address.device : cfg.type === "lon" ? p.address.device : MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
+  const devicesOf = (cfg) => IOT_TYPES.includes(cfg.type) ? iotDevices(cfg) : cfg.type === "knx" ? [{id: "bus"}] : PLC_TYPES.includes(cfg.type) || AREA_TYPES.includes(cfg.type) ? cfg.connection.devices : cfg.type === "lon" ? cfg.connection.devices : MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
   function walk(cfg, path, maxItems) {
     const [devId, rest = "1.3.6.1.2.1"] = String(path || "").split(/\/(.*)/s);
     const dev = cfg.connection.devices.find((d) => d.id === (devId || cfg.connection.devices[0].id));
@@ -1955,12 +1955,219 @@
       if ((a.type === "STRING" || a.type === "CHAR") && p.data_type !== "string") e.push(`${p.tag_id}: ${a.type} is text: use data type 'string'`); });
   }
 
+  // ------------------------------------------------------------------ IoT messaging: CoAP gateway, LwM2M devices, AMQP broker
+  const IOT_TYPES = ["coap", "lwm2m", "amqp"];
+  const COAPSIM = {host: "10.50.1.20", port: 5683, dtls_port: 5684, identity: "pump-room-gw", key: "6f70636172652d707368617265642d6b"};
+  const LWSIM = {port: 5683, dtls_port: 5684, devices: {"urn:imei:356938035643809": {identity: "wm-004117", key: "6f70636172652d6c776d326d2d6b6579", kind: "meter"},
+    "urn:dev:tracker-07": {kind: "tracker"}}};
+  const MQSIM = {host: "10.60.1.5", port: 5672, user: "daq", password: "daq-demo", exchanges: ["plant"], queues: ["meters"]};
+  const keyOk = (ref, want) => { const v = String(secrets.get(ref) || "").trim(); return v.toLowerCase() === want || v === hexText(want); };
+  const hexText = (hex) => hex.match(/../g).map((x) => String.fromCharCode(parseInt(x, 16))).join("");
+  function coapResources(ms) {
+    const t = at(ms);
+    return {
+      "/sensors/temp": {rt: "temperature", obs: true, ct: "text/plain", v: r(21.5 + 1.8 * Math.sin(t / 50), 2)},
+      "/sensors/hum": {rt: "humidity", ct: "text/plain", v: r(47 + 5 * Math.sin(t / 80), 1)},
+      "/meter/energy": {rt: "energy", obs: true, ct: "application/senml+json", senml: [{bn: "urn:dev:pump-room/", n: "power", u: "W", v: r(2350 + 180 * Math.sin(t / 30), 1)},
+        {n: "voltage", u: "V", v: r(229.5 + 2 * Math.sin(t / 45), 1)}, {n: "energy", u: "Wh", v: r(1830400 + t * 0.65, 1)}, {n: "relay", vb: true}]},
+      "/status": {rt: "status", ct: "application/json", v: {state: "ok", uptime: 86400 + Math.floor(t), battery: 87}},
+      "/cbor": {ct: "application/cbor", v: {t: r(21.5 + 1.8 * Math.sin(t / 50), 2), on: true}},
+      "/info/name": {ct: "text/plain", v: "Pump room gateway"},
+      "/log": {ct: "application/json", sz: 3584, v: Array.from({length: 110}, (_, k) => ({k, msg: `event ${String(k).padStart(4, "0")}`}))},
+      "/secret": {code: "4.01 Unauthorized"}};
+  }
+  function coapAccess(d) {
+    const psk = d?.security === "psk", port = Number(d?.port || (psk ? 5684 : 5683));
+    if (!d || String(d.host || "").trim() !== COAPSIM.host || port !== (psk ? COAPSIM.dtls_port : COAPSIM.port))
+      return {error: {code: "CONN_TIMEOUT", message: `${d?.host || "?"}:${port}: no answer after 4 retransmissions (in this demo the gateway is ${COAPSIM.host}, UDP ${COAPSIM.port} or DTLS ${COAPSIM.dtls_port})`}};
+    if (psk && (d.psk_identity !== COAPSIM.identity || !keyOk(d.psk_key_ref, COAPSIM.key)))
+      return {error: {code: "AUTH_FAILED", message: `${d.host}:${port}: DTLS handshake failed: no answer to Finished (wrong pre-shared key or identity)`}};
+    return {};
+  }
+  function coapRead(a, ms) {
+    const res = coapResources(ms)[String(a.path || "").split("?")[0]];
+    if (!res) return {f: ["NOT_FOUND"]};
+    if (res.code) return {f: ["ACCESS_DENIED"]};
+    const fmt = {text: "text/plain", json: "application/json", cbor: "application/cbor", "senml+json": "application/senml+json", "senml+cbor": "application/senml+cbor"}[a.accept];
+    if (a.accept && fmt !== res.ct && !(res.senml && fmt === "application/senml+cbor") && !(fmt === "application/json" && res.ct === "application/cbor")) return {f: ["NOT_ACCEPTABLE"]};
+    if (res.senml) {
+      const base = res.senml[0].bn || "", rec = res.senml.find((x) => !a.pointer || x.n === a.pointer || base + x.n === a.pointer);
+      return rec ? {v: rec.v ?? rec.vb ?? rec.vs} : {f: ["DECODE_ERROR"]};
+    }
+    if (a.pointer) { try { return {v: jsonPointer(res.v, a.pointer.startsWith("/") ? a.pointer : `/${a.pointer}`)}; } catch (e) { return {f: ["DECODE_ERROR"]}; } }
+    return {v: typeof res.v === "object" ? JSON.stringify(res.v) : res.v};
+  }
+  const LW_OBJ = {1: "LwM2M Server", 3: "Device", 4: "Connectivity Monitoring", 6: "Location", 3200: "Digital Input", 3303: "Temperature", 3304: "Humidity", 3331: "Energy"};
+  const LW_RES = {"3/0": "Manufacturer", "3/1": "Model Number", "3/2": "Serial Number", "3/3": "Firmware Version", "3/9": "Battery Level", "3/10": "Memory Free", "3/13": "Current Time",
+    "3/17": "Device Type", "4/0": "Network Bearer", "4/2": "Radio Signal Strength", "4/3": "Link Quality", "4/8": "Cell ID", "6/0": "Latitude", "6/1": "Longitude", "6/6": "Speed",
+    5700: "Sensor Value", 5701: "Sensor Units", 5601: "Min Measured Value", 5602: "Max Measured Value", 5500: "Digital Input State", 5501: "Digital Input Counter", 5805: "Cumulative active power"};
+  function lwObjects(kind, ms) {
+    const t = at(ms), dev = {0: "Opcare Labs", 1: kind === "meter" ? "LW-NB100" : "TR-LTE2", 2: kind === "meter" ? "WM-2026-004117" : "TR-2026-000007", 3: "1.4.2",
+      9: Math.max(0, 98 - Math.floor(t / 600)), 10: 412, 13: Math.floor(ms / 1000), 17: kind === "meter" ? "Water meter" : "Asset tracker"};
+    const conn = {0: kind === "meter" ? 7 : 6, 2: -87 + Math.round(3 * Math.sin(t / 40)), 3: 22, 8: 40117};
+    const loc = kind === "meter" ? {0: 30.0444, 1: 31.2357, 6: 0} : {0: r(30.05 + 0.02 * Math.sin(t / 300), 5), 1: r(31.24 + 0.03 * Math.cos(t / 300), 5), 6: r(42 + 8 * Math.sin(t / 60), 1)};
+    const out = {"3/0": dev, "4/0": conn, "6/0": loc};
+    if (kind === "meter") Object.assign(out, {"3303/0": {5700: r(18.5 + 1.2 * Math.sin(t / 70), 2), 5701: "Cel", 5601: 16.9, 5602: 20.4}, "3303/1": {5700: r(24.1 + 0.8 * Math.sin(t / 90), 2), 5701: "Cel"},
+      "3304/0": {5700: r(61 + 4 * Math.sin(t / 120), 1), 5701: "%RH"}, "3200/0": {5500: Math.floor(t / 45) % 2 === 0, 5501: 120 + Math.floor(t / 45)}, "3331/0": {5805: r(48211.4 + t * 0.004, 3), 5701: "Wh"}});
+    return out;
+  }
+  const lwDev = (cfg, d) => { const sim = LWSIM.devices[d?.endpoint];
+    if (!sim) return {error: {code: "CONN_CLOSED", message: `${d?.endpoint || "?"} has not registered yet (in this demo urn:imei:356938035643809 and urn:dev:tracker-07 register)`}};
+    const c = cfg.connection, psk = (d.security || "psk") === "psk", port = psk ? c.dtls_port : c.port;
+    if (port === null || Number(port ?? (psk ? 5684 : 5683)) !== (psk ? LWSIM.dtls_port : LWSIM.port)) return {error: {code: "CONN_CLOSED", message: `${d.endpoint} has not registered yet: it is provisioned with ${psk ? "coaps" : "coap"}://<edge node>:${psk ? LWSIM.dtls_port : LWSIM.port}`}};
+    if (psk !== Boolean(sim.identity)) return {error: {code: "CONN_CLOSED", message: `${d.endpoint} registers ${sim.identity ? "over DTLS" : "without security"}: set security to ${sim.identity ? "psk" : "none"}`}};
+    if (psk && (d.psk_identity !== sim.identity || !keyOk(d.psk_key_ref, sim.key))) return {error: {code: "CONN_CLOSED", message: `${d.endpoint}: DTLS handshakes fail (identity or key do not match the device's)`}};
+    return {sim};
+  };
+  function lwRead(cfg, a, ms) {
+    const d = (cfg.connection.devices || []).find((x) => x.id === a.device), acc = lwDev(cfg, d);
+    if (acc.error) return {f: ["NOT_REGISTERED"]};
+    const [o, i, res] = String(a.path || "").replace(/^\//, "").split("/");
+    const inst = lwObjects(acc.sim.kind, ms)[`${o}/${i}`];
+    if (!inst) return {f: ["NOT_FOUND"]};
+    return res in inst ? {v: inst[res]} : {f: ["NOT_FOUND"]};
+  }
+  const AMQP_STREAMS = (ms) => { const t = at(ms);
+    return [{ex: "plant", key: "line1.filler.status", headers: {}, doc: {speed: r(118 + 6 * Math.sin(t / 60), 1), running: Math.floor(t / 120) % 5 !== 4, bottles: Math.floor(t * 2), ts: iso(ms)}},
+      {ex: "plant", key: "utilities.chiller.meter", headers: {meter: "chiller-1"}, doc: {kw: r(84 + 9 * Math.sin(t / 90), 1), kwh: r(152000 + t * 0.024, 1)}},
+      {ex: "plant", key: "utilities.boiler.temp", headers: {}, raw: (78 + 2 * Math.sin(t / 45)).toFixed(1)},
+      {queue: "meters", key: "meters", headers: {meter: "bldg-b"}, doc: {meter: "bldg-b", kwh: r(48000 + t * 0.011, 2), pf: 0.94}}]; };
+  const amqpKeyMatch = (pat, key) => { const p = pat.split("."), k = key.split(".");
+    const m = (i, j) => i === p.length ? j === k.length : p[i] === "#" ? [...Array(k.length - j + 1).keys()].some((x) => m(i + 1, j + x)) : j < k.length && (p[i] === "*" || p[i] === k[j]) && m(i + 1, j + 1);
+    return m(0, 0); };
+  function amqpAccess(cfg) {
+    const c = cfg.connection, tls = Boolean(c.tls?.enabled), port = Number(c.port || (tls ? 5671 : 5672));
+    if (String(c.host || "").trim() !== MQSIM.host || port !== MQSIM.port) return {error: {code: "CONN_TIMEOUT", message: `${c.host || "?"}:${port}: no answer (in this demo the broker is ${MQSIM.host}:${MQSIM.port}, AMQP 0-9-1 and 1.0)`}};
+    if (tls) return {error: {code: "TLS_FAILED", message: `${c.host}:${port}: the broker does not speak TLS on this port`}};
+    if ((c.auth || "plain") !== "plain" || c.username !== MQSIM.user || secrets.get(c.password_ref) !== MQSIM.password)
+      return {error: {code: "AUTH_FAILED", message: (c.version || "0-9-1") === "1.0" ? `${c.host}: SASL authentication failed (user name or key)` : `${c.host}: access refused: ACCESS_REFUSED - Login was refused using authentication mechanism PLAIN`}};
+    if ((c.version || "0-9-1") === "0-9-1" && (c.vhost || "/") !== "/") return {error: {code: "OP_FORBIDDEN", message: `${c.host}: not allowed: NOT_ALLOWED - vhost ${c.vhost} not found`}};
+    const bad = (c.sources || []).find((s) => s.address !== undefined ? !MQSIM.queues.includes(String(s.address).replace(/^\/queues\//, "")) : s.queue !== undefined ? !MQSIM.queues.includes(s.queue) : !MQSIM.exchanges.includes(s.exchange));
+    if (bad) return {error: {code: "ADDR_INVALID", message: bad.address !== undefined ? `${c.host}: link '${bad.address}' detached: amqp:not-found: no queue '${bad.address}'` : `${c.host}: not found (queue or exchange): NOT_FOUND - no ${bad.queue !== undefined ? "queue" : "exchange"} '${bad.queue ?? bad.exchange}' in vhost '/'`}};
+    return {};
+  }
+  function amqpDelivered(cfg, ms) {     // the messages this source receives, with the source they come through
+    const out = [];
+    for (const m of AMQP_STREAMS(ms)) for (const s of cfg.connection.sources || []) {
+      const name = s.address ?? s.queue ?? s.exchange;
+      if (m.queue && String(name).replace(/^\/queues\//, "") === m.queue && s.exchange === undefined) out.push({...m, source: name});
+      if (m.ex && s.exchange === m.ex && (s.binding_keys || ["#"]).some((k) => amqpKeyMatch(k, m.key))) out.push({...m, source: name});
+    }
+    return out;
+  }
+  function amqpValue(cfg, p, ms) {
+    const a = p.address, m = amqpDelivered(cfg, ms).find((x) => (!a.source || a.source === x.source) && (!a.routing_key || amqpKeyMatch(a.routing_key, x.key))
+      && Object.entries(a.headers || {}).every(([k, v]) => String(x.headers[k]) === String(v)));
+    if (!m) return null;
+    let raw;
+    if (a.format === "json") { if (!m.doc) return {v: null, q: 0, f: ["PARSE_ERROR"]}; try { raw = jsonPointer(m.doc, a.value_pointer || ""); } catch (e) { return {v: null, q: 0, f: ["PARSE_ERROR"]}; } }
+    else raw = m.raw ?? JSON.stringify(m.doc);
+    const v = coerce(raw, p.data_type);
+    return v === undefined || Number.isNaN(v) ? {v: null, q: 0, f: ["PARSE_ERROR"]} : {v: typeof v === "number" ? scale(p, v) : v, q: 192};
+  }
+  const iotDevOf = (cfg, p) => cfg.type === "amqp" ? "broker" : p.address.device;
+  const iotDevices = (cfg) => cfg.type === "amqp" ? [{id: "broker"}] : cfg.connection.devices || [];
+  function iotReachable(cfg, d) {
+    if (cfg.type === "amqp") return !amqpAccess(cfg).error;
+    if (cfg.type === "coap") return !coapAccess(d).error;
+    return !lwDev(cfg, d).error;
+  }
+  const iotError = (cfg, d) => cfg.type === "amqp" ? amqpAccess(cfg).error : cfg.type === "coap" ? coapAccess(d).error : lwDev(cfg, d).error;
+  function iotValue(cfg, p, ms) {
+    if (cfg.type === "amqp") return amqpValue(cfg, p, ms);
+    const got = cfg.type === "coap" ? coapRead(p.address, ms) : lwRead(cfg, p.address, ms);
+    if (got.f) return {v: null, q: got.f[0] === "NOT_REGISTERED" ? 24 : 4, f: got.f};
+    const v = coerce(got.v, p.data_type);
+    return v === undefined || Number.isNaN(v) ? {v: null, q: 4, f: ["TYPE_MISMATCH"]} : {v: typeof v === "number" ? scale(p, v) : v, q: 192};
+  }
+  async function iotTest(cfg) {
+    await sleep(rnd(200, 600));
+    if (cfg.type === "amqp") {
+      const e = amqpAccess(cfg).error;
+      return {devices: [e ? {id: "broker", ok: false, latency_ms: r(rnd(2, 8), 1), error: e} : {id: "broker", ok: true, latency_ms: r(rnd(2, 8), 1),
+        info: {product: "RabbitMQ", version: "4.1.3", protocol: `AMQP ${cfg.connection.version || "0-9-1"}`, tls: false, sources_ok: (cfg.connection.sources || []).map((s) => s.address ?? s.queue ?? s.exchange), sources_failed: {}}}]};
+    }
+    if (cfg.type === "coap") return {devices: (cfg.connection.devices || []).map((d) => { const e = coapAccess(d).error;
+      return e ? {id: d.id, ok: false, latency_ms: e.code === "CONN_TIMEOUT" ? 45000 : r(rnd(20, 60), 1), error: e}
+        : {id: d.id, ok: true, latency_ms: r(rnd(3, 12), 1), info: {security: d.security === "psk" ? `DTLS 1.2 PSK (TLS_PSK_WITH_AES_128_CCM_8), identity ${d.psk_identity}` : "none (UDP)", resources: 8, observable: 2}}; })};
+    return {devices: (cfg.connection.devices || []).map((d) => { const psk = (d.security || "psk") === "psk", port = psk ? cfg.connection.dtls_port ?? 5684 : cfg.connection.port ?? 5683;
+      return {id: d.id, ok: true, latency_ms: 0, info: {endpoint: d.endpoint, registered: false, note: `the server port is free; save the source and point the device at ${psk ? "coaps" : "coap"}://<edge node>:${port}`}}; })};
+  }
+  function iotBrowse(cfg, args) {
+    const path = String(args.path || ""), ms = now();
+    if (cfg.type === "amqp") {
+      const e = amqpAccess(cfg).error;
+      if (e) return {error: e};
+      const safe = (cfg.connection.sources || []).filter((s) => s.exchange !== undefined || s.browse), skipped = (cfg.connection.sources || []).filter((s) => !safe.includes(s)).map((s) => s.address ?? s.queue);
+      const items = [];
+      for (const m of amqpDelivered({connection: {sources: safe}}, ms)) {
+        const base = {routing_key: m.key, source: m.source};
+        if (m.raw !== undefined) { items.push({path: m.key, name: m.key, kind: "object", has_children: false, address: {...base, format: "raw"}, data_type: "float", info: {messages: 4, format: "raw", sample: m.raw, headers: m.headers}}); continue; }
+        items.push({path: m.key, name: m.key, kind: "object", has_children: true, info: {messages: 4, format: "json", sample: JSON.stringify(m.doc), headers: m.headers}});
+        for (const [ptr, v] of leavesOf(m.doc)) items.push({path: `${m.key}|${ptr}`, name: ptr, kind: "variable", has_children: false, data_type: guessType(v),
+          address: {...base, format: "json", value_pointer: ptr}, info: {sample: String(v)}});
+      }
+      return {items, ...(skipped.length ? {note: `Not browsed, so as not to take messages from their consumers: ${skipped.join(", ")}. Their topics appear here once the source is running.`} : {})};
+    }
+    const ds = cfg.connection.devices || [];
+    if (cfg.type === "coap") {
+      if (!path) return {items: ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {host: d.host, security: d.security || "none"}}))};
+      const d = ds.find((x) => x.id === path), e = coapAccess(d).error;
+      if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+      if (e) return {error: e};
+      return {items: Object.entries(coapResources(ms)).map(([href, x]) => { const got = coapRead({path: href}, ms);
+        const v = x.code ? x.code : x.senml ? x.senml[0].v : typeof x.v === "object" ? JSON.stringify(x.v) : x.v;
+        return {path: `${path}${href}`, name: href, kind: "variable", has_children: false, address: {device: path, path: href, ...(x.obs ? {observe: true} : {})},
+          ...(got.f ? {} : {data_type: typeof got.v === "boolean" ? "bool" : typeof got.v === "number" ? "float" : "string"}),
+          info: {...(x.rt ? {rt: x.rt} : {}), format: x.ct, sample: String(v).slice(0, 80)}}; })};
+    }
+    if (!path) {
+      const items = ds.map((d) => { const acc = lwDev(cfg, d); return {path: d.id, name: d.name || d.endpoint, kind: "folder", has_children: !acc.error,
+        info: {endpoint: d.endpoint, registered: !acc.error, ...(acc.error ? {} : {lwm2m: acc.sim.kind === "meter" ? "1.1" : "1.0", binding: "U"})}}; });
+      for (const ep of Object.keys(LWSIM.devices)) if (!ds.some((d) => d.endpoint === ep) && cfg.connection.accept_unknown !== false)
+        items.push({path: `new:${ep}`, name: ep, kind: "folder", has_children: false, info: {endpoint: ep, peer: "10.120.4.17:56830", version: ep.includes("imei") ? "1.1" : "1.0", binding: "U", found: true},
+          device_entry: {id: ep.replace(/:/g, "-").slice(0, 64), endpoint: ep, security: LWSIM.devices[ep].identity ? "psk" : "none"}});
+      return {items, ...(sources.has(cfg.source_id) ? {} : {note: "devices register with the running source: save it first"})};
+    }
+    const [devId, ...rest] = path.split("/"), d = ds.find((x) => x.id === devId), acc = lwDev(cfg, d);
+    if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${devId}'`}};
+    if (acc.error) return {error: acc.error};
+    const objs = lwObjects(acc.sim.kind, ms);
+    if (!rest.length) return {items: Object.keys(objs).map((k) => ({path: `${devId}/${k}`, name: `/${k} · ${LW_OBJ[k.split("/")[0]] || "Object " + k.split("/")[0]}`, kind: "folder", has_children: true, info: {object: Number(k.split("/")[0])}}))};
+    const inst = objs[rest.join("/")];
+    if (!inst) return {error: {code: "ADDR_INVALID", message: `/${rest.join("/")}: 4.04 Not Found`}};
+    return {items: Object.entries(inst).map(([res, v]) => ({path: `${devId}/${rest.join("/")}/${res}`, name: `/${rest.join("/")}/${res} · ${LW_RES[`${rest[0]}/${res}`] || LW_RES[res] || "Resource " + res}`,
+      kind: "variable", has_children: false, address: {device: devId, path: `/${rest.join("/")}/${res}`}, data_type: typeof v === "boolean" ? "bool" : typeof v === "number" ? (Number.isInteger(v) ? "int" : "float") : "string", info: {sample: String(v)}}))};
+  }
+  function validateIot(cfg, e) {
+    const c = cfg.connection || {};
+    if (cfg.type === "amqp") {
+      const v = c.version || "0-9-1", names = new Set((c.sources || []).map((s) => s.address ?? s.queue ?? s.exchange));
+      if (!c.host) e.push("connection: 'host' is a required property");
+      if ((c.auth || "plain") === "plain" && !(c.username && c.password_ref)) e.push("auth 'plain' needs username and password_ref");
+      if (!(c.sources || []).length) e.push("connection/sources: at least one is required");
+      (c.sources || []).forEach((s, i) => { if (v === "1.0" ? !s.address : (s.exchange === undefined) === !s.queue) e.push(`sources[${i}]: ${v === "1.0" ? "AMQP 1.0 needs an address" : "AMQP 0-9-1 needs either exchange (own temporary queue) or queue (existing queue)"}`); });
+      (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+        if (!["json", "raw"].includes(a.format)) e.push(`points/${i}/address/format: must be 'json' or 'raw'`);
+        if (a.source && !names.has(a.source)) e.push(`${p.tag_id}: source '${a.source}' is not one of the connection's sources`); });
+      return;
+    }
+    const ids = new Set((c.devices || []).map((d) => d.id));
+    (c.devices || []).forEach((d, i) => {
+      if (cfg.type === "coap" ? !d.host : !d.endpoint) e.push(`connection/devices/${i}: '${cfg.type === "coap" ? "host" : "endpoint"}' is a required property`);
+      if ((d.security || (cfg.type === "lwm2m" ? "psk" : "none")) === "psk" && !(d.psk_identity && d.psk_key_ref)) e.push(`connection/devices/${i}: DTLS with PSK needs psk_identity and psk_key_ref`); });
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if (!ids.has(a.device)) e.push(`${p.tag_id}: unknown device '${a.device}'`);
+      if (cfg.type === "coap" && !/^\/[^\s#]*$/.test(a.path || "")) e.push(`points/${i}/address/path: '${a.path || ""}' must start with '/'`);
+      if (cfg.type === "lwm2m" && !/^\/?[0-9]{1,5}\/[0-9]{1,5}\/[0-9]{1,5}(\/[0-9]{1,5})?$/.test(a.path || "")) e.push(`points/${i}/address/path: '${a.path || ""}' is not object/instance/resource, e.g. /3303/0/5700`); });
+  }
+
   function validateOther(cfg) {
     const e = [], c = cfg.connection || {};
     if (!cfg.name) e.push("name: 'name' is a required property");
     if (!ID_RE.test(cfg.source_id || "")) e.push(`source_id: '${cfg.source_id || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
     if (!ID_RE.test(cfg.site || "")) e.push(`site: '${cfg.site || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
-    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : cfg.type === "knx" ? [{id: "bus", host: "x"}]
+    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : cfg.type === "knx" ? [{id: "bus", host: "x"}] : cfg.type === "amqp" ? [{id: "broker", host: "x"}] : cfg.type === "lwm2m" ? (c.devices || []).map((d) => ({...d, host: "x"}))
       : cfg.type === "lon" || cfg.type === "profinet" ? (c.devices || []).map((d) => ({...d, host: "x"})) : MED_TYPES.includes(cfg.type) ? medDevices(cfg).map((d) => ({...d, host: d.host || "x"})) : c.devices) || [],
       what = cfg.type === "udp" || ((cfg.type === "hl7" || cfg.type === "astm") && pushedListen(cfg)) ? "senders" : "devices";
     if (RECORD_TYPES.includes(cfg.type)) validateRecords(cfg, e);
@@ -1968,6 +2175,7 @@
     if (BLD_TYPES.includes(cfg.type)) validateBuilding(cfg, e);
     if (PLC_TYPES.includes(cfg.type)) validatePlc(cfg, e);
     if (AREA_TYPES.includes(cfg.type)) validateArea(cfg, e);
+    if (IOT_TYPES.includes(cfg.type)) validateIot(cfg, e);
     if (!devs.length) e.push(`connection/${what}: at least one is required`);
     if (cfg.type === "mqtt") {
       if (!/^mqtts?:\/\/[^/:]+(:\d+)?\/?$/.test(c.broker_url || "")) e.push("connection/broker_url: must be mqtt://host[:port] or mqtts://host[:port]");
@@ -2073,7 +2281,7 @@
       if (!TAG_RE.test(p.tag_id || "")) e.push(`points/${i}/tag_id: '${p.tag_id}' does not match the tag pattern (lower case, dot-separated)`);
       if (seen.has(p.tag_id)) e.push(`points/${i}/tag_id: duplicate tag_id '${p.tag_id}'`);
       seen.add(p.tag_id);
-      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES, ...PLC_TYPES, ...AREA_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
+      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES, ...PLC_TYPES, ...AREA_TYPES, ...IOT_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
       if (cfg.type === "snmp" && !/^\.?[0-2](\.(0|[1-9]\d{0,9}))+$/.test(a.oid || "")) e.push(`points/${i}/address/oid: '${a.oid || ""}' is not a numeric OID`);
       if (cfg.type === "udp" && a.format === "json" && !/^(\/[^/]*)*$/.test(a.value_pointer || "x")) e.push(`points/${i}/address/value_pointer: must start with /`);
       if (cfg.type === "udp" && a.format === "nmea" && !(a.sentence && a.field >= 1)) e.push(`points/${i}/address: NMEA needs a sentence and a field from 1`);
@@ -2111,6 +2319,7 @@
     if (cfg.type === "lon") return !lonAccess(cfg, dev).error;
     if (PLC_TYPES.includes(cfg.type)) return plcReachable(cfg, dev);
     if (AREA_TYPES.includes(cfg.type)) return !areaSim(cfg, dev).error;
+    if (IOT_TYPES.includes(cfg.type)) return iotReachable(cfg, dev);
     if (MED_TYPES.includes(cfg.type)) return !medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : dev).error;
     if (cfg.type === "snmp") return !snmpAccess(cfg, dev).error;
     if (cfg.source_id === "modbus-mcc-01") return !(dev.id === "feeder-2" && feeder2Down(ms));
@@ -2133,6 +2342,7 @@
     if (cfg.type === "lon") return lonValue(cfg, p, ms);
     if (PLC_TYPES.includes(cfg.type)) return plcValue(cfg, p, ms);
     if (AREA_TYPES.includes(cfg.type)) return areaValue(cfg, p, ms);
+    if (IOT_TYPES.includes(cfg.type)) return iotValue(cfg, p, ms);
     if (cfg.type === "snmp") {
       const dev = cfg.connection.devices.find((d) => d.id === p.address.device), acc = dev ? snmpAccess(cfg, dev) : {};
       return acc.kind ? snmpConvert(p, mib(acc.kind, ms)[String(p.address.oid).replace(/^\./, "")], s, ms) : null;
@@ -2158,7 +2368,7 @@
         }
         s.devState[d.id] = up ? "connected" : "unreachable";
         if (up) s.lastOk[d.id] = iso(ms);
-        const e = up ? null : AREA_TYPES.includes(cfg.type) ? areaSim(cfg, d).error : cfg.type === "enip" ? enipAccess(cfg, d).error : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
+        const e = up ? null : IOT_TYPES.includes(cfg.type) ? iotError(cfg, d) : AREA_TYPES.includes(cfg.type) ? areaSim(cfg, d).error : cfg.type === "enip" ? enipAccess(cfg, d).error : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
           : cfg.type === "snmp" ? snmpAccess(cfg, d).error : cfg.type === "udp"
           ? {code: "CONN_TIMEOUT", message: `no datagram from sender ${d.id} for ${cfg.connection.silence_timeout_s ?? 60} s`}
           : {code: "CONN_TIMEOUT", message: `No response from unit ${d.unit_id} within ${cfg.acquisition?.request_timeout_ms ?? 1000} ms`};
@@ -2255,7 +2465,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -2267,10 +2477,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["astm", "bacnet", "camera", "dnp3", "enip", "fhir", "file", "fins", "hl7", "iec104", "iec61850", "knx", "lon", "melsec", "modbus", "mqtt", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["amqp", "astm", "bacnet", "camera", "coap", "dnp3", "enip", "fhir", "file", "fins", "hl7", "iec104", "iec61850", "knx", "lon", "lwm2m", "melsec", "modbus", "mqtt", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -2350,6 +2560,21 @@
       {type: "fins", name: "Bottling line (Omron CJ2M)", devices: [{id: "cj2m", host: AREASIM.fins.host, transport: "udp", name: "CJ2M-CPU33"}],
         tags: [{name: "filler-level", address: {address: "D100", type: "REAL"}, data_type: "float"}, {name: "run-mode", address: {status: "run_mode"}, data_type: "string"}],
         description: "D100 REAL, D102 speed, D104 DINT bottles, D110 text, D120 BCD, CIO bits, W, H, A262 cycle time, EM bank 0"},
+      {type: "coap", name: "Pump room CoAP gateway", devices: [{id: "gw", host: COAPSIM.host, port: COAPSIM.dtls_port, security: "psk", psk_identity: COAPSIM.identity, psk: COAPSIM.key, name: "Pump room gateway"}],
+        tags: [{name: "pump-room-temp", address: {path: "/sensors/temp", observe: true}, data_type: "float", unit: "°C"}, {name: "pump-power", address: {path: "/meter/energy", pointer: "power"}, data_type: "float", unit: "W"}],
+        description: `DTLS PSK (key ${COAPSIM.key}); temperature and energy observable, humidity, SenML meter, CBOR, block-wise log; plain UDP on 5683`},
+      {type: "lwm2m", name: "NB-IoT devices (LwM2M server)", port: LWSIM.port, dtls_port: LWSIM.dtls_port,
+        devices: [{id: "wm-004117", endpoint: "urn:imei:356938035643809", security: "psk", psk_identity: "wm-004117", psk: LWSIM.devices["urn:imei:356938035643809"].key, name: "Water meter, building B"}],
+        tags: [{name: "meter-temp", address: {path: "/3303/0/5700"}, data_type: "float", unit: "°C"}, {name: "meter-battery", address: {path: "/3/0/9", observe: false}, data_type: "int", unit: "%"},
+          {name: "meter-rssi", address: {path: "/4/0/2"}, data_type: "int", unit: "dBm"}],
+        description: "a water meter (DTLS) registers; a tanker tracker (plain CoAP) also tries: save, then Browse devices and Add device"},
+      {type: "amqp", name: "Plant RabbitMQ (AMQP 0-9-1)", version: "0-9-1", host: MQSIM.host, port: MQSIM.port, username: MQSIM.user, password: MQSIM.password, sources: [{exchange: "plant", binding_keys: ["line1.#", "utilities.#"]}],
+        tags: [{name: "filler-speed", address: {format: "json", routing_key: "line1.filler.status", value_pointer: "/speed"}, data_type: "float", unit: "bpm"},
+          {name: "chiller-kw", address: {format: "json", routing_key: "utilities.*.meter", headers: {meter: "chiller-1"}, value_pointer: "/kw"}, data_type: "float", unit: "kW"}],
+        description: "user daq / daq-demo; exchange 'plant': filler status, chiller meter (header meter=chiller-1), boiler temperature; Listen & pick values"},
+      {type: "amqp", name: "Building meters (AMQP 1.0)", version: "1.0", host: MQSIM.host, port: MQSIM.port, username: MQSIM.user, password: MQSIM.password, sources: [{address: "meters"}],
+        tags: [{name: "bldg-b-kwh", address: {format: "json", headers: {meter: "bldg-b"}, value_pointer: "/kwh"}, data_type: "float", unit: "kWh"}],
+        description: "user daq / daq-demo; queue 'meters' over AMQP 1.0 (as Event Hubs or Service Bus would send them)"},
       {type: "udp", name: "GNSS and weather station", bind_port: STATION.port, senders: [{id: "station", host: "127.0.0.1", name: "GNSS + weather station"}]}]}};
   }
 
@@ -2364,7 +2589,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['astm', 'bacnet', 'camera', 'dnp3', 'enip', 'fhir', 'file', 'fins', 'hl7', 'iec104', 'iec61850', 'knx', 'lon', 'melsec', 'modbus', 'mqtt', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'udp']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['amqp', 'astm', 'bacnet', 'camera', 'coap', 'dnp3', 'enip', 'fhir', 'file', 'fins', 'hl7', 'iec104', 'iec61850', 'knx', 'lon', 'lwm2m', 'melsec', 'modbus', 'mqtt', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'udp']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -2392,6 +2617,7 @@
     if (BLD_TYPES.includes(cfg.type)) return bldTest(cfg);
     if (PLC_TYPES.includes(cfg.type)) return plcTest(cfg);
     if (AREA_TYPES.includes(cfg.type)) return areaTest(cfg);
+    if (IOT_TYPES.includes(cfg.type)) return iotTest(cfg);
     if (cfg.type === "camera") {
       await sleep(rnd(400, 800));
       const w = camWhich(cfg);
@@ -2717,6 +2943,11 @@
     if (BLD_TYPES.includes(doc.type)) {
       await sleep(doc.type === "knx" && !args.path ? Math.min(10, args.listen_s || 10) * 200 : rnd(250, 600));
       const out = doc.type === "knx" ? (knxAccess(doc).error ? {error: knxAccess(doc).error} : knxBrowse(doc)) : lonBrowse(doc, args);
+      return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
+    }
+    if (IOT_TYPES.includes(doc.type)) {
+      await sleep(doc.type === "amqp" ? Math.min(8, args.listen_s || 10) * 250 : rnd(250, 600));
+      const out = iotBrowse(doc, args);
       return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (AREA_TYPES.includes(doc.type)) {

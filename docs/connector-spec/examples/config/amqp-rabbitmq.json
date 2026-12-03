@@ -1,0 +1,71 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "plant-rabbitmq",
+  "type": "amqp",
+  "name": "Plant RabbitMQ telemetry",
+  "enabled": true,
+  "connection": {
+    "version": "0-9-1",
+    "host": "mq.plant.local",
+    "port": 5671,
+    "tls": {
+      "enabled": true,
+      "ca_cert_ref": "plant-ca"
+    },
+    "username": "opcare-daq",
+    "password_ref": "plant-mq-password",
+    "vhost": "/plant",
+    "sources": [
+      {
+        "exchange": "telemetry",
+        "binding_keys": [
+          "line1.#",
+          "utilities.*.meter"
+        ]
+      },
+      {
+        "queue": "opcare.alarms"
+      }
+    ]
+  },
+  "acquisition": {
+    "request_timeout_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.line1.filler.speed",
+      "address": {
+        "format": "json",
+        "routing_key": "line1.filler.status",
+        "value_pointer": "/speed",
+        "timestamp_pointer": "/ts",
+        "timestamp_format": "rfc3339"
+      },
+      "data_type": "float",
+      "unit": "bpm"
+    },
+    {
+      "tag_id": "hq-cairo.utilities.chiller.kwh",
+      "address": {
+        "format": "json",
+        "routing_key": "utilities.*.meter",
+        "headers": {
+          "meter": "chiller-1"
+        },
+        "value_pointer": "/kwh"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    },
+    {
+      "tag_id": "hq-cairo.alarms.active",
+      "address": {
+        "format": "raw",
+        "source": "opcare.alarms"
+      },
+      "data_type": "int"
+    }
+  ]
+}
