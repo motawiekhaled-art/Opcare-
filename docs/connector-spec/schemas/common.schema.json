@@ -95,7 +95,8 @@
         "wmbus",
         "hart",
         "wits0",
-        "witsml"
+        "witsml",
+        "etp"
       ]
     },
     "errorCode": {

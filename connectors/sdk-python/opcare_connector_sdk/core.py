@@ -343,6 +343,8 @@ ALLOW = {
         0, 1, 2, 3, 7, 8, 9, 11, 12, 13, 14, 15, 16, 20, 21, 48, 74, 77, 84)}),
     "wits0": frozenset({"CONNECT", "RECEIVE", "HEARTBEAT"}),
     "witsml": frozenset({"WMLS_GetVersion", "WMLS_GetCap", "WMLS_GetFromStore"}),
+    "etp": frozenset({"RequestSession", "CloseSession", "Ping", "Pong", "Acknowledge", "GetResources", "GetChannelMetadata",
+                      "SubscribeChannels", "UnsubscribeChannels", "GetRanges", "CancelGetRanges"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),

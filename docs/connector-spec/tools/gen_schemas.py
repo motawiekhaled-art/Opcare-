@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -749,11 +749,26 @@ protocol("witsml", "WITSML 1.4.1.1 / 1.3.1.1 store configuration (SOAP Store API
            "devices": {"type": "array", "minItems": 1, "maxItems": 256, "items": obj(
                {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "uid_well": {"type": "string", "minLength": 1, "maxLength": 64},
                 "uid_wellbore": {"type": "string", "minLength": 1, "maxLength": 64}, "uid_log": {"type": "string", "minLength": 1, "maxLength": 64},
-                "backfill_h": integer(0, 720, 24)}, ["id", "uid_well", "uid_wellbore", "uid_log"])}},
+                "backfill_h": {"type": "number", "minimum": 0, "maximum": 720, "default": 24}}, ["id", "uid_well", "uid_wellbore", "uid_log"])}},
           ["url", "devices"]),
          ({"device": {"type": "string", "minLength": 1}, "mnemonic": {"type": "string", "minLength": 1, "maxLength": 64}},
           ["device", "mnemonic"]),
          acq_extra={"default_scan_ms": integer(1000, 86400000, 10000)})
+
+protocol("etp", "ETP 1.2 configuration (Energistics Transfer Protocol over WebSocket: channel streaming with back-fill)",
+         ({"url": {"type": "string", "pattern": r"^wss?://", "maxLength": 512}, "auth": enum(["basic", "bearer", "none"], "basic"),
+           "username": {"type": "string", "maxLength": 128}, "password_ref": {"type": "string", "minLength": 1, "maxLength": 128},
+           "token_ref": {"type": "string", "minLength": 1, "maxLength": 128}, "verify_tls": {"type": "boolean", "default": True},
+           "ca_ref": {"type": "string", "maxLength": 128}, "dataspace_uri": {"type": "string", "pattern": r"^eml:///", "maxLength": 512},
+           "devices": {"type": "array", "minItems": 1, "maxItems": 256, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128},
+                "uri": {"type": "string", "pattern": r"^eml:///", "maxLength": 512}, "backfill_h": {"type": "number", "minimum": 0, "maximum": 720, "default": 24}}, ["id", "uri"])}},
+          ["url", "devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "mnemonic": {"type": "string", "minLength": 1, "maxLength": 128}},
+          ["device", "mnemonic"]),
+         conn_rules=[{"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]},
+                      "else": {"if": {"properties": {"auth": {"const": "none"}}, "required": ["auth"]}, "then": {},
+                               "else": {"required": ["username", "password_ref"]}}}])
 
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",

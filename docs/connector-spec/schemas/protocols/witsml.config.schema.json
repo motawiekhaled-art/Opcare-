@@ -86,7 +86,7 @@
                     "maxLength": 64
                   },
                   "backfill_h": {
-                    "type": "integer",
+                    "type": "number",
                     "minimum": 0,
                     "maximum": 720,
                     "default": 24
