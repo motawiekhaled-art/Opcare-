@@ -134,9 +134,10 @@ def test_registers_profile_backfill_and_read_only(mode, auth):
                 n = len(h.mq.values())
                 await h.wait_for(lambda: len(h.mq.values()) > n + 4, 10, "second scan")
                 again = [m for m in h.mq.values() if m["t"] == f"{SITE}.dlms.profile-import"]
-                assert len(again) == len(rows)                                     # rows already read are not read again
+                assert again[:len(rows)] == rows and len({m["ts"] for m in again}) == len(again)   # rows already read are not read again
+                assert all(m["ts"] > rows[-1]["ts"] for m in again[len(rows):])     # only a row that closed since (quarter-hour boundary)
                 diag = (await h.admin("get_diagnostics"))["result"]["connector"]
-                assert diag["devices"]["m1"]["sessions"] >= 2 and diag["profiles"]["m1|1.0.99.1.0.255"] == rows[-1]["ts"]
+                assert diag["devices"]["m1"]["sessions"] >= 2 and diag["profiles"]["m1|1.0.99.1.0.255"] == again[-1]["ts"]
                 assert h.schema_errors() == []
             assert not meter.refused
             allowed = {"AARQ", "GET", "GET-LIST", "GET-NEXT", "RELEASE", "ACTION 15/0.0.40.0.0.255/1"}
