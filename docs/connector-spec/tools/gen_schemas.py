@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -730,6 +730,30 @@ protocol("hart", "HART configuration (HART-IP over UDP or TCP, sub-devices behin
            "code": integer(0, 255)},
           ["device"], ),
          acq_extra={"default_scan_ms": integer(500, 86400000, 5000)})
+
+protocol("wits0", "WITS level 0 configuration (rig EDR / mud-logging feed: serial line, TCP client or TCP listener)",
+         ({"mode": enum(["client", "listen", "serial"], "client"), "host": P("host"), "port": P("port"),
+           "bind_address": {"type": "string", "maxLength": 64}, "bind_port": integer(1, 65535), "serial": SERIAL,
+           "heartbeat_s": integer(0, 3600, 0), "silence_s": integer(5, 86400, 60), "use_block_time": {"type": "boolean"},
+           "time_zone": {"type": "string", "maxLength": 64}}, []),
+         ({"item": {"type": "string", "pattern": r"^[0-9]{4}$"}}, ["item"]),
+         conn_rules=[{"if": {"properties": {"mode": {"const": "serial"}}, "required": ["mode"]}, "then": {"required": ["serial"]}},
+                     {"if": {"properties": {"mode": {"const": "listen"}}, "required": ["mode"]}, "then": {"required": ["bind_port"]},
+                      "else": {"if": {"properties": {"mode": {"const": "serial"}}, "required": ["mode"]}, "then": {},
+                               "else": {"required": ["host", "port"]}}}])
+protocol("witsml", "WITSML 1.4.1.1 / 1.3.1.1 store configuration (SOAP Store API, logs read incrementally with back-fill)",
+         ({"url": {"type": "string", "pattern": r"^https?://", "maxLength": 512}, "version": enum(["1.4.1.1", "1.3.1.1"], "1.4.1.1"),
+           "username": {"type": "string", "maxLength": 128}, "password_ref": {"type": "string", "minLength": 1, "maxLength": 128},
+           "verify_tls": {"type": "boolean", "default": True}, "ca_ref": {"type": "string", "maxLength": 128},
+           "max_rows": integer(10, 100000, 10000), "max_requests": integer(1, 200, 20),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 256, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "uid_well": {"type": "string", "minLength": 1, "maxLength": 64},
+                "uid_wellbore": {"type": "string", "minLength": 1, "maxLength": 64}, "uid_log": {"type": "string", "minLength": 1, "maxLength": 64},
+                "backfill_h": integer(0, 720, 24)}, ["id", "uid_well", "uid_wellbore", "uid_log"])}},
+          ["url", "devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "mnemonic": {"type": "string", "minLength": 1, "maxLength": 64}},
+          ["device", "mnemonic"]),
+         acq_extra={"default_scan_ms": integer(1000, 86400000, 10000)})
 
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",

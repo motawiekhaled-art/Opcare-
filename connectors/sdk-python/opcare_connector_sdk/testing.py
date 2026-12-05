@@ -61,7 +61,8 @@ class Harness:
 
     SCHEMA_OF = {"data": "value-batch", "event": "event", "status": "status", "admin": "admin-response"}
 
-    def __init__(self, connector, site="site-a", source_id="src-test", secrets: dict | None = None):
+    def __init__(self, connector, site="site-a", source_id="src-test", secrets: dict | None = None, data_dir=None):
+        """data_dir: keep /data across harnesses (a restart test); default a fresh temporary directory."""
         self.tmp = pathlib.Path(tempfile.mkdtemp())
         (self.tmp / "mqtt_pw").write_text("broker-secret")
         for k, v in (secrets or {}).items():
@@ -69,7 +70,7 @@ class Harness:
         self.env = Env({"OPCARE_SITE": site, "OPCARE_EDGE_ID": "edge-test", "OPCARE_SOURCE_ID": source_id,
                         "OPCARE_MQTT_URL": "mqtt://localhost:1883", "OPCARE_MQTT_USERNAME": "test",
                         "OPCARE_MQTT_PASSWORD_FILE": str(self.tmp / "mqtt_pw"),
-                        "OPCARE_SECRETS_DIR": str(self.tmp), "OPCARE_DATA_DIR": str(self.tmp / "data")})
+                        "OPCARE_SECRETS_DIR": str(self.tmp), "OPCARE_DATA_DIR": str(data_dir or self.tmp / "data")})
         self.validate = SchemaValidator(find_schemas())
         self.mq = FakeMqtt()
         self.log = io.StringIO()

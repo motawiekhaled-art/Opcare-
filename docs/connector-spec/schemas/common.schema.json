@@ -93,7 +93,9 @@
         "iec62056",
         "mbus",
         "wmbus",
-        "hart"
+        "hart",
+        "wits0",
+        "witsml"
       ]
     },
     "errorCode": {
