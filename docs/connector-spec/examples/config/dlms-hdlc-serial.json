@@ -1,0 +1,45 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "ss-giza-220kv",
+  "source_id": "dlms-optical",
+  "type": "dlms",
+  "name": "dlms-optical",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "m1",
+        "name": "Incomer meter",
+        "transport": "serial",
+        "serial": {
+          "device": "/dev/ttyUSB0",
+          "baud": 9600
+        },
+        "framing": "hdlc",
+        "server_physical": 17,
+        "client_sap": 32,
+        "auth": "low",
+        "password_ref": "m1-pw"
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 300000,
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "ss-giza-220kv.m1.energy-import",
+      "address": {
+        "device": "m1",
+        "obis": "1.0.1.8.0.255"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    }
+  ]
+}

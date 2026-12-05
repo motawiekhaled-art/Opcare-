@@ -3,7 +3,7 @@
 | Item | Value |
 |---|---|
 | Document | OSS-DAQ-CON-001 |
-| Spec version | **1.0.0-draft.12** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4); draft.10 adds the PLC profiles `enip` and `profinet` (15.20, 15.21) and raw Ethernet for `profinet` (2 rule 4); draft.11 adds the native PLC profiles `s7`, `melsec` and `fins` (15.22–15.24); draft.12 adds the IoT messaging profiles `coap`, `lwm2m` and `amqp` (15.25–15.27), the LwM2M server's UDP ports (2 rule 4) and AMQP acknowledgements (12 rule 6) |
+| Spec version | **1.0.0-draft.13** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4); draft.10 adds the PLC profiles `enip` and `profinet` (15.20, 15.21) and raw Ethernet for `profinet` (2 rule 4); draft.11 adds the native PLC profiles `s7`, `melsec` and `fins` (15.22–15.24); draft.12 adds the IoT messaging profiles `coap`, `lwm2m` and `amqp` (15.25–15.27), the LwM2M server's UDP ports (2 rule 4) and AMQP acknowledgements (12 rule 6); draft.13 adds the metering profiles `dlms`, `iec62056`, `mbus` and `wmbus` (15.28–15.31), the HLS-GMAC reply and the M-Bus link requests (12 rule 7) |
 | Date | 29 November 2026 |
 | Parent documents | MVP Scope OSS-DAQ-MVP-001 v0.2 · Architecture OSS-DAQ-ARC-001 v0.1 (section 7) |
 | Status | Draft for engineering review |
@@ -418,6 +418,7 @@ The MVP never changes anything on a field device.
 4. The only writes allowed are the **reporting-setup** writes listed per protocol (IEC 61850 report control block attributes, DNP3 enable-unsolicited and IIN restart-bit clear). They change how the device reports, never a process value or setting.
 5. The conformance kit runs each connector against a simulator that records every request; any request outside the allow-list fails the build.
 6. **Protocol acknowledgements (draft.8).** Receivers of pushed data (`hl7`, `astm`) **MUST** answer what the device sends with the acknowledgement its protocol requires — the HL7 ACK (MSA AA / AE), the ASTM E1381 ACK / NAK — and nothing else. An acknowledgement confirms receipt; it changes nothing on the device. They **MUST NOT** send queries, orders, results or any other message, **MUST NOT** answer host queries (an analyzer's Q record stays unanswered) and **MUST NOT** bid for the line (no ENQ). **AMQP (draft.12)**: `amqp` (15.27) acknowledges each message it has received (0-9-1 Basic.Ack, 1.0 disposition `accepted`), which removes it from the queue it was consumed from; it never rejects, requeues or publishes.
+7. **Requests that a read needs (draft.13).** Some protocols cannot be read without a request that is not itself a read. They are allowed, each only in the form named here: `dlms` (15.28) sends the ACTION `reply_to_HLS_authentication` (class 15, 0.0.40.0.0.255, method 1) once per association when high-level security (HLS-GMAC) is configured — it proves the client's key and changes nothing in the meter — and no other ACTION or any SET. `mbus` (15.30) sends SND_NKE (link reset) and the secondary-address selection (SND_UD, CI 0x52, to address 253), which only choose which meter answers the next REQ_UD2; never an application reset, data write, baud rate or address change. `wmbus` (15.31) sets the link mode of its own receiver (an IMST or Amber stick), which is not a field device, and transmits nothing to meters.
 
 ## 13. Timing, retries and performance
 
@@ -1171,6 +1172,63 @@ Messages from a client's AMQP broker. Two protocols: **0-9-1** (RabbitMQ, LavinM
 **Browse**: listens for `listen_s` (default 10, max 60) on the sources that do not take messages from others (0-9-1 exchanges through a temporary queue; 1.0 sources with `browse: true`) and lists routing keys seen with sample JSON leaves; `path` narrows 0-9-1 binding keys. Existing queues and destructive 1.0 links are not consumed by browse: their keys come from the running source. `test_connection`: broker product and version, protocol, TLS, and per source whether it can be opened (queues and addresses are checked without consuming).
 
 **Allowed requests** (guard names): `CONNECT` (handshake, SASL, Open / Begin, channel and Qos, heartbeats, Close), `CONSUME` (0-9-1 temporary queue declare and bind, passive declare, Basic.Consume; 1.0 attach as receiver and flow), `ACKNOWLEDGE` (Basic.Ack, disposition accepted; rule 12.6). **Forbidden**: Basic.Publish, 1.0 sender links and transfers, Exchange.Declare / Delete / Bind, non-exclusive or durable queue declares, Queue.Purge / Delete / Unbind, Basic.Reject / Nack / Recover / Get, transactions, and management API calls.
+
+### 15.28 DLMS/COSEM — type `dlms`
+
+Electricity, water, gas and heat meters that speak DLMS/COSEM (IEC 62056, the DLMS UA Blue and Green Books): smart meters in utility rollouts, substation and feeder meters, data concentrators. Transports: TCP with the wrapper (IEC 62056-47, port 4059), or HDLC (IEC 62056-46) over a serial line (RS-485, optical probe in mode E) or a serial-to-Ethernet gateway. Logical-name referencing only.
+
+**connection**: `devices[]`, each:
+
+| Field | Default | Notes |
+|---|---|---|
+| `id`, `name` | — | |
+| `transport` | `tcp` | `tcp` (`host`, `port` 4059) or `serial` (`serial`: device, baud, parity…) |
+| `framing` | `wrapper` on TCP, `hdlc` on serial | HDLC over TCP for meters behind a transparent gateway |
+| `client_sap` | 16 | the client (association) address: 16 public, others per the meter's security setup (e.g. 32 reader, 1 management) |
+| `server_logical`, `server_physical` | 1, — | HDLC server address: logical device and, on a bus, the physical (lower) address |
+| `auth` | `none` | `none`; `low` (`password_ref`); `high_gmac` (HLS-GMAC with security suite 0: `system_title` 16 hex digits, `encryption_key_ref`, `authentication_key_ref`, keys in hex). All APDUs are then ciphered (AES-GCM-128, authenticated and encrypted) |
+| `invocation_counter_obis` | — | e.g. `0.0.43.1.1.255`: read the meter's invocation counter with the public client before each high-security association. Without it the connector continues from its own saved counter (in `/data`), which a meter that has been read by another system may refuse |
+| `time_zone`, `deviation_convention` | —, `blue_book` | the meter's time zone, for times without a deviation; `inverted` for meters that write the deviation with the opposite sign |
+| `max_pdu`, `hdlc_max_info` | 1024, 128 | |
+| `profile_backfill_h` | 48 | how far back the first read of a load profile goes, and the longest gap it fills after an outage |
+
+**address**: `{device, obis, class_id (3), attribute (2), apply_scaler (true), element?, column?, column_attribute?}`. `obis` as `A.B.C.D.E.F` or `A-B:C.D.E*F` (F defaults to 255). Registers (classes 3, 4, 5) are scaled with their scaler (attribute 3) and published in the meter's unit; `element` picks an item of a structure or array (e.g. `attribute 3, element 1` = the unit code). A load profile point is `class_id 7` with `column` = the OBIS code of the captured value (attribute `column_attribute`, default the captured one).
+
+**Behaviour**: each scan (default 60 s) the connector opens the line, associates, reads the configured registers (up to ten attributes per request, block transfer when the answer is long), reads each configured load profile **by range** from the newest row it has (saved in `/data`) to now, releases and closes, so devices sharing a serial line or gateway take turns. Profile rows are published as records (7.2 rule 6) with the row's time stamp from the meter's clock column; rows missed while the meter or the edge node was unreachable are read on the next successful scan, up to `profile_backfill_h` back. The meter's clock is read every scan; a clock more than 300 s off raises `dlms.clock_drift` (low). Errors: association refused → `AUTH_FAILED` (authentication failure, wrong keys) or `OP_FORBIDDEN` (client not allowed); no answer to SNRM → `CONN_TIMEOUT`. Per point: object undefined → 4 `NOT_FOUND`; read-write denied → 4 `ACCESS_DENIED`; a value that does not convert → 4 `TYPE_MISMATCH`.
+
+**Browse**: `""` → meters; `<device>` → the association's object list with OBIS names, class, a sample value with its unit; `<device>/<profile OBIS>` → the profile's columns and capture period. `test_connection`: security, negotiated PDU size and conformance, serial number, logical device name, firmware, meter time and offset, number of objects.
+
+**Allowed requests** (guard names): `ASSOCIATE` (AARQ), `GET` (normal, with list, next block, with selective access), `HLS_REPLY` (12 rule 7), `RELEASE` (RLRQ). **Forbidden**: SET, ACTION (except 12 rule 7), short-name READ / WRITE, image transfer, disconnect control, clock setting, every write.
+
+### 15.29 IEC 62056-21 readout — type `iec62056`
+
+Meters with an optical port or a serial interface that answer the IEC 62056-21 (formerly IEC 61107) data readout: electricity meters of many generations, heat meters, gas volume correctors. Modes A and C (mode C negotiates the readout speed). Over an optical probe on a serial port, a serial line, or a transparent TCP gateway (`switch_baud` false: the gateway keeps its speed).
+
+**connection**: `devices[]`: `{id, name, transport, host, port, serial (300 baud, 7E1 by default), address (device address in the sign-on, up to 32 characters; required for each meter when several share a line), mode (C|A), max_baud, switch_baud, readout_timeout_s (120)}`.
+
+**address**: `{device, code, value_index (0)}`. `code` is the data line's address as the meter prints it (`1.8.0`, `1-0:1.8.0*255`, `C.1.0`, `F.F`); `1.8.0` also finds `1-0:1.8.0`. `value_index` picks a later bracket on the line (e.g. `1.6.0(02.345*kW)(26-12-01 10:15)`: 0 the demand, 1 its time). Numbers are read with their decimals; the unit after `*` is shown in browse.
+
+**Behaviour**: each scan (default 300 s) signs on, acknowledges with option 0 (data readout), reads the data block, checks the block check character and publishes the configured codes; a missing code → 4 `NOT_FOUND`. No identification → `TIMEOUT`. **Browse**: `<device>` → every code of a readout with its values and units. **Allowed requests**: `SIGN_ON`, `READOUT` (the acknowledgement with option 0), `BREAK`. **Forbidden**: programming mode (option 1), passwords (P1/P2), write and execute commands.
+
+### 15.30 Wired M-Bus — type `mbus`
+
+Heat, water, gas and electricity meters on a wired M-Bus segment (EN 13757-2, -3) through a level converter on a serial port (2400 baud 8E1 by default) or a transparent M-Bus-to-Ethernet gateway.
+
+**connection**: `{transport, host, port, serial, answer_timeout_ms (1000), retries (2), devices[]}`; each device `{id, name, primary_address (0-250) | secondary_address (8 digits), manufacturer?, max_telegrams (8)}`.
+
+**address**: `{device, quantity, storage (0), tariff (0), subunit (0), function (instantaneous)}`, or `{device, record}` (position in the readout). Quantities are named from the VIF: `energy` (kWh), `volume` (m³), `mass` (kg), `power` (kW), `volume_flow` (m³/h), `mass_flow`, `flow_temperature`, `return_temperature`, `external_temperature` (°C), `temperature_difference` (K), `pressure` (bar), `voltage` (V), `current` (A), `on_time`, `operating_time` (s), `date`, `datetime`, `fabrication_no`, `error_flags`, `remaining_battery_days`, …; values are scaled to those units whatever the meter's own exponent.
+
+**Behaviour**: each scan (default 60 s) every meter is selected (secondary addressing), reset (SND_NKE) and read with REQ_UD2, toggling FCB while the meter signals more records (DIF 1F). No answer → the meter is unreachable (24); a garbled answer (several meters at one address) → `PROTOCOL_ERROR`. **Browse**: `""` → meters plus two bus searches: `scan:primary` (SND_NKE to each address) and `scan:secondary` (wildcard selection, digit by digit); found meters come with a `device_entry` to add them; `<device>` → its records with quantity, unit and sample. **Allowed requests**: `SND_NKE`, `REQ_UD2`, `SELECT`, `DESELECT` (12 rule 7). **Forbidden**: application reset, data write (SND_UD CI 0x51), baud-rate and address changes, every other SND_UD.
+
+### 15.31 Wireless M-Bus — type `wmbus`
+
+Water, heat, gas and electricity meters and heat cost allocators that transmit wireless M-Bus (EN 13757-4, OMS 4; modes T1, C1, S1), received by an IMST iM871A / iU891A or Amber AMB8465 USB stick (local or shared over TCP), or by any gateway that forwards telegrams as hex lines (`raw`).
+
+**connection**: `{receiver (imst|amber|raw), transport, host, port, serial (57600 for IMST, 9600 for Amber), link_mode (T1|C1|C1+T1|S1), configure_receiver (true), devices[]}`; each device `{id, name, meter_id (8 digits), key_ref? (AES-128, 32 hex digits), silence_s (900)}`.
+
+**address**: as 15.30.
+
+**Behaviour**: telegrams are decoded through the link layer, the extended link layer (CI 0x8C) and the authentication and fragmentation layer (CI 0x90), with security mode 5 (AES-128-CBC with the IV from address and access number) or mode 7 (AES-128-CBC with keys derived by CMAC from the message counter, and the AFL MAC checked). Repeated copies of one telegram (repeaters) are published once. A configured meter not heard for `silence_s` becomes unreachable (24). A telegram that cannot be decrypted (no key, wrong key, bad MAC) → the meter's state is `AUTH_FAILED`. Meters heard but not configured are listed (manufacturer, medium, RSSI, encrypted or not) and never published. **Browse**: `""` → configured meters and meters heard (with a `device_entry`); `<device>` → the records of its latest telegram. `test_connection`: opens the receiver, sets its link mode, listens 8 s and reports each configured meter (heard, decrypted, records, RSSI). **Allowed requests**: `RECEIVER_SETUP` (12 rule 7), `RECEIVE`. **Forbidden**: transmitting to meters (installation, access, data requests to bidirectional meters).
 
 ## 16. Conformance kit
 

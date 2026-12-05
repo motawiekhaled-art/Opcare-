@@ -1,0 +1,219 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/iec62056.config.schema.json",
+  "title": "IEC 62056-21 (IEC 61107) readout configuration (modes A and C; optical probe, serial line or TCP gateway)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "iec62056"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 256,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "transport": {
+                    "enum": [
+                      "tcp",
+                      "serial"
+                    ],
+                    "default": "tcp"
+                  },
+                  "host": {
+                    "$ref": "../common.schema.json#/$defs/host"
+                  },
+                  "port": {
+                    "$ref": "../common.schema.json#/$defs/port"
+                  },
+                  "serial": {
+                    "type": "object",
+                    "properties": {
+                      "device": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 256
+                      },
+                      "baud": {
+                        "type": "integer",
+                        "minimum": 300,
+                        "maximum": 115200,
+                        "default": 9600
+                      },
+                      "data_bits": {
+                        "enum": [
+                          7,
+                          8
+                        ],
+                        "default": 8
+                      },
+                      "parity": {
+                        "enum": [
+                          "N",
+                          "E",
+                          "O"
+                        ],
+                        "default": "N"
+                      },
+                      "stop_bits": {
+                        "enum": [
+                          1,
+                          2
+                        ],
+                        "default": 1
+                      }
+                    },
+                    "required": [
+                      "device"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "address": {
+                    "type": "string",
+                    "pattern": "^[0-9A-Za-z ]{0,32}$"
+                  },
+                  "mode": {
+                    "enum": [
+                      "C",
+                      "A"
+                    ],
+                    "default": "C"
+                  },
+                  "max_baud": {
+                    "enum": [
+                      300,
+                      600,
+                      1200,
+                      2400,
+                      4800,
+                      9600,
+                      19200
+                    ],
+                    "default": 19200
+                  },
+                  "switch_baud": {
+                    "type": "boolean"
+                  },
+                  "readout_timeout_s": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 900,
+                    "default": 120
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "if": {
+                      "properties": {
+                        "transport": {
+                          "const": "serial"
+                        }
+                      },
+                      "required": [
+                        "transport"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "serial"
+                      ]
+                    },
+                    "else": {
+                      "required": [
+                        "host"
+                      ]
+                    }
+                  },
+                  {
+                    "if": {
+                      "properties": {
+                        "transport": {
+                          "const": "tcp"
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "port"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {
+            "default_scan_ms": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 86400000,
+              "default": 300000
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[0-9A-Za-z.:*&\\-]{1,32}$"
+                  },
+                  "value_index": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 15,
+                    "default": 0
+                  }
+                },
+                "required": [
+                  "device",
+                  "code"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

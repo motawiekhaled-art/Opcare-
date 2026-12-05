@@ -1,0 +1,71 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "ss-giza-220kv",
+  "source_id": "mbus-plant-room",
+  "type": "mbus",
+  "name": "mbus-plant-room",
+  "enabled": true,
+  "connection": {
+    "host": "10.20.6.12",
+    "port": 10001,
+    "devices": [
+      {
+        "id": "heat",
+        "name": "Chiller heat meter",
+        "primary_address": 251
+      },
+      {
+        "id": "water",
+        "name": "Make-up water",
+        "secondary_address": "33333333"
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 300000,
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "ss-giza-220kv.heat.energy",
+      "address": {
+        "device": "heat",
+        "quantity": "energy"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    },
+    {
+      "tag_id": "ss-giza-220kv.heat.flow-temp",
+      "address": {
+        "device": "heat",
+        "quantity": "flow_temperature"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "ss-giza-220kv.heat.energy-last-month",
+      "address": {
+        "device": "heat",
+        "quantity": "energy",
+        "storage": 1
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    },
+    {
+      "tag_id": "ss-giza-220kv.water.volume",
+      "address": {
+        "device": "water",
+        "quantity": "volume"
+      },
+      "data_type": "float",
+      "unit": "m³"
+    }
+  ]
+}

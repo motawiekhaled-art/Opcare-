@@ -41,7 +41,8 @@ jobs:
             "paho-mqtt>=2.1,<3" "psycopg[binary]>=3.2" playwright \
             "pg8000==1.31.*" "PyMySQL==1.2.*" "python-tds==1.17.*" "oracledb==26.*" "asyncssh==2.*" \
             pyftpdlib pyopenssl "pyserial>=3.5,<4" "xknx==4.*" "pycomm3==1.*" "python-snap7==3.6.*" "pymcprotocol==0.3.*" \
-            "aiocoap==0.4.*" "pika>=1.3,<2" "python-qpid-proton>=0.39,<1"
+            "aiocoap==0.4.*" "pika>=1.3,<2" "python-qpid-proton>=0.39,<1" \
+            "gurux_dlms==1.0.*" "dlms-cosem==25.*" "iec62056-21==0.0.*" "pyMeterBus==0.8.*"
           python -m playwright install --with-deps chromium
       - name: Connector spec examples
         run: python docs/connector-spec/tools/validate_examples.py
@@ -486,6 +487,42 @@ jobs:
             -v -rs -p no:cacheprovider | tee iot.log
           ! grep -E "^SKIPPED" iot.log
 
+  metering-interop:
+    name: Metering · DLMS vs Gurux / dlms-cosem, IEC 62056-21 vs iec62056-21, M-Bus vs libmbus / pyMeterBus, wM-Bus vs wmbusmeters (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" "pyserial>=3.5,<4" \
+            "gurux_dlms==1.0.*" "dlms-cosem==25.*" "iec62056-21==0.0.*" "pyMeterBus==0.8.*"
+      - name: Build libmbus (BSD) tools
+        run: |
+          set -e
+          git clone https://github.com/rscada/libmbus.git "$RUNNER_TEMP/libmbus"
+          cd "$RUNNER_TEMP/libmbus" && git checkout 94352715928182d9e1761959f887c6a66e70de93 && ./build.sh > build.log 2>&1 || (tail -40 build.log; exit 1)
+          echo "LIBMBUS_BIN=$RUNNER_TEMP/libmbus/bin" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/libmbus/mbus/.libs" >> "$GITHUB_ENV"
+      - name: Build wmbusmeters (GPL-3, test-only, never shipped)
+        run: |
+          set -e
+          sudo apt-get update -q && sudo apt-get install -y -q librtlsdr-dev libxml2-dev libncurses-dev libusb-1.0-0-dev
+          git clone https://github.com/wmbusmeters/wmbusmeters.git "$RUNNER_TEMP/wmbusmeters"
+          cd "$RUNNER_TEMP/wmbusmeters" && git checkout f502bf0fcaf4499d9cdfce0d6367cf5c309e8e6b
+          ./configure > conf.log 2>&1 || (tail -40 conf.log; exit 1)
+          make -j"$(nproc)" > build.log 2>&1 || (tail -60 build.log; exit 1)
+          echo "WMBUSMETERS=$RUNNER_TEMP/wmbusmeters/build/wmbusmeters" >> "$GITHUB_ENV"
+      - name: DLMS, IEC 62056-21, M-Bus and wireless M-Bus tests (nothing is skipped)
+        run: |
+          set -o pipefail
+          python -m pytest connectors/dlms/tests connectors/iec62056/tests connectors/mbus/tests connectors/wmbus/tests \
+            -v -rs -p no:cacheprovider | tee metering.log
+          ! grep -E "^SKIPPED" metering.log
+
   docker:
     name: Container images build
     runs-on: ubuntu-latest
@@ -603,12 +640,21 @@ jobs:
             docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
               "import importlib.util as u, sys; bad=[m for m in ('aiocoap','tinydtls','DTLSSocket','pika','proton','kombu','aio_pika','aiormq','uamqp','azure') if u.find_spec(m)]; print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
           done
+      - name: DLMS, IEC 62056-21, M-Bus and wireless M-Bus connector images
+        run: |
+          for c in dlms iec62056 mbus wmbus; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Metering images hold no DLMS or M-Bus library (Opcare's own stacks only)"
+        run: |
+          for c in dlms iec62056 mbus wmbus; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('gurux_dlms','dlms_cosem','iec62056_21','meterbus','pymbus','wmbus') if u.find_spec(m)]; print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
       - name: Platform image
         run: docker build -f platform/Dockerfile -t opcare/daq-platform:ci .
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"

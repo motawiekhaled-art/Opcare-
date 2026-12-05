@@ -47,6 +47,21 @@ AMQP_DEVICES = ["RabbitMQ, LavinMQ and Amazon MQ telemetry exchanges and queues 
                 "Azure Event Hubs and Service Bus (AMQP 1.0, SAS key), Azure IoT Hub's built-in endpoint",
                 "RabbitMQ 4, Apache ActiveMQ Artemis and Qpid (AMQP 1.0)",
                 "MES, SCADA and IoT platforms that publish to a message broker (JSON or plain values)"]
+DLMS_DEVICES = ["Smart electricity meters in utility rollouts (Landis+Gyr E450 / E570, Itron SL7000 / ACE, Kamstrup OMNIPOWER, Iskraemeco, Sagemcom, Hexing, ZIV)",
+                "Substation, feeder and generation meters with RS-485 or Ethernet (HDLC or the TCP wrapper on port 4059)",
+                "Data concentrators and head-end gateways that expose meters as DLMS logical devices",
+                "Water, gas and heat meters with DLMS / IDIS / SMETS companion specifications",
+                "Load profiles (15-minute energy), billing registers, instantaneous values, events and the meter clock"]
+IEC62056_DEVICES = ["Electricity meters with an optical port or RS-485 / CL0 interface (Landis+Gyr ZMD / ZxF, Elster A1700 / AS1440, Itron ACE6000, EMH, Iskra)",
+                    "Heat meters and gas volume correctors with an IEC 62056-21 readout (Elster EK, Itron Corus)",
+                    "Older meters through an optical probe on the edge node's USB port, or a serial-to-Ethernet gateway"]
+MBUS_DEVICES = ["Heat and cooling meters (Kamstrup MULTICAL, Landis+Gyr ULTRAHEAT, Diehl SHARKY, Itron CF Echo, Engelmann SensoStar)",
+                "Water meters with M-Bus modules (Sensus, Zenner, Itron, Diehl HYDRUS)",
+                "Electricity sub-meters with M-Bus (ABB, Schneider iEM, Carlo Gavazzi, Janitza)",
+                "Gas meters and pulse collectors; M-Bus level converters and M-Bus-to-Ethernet gateways (Relay, ADFweb, Lansen)"]
+WMBUS_DEVICES = ["Radio water and heat meters (Kamstrup MULTICAL / flowIQ, Diehl IZAR, Itron, Apator, Techem, Engelmann, Sensus)",
+                 "Heat cost allocators and smoke detectors with OMS radio", "Electricity and gas meters with OMS wireless M-Bus",
+                 "Received with an IMST iM871A or Amber stick on the edge node, or a gateway that forwards telegrams"]
 UDP_TELEMETRY = ["GNSS / GPS receivers and marine instruments (NMEA 0183)", "Weather stations and environmental sensors",
                  "Vibration and condition-monitoring sensors", "LiDAR, radar and level sensors with UDP output",
                  "Power-quality analysers, inverters and UPSs with UDP telemetry", "Custom IoT sensors (CSV or JSON)"]
@@ -147,6 +162,9 @@ MQTT = P("MQTT / Sparkplug B", "ISO/IEC 20922, OASIS MQTT 5.0, Eclipse Sparkplug
 SNMP_V2C = P("SNMP v1 / v2c", "RFC 1157, RFC 3416 (community)", "snmp", {"version": "2c"}, 161, SNMP_DEVICES)
 SNMP_V3 = P("SNMPv3 (secure)", "RFC 3414 USM, RFC 3826 AES, RFC 7860", "snmp", {"version": "3"}, 161, SNMP_DEVICES)
 
+MODBUS_METER = P("Modbus meters (RS-485 / TCP)", "Modbus over Serial Line v1.02, Modbus TCP", "modbus", {"transport": "rtu"}, None,
+                 ["Power meters and analysers (Schneider PM / iEM, ABB, Janitza, Socomec, Carlo Gavazzi) through register maps"])
+
 CATALOG = [
     {"id": "energy", "name": "Energy & Utilities", "short": "Substations, IEDs, RTUs, meters",
      "description": "Protection relays, intelligent electronic devices, RTUs and meters in power substations, "
@@ -154,6 +172,7 @@ CATALOG = [
      "standards": ["IEC 61850", "IEC 60870-5-104", "IEEE 1815 (DNP3)", "IEC 62351"],
      "protocols": [IEC61850,
                    IEC104,
+                   P("DLMS/COSEM meters", "IEC 62056 (DLMS/COSEM), TCP wrapper or HDLC", "dlms", {"transport": "tcp", "framing": "wrapper"}, 4059, DLMS_DEVICES),
                    DNP3,
                    OPCUA,
                    P("Modbus TCP", "Modbus Application Protocol v1.1b3", "modbus", {"transport": "tcp"}, 502),
@@ -179,6 +198,16 @@ CATALOG = [
                    P("Mitsubishi MELSEC (MC protocol)", "MELSEC communication protocol / SLMP, 3E frame binary", "melsec", {}, 5007, MELSEC_DEVICES),
                    P("Omron FINS", "FINS (Factory Interface Network Service) over UDP / TCP", "fins", {}, 9600, FINS_DEVICES),
                    P("PROFINET (discovery and diagnosis)", "IEC 61158-6-10 / 61784 CPF 3 (DCP, I&M, diagnosis)", "profinet", {}, None, PROFINET_DEVICES)]},
+    {"id": "meter", "name": "Utility Metering", "short": "Electricity, water, gas, heat",
+     "description": "Revenue and sub-meters for electricity, water, gas and heat: registers, instantaneous values and load "
+                    "profiles, read over DLMS/COSEM, the IEC 62056-21 readout, wired M-Bus or wireless M-Bus radio.",
+     "standards": ["IEC 62056 (DLMS/COSEM)", "IEC 62056-21", "EN 13757-2 / -3 (M-Bus)", "EN 13757-4 (wireless M-Bus)", "OMS 4"],
+     "protocols": [P("DLMS/COSEM over TCP (wrapper)", "IEC 62056-47 / -5-3 / -6-2 (DLMS UA Blue and Green Books)", "dlms", {"transport": "tcp", "framing": "wrapper"}, 4059, DLMS_DEVICES),
+                   P("DLMS/COSEM over HDLC (serial)", "IEC 62056-46 HDLC, IEC 62056-5-3 / -6-2", "dlms", {"transport": "serial", "framing": "hdlc"}, None, DLMS_DEVICES),
+                   P("IEC 62056-21 readout (optical / serial)", "IEC 62056-21 (IEC 61107) modes A and C", "iec62056", {}, None, IEC62056_DEVICES),
+                   P("M-Bus (wired)", "EN 13757-2 / -3 (Meter-Bus)", "mbus", {}, None, MBUS_DEVICES),
+                   P("Wireless M-Bus (OMS)", "EN 13757-4, OMS 4 (modes T1, C1, S1; AES modes 5 and 7)", "wmbus", {}, None, WMBUS_DEVICES),
+                   MODBUS_METER]},
     {"id": "cam", "name": "Video & Cameras", "short": "IP, PTZ, thermal cameras",
      "description": "IP and thermal cameras and NVRs, for live video and AI video analytics.",
      "standards": ["ONVIF Profile S / T", "RFC 7826 (RTSP 2.0)", "RFC 3550 (RTP)", "ITU-T H.264 / H.265"],

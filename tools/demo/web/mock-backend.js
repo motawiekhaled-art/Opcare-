@@ -2162,12 +2162,206 @@
       if (cfg.type === "lwm2m" && !/^\/?[0-9]{1,5}\/[0-9]{1,5}\/[0-9]{1,5}(\/[0-9]{1,5})?$/.test(a.path || "")) e.push(`points/${i}/address/path: '${a.path || ""}' is not object/instance/resource, e.g. /3303/0/5700`); });
   }
 
+  // ------------------------------------------------------------------ utility metering: DLMS meter, IEC 62056-21 meters, wired and wireless M-Bus
+  const METER_TYPES = ["dlms", "iec62056", "mbus", "wmbus"];
+  const DLMSSIM = {wrapper: {host: "10.30.4.31", port: 4059}, hdlc: {host: "10.30.4.40", port: 4060, physical: 17}, password: "12345678",
+    ek: "000102030405060708090a0b0c0d0e0f", ak: "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf", serial: "OPC2026000417"};
+  const IECSIM = {host: "10.30.5.10", port: 7001, meters: {"418": "OPC5EM-C4 418", "4711": "OPC5EM-C4 4711"}};
+  const MBUSSIM = {host: "10.30.6.12", port: 10001};
+  const WMSIM = {host: "10.30.7.5", port: 9000, device: "/dev/ttyUSB0", water: "51728910e66d83f851728910e66d83f8", elec: "000102030405060708090a0b0c0d0e0f"};
+  const hexKeyOk = (ref, want) => String(secrets.get(ref) || "").trim().toLowerCase() === want;
+  function dlmsObjects(ms) {
+    const t = at(ms), e = 1834210 + t * 0.75;
+    return [["0.0.1.0.0.255", 8, "Clock", new Date(ms).toISOString().slice(0, 19) + "Z", "", "string"],
+      ["0.0.96.1.0.255", 1, "Meter serial number", DLMSSIM.serial, "", "string"], ["0.0.42.0.0.255", 1, "Logical device name", "OPC2026000417MTR", "", "string"],
+      ["1.0.0.2.0.255", 1, "Active firmware identifier", "1.4.2", "", "string"],
+      ["1.0.1.8.0.255", 3, "Active energy import (+A)", r(e, 1), "Wh", "float"], ["1.0.2.8.0.255", 3, "Active energy export (−A)", r(e * 0.08, 1), "Wh", "float"],
+      ["1.0.1.7.0.255", 3, "Active power import (+P)", r(2350 + 180 * Math.sin(t / 30), 1), "W", "float"],
+      ["1.0.32.7.0.255", 3, "Voltage L1", r(230.4 + 1.5 * Math.sin(t / 40), 1), "V", "float"], ["1.0.52.7.0.255", 3, "Voltage L2", r(229.8 + 1.5 * Math.sin(t / 43), 1), "V", "float"],
+      ["1.0.72.7.0.255", 3, "Voltage L3", r(231.1 + 1.5 * Math.sin(t / 47), 1), "V", "float"], ["1.0.31.7.0.255", 3, "Current L1", r(10.2 + Math.sin(t / 30), 2), "A", "float"],
+      ["1.0.51.7.0.255", 3, "Current L2", r(9.8 + Math.sin(t / 33), 2), "A", "float"], ["1.0.14.7.0.255", 3, "Supply frequency", r(50 + 0.02 * Math.sin(t / 20), 2), "Hz", "float"],
+      ["1.0.13.7.0.255", 3, "Power factor", r(0.96 + 0.01 * Math.sin(t / 60), 3), "", "float"], ["1.0.1.6.0.255", 4, "Maximum demand +A", 4.12, "kW", "float"],
+      ["1.0.99.1.0.255", 7, "Load profile 1 (15 min)", null, "", ""], ["0.0.40.0.0.255", 15, "Current association", null, "", ""]];
+  }
+  function dlmsAccess(d) {
+    const hdlc = (d?.framing || (d?.transport === "serial" ? "hdlc" : "wrapper")) === "hdlc", sim = hdlc ? DLMSSIM.hdlc : DLMSSIM.wrapper;
+    if (!d || d.transport === "serial") return {error: {code: "CONN_TIMEOUT", message: `${d?.serial?.device || "serial port"}: no answer to SNRM (in this demo the meters are on TCP: wrapper ${DLMSSIM.wrapper.host}:4059, HDLC gateway ${DLMSSIM.hdlc.host}:4060)`}};
+    if (String(d.host || "").trim() !== sim.host || Number(d.port ?? 4059) !== sim.port)
+      return {error: {code: "CONN_TIMEOUT", message: `${d.host || "?"}:${d.port ?? 4059}: no answer (in this demo: TCP wrapper ${DLMSSIM.wrapper.host}:4059, HDLC ${DLMSSIM.hdlc.host}:4060)`}};
+    if (hdlc && d.server_physical !== undefined && Number(d.server_physical) !== DLMSSIM.hdlc.physical) return {error: {code: "CONN_TIMEOUT", message: `no UA to SNRM from physical address ${d.server_physical} (the meter on this bus is 17)`}};
+    const auth = d.auth || "none";
+    if (auth === "low" && String(secrets.get(d.password_ref) || "") !== DLMSSIM.password) return {error: {code: "AUTH_FAILED", message: "association refused: authentication failure (wrong password)"}};
+    if (auth === "high_gmac" && !(hexKeyOk(d.encryption_key_ref, DLMSSIM.ek) && hexKeyOk(d.authentication_key_ref, DLMSSIM.ak))) return {error: {code: "AUTH_FAILED", message: "the meter's answer to the HLS challenge does not verify: wrong encryption or authentication key"}};
+    return {auth};
+  }
+  function dlmsRead(cfg, a, ms) {
+    const d = (cfg.connection.devices || []).find((x) => x.id === a.device), acc = dlmsAccess(d);
+    if (acc.error) return {f: ["CONN"]};
+    const want = String(a.obis || "").trim().replace(/^(\d+)-(\d+):/, "$1.$2.").replace(/\*/, ".");
+    const norm = want.split(".").length === 5 ? `${want}.255` : want;
+    const o = dlmsObjects(ms).find((x) => x[0] === norm);
+    if (!o) return {f: ["NOT_FOUND"]};
+    if (o[1] === 7) return a.column === "1.0.1.8.0.255" ? {v: dlmsObjects(Math.floor(ms / 900000) * 900000)[4][3]} : {f: ["NOT_FOUND"]};
+    if (acc.auth === "none" && o[1] !== 8 && o[1] !== 1) return {f: ["ACCESS_DENIED"]};
+    if (Number(a.attribute || 2) === 3) return a.element === 1 ? {v: {Wh: 30, W: 27, V: 35, A: 33, Hz: 44, kW: 27}[o[4]] ?? 255} : {v: o[4] === "Wh" || o[4] === "W" || o[4] === "kW" ? 0 : -1};
+    return {v: o[3]};
+  }
+  function iecAccess62056(d) {
+    if (!d || d.transport === "serial" || String(d.host || "").trim() !== IECSIM.host || Number(d.port) !== IECSIM.port)
+      return {error: {code: "TIMEOUT", message: `no identification after /?${d?.address || ""}! (in this demo the gateway is ${IECSIM.host}:${IECSIM.port})`}};
+    if (d.address && !IECSIM.meters[d.address]) return {error: {code: "TIMEOUT", message: `no meter answers to address ${d.address} (meters 418 and 4711 are on this line)`}};
+    return {meter: d.address || "418"};
+  }
+  function iecReadout(meter, ms) {
+    const t = at(ms), k = meter === "418" ? 1 : 0.4;
+    return [["F.F", "00000000"], ["C.1.0", meter === "418" ? "50418031" : "50471107"], ["0.0.0", meter], ["1.8.0", r(43117.234 * k + t * 0.0008 * k, 3).toFixed(3), "kWh"],
+      ["1.8.1", r(31002.11 * k, 2).toFixed(2), "kWh"], ["1.8.2", r(12115.12 * k, 2).toFixed(2), "kWh"], ["2.8.0", r(812.5 * k, 1).toFixed(1), "kWh"],
+      ["1.6.0", r(2.345 * k + 0.2 * Math.sin(t / 300), 3).toFixed(3), "kW", "26-12-01 10:15"], ["32.7.0", r(230.2 + Math.sin(t / 40), 1).toFixed(1), "V"],
+      ["C.7.0", "0004"], ["0.9.1", new Date(ms).toISOString().slice(11, 19)], ["0.9.2", new Date(ms).toISOString().slice(2, 10)]];
+  }
+  const iecFind = (lines, code) => { const short = (c) => String(c).replace(/^\d+-\d+:/, "").replace(/\*\d+$/, "");
+    return lines.find((x) => x[0] === code) || lines.find((x) => short(x[0]) === short(code)); };
+  const MBUS_METERS = (ms) => { const t = at(ms);
+    return [{pri: 1, id: "11111111", man: "OPC", medium: "electricity", recs: [["energy", 0, 0, r(48211.4 + t * 0.004, 1), "kWh"], ["energy", 0, 1, r(30120.2, 1), "kWh"], ["energy", 0, 2, r(18091.2, 1), "kWh"],
+      ["power", 0, 0, r(2.41 + 0.2 * Math.sin(t / 50), 3), "kW"], ["voltage", 0, 0, r(230.6 + Math.sin(t / 40), 1), "V"], ["current", 0, 0, r(10.4 + Math.sin(t / 30), 2), "A"]]},
+      {pri: 2, id: "22222222", man: "OPC", medium: "heat", recs: [["energy", 0, 0, r(152340 + t * 0.02, 0), "kWh"], ["volume", 0, 0, r(5821.33 + t * 0.0002, 2), "m³"],
+        ["power", 0, 0, r(84.2 + 9 * Math.sin(t / 90), 1), "kW"], ["volume_flow", 0, 0, r(3.42 + 0.3 * Math.sin(t / 70), 2), "m³/h"],
+        ["flow_temperature", 0, 0, r(70.4 + 2 * Math.sin(t / 120), 2), "°C"], ["return_temperature", 0, 0, r(45.1 + Math.sin(t / 110), 2), "°C"],
+        ["temperature_difference", 0, 0, r(25.3 + Math.sin(t / 100), 2), "K"], ["energy", 1, 0, 149210, "kWh"], ["fabrication_no", 0, 0, "22222222", ""]]},
+      {pri: null, id: "33333333", man: "OPC", medium: "water", recs: [["volume", 0, 0, r(1234.567 + t * 0.00003, 3), "m³"], ["volume", 1, 0, 1229.5, "m³"], ["volume_flow", 0, 0, r(0.42 + 0.1 * Math.sin(t / 40), 3), "m³/h"]]},
+      {pri: 5, id: "44444444", man: "ELS", medium: "gas", recs: [["remaining_battery_days", 0, 0, 2911, "d"], ["volume", 0, 0, r(8812.04 + t * 0.00005, 2), "m³"]]}]; };
+  const mbusLineOk = (c) => c.transport !== "serial" && String(c.host || "").trim() === MBUSSIM.host && Number(c.port) === MBUSSIM.port;
+  const mbusFind = (d, ms) => MBUS_METERS(ms).find((m) => d.secondary_address !== undefined ? m.id === d.secondary_address : m.pri === Number(d.primary_address));
+  const WM_METERS = (ms) => { const t = at(ms);
+    return [{id: "12345678", man: "OPC", medium: "water", mode: 5, key: WMSIM.water, rssi: -74, recs: [["volume", 0, 0, r(1043.211 + t * 0.00002, 3), "m³"], ["volume", 1, 0, r(1038.2, 3), "m³"], ["remaining_battery_days", 0, 0, 2911, "d"]]},
+      {id: "23456789", man: "OPC", medium: "heat", mode: 0, rssi: -81, recs: [["energy", 0, 0, r(48120 + t * 0.01, 0), "kWh"], ["flow_temperature", 0, 0, r(68.2 + Math.sin(t / 90), 2), "°C"], ["fabrication_no", 0, 0, "23456789", ""]]},
+      {id: "34567890", man: "OPC", medium: "electricity", mode: 7, key: WMSIM.elec, rssi: -69, recs: [["energy", 0, 0, r(9120.5 + t * 0.001, 1), "kWh"], ["power", 0, 0, r(2.1 + 0.3 * Math.sin(t / 40), 3), "kW"], ["voltage", 0, 0, r(231 + Math.sin(t / 50), 1), "V"], ["current", 0, 0, r(9.1 + Math.sin(t / 30), 2), "A"]]},
+      {id: "99999999", man: "KAM", medium: "water", mode: 5, key: "ffeeddccbbaa99887766554433221100", rssi: -92, recs: []}]; };
+  function wmReceiverOk(c) {
+    const recv = c.receiver || "imst";
+    if (c.transport === "serial") return recv !== "raw" && c.serial?.device === WMSIM.device ? {} : {error: {code: "CONN_REFUSED", message: `cannot open ${c.serial?.device || "?"} (in this demo an IMST or Amber stick is on ${WMSIM.device}, a raw gateway on ${WMSIM.host}:${WMSIM.port})`}};
+    return String(c.host || "").trim() === WMSIM.host && Number(c.port) === WMSIM.port ? (recv === "raw" ? {} : {error: {code: "TIMEOUT", message: `the ${recv} receiver did not confirm the link mode: ${WMSIM.host}:${WMSIM.port} forwards raw telegrams — choose "Gateway sending hex telegrams"`}})
+      : {error: {code: "CONN_REFUSED", message: `${c.host || "?"}:${c.port || "?"}: connection refused (in this demo the gateway is ${WMSIM.host}:${WMSIM.port})`}};
+  }
+  function wmMeter(cfg, d, ms) {
+    const m = WM_METERS(ms).find((x) => x.id === d?.meter_id);
+    if (!m) return {error: {code: "TIMEOUT", message: `meter ${d?.meter_id || "?"} not heard (in this demo 12345678, 23456789, 34567890 and 99999999 transmit)`}};
+    if (m.mode && !d.key_ref) return {error: {code: "AUTH_FAILED", message: `key: meter ${m.id} sends encrypted telegrams (mode ${m.mode}): add its AES key`}};
+    if (m.mode && !hexKeyOk(d.key_ref, m.key)) return {error: {code: "AUTH_FAILED", message: m.mode === 7 ? "authentication code (AFL MAC) does not match: wrong key" : "key: the decrypted telegram does not start with 2F 2F: wrong key"}};
+    return {m};
+  }
+  const recMatch = (recs, a) => a.record !== undefined ? recs[Number(a.record)] : recs.find((x) => x[0] === a.quantity && x[1] === Number(a.storage || 0) && x[2] === Number(a.tariff || 0));
+  function meterAccess(cfg, d) {
+    if (cfg.type === "dlms") return dlmsAccess(d);
+    if (cfg.type === "iec62056") return iecAccess62056(d);
+    if (cfg.type === "mbus") return !mbusLineOk(cfg.connection) ? {error: {code: "CONN_REFUSED", message: `${lineTextMock(cfg.connection)}: no answer (in this demo the M-Bus gateway is ${MBUSSIM.host}:${MBUSSIM.port})`}}
+      : mbusFind(d, now()) ? {} : {error: {code: "CONN_TIMEOUT", message: `no answer from ${d.secondary_address !== undefined ? `meter ${d.secondary_address}` : `address ${d.primary_address}`}`}};
+    const rx = wmReceiverOk(cfg.connection);
+    return rx.error ? rx : wmMeter(cfg, d, now());
+  }
+  const lineTextMock = (c) => c.transport === "serial" ? c.serial?.device || "serial port" : `${c.host || "?"}:${c.port || "?"}`;
+  function meterValue(cfg, p, ms) {
+    const a = p.address, d = (cfg.connection.devices || []).find((x) => x.id === a.device);
+    let got;
+    if (cfg.type === "dlms") got = dlmsRead(cfg, a, ms);
+    else if (cfg.type === "iec62056") { const acc = iecAccess62056(d), line = acc.error ? null : iecFind(iecReadout(acc.meter, ms), a.code);
+      got = acc.error ? {f: ["CONN"]} : !line ? {f: ["NOT_FOUND"]} : {v: line[a.value_index ? 3 : 1] ?? null}; }
+    else { const m = cfg.type === "mbus" ? mbusFind(d, ms) : wmMeter(cfg, d, ms).m, rec = m ? recMatch(m.recs, a) : null;
+      got = !m ? {f: ["CONN"]} : !rec ? {f: ["NOT_FOUND"]} : {v: rec[3]}; }
+    if (got.f) return got.f[0] === "CONN" ? null : {v: null, q: 4, f: got.f};
+    const v = coerce(got.v, p.data_type);
+    return v === undefined || Number.isNaN(v) ? {v: null, q: 4, f: ["TYPE_MISMATCH"]} : {v: typeof v === "number" ? scale(p, v) : v, q: 192};
+  }
+  async function meterTest(cfg) {
+    const c = cfg.connection, ms = now();
+    await sleep(cfg.type === "wmbus" ? 1600 : cfg.type === "iec62056" ? rnd(900, 1600) : rnd(250, 700));
+    return {devices: (c.devices || []).map((d) => {
+      const acc = meterAccess(cfg, d);
+      if (acc.error) return {id: d.id, ok: false, latency_ms: acc.error.code.includes("TIMEOUT") ? 5000 : r(rnd(5, 30), 1), error: acc.error, ...(cfg.type === "wmbus" ? {info: {heard_meters: 4}} : {})};
+      if (cfg.type === "dlms") return {id: d.id, ok: true, latency_ms: r(rnd(60, 180), 1), info: {security: {none: "none (public client)", low: "low-level (password)", high_gmac: "high-level HLS-GMAC, AES-GCM-128"}[acc.auth],
+        client_sap: d.client_sap ?? 16, max_pdu: 512, conformance: ["get", "selective-access", "block-transfer-with-get", "multiple-references"], ...(acc.auth === "high_gmac" ? {system_title: "4F50434D45544552"} : {}),
+        ...(acc.auth === "none" ? {} : {serial_number: DLMSSIM.serial, logical_device_name: "OPC2026000417MTR", firmware: "1.4.2"}), meter_time: iso(ms).slice(0, 19) + "Z", clock_offset_s: 2, objects: dlmsObjects(ms).length}};
+      if (cfg.type === "iec62056") return {id: d.id, ok: true, latency_ms: r(rnd(2500, 4200), 1), info: {manufacturer: "OPC", identification: IECSIM.meters[acc.meter], mode: d.mode || "C", max_baud: 9600, lines: iecReadout(acc.meter, ms).length, meter_number: acc.meter === "418" ? "50418031" : "50471107"}};
+      if (cfg.type === "mbus") { const m = mbusFind(d, ms); return {id: d.id, ok: true, latency_ms: r(rnd(150, 400), 1), info: {meter_id: m.id, manufacturer: m.man, medium: m.medium, version: 1, telegrams: m.id === "22222222" ? 2 : 1, records: m.recs.length}}; }
+      return {id: d.id, ok: true, latency_ms: 8000, info: {manufacturer: acc.m.man, medium: acc.m.medium, security_mode: acc.m.mode, records: acc.m.recs.length, rssi_dbm: (c.receiver || "imst") === "raw" ? null : acc.m.rssi, heard_meters: 4}};
+    })};
+  }
+  function recItems(dev, recs) {
+    return recs.map((x, k) => ({path: `${dev}/${k}`, name: `${x[0]}${x[1] ? `/storage${x[1]}` : ""}${x[2] ? `/tariff${x[2]}` : ""}`.replace(/_/g, " "), kind: "variable", has_children: false,
+      data_type: typeof x[3] === "string" ? "string" : Number.isInteger(x[3]) && ["d", ""].includes(x[4]) ? "int" : "float",
+      address: {device: dev, quantity: x[0], ...(x[1] ? {storage: x[1]} : {}), ...(x[2] ? {tariff: x[2]} : {})}, info: {record: k, sample: String(x[3]), ...(x[4] ? {unit: x[4]} : {})}}));
+  }
+  function meterBrowse(cfg, args) {
+    const c = cfg.connection, ds = c.devices || [], path = String(args.path || ""), ms = now();
+    if (cfg.type === "wmbus") {
+      const rx = wmReceiverOk(c);
+      if (rx.error) return {error: rx.error};
+      if (!path) {
+        const items = ds.map((d) => { const m = WM_METERS(ms).find((x) => x.id === d.meter_id), acc = wmMeter(cfg, d, ms);
+          return {path: d.id, name: d.name || d.id, kind: "folder", has_children: Boolean(m), info: {meter_id: d.meter_id, heard: Boolean(m), ...(m ? {manufacturer: m.man, medium: m.medium, rssi_dbm: m.rssi} : {}), ...(acc.error && m ? {error: acc.error.message} : {})}}; });
+        for (const m of WM_METERS(ms)) if (!ds.some((d) => d.meter_id === m.id))
+          items.push({path: `heard:${m.id}`, name: `${m.man} ${m.medium} ${m.id}`, kind: "folder", has_children: false, info: {found: true, rssi_dbm: m.rssi, count: 3, encrypted: Boolean(m.mode), security_mode: m.mode},
+            device_entry: {id: `m-${m.id}`, meter_id: m.id, name: `${m.medium[0].toUpperCase()}${m.medium.slice(1)} meter ${m.id}`}});
+        return {items};
+      }
+      const d = ds.find((x) => x.id === path), acc = wmMeter(cfg, d, ms);
+      if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+      return acc.error ? {error: acc.error} : {items: recItems(path, acc.m.recs)};
+    }
+    if (!path) {
+      const items = ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {}}));
+      if (cfg.type === "mbus") items.push({path: "scan:primary", name: "Search the bus by primary address (1-250, about a minute)", kind: "folder", has_children: true},
+        {path: "scan:secondary", name: "Search the bus by secondary address (meter number)", kind: "folder", has_children: true});
+      return {items};
+    }
+    if (path.startsWith("scan:")) {
+      if (!mbusLineOk(c)) return {error: meterAccess(cfg, {primary_address: 1}).error};
+      const sec = path === "scan:secondary";
+      return {items: MBUS_METERS(ms).filter((m) => sec || m.pri !== null).map((m) => { const e = sec ? {id: `m-${m.id}`, secondary_address: m.id, name: `${m.man} ${m.medium} ${m.id}`} : {id: `m-${m.id}`, primary_address: m.pri, name: `${m.man} ${m.medium} ${m.id}`};
+        return {path: `${path}/${e.id}`, name: e.name, kind: "folder", has_children: false, info: {found: true, meter_id: m.id, manufacturer: m.man, medium: m.medium, ...(sec ? {secondary_address: m.id} : {primary_address: m.pri})}, device_entry: e}; })};
+    }
+    const [dev, ...rest] = path.split("/"), d = ds.find((x) => x.id === dev);
+    if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${dev}'`}};
+    const acc = meterAccess(cfg, d);
+    if (acc.error) return {error: acc.error};
+    if (cfg.type === "mbus") return {items: recItems(dev, mbusFind(d, ms).recs)};
+    if (cfg.type === "iec62056") return {items: iecReadout(acc.meter, ms).flatMap((x) => [{path: `${dev}/${x[0]}/0`, name: x[3] ? `${x[0]} (1 of 2)` : x[0], kind: "variable", has_children: false,
+      data_type: /^-?\d+\.\d+$/.test(x[1]) ? "float" : "string", address: {device: dev, code: x[0]}, info: {sample: x[1], ...(x[2] ? {unit: x[2]} : {})}},
+      ...(x[3] ? [{path: `${dev}/${x[0]}/1`, name: `${x[0]} (2 of 2)`, kind: "variable", has_children: false, data_type: "string", address: {device: dev, code: x[0], value_index: 1}, info: {sample: x[3]}}] : [])])};
+    if (rest.length) return {items: [["0.0.1.0.0.255", 8, "Clock"], ["0.0.96.10.1.255", 1, "Status"], ["1.0.1.8.0.255", 3, "Active energy import (+A)", "Wh"], ["1.0.2.8.0.255", 3, "Active energy export (−A)", "Wh"]].map(([o, cls, n, u]) => ({
+      path: `${path}/${o}`, name: `${o} · ${n}`, kind: "variable", has_children: false, info: {class: `${cls}`, capture_period_s: 900, ...(u ? {unit: u} : {})},
+      ...(cls === 8 ? {} : {address: {device: dev, obis: rest.join("/"), class_id: 7, column: o}, data_type: "float"})}))};
+    return {items: dlmsObjects(ms).map(([o, cls, n, v, u, dt]) => cls === 7 ? {path: `${dev}/${o}`, name: `${o} · ${n}`, kind: "folder", has_children: true, info: {class: "7 Profile generic"}}
+      : cls === 15 ? {path: `${dev}/${o}`, name: `${o} · ${n}`, kind: "variable", has_children: false, info: {class: "15 Association LN", access: "not a value"}}
+      : {path: `${dev}/${o}`, name: `${o} · ${n}`, kind: "variable", has_children: false, data_type: dt, address: {device: dev, obis: o, ...(cls === 3 ? {} : {class_id: cls})},
+        info: {class: `${cls}`, ...(acc.auth === "none" && cls === 3 ? {access: "read-write-denied"} : {sample: String(v)}), ...(u ? {unit: u} : {})}})};
+  }
+  function validateMeter(cfg, e) {
+    const c = cfg.connection || {}, ds = c.devices || [], ids = new Set(ds.map((d) => d.id));
+    ds.forEach((d, i) => {
+      if (cfg.type === "dlms" || cfg.type === "iec62056") { if (d.transport === "serial" ? !d.serial?.device : !d.host) e.push(`connection/devices/${i}: '${d.transport === "serial" ? "serial" : "host"}' is a required property`); }
+      if (cfg.type === "iec62056" && d.transport !== "serial" && !d.port) e.push(`connection/devices/${i}: 'port' is a required property`);
+      if (cfg.type === "dlms" && d.auth === "low" && !d.password_ref) e.push(`connection/devices/${i}: 'password_ref' is a required property`);
+      if (cfg.type === "dlms" && d.auth === "high_gmac") ["system_title", "encryption_key_ref", "authentication_key_ref"].forEach((k) => { if (!d[k]) e.push(`connection/devices/${i}: '${k}' is a required property`); });
+      if (cfg.type === "mbus" && (d.primary_address === undefined) === (d.secondary_address === undefined)) e.push(`${d.id}: give either primary_address or secondary_address`);
+      if (cfg.type === "wmbus" && !/^\d{8}$/.test(d.meter_id || "")) e.push(`connection/devices/${i}/meter_id: '${d.meter_id || ""}' does not match '^[0-9]{8}$'`);
+    });
+    if ((cfg.type === "mbus" || cfg.type === "wmbus") && (c.transport === "serial" ? !c.serial?.device : !c.host)) e.push(`connection: '${c.transport === "serial" ? "serial" : "host"}' is a required property`);
+    if (cfg.type === "iec62056" && ds.length > 1 && ds.some((d) => !d.address)) e.push("connection/devices: several meters share a line: each needs its device address");
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if (!ids.has(a.device)) e.push(`${p.tag_id}: unknown device '${a.device}'`);
+      if (cfg.type === "dlms" && !/^\s*\d{1,3}[-.]\d{1,3}[:.]\d{1,3}\.\d{1,3}\.\d{1,3}([.*]\d{1,3})?\s*$/.test(a.obis || "")) e.push(`points/${i}/address/obis: '${a.obis || ""}' is not an OBIS code A.B.C.D.E.F`);
+      if (cfg.type === "dlms" && a.class_id === 7 && !a.column) e.push(`${p.tag_id}: a load profile point needs the column (the OBIS code of the captured value)`);
+      if (cfg.type === "iec62056" && !/^[0-9A-Za-z.:*&\-]{1,32}$/.test(a.code || "")) e.push(`points/${i}/address/code: '${a.code || ""}' is not a data line code such as 1.8.0`);
+      if ((cfg.type === "mbus" || cfg.type === "wmbus") && (a.record === undefined) === !a.quantity) e.push(`${p.tag_id}: give either record (position) or quantity`); });
+  }
+
   function validateOther(cfg) {
     const e = [], c = cfg.connection || {};
     if (!cfg.name) e.push("name: 'name' is a required property");
     if (!ID_RE.test(cfg.source_id || "")) e.push(`source_id: '${cfg.source_id || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
     if (!ID_RE.test(cfg.site || "")) e.push(`site: '${cfg.site || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
-    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : cfg.type === "knx" ? [{id: "bus", host: "x"}] : cfg.type === "amqp" ? [{id: "broker", host: "x"}] : cfg.type === "lwm2m" ? (c.devices || []).map((d) => ({...d, host: "x"}))
+    const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : cfg.type === "knx" ? [{id: "bus", host: "x"}] : cfg.type === "amqp" ? [{id: "broker", host: "x"}] : cfg.type === "lwm2m" || METER_TYPES.includes(cfg.type) ? (c.devices || []).map((d) => ({...d, host: "x"}))
       : cfg.type === "lon" || cfg.type === "profinet" ? (c.devices || []).map((d) => ({...d, host: "x"})) : MED_TYPES.includes(cfg.type) ? medDevices(cfg).map((d) => ({...d, host: d.host || "x"})) : c.devices) || [],
       what = cfg.type === "udp" || ((cfg.type === "hl7" || cfg.type === "astm") && pushedListen(cfg)) ? "senders" : "devices";
     if (RECORD_TYPES.includes(cfg.type)) validateRecords(cfg, e);
@@ -2176,6 +2370,7 @@
     if (PLC_TYPES.includes(cfg.type)) validatePlc(cfg, e);
     if (AREA_TYPES.includes(cfg.type)) validateArea(cfg, e);
     if (IOT_TYPES.includes(cfg.type)) validateIot(cfg, e);
+    if (METER_TYPES.includes(cfg.type)) validateMeter(cfg, e);
     if (!devs.length) e.push(`connection/${what}: at least one is required`);
     if (cfg.type === "mqtt") {
       if (!/^mqtts?:\/\/[^/:]+(:\d+)?\/?$/.test(c.broker_url || "")) e.push("connection/broker_url: must be mqtt://host[:port] or mqtts://host[:port]");
@@ -2281,7 +2476,7 @@
       if (!TAG_RE.test(p.tag_id || "")) e.push(`points/${i}/tag_id: '${p.tag_id}' does not match the tag pattern (lower case, dot-separated)`);
       if (seen.has(p.tag_id)) e.push(`points/${i}/tag_id: duplicate tag_id '${p.tag_id}'`);
       seen.add(p.tag_id);
-      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES, ...PLC_TYPES, ...AREA_TYPES, ...IOT_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
+      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES, ...PLC_TYPES, ...AREA_TYPES, ...IOT_TYPES, ...METER_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
       if (cfg.type === "snmp" && !/^\.?[0-2](\.(0|[1-9]\d{0,9}))+$/.test(a.oid || "")) e.push(`points/${i}/address/oid: '${a.oid || ""}' is not a numeric OID`);
       if (cfg.type === "udp" && a.format === "json" && !/^(\/[^/]*)*$/.test(a.value_pointer || "x")) e.push(`points/${i}/address/value_pointer: must start with /`);
       if (cfg.type === "udp" && a.format === "nmea" && !(a.sentence && a.field >= 1)) e.push(`points/${i}/address: NMEA needs a sentence and a field from 1`);
@@ -2320,6 +2515,7 @@
     if (PLC_TYPES.includes(cfg.type)) return plcReachable(cfg, dev);
     if (AREA_TYPES.includes(cfg.type)) return !areaSim(cfg, dev).error;
     if (IOT_TYPES.includes(cfg.type)) return iotReachable(cfg, dev);
+    if (METER_TYPES.includes(cfg.type)) return !meterAccess(cfg, dev).error;
     if (MED_TYPES.includes(cfg.type)) return !medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : dev).error;
     if (cfg.type === "snmp") return !snmpAccess(cfg, dev).error;
     if (cfg.source_id === "modbus-mcc-01") return !(dev.id === "feeder-2" && feeder2Down(ms));
@@ -2343,6 +2539,7 @@
     if (PLC_TYPES.includes(cfg.type)) return plcValue(cfg, p, ms);
     if (AREA_TYPES.includes(cfg.type)) return areaValue(cfg, p, ms);
     if (IOT_TYPES.includes(cfg.type)) return iotValue(cfg, p, ms);
+    if (METER_TYPES.includes(cfg.type)) return meterValue(cfg, p, ms);
     if (cfg.type === "snmp") {
       const dev = cfg.connection.devices.find((d) => d.id === p.address.device), acc = dev ? snmpAccess(cfg, dev) : {};
       return acc.kind ? snmpConvert(p, mib(acc.kind, ms)[String(p.address.oid).replace(/^\./, "")], s, ms) : null;
@@ -2368,7 +2565,7 @@
         }
         s.devState[d.id] = up ? "connected" : "unreachable";
         if (up) s.lastOk[d.id] = iso(ms);
-        const e = up ? null : IOT_TYPES.includes(cfg.type) ? iotError(cfg, d) : AREA_TYPES.includes(cfg.type) ? areaSim(cfg, d).error : cfg.type === "enip" ? enipAccess(cfg, d).error : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
+        const e = up ? null : IOT_TYPES.includes(cfg.type) ? iotError(cfg, d) : METER_TYPES.includes(cfg.type) ? meterAccess(cfg, d).error : AREA_TYPES.includes(cfg.type) ? areaSim(cfg, d).error : cfg.type === "enip" ? enipAccess(cfg, d).error : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
           : cfg.type === "snmp" ? snmpAccess(cfg, d).error : cfg.type === "udp"
           ? {code: "CONN_TIMEOUT", message: `no datagram from sender ${d.id} for ${cfg.connection.silence_timeout_s ?? 60} s`}
           : {code: "CONN_TIMEOUT", message: `No response from unit ${d.unit_id} within ${cfg.acquisition?.request_timeout_ms ?? 1000} ms`};
@@ -2465,7 +2662,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -2477,10 +2674,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["amqp", "astm", "bacnet", "camera", "coap", "dnp3", "enip", "fhir", "file", "fins", "hl7", "iec104", "iec61850", "knx", "lon", "lwm2m", "melsec", "modbus", "mqtt", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "udp"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["amqp", "astm", "bacnet", "camera", "coap", "dlms", "dnp3", "enip", "fhir", "file", "fins", "hl7", "iec104", "iec61850", "iec62056", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "udp", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -2575,6 +2772,24 @@
       {type: "amqp", name: "Building meters (AMQP 1.0)", version: "1.0", host: MQSIM.host, port: MQSIM.port, username: MQSIM.user, password: MQSIM.password, sources: [{address: "meters"}],
         tags: [{name: "bldg-b-kwh", address: {format: "json", headers: {meter: "bldg-b"}, value_pointer: "/kwh"}, data_type: "float", unit: "kWh"}],
         description: "user daq / daq-demo; queue 'meters' over AMQP 1.0 (as Event Hubs or Service Bus would send them)"},
+      {type: "dlms", name: "Feeder 3 smart meter (DLMS, HLS-GMAC)", description: `TCP wrapper ${DLMSSIM.wrapper.host}:4059 · management client, HLS-GMAC keys filled in · 15-minute load profile`,
+        connection: {devices: [{id: "feeder-3", name: "Feeder 3 meter", host: DLMSSIM.wrapper.host, port: 4059, client_sap: 1, auth: "high_gmac", system_title: "4F50434152450001",
+          invocation_counter_obis: "0.0.43.1.1.255", time_zone: "Africa/Cairo", profile_backfill_h: 24}]},
+        secrets: {"ek-feeder-3": DLMSSIM.ek, "ak-feeder-3": DLMSSIM.ak},
+        tags: [{name: "energy-import", address: {obis: "1.0.1.8.0.255"}, data_type: "float", unit: "Wh"}, {name: "profile-energy", address: {obis: "1.0.99.1.0.255", class_id: 7, column: "1.0.1.8.0.255"}, data_type: "float", unit: "Wh"}]},
+      {type: "dlms", name: "Incomer meter on RS-485 (DLMS over HDLC)", description: `HDLC through a gateway ${DLMSSIM.hdlc.host}:4060 · physical address 17 · reader client, password ${DLMSSIM.password}`,
+        connection: {devices: [{id: "incomer", name: "Incomer meter", host: DLMSSIM.hdlc.host, port: 4060, framing: "hdlc", server_physical: 17, client_sap: 32, auth: "low"}]},
+        secrets: {"pw-incomer": DLMSSIM.password}},
+      {type: "iec62056", name: "Older meters (IEC 62056-21)", description: `serial gateway ${IECSIM.host}:${IECSIM.port} · meters 418 and 4711`,
+        connection: {devices: [{id: "incomer", name: "Incomer", host: IECSIM.host, port: IECSIM.port, address: "418"}, {id: "aux", name: "Auxiliary", host: IECSIM.host, port: IECSIM.port, address: "4711"}]},
+        tags: [{name: "incomer-energy", address: {code: "1.8.0"}, data_type: "float", unit: "kWh"}]},
+      {type: "mbus", name: "Plant room M-Bus", description: `M-Bus gateway ${MBUSSIM.host}:${MBUSSIM.port} · heat meter at address 2; search the bus for the others`,
+        connection: {host: MBUSSIM.host, port: MBUSSIM.port, devices: [{id: "heat", name: "Chiller heat meter", primary_address: 2}]},
+        tags: [{name: "heat-energy", address: {quantity: "energy"}, data_type: "float", unit: "kWh"}]},
+      {type: "wmbus", name: "Building B radio meters", description: `gateway ${WMSIM.host}:${WMSIM.port} (raw telegrams) · water meter 12345678 with its key; three more meters on the air`,
+        connection: {receiver: "raw", host: WMSIM.host, port: WMSIM.port, devices: [{id: "water", name: "Building B water", meter_id: "12345678"}]},
+        secrets: {"key-water": WMSIM.water},
+        tags: [{name: "water-volume", address: {quantity: "volume"}, data_type: "float", unit: "m³"}]},
       {type: "udp", name: "GNSS and weather station", bind_port: STATION.port, senders: [{id: "station", host: "127.0.0.1", name: "GNSS + weather station"}]}]}};
   }
 
@@ -2589,7 +2804,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['amqp', 'astm', 'bacnet', 'camera', 'coap', 'dnp3', 'enip', 'fhir', 'file', 'fins', 'hl7', 'iec104', 'iec61850', 'knx', 'lon', 'lwm2m', 'melsec', 'modbus', 'mqtt', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'udp']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['amqp', 'astm', 'bacnet', 'camera', 'coap', 'dlms', 'dnp3', 'enip', 'fhir', 'file', 'fins', 'hl7', 'iec104', 'iec61850', 'iec62056', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'udp', 'wmbus']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -2618,6 +2833,7 @@
     if (PLC_TYPES.includes(cfg.type)) return plcTest(cfg);
     if (AREA_TYPES.includes(cfg.type)) return areaTest(cfg);
     if (IOT_TYPES.includes(cfg.type)) return iotTest(cfg);
+    if (METER_TYPES.includes(cfg.type)) return meterTest(cfg);
     if (cfg.type === "camera") {
       await sleep(rnd(400, 800));
       const w = camWhich(cfg);
@@ -2943,6 +3159,11 @@
     if (BLD_TYPES.includes(doc.type)) {
       await sleep(doc.type === "knx" && !args.path ? Math.min(10, args.listen_s || 10) * 200 : rnd(250, 600));
       const out = doc.type === "knx" ? (knxAccess(doc).error ? {error: knxAccess(doc).error} : knxBrowse(doc)) : lonBrowse(doc, args);
+      return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
+    }
+    if (METER_TYPES.includes(doc.type)) {
+      await sleep(doc.type === "wmbus" && !args.path ? Math.min(10, args.listen_s || 10) * 200 : String(args.path || "").startsWith("scan:") ? 2500 : rnd(300, 800));
+      const out = meterBrowse(doc, args);
       return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (IOT_TYPES.includes(doc.type)) {

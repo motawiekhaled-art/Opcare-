@@ -88,7 +88,11 @@
         "fins",
         "coap",
         "lwm2m",
-        "amqp"
+        "amqp",
+        "dlms",
+        "iec62056",
+        "mbus",
+        "wmbus"
       ]
     },
     "errorCode": {

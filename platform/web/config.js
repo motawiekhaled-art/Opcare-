@@ -15,6 +15,7 @@
     api: "M8 8l-5 4 5 4 M16 8l5 4-5 4 M14 4l-4 16",
     file: "M14 3H6v18h12V7z M14 3v4h4 M9 13h6 M9 17h6",
     cam: "M3 7h12v10H3z M15 10l6-3v10l-6-3 M7 11h.01",
+    meter: "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z M12 12l4-4 M7 16h10 M12 6v1 M6 12h1 M17 12h1",
     it: "M3 4h18v6H3z M3 14h18v6H3z M7 7h.01 M7 17h.01 M11 7h6 M11 17h6",
   };
   const STATUS_LABEL = {available: "Available", specified: "In development", planned: "Planned"};
@@ -299,6 +300,7 @@
     if (c.type === "coap") return h("div", {class: "step2"}, demoBoxFor("coap"), basics, ...coapConnection(), testPanel());
     if (c.type === "lwm2m") return h("div", {class: "step2"}, demoBoxFor("lwm2m"), basics, ...lwm2mConnection(), testPanel());
     if (c.type === "amqp") return h("div", {class: "step2"}, demoBoxFor("amqp"), basics, ...amqpConnection(), testPanel());
+    if (METER_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...meterConnection(), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -352,6 +354,7 @@
         : "Opens a short connection from the site's edge node. Nothing is saved."), out);
   }
   function okText(d) {
+    if (METER_TYPES.has(st.cfg.type)) return meterOkText(d);
     if (st.cfg.type === "coap") return `Connected · ${d.latency_ms} ms · ${d.info?.security || ""} · ${d.info?.resources ?? "?"} resource(s), ${d.info?.observable ?? 0} observable`;
     if (st.cfg.type === "lwm2m") return d.info?.lwm2m ? `Registered from ${d.info.address} · LwM2M ${d.info.lwm2m} · binding ${d.info.binding || "U"} · lifetime ${d.info.lifetime_s} s · ${d.info.security} · ${(d.info.objects || []).length} object instance(s)`
       : `Not registered yet: ${d.info?.note || "the server ports are free"}`;
@@ -400,6 +403,7 @@
     if (st.cfg.type === "coap") return step3coap();
     if (st.cfg.type === "lwm2m") return step3lwm2m();
     if (st.cfg.type === "amqp") return step3amqp();
+    if (METER_TYPES.has(st.cfg.type)) return step3meter();
     if (st.cfg.type === "opcua") return step3opcua();
     if (st.cfg.type === "dnp3") return step3dnp3();
     if (st.cfg.type === "iec61850") return step3iec();
@@ -549,6 +553,7 @@
     if (cfg.type === "coap") return `CoAP · ${(c.devices || []).map((d) => d.host || "?").join(", ")}`;
     if (cfg.type === "lwm2m") return `LwM2M server · ${(c.devices || []).length} device(s)`;
     if (cfg.type === "amqp") return `AMQP ${c.version || "0-9-1"} · ${c.host || "?"}`;
+    if (METER_TYPES.has(cfg.type)) return `${METER_LABEL[cfg.type]} · ${(c.devices || []).length} meter(s)`;
     if (cfg.type === "iec61850") return `IEC 61850 · ${c.ied_name || "?"} · ${c.host || "?"}`;
     if (cfg.type === "iec104") return `IEC 104 · ${c.hosts?.[0]?.host || "?"}:${c.hosts?.[0]?.port || 2404} · CA ${(c.common_addresses || []).join(", ")}`;
     if (cfg.type === "dnp3") return `DNP3 · ${c.host || "?"}:${c.port || 20000} · outstation ${c.outstation_address}`;
@@ -577,6 +582,10 @@
     if (p.connector === "lwm2m") return {bind_host: "0.0.0.0", port: 5683, dtls_port: 5684, accept_unknown: true, devices: [{id: "device-1", endpoint: "", security: "psk", name: ""}]};
     if (p.connector === "amqp") return p.preset?.version === "1.0" ? {version: "1.0", host: "", port: 5671, tls: {enabled: true}, auth: "plain", username: "", heartbeat_s: 30, prefetch: 200, sources: [{address: ""}]}
       : {version: "0-9-1", host: "", port: 5672, auth: "plain", username: "", vhost: "/", heartbeat_s: 30, prefetch: 200, sources: [{exchange: "", binding_keys: ["#"]}]};
+    if (p.connector === "dlms") return {devices: [/HDLC/.test(p.name) ? {id: "meter-1", transport: "serial", serial: {device: "", baud: 9600}, name: ""} : {id: "meter-1", host: "", port: 4059, name: ""}]};
+    if (p.connector === "iec62056") return {devices: [{id: "meter-1", transport: "serial", serial: {device: "", baud: 300, data_bits: 7, parity: "E"}, name: ""}]};
+    if (p.connector === "mbus") return {host: "", port: 10001, devices: [{id: "meter-1", primary_address: 1, name: ""}]};
+    if (p.connector === "wmbus") return {receiver: "imst", transport: "serial", serial: {device: "", baud: 57600}, link_mode: "T1", devices: [{id: "meter-1", meter_id: "", name: ""}]};
     if (p.connector === "profinet") return {interface: "", identify_interval_s: 30, identify_timeout_s: 2, missed_identifies: 2, rpc_timeout_ms: 2000, diagnosis_events: true,
       devices: [{id: "device-1", name_of_station: "", name: ""}]};
     if (p.connector === "lon") return {bind_port: 1628, routers: [{id: "router-1", host: "", name: ""}], domain: {id: "", subnet: 1, node: 126},
@@ -614,6 +623,9 @@
     if (type === "coap") return {...base, default_scan_ms: 10000, request_timeout_ms: 5000};
     if (type === "lwm2m") return {...base, default_scan_ms: 300000, request_timeout_ms: 10000};
     if (type === "amqp") return {...base, default_scan_ms: 1000, request_timeout_ms: 10000};
+    if (type === "dlms") return {...base, default_scan_ms: 60000, request_timeout_ms: 5000};
+    if (type === "iec62056" || type === "mbus") return {...base, default_scan_ms: 300000, request_timeout_ms: 5000};
+    if (type === "wmbus") return {...base, default_scan_ms: 60000, request_timeout_ms: 5000};
     if (type === "profinet") return {...base, default_scan_ms: 10000, request_timeout_ms: 2000};
     if (type === "sdc") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
     if (type === "fhir") return {...base, default_scan_ms: 60000, request_timeout_ms: 15000, searches: [{id: "vitals", params: {category: "vital-signs"}, mode: "latest"}]};
@@ -686,6 +698,7 @@
       return Boolean(conn.host) && conn.sources?.length > 0 && (auth !== "plain" || (conn.username && hasSecret(conn.password_ref, "password")))
         && conn.sources.every((s) => v === "1.0" ? Boolean(s.address) : s.queue !== undefined ? Boolean(s.queue) : s.exchange !== undefined && (s.binding_keys || ["#"]).every((k) => AMQP_KEY_RE.test(k)));
     }
+    if (METER_TYPES.has(c.type)) return meterComplete(c);
     if (c.type === "profinet") return /^[A-Za-z0-9_.:@-]+$/.test(conn.interface || "") && conn.devices?.length > 0 && conn.devices.every((d) => d.id && /^[a-z0-9][a-z0-9.-]*$/.test(d.name_of_station || ""));
     if (c.type === "lon") return conn.routers?.length > 0 && conn.routers.every((r) => r.host) && Number.isInteger(Number(conn.domain?.subnet)) && Number.isInteger(Number(conn.domain?.node))
       && /^([0-9a-f]{2}|[0-9a-f]{6}|[0-9a-f]{12})?$/i.test(conn.domain?.id || "") && conn.devices?.length > 0
@@ -750,6 +763,7 @@
     if (c.type === "coap") return `CoAP · ${(conn.devices || []).some((d) => d.security === "psk") ? "UDP and DTLS 1.2 PSK" : "UDP"} · read every ${c.acquisition.default_scan_ms / 1000} s, observed resources pushed · GET only`;
     if (c.type === "lwm2m") return `LwM2M server · ${[conn.port !== null ? `CoAP UDP ${conn.port ?? 5683}` : "", conn.dtls_port !== null ? `DTLS UDP ${conn.dtls_port ?? 5684}` : ""].filter(Boolean).join(", ")} on ${conn.bind_host || "0.0.0.0"} · read every ${c.acquisition.default_scan_ms / 1000} s · Read and Observe only`;
     if (c.type === "amqp") return `AMQP ${conn.version || "0-9-1"} · ${conn.tls?.enabled ? "amqps" : "amqp"}://${conn.host}:${conn.port || (conn.tls?.enabled ? 5671 : 5672)}${conn.vhost ? ` · ${conn.version === "1.0" ? "host" : "vhost"} ${conn.vhost}` : ""} · sign-in ${conn.auth || "plain"}${conn.username ? ` (${conn.username})` : ""} · consumes only, never publishes`;
+    if (METER_TYPES.has(c.type)) return meterSummary(c);
     if (c.type === "camera") {
       const a = c.acquisition;
       return `${conn.onvif ? `ONVIF ${conn.tls?.enabled ? "https" : "http"}://${conn.host}:${conn.onvif_port ?? 80}` : "RTSP"}${conn.username ? ` · user ${conn.username}` : ""}`
@@ -801,6 +815,7 @@
     if (c.type === "mqtt") return `Subscribed to ${conn.subscriptions.map((x) => x.topic_filter).join(", ")}`;
     if (c.type === "coap") return conn.devices.map((d) => `${d.id} (${d.host}:${d.port || (d.security === "psk" ? 5684 : 5683)}${d.security === "psk" ? `, PSK ${d.psk_identity}` : ""})`).join(", ");
     if (c.type === "lwm2m") return conn.devices.map((d) => `${d.id} (${d.endpoint}${(d.security || "psk") === "psk" ? `, PSK ${d.psk_identity}` : ", no security"})`).join(", ");
+    if (METER_TYPES.has(c.type)) return meterDevicesSummary(c);
     if (c.type === "amqp") return conn.sources.map((s) => s.address ? `${s.address}${s.selector ? ` [${s.selector}]` : ""}${s.browse ? " (copy)" : ""}` : s.queue ? `queue ${s.queue}` : `exchange ${s.exchange} (${(s.binding_keys || ["#"]).join(", ")})`).join(", ");
     return conn.devices.map((d) => `${d.id} (unit ${d.unit_id})`).join(", ");
   }
@@ -815,6 +830,7 @@
       : type === "coap" ? `${d.devices.map((x) => `${x.host}:${x.port}${x.security === "psk" ? ` DTLS, identity ${x.psk_identity}` : " UDP"}`).join(", ")} · ${d.description}`
       : type === "lwm2m" ? `server on UDP ${d.port} / DTLS ${d.dtls_port} · ${d.devices.map((x) => x.endpoint).join(", ")} · ${d.description}`
       : type === "amqp" ? `AMQP ${d.version} ${d.host}:${d.port} · ${d.description}`
+      : METER_TYPES.has(type) ? meterDemoWhere(d)
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
       : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
       : type === "knx" ? `${d.mode === "routing" ? `routing ${d.multicast_group}:${d.port}` : `tunnel ${d.host}:${d.port}`} · ${d.description}`
@@ -908,6 +924,8 @@
       d.devices.forEach((x) => { if (x.psk) st.secrets[`psk-${x.id}`] = x.psk; });
       if (d.type === "lwm2m") Object.assign(conn, {bind_host: "127.0.0.1", port: d.port, dtls_port: d.dtls_port});
       if (d.tags && !c.points.length) d.tags.forEach((x) => c.points.push({tag_id: uniqueTag(x.name), address: {device: d.devices[0].id, ...x.address}, data_type: x.data_type, ...(x.unit ? {unit: x.unit} : {})}));
+    } else if (METER_TYPES.has(d.type)) {
+      meterUseDemo(d);
     } else if (d.type === "amqp") {
       for (const k of ["tls", "vhost"]) delete conn[k];
       Object.assign(conn, {version: d.version, host: d.host, port: d.port, auth: "plain", username: d.username, sources: d.sources.map((x) => ({...x}))});
@@ -939,6 +957,7 @@
       for (const d of conn.devices || []) if ((d.security || (st.cfg.type === "lwm2m" ? "psk" : "none")) === "psk") out.push([`psk-${d.id}`, d, "psk_key_ref"]);
       return out;
     }
+    if (METER_TYPES.has(st.cfg.type)) return meterSecretTargets(conn, out);
     if (st.cfg.type === "amqp") {
       if ((conn.auth || "plain") === "plain") out.push(["password", conn, "password_ref"]);
       if (conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"], ["client-cert", conn.tls, "client_cert_ref"], ["client-key", conn.tls, "client_key_ref"]);
@@ -1262,6 +1281,7 @@
       p.tag_id = uniqueTag(`${a.device}-${(item.name.split("·")[1] || a.path).trim()}`);
       p.data_type = item.data_type || "float";
     }
+    if (METER_TYPES.has(st.cfg.type)) addMeterFromBrowse(item, p);
     if (st.cfg.type === "amqp") {
       p.tag_id = uniqueTag(`${a.routing_key || a.source || "message"}${a.value_pointer ? "-" + a.value_pointer.replace(/^\//, "") : ""}`);
       p.data_type = item.data_type === "int" ? "float" : item.data_type || "float";
@@ -1274,7 +1294,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -2391,12 +2411,273 @@
       tagTable(["Tag ID", "Format", "Source / routing key / headers / fields", "Type", "Unit", "Scale ×", "Offset +", "Deadband", ""], rows, [200, 120, 540, 110, 64, 64, 64, 64, 44]));
   }
 
+  // ---------------- step 2 and 3: utility metering — DLMS/COSEM, IEC 62056-21, wired and wireless M-Bus (spec 15.28–15.31)
+  const METER_TYPES = new Set(["dlms", "iec62056", "mbus", "wmbus"]);
+  const METER_LABEL = {dlms: "DLMS/COSEM", iec62056: "IEC 62056-21", mbus: "M-Bus", wmbus: "Wireless M-Bus"};
+  const OBIS_RE = /^\s*\d{1,3}[-.]\d{1,3}[:.]\d{1,3}\.\d{1,3}\.\d{1,3}([.*]\d{1,3})?\s*$/;
+  const IEC_CODE_RE = /^[0-9A-Za-z.:*&\-]{1,32}$/;
+  const HEX32_RE = /^[0-9a-fA-F]{32}$/;
+  const DLMS_CLASSES = [[3, "3 Register"], [4, "4 Extended register"], [5, "5 Demand register"], [1, "1 Data"], [8, "8 Clock"], [7, "7 Profile (load profile)"]];
+  const DLMS_CLIENTS = [[16, "16 · public client"], [32, "32 · meter reader"], [1, "1 · management"], [48, "48 · other"]];
+  const DLMS_AUTH = [["none", "None (public)"], ["low", "Low (password)"], ["high_gmac", "High (HLS-GMAC, AES-128)"]];
+  const MBUS_QUANTITIES = ["energy", "volume", "power", "volume_flow", "flow_temperature", "return_temperature", "temperature_difference", "external_temperature",
+    "mass", "mass_flow", "pressure", "voltage", "current", "hca_units", "on_time", "operating_time", "remaining_battery_days", "error_flags", "fabrication_no", "date", "datetime"];
+  const MBUS_UNITS = {energy: "kWh", volume: "m³", power: "kW", volume_flow: "m³/h", flow_temperature: "°C", return_temperature: "°C", external_temperature: "°C",
+    temperature_difference: "K", mass: "kg", mass_flow: "kg/h", pressure: "bar", voltage: "V", current: "A", on_time: "s", operating_time: "s", remaining_battery_days: "d"};
+  const mbusDataType = (q) => ["fabrication_no", "date", "datetime"].includes(q) ? "string" : ["error_flags", "remaining_battery_days", "hca_units"].includes(q) ? "int" : "float";
+  const BAUDS = [300, 600, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200];
+  // one line: a TCP gateway (host, port) or a serial port on the edge node (device, baud, framing)
+  function lineFields(o, id, defaults) {
+    const serial = o.transport === "serial", s = o.serial || {};
+    const setTransport = (v) => {
+      if (v === "serial") { o.transport = "serial"; delete o.host; delete o.port; o.serial = {device: "", baud: defaults.baud, ...(defaults.data_bits ? {data_bits: defaults.data_bits} : {}), ...(defaults.parity ? {parity: defaults.parity} : {})}; }
+      else { delete o.transport; delete o.serial; o.host = ""; if (defaults.port) o.port = defaults.port; }
+      render(); };
+    return [
+      field("Line", sel(`${id}-tr`, serial ? "serial" : "tcp", [["tcp", defaults.tcpLabel || "TCP (Ethernet or serial-to-Ethernet gateway)"], ["serial", defaults.serialLabel || "Serial port on the edge node"]], setTransport)),
+      ...(serial ? [
+        field("Serial port", inp(`${id}-dev`, s.device, (v) => { s.device = v.trim(); }, {placeholder: "/dev/ttyUSB0 or COM3", class: "mono"}), "The port must be mapped into the connector's container."),
+        field("Baud rate", sel(`${id}-baud`, s.baud ?? defaults.baud, BAUDS.map((b) => [b, String(b)]), (v) => { s.baud = Number(v); })),
+        field("Framing", sel(`${id}-frame`, `${s.data_bits ?? 8}${s.parity ?? "N"}${s.stop_bits ?? 1}`, [["8N1", "8N1"], ["8E1", "8E1"], ["7E1", "7E1"], ["8O1", "8O1"], ["8N2", "8N2"]],
+          (v) => { s.data_bits = Number(v[0]); s.parity = v[1]; s.stop_bits = Number(v[2]); if (s.stop_bits === 1) delete s.stop_bits; if (s.data_bits === 8) delete s.data_bits; }))]
+      : [field("Host / IP address", inp(`${id}-host`, o.host, (v) => { o.host = v.trim(); }, {placeholder: defaults.hostHint || "10.20.4.31"})),
+        field("Port", optNum(`${id}-port`, o.port, (v) => { setOpt(o, "port", v); }, {min: 1, max: 65535, placeholder: defaults.port ? String(defaults.port) : "required"}))])];
+  }
+  const lineText = (o, dflt) => o.transport === "serial" ? `${o.serial?.device || "?"} ${o.serial?.baud || dflt} baud` : `${o.host || "?"}:${o.port || "?"}`;
+  const lineOk = (o) => o.transport === "serial" ? Boolean(o.serial?.device) : Boolean(o.host) && Number(o.port) >= 1;
+
+  function meterConnection() {
+    const t = st.cfg.type;
+    if (t === "dlms") return dlmsConnection();
+    if (t === "iec62056") return iec62056Connection();
+    if (t === "mbus") return mbusConnection();
+    return wmbusConnection();
+  }
+  function removeDeviceButton(ds, i) {
+    return ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove meter") : null;
+  }
+  function dlmsConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, ds = conn.devices || (conn.devices = [{id: "meter-1", host: "", port: 4059, name: ""}]);
+    const cards = ds.map((d, i) => {
+      const hdlc = (d.framing || (d.transport === "serial" ? "hdlc" : "wrapper")) === "hdlc", auth = d.auth || "none";
+      return h("fieldset", {class: "meter-card"}, h("legend", {}, `Meter ${i + 1}${d.name ? ` · ${d.name}` : ""}`), h("div", {class: "form-grid"},
+        field("Meter ID", inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; })),
+        field("Name", inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {placeholder: "e.g. Feeder 3 meter"})),
+        ...lineFields(d, `d-${i}`, {port: 4059, baud: 9600, tcpLabel: "TCP (meter modem, Ethernet or gateway)", serialLabel: "Serial port (RS-485 or optical probe)"}),
+        field("Framing", sel(`d-frame-${i}`, hdlc ? "hdlc" : "wrapper", [["wrapper", "TCP wrapper (IEC 62056-47)"], ["hdlc", "HDLC (IEC 62056-46)"]], (v) => {
+          if (v === (d.transport === "serial" ? "hdlc" : "wrapper")) delete d.framing; else d.framing = v; render(); }), d.transport === "serial" ? "Serial lines always use HDLC." : "HDLC over TCP is for meters behind a transparent gateway."),
+        hdlc ? field("HDLC server address", h("span", {class: "inline"},
+          optNum(`d-slog-${i}`, d.server_logical, (v) => { setOpt(d, "server_logical", v); }, {min: 0, max: 16383, placeholder: "logical 1", "aria-label": "Logical address", style: "width:110px"}),
+          optNum(`d-sphy-${i}`, d.server_physical, (v) => { setOpt(d, "server_physical", v); }, {min: 0, max: 16383, placeholder: "physical (bus)", "aria-label": "Physical address", style: "width:130px"})),
+          "Physical address: the meter's address on an RS-485 bus (often from its serial number).") : null,
+        field("Client (association)", sel(`d-sap-${i}`, d.client_sap ?? 16, DLMS_CLIENTS.concat(DLMS_CLIENTS.some(([k]) => k === (d.client_sap ?? 16)) ? [] : [[d.client_sap, String(d.client_sap)]]), (v) => {
+          const n = Number(v); if (n === 16) delete d.client_sap; else d.client_sap = n; if (n === 16 && !d.auth) d.auth = "none"; render(); }), "The meter's security setup decides which client may read what."),
+        field("Security", sel(`d-auth-${i}`, auth, DLMS_AUTH, (v) => {
+          for (const k of ["password_ref", "system_title", "encryption_key_ref", "authentication_key_ref", "invocation_counter_obis"]) delete d[k];
+          if (v === "none") delete d.auth; else d.auth = v;
+          if (v === "high_gmac") { d.system_title = "4F50434152450001"; d.invocation_counter_obis = "0.0.43.1.1.255"; if ((d.client_sap ?? 16) === 16) d.client_sap = 1; }
+          if (v === "low" && (d.client_sap ?? 16) === 16) d.client_sap = 32;
+          render(); })),
+        auth === "low" ? secretField("Password (LLS)", `pw-${d.id}`, d, "password_ref", "Stored on the edge node, never in the configuration.") : null,
+        auth === "high_gmac" ? field("Client system title (16 hex)", inp(`d-st-${i}`, d.system_title, (v) => { d.system_title = v.trim().toUpperCase(); }, {class: /^[0-9A-Fa-f]{16}$/.test(d.system_title || "") ? "mono" : "mono invalid", placeholder: "4F50434152450001"}),
+          "Ours: 3 letters of the manufacturer code and 5 bytes. The meter's own system title is learnt during the association.") : null,
+        auth === "high_gmac" ? secretField("Encryption key (EK, 32 hex)", `ek-${d.id}`, d, "encryption_key_ref", "The global unicast encryption key of this client.") : null,
+        auth === "high_gmac" ? secretField("Authentication key (AK, 32 hex)", `ak-${d.id}`, d, "authentication_key_ref") : null,
+        auth === "high_gmac" ? field("Invocation counter object", inp(`d-ic-${i}`, d.invocation_counter_obis, (v) => { setOpt(d, "invocation_counter_obis", v.trim()); }, {class: "mono", placeholder: "0.0.43.1.1.255"}),
+          "Read with the public client before each association. Empty: continue from the edge node's own counter.") : null,
+        field("Meter time zone", inp(`d-tz-${i}`, d.time_zone, (v) => { setOpt(d, "time_zone", v.trim()); }, {placeholder: "e.g. Africa/Cairo"}), "For meter times sent without a deviation."),
+        field("Load profile back-fill (h)", optNum(`d-bf-${i}`, d.profile_backfill_h, (v) => { setOpt(d, "profile_backfill_h", v); }, {min: 1, max: 2160, placeholder: "48"}),
+          "How far back the first profile read goes, and the longest outage it fills.")),
+        removeDeviceButton(ds, i));
+    });
+    const add = h("button", {type: "button", class: "btn", id: "add-device", style: "margin-bottom:16px", onclick: () => { ds.push({id: `meter-${ds.length + 1}`, host: "", port: 4059, name: ""}); render(); }}, "Add meter");
+    const timing = h("fieldset", {}, h("legend", {}, "Reading"), h("div", {class: "form-grid"},
+      field("Read every (ms)", optNum("f-scan", acq.default_scan_ms ?? 60000, (v) => { acq.default_scan_ms = v ?? 60000; }, {min: 1000}), "Registers and the clock; profiles are read from where the last read stopped."),
+      field("Answer timeout (ms)", optNum("f-timeout", acq.request_timeout_ms ?? 5000, (v) => { acq.request_timeout_ms = v ?? 5000; }, {min: 500, max: 120000}))),
+      h("p", {class: "muted small"}, "Read-only: the connector only associates, reads (GET) and releases. With HLS-GMAC it answers the meter's challenge once per association; it never sets values, runs methods, changes the clock or the disconnector."));
+    return [...cards, add, timing];
+  }
+  function iec62056Connection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, ds = conn.devices || (conn.devices = [{id: "meter-1", transport: "serial", serial: {device: "", baud: 300, data_bits: 7, parity: "E"}, name: ""}]);
+    const cards = ds.map((d, i) => h("fieldset", {class: "meter-card"}, h("legend", {}, `Meter ${i + 1}${d.name ? ` · ${d.name}` : ""}`), h("div", {class: "form-grid"},
+      field("Meter ID", inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; })),
+      field("Name", inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {placeholder: "e.g. Incomer"})),
+      ...lineFields(d, `d-${i}`, {baud: 300, data_bits: 7, parity: "E", serialLabel: "Optical probe or serial port", tcpLabel: "TCP (transparent serial gateway)"}),
+      field("Device address", inp(`d-addr-${i}`, d.address, (v) => { setOpt(d, "address", v.trim()); }, {class: "mono", placeholder: ds.length > 1 ? "required on a shared line" : "empty = any meter"}),
+        "Sent in the sign-on /?address! — usually the meter's serial number."),
+      field("Mode", sel(`d-mode-${i}`, d.mode || "C", [["C", "C (switch to a faster speed)"], ["A", "A (stay at 300 baud)"]], (v) => { if (v === "C") delete d.mode; else d.mode = v; })),
+      field("Fastest speed", sel(`d-max-${i}`, d.max_baud ?? 19200, [300, 600, 1200, 2400, 4800, 9600, 19200].map((b) => [b, `${b} baud`]), (v) => { if (Number(v) === 19200) delete d.max_baud; else d.max_baud = Number(v); }))),
+      removeDeviceButton(ds, i)));
+    const add = h("button", {type: "button", class: "btn", id: "add-device", style: "margin-bottom:16px", onclick: () => { const last = ds.at(-1) || {};
+      ds.push({id: `meter-${ds.length + 1}`, ...(last.transport === "serial" ? {transport: "serial", serial: {...last.serial}} : {host: last.host || "", port: last.port}), address: "", name: ""}); render(); }}, "Add meter on the same line");
+    const timing = h("fieldset", {}, h("legend", {}, "Reading"), h("div", {class: "form-grid"},
+      field("Read every (ms)", optNum("f-scan", acq.default_scan_ms ?? 300000, (v) => { acq.default_scan_ms = v ?? 300000; }, {min: 1000}), "A full readout takes several seconds to minutes at low speed."),
+      field("Answer timeout (ms)", optNum("f-timeout", acq.request_timeout_ms ?? 5000, (v) => { acq.request_timeout_ms = v ?? 5000; }, {min: 500, max: 120000}))),
+      h("p", {class: "muted small"}, "Read-only: the connector signs on and asks for the data readout (option 0). It never enters programming mode, sends passwords or writes."));
+    return [...cards, add, timing];
+  }
+  function mbusConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, ds = conn.devices || (conn.devices = [{id: "meter-1", primary_address: 1, name: ""}]);
+    const line = h("fieldset", {}, h("legend", {}, "M-Bus line (level converter or gateway)"), h("div", {class: "form-grid"},
+      ...lineFields(conn, "f-line", {baud: 2400, parity: "E", tcpLabel: "TCP (M-Bus-to-Ethernet gateway)", serialLabel: "Serial port (level converter)"}),
+      field("Answer timeout (ms)", optNum("f-answer", conn.answer_timeout_ms, (v) => { setOpt(conn, "answer_timeout_ms", v); }, {min: 100, max: 10000, placeholder: "1000"})),
+      field("Retries", optNum("f-retries", conn.retries, (v) => { setOpt(conn, "retries", v); }, {min: 0, max: 5, placeholder: "2"}))));
+    const rows = ds.map((d, i) => { const sec = d.secondary_address !== undefined;
+      return h("tr", {},
+        h("td", {}, inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; }, {"aria-label": `Meter ${i + 1} ID`})),
+        h("td", {}, sel(`d-how-${i}`, sec ? "secondary" : "primary", [["primary", "Primary (1–250)"], ["secondary", "Secondary (meter number)"]], (v) => {
+          if (v === "secondary") { delete d.primary_address; d.secondary_address = ""; } else { delete d.secondary_address; d.primary_address = 1; } render(); })),
+        h("td", {}, sec ? inp(`d-sec-${i}`, d.secondary_address, (v) => { d.secondary_address = v.trim(); }, {"aria-label": `Meter ${i + 1} number`, placeholder: "8 digits", class: /^\d{8}$/.test(d.secondary_address || "") ? "mono" : "mono invalid"})
+          : optNum(`d-pri-${i}`, d.primary_address, (v) => { d.primary_address = v; }, {min: 0, max: 250, "aria-label": `Meter ${i + 1} primary address`})),
+        h("td", {}, inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {"aria-label": `Meter ${i + 1} name`, placeholder: "optional"})),
+        h("td", {}, ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null)); });
+    const meters = h("fieldset", {}, h("legend", {}, "Meters on this line"),
+      h("p", {class: "muted small"}, "Address meters by primary address, or by their 8-digit number (secondary addressing) when several share an address. In step 3 Browse can search the bus for meters."),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Meter ID", "Addressing", "Address / number", "Name", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { ds.push({id: `meter-${ds.length + 1}`, primary_address: Math.min(250, Math.max(0, ...ds.map((x) => x.primary_address || 0)) + 1), name: ""}); render(); }}, "Add meter"));
+    const timing = h("fieldset", {}, h("legend", {}, "Reading"), h("div", {class: "form-grid"},
+      field("Read every (ms)", optNum("f-scan", acq.default_scan_ms ?? 300000, (v) => { acq.default_scan_ms = v ?? 300000; }, {min: 1000}), "Battery-powered meters limit how often they may be read; 15 minutes is common.")),
+      h("p", {class: "muted small"}, "Read-only: the connector resets the link, selects meters and asks for their data (REQ_UD2). It never sends application resets, data writes or address and speed changes."));
+    return [line, meters, timing];
+  }
+  function wmbusConnection() {
+    const conn = st.cfg.connection, ds = conn.devices || (conn.devices = [{id: "meter-1", meter_id: "", name: ""}]);
+    const recv = conn.receiver || "imst";
+    const receiver = h("fieldset", {}, h("legend", {}, "Radio receiver"), h("div", {class: "form-grid"},
+      field("Receiver", sel("f-receiver", recv, [["imst", "IMST iM871A / iU891A stick"], ["amber", "Amber AMB8465 / Metering stick"], ["raw", "Gateway sending hex telegrams (one per line)"]], (v) => {
+        conn.receiver = v; if (conn.serial) conn.serial.baud = v === "imst" ? 57600 : 9600; if (v === "raw") delete conn.configure_receiver; render(); })),
+      ...lineFields(conn, "f-line", {baud: recv === "imst" ? 57600 : 9600, tcpLabel: "TCP (stick shared over the network, or the gateway)", serialLabel: "USB stick on the edge node"}),
+      recv !== "raw" ? field("Link mode", sel("f-mode", conn.link_mode || "T1", [["T1", "T1 (most water and heat meters)"], ["C1", "C1"], ["C1+T1", "C1 and T1"], ["S1", "S1 (stationary)"]], (v) => { conn.link_mode = v; })) : null,
+      recv !== "raw" ? field("Set the link mode", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-configure", checked: conn.configure_receiver !== false,
+        onchange: (e) => { if (e.target.checked) delete conn.configure_receiver; else conn.configure_receiver = false; }}), " Configure the stick when the connector starts")) : null));
+    const rows = ds.map((d, i) => h("tr", {},
+      h("td", {}, inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; }, {"aria-label": `Meter ${i + 1} ID`})),
+      h("td", {}, inp(`d-mid-${i}`, d.meter_id, (v) => { d.meter_id = v.trim(); }, {"aria-label": `Meter ${i + 1} number`, placeholder: "8 digits", class: /^\d{8}$/.test(d.meter_id || "") ? "mono" : "mono invalid"})),
+      h("td", {}, d.key_ref !== undefined || st.secrets[`key-${d.id}`] !== undefined ? secretField("", `key-${d.id}`, d, "key_ref", null, true)
+        : h("button", {type: "button", class: "btn ghost", onclick: () => { st.secrets[`key-${d.id}`] = ""; render(); }}, "Add key")),
+      h("td", {}, optNum(`d-sil-${i}`, d.silence_s, (v) => { setOpt(d, "silence_s", v); }, {min: 30, max: 604800, placeholder: "900", "aria-label": `Meter ${i + 1} silence`})),
+      h("td", {}, inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {"aria-label": `Meter ${i + 1} name`, placeholder: "optional"})),
+      h("td", {}, ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null)));
+    const meters = h("fieldset", {}, h("legend", {}, "Meters"),
+      h("p", {class: "muted small"}, "The meter number is printed on the meter (8 digits). Encrypted meters need their AES-128 key (32 hex digits) from the meter supplier's key file. Meters heard but not listed here are shown in step 3 and are never stored."),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Meter ID", "Meter number", "AES key", "Silent after (s)", "Name", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { ds.push({id: `meter-${ds.length + 1}`, meter_id: "", name: ""}); render(); }}, "Add meter"),
+      h("p", {class: "muted small"}, "Receive only: the connector sets its own stick's link mode and never transmits to meters."));
+    return [receiver, meters];
+  }
+  function meterComplete(c) {
+    const conn = c.connection, ds = conn.devices || [];
+    if (!ds.length || !ds.every((d) => d.id)) return false;
+    if (c.type === "dlms") return ds.every((d) => lineOk({...d, port: d.port ?? 4059}) && ((d.auth || "none") !== "low" || hasSecret(d.password_ref, `pw-${d.id}`))
+      && ((d.auth || "none") !== "high_gmac" || (/^[0-9A-Fa-f]{16}$/.test(d.system_title || "") && hasSecret(d.encryption_key_ref, `ek-${d.id}`) && hasSecret(d.authentication_key_ref, `ak-${d.id}`))));
+    if (c.type === "iec62056") return ds.every((d) => lineOk(d)) && (ds.length === 1 || ds.every((d) => d.address));
+    if (c.type === "mbus") return lineOk(conn) && ds.every((d) => d.secondary_address !== undefined ? /^\d{8}$/.test(d.secondary_address) : Number.isInteger(Number(d.primary_address)));
+    return lineOk(conn) && ds.every((d) => /^\d{8}$/.test(d.meter_id || "") && (!st.secrets[`key-${d.id}`] || HEX32_RE.test(st.secrets[`key-${d.id}`])));
+  }
+  function meterSummary(c) {
+    const conn = c.connection, a = c.acquisition;
+    if (c.type === "dlms") return `DLMS/COSEM · ${[...new Set((conn.devices || []).map((d) => `${d.transport === "serial" ? "HDLC serial" : (d.framing || "wrapper") === "hdlc" ? "HDLC over TCP" : "TCP wrapper"}`))].join(", ")} · read every ${a.default_scan_ms / 1000} s, load profiles back-filled · GET only`;
+    if (c.type === "iec62056") return `IEC 62056-21 readout · ${[...new Set((conn.devices || []).map((d) => lineText(d, 300)))].join(", ")} · every ${a.default_scan_ms / 1000} s · readout only (option 0)`;
+    if (c.type === "mbus") return `M-Bus · ${lineText(conn, 2400)} · read every ${a.default_scan_ms / 1000} s · REQ_UD2 only`;
+    return `Wireless M-Bus · ${({imst: "IMST", amber: "Amber", raw: "gateway"})[conn.receiver || "imst"]} receiver ${lineText(conn, 57600)}${conn.receiver === "raw" ? "" : ` · mode ${conn.link_mode || "T1"}`} · receive only`;
+  }
+  function meterDevicesSummary(c) {
+    const ds = c.connection.devices || [];
+    if (c.type === "dlms") return ds.map((d) => `${d.id} (${lineText({...d, port: d.port ?? 4059}, 9600)}, client ${d.client_sap ?? 16}, ${({none: "no security", low: "password", high_gmac: "HLS-GMAC"})[d.auth || "none"]})`).join(", ");
+    if (c.type === "iec62056") return ds.map((d) => `${d.id}${d.address ? ` (address ${d.address})` : ""}`).join(", ");
+    if (c.type === "mbus") return ds.map((d) => `${d.id} (${d.secondary_address !== undefined ? `number ${d.secondary_address}` : `address ${d.primary_address}`})`).join(", ");
+    return ds.map((d) => `${d.id} (${d.meter_id}${d.key_ref ? ", encrypted" : ""})`).join(", ");
+  }
+  function meterOkText(d) {
+    const i = d.info || {}, t = st.cfg.type;
+    if (t === "dlms") return `Associated · ${d.latency_ms} ms · ${i.security}${i.serial_number ? ` · meter ${i.serial_number}` : ""}${i.logical_device_name ? ` · ${i.logical_device_name}` : ""}`
+      + `${i.objects !== undefined ? ` · ${i.objects} object(s)` : ""}${i.clock_offset_s !== undefined ? ` · clock ${i.clock_offset_s >= 0 ? "+" : ""}${i.clock_offset_s} s` : ""} · PDU ${i.max_pdu}`;
+    if (t === "iec62056") return `Read out · ${(d.latency_ms / 1000).toFixed(1)} s · ${i.manufacturer || ""} ${i.identification || ""}${i.meter_number ? ` · meter ${i.meter_number}` : ""} · ${i.lines} line(s) · up to ${i.max_baud} baud`;
+    if (t === "mbus") return `Answered · ${d.latency_ms} ms · ${i.manufacturer} ${i.medium} meter ${i.meter_id} · ${i.records} record(s) in ${i.telegrams} telegram(s)`;
+    return `Heard · ${i.manufacturer} ${i.medium} · ${i.security_mode ? `decrypted (mode ${i.security_mode})` : "not encrypted"} · ${i.records} record(s)${i.rssi_dbm !== undefined && i.rssi_dbm !== null ? ` · ${i.rssi_dbm} dBm` : ""} · ${i.heard_meters} meter(s) heard in all`;
+  }
+  function meterSecretTargets(conn, out) {
+    for (const d of conn.devices || []) {
+      if (st.cfg.type === "dlms" && d.auth === "low") out.push([`pw-${d.id}`, d, "password_ref"]);
+      if (st.cfg.type === "dlms" && d.auth === "high_gmac") out.push([`ek-${d.id}`, d, "encryption_key_ref"], [`ak-${d.id}`, d, "authentication_key_ref"]);
+      if (st.cfg.type === "wmbus") out.push([`key-${d.id}`, d, "key_ref"]);
+    }
+    return out;
+  }
+  function meterUseDemo(d) {
+    const c = st.cfg, conn = c.connection;
+    for (const k of Object.keys(conn)) delete conn[k];
+    Object.assign(conn, JSON.parse(JSON.stringify(d.connection)));
+    Object.assign(st.secrets, d.secrets || {});
+    if (d.tags && !c.points.length) d.tags.forEach((x) => c.points.push({tag_id: uniqueTag(x.name), address: {device: conn.devices[0].id, ...x.address}, data_type: x.data_type, ...(x.unit ? {unit: x.unit} : {})}));
+  }
+  const meterDemoWhere = (d) => `${d.description}`;
+  function meterWhereCell(p, i, devs) {
+    const a = p.address, t = st.cfg.type;
+    const dev = sel(`p-dev-${i}`, a.device, devs, (v) => { a.device = v; });
+    if (t === "dlms") {
+      const cls = a.class_id ?? 3;
+      return [h("td", {}, dev),
+        h("td", {}, inp(`p-obis-${i}`, a.obis, (v) => { a.obis = v.trim(); }, {"aria-label": "OBIS code", placeholder: "1.0.1.8.0.255", class: OBIS_RE.test(a.obis || "") ? "mono" : "mono invalid"})),
+        h("td", {}, sel(`p-cls-${i}`, cls, DLMS_CLASSES, (v) => { const n = Number(v); if (n === 3) delete a.class_id; else a.class_id = n;
+          if (n !== 7) { delete a.column; delete a.column_attribute; } else a.column = a.column || "1.0.1.8.0.255";
+          if (n === 8) p.data_type = "string"; render(); })),
+        h("td", {}, cls === 7 ? inp(`p-col-${i}`, a.column, (v) => { a.column = v.trim(); }, {"aria-label": "Profile column", placeholder: "column OBIS", class: OBIS_RE.test(a.column || "") ? "mono" : "mono invalid"})
+          : optNum(`p-attr-${i}`, a.attribute, (v) => { setOpt(a, "attribute", v === 2 ? undefined : v); }, {min: 1, max: 127, placeholder: "2 (value)", "aria-label": "Attribute"}))];
+    }
+    if (t === "iec62056") return [h("td", {}, dev),
+      h("td", {}, inp(`p-code-${i}`, a.code, (v) => { a.code = v.trim(); }, {"aria-label": "Code", placeholder: "1.8.0", class: IEC_CODE_RE.test(a.code || "") ? "mono" : "mono invalid"})),
+      h("td", {}, optNum(`p-vi-${i}`, a.value_index, (v) => { setOpt(a, "value_index", v || undefined); }, {min: 0, max: 15, placeholder: "0", "aria-label": "Value index"}))];
+    const byRecord = a.record !== undefined;
+    return [h("td", {}, dev),
+      h("td", {class: "where"}, h("div", {class: "inline"},
+        sel(`p-q-${i}`, byRecord ? "#" : a.quantity, [...MBUS_QUANTITIES.concat(MBUS_QUANTITIES.includes(a.quantity) || byRecord || !a.quantity ? [] : [a.quantity]).map((q) => [q, q.replace(/_/g, " ")]), ["#", "record by position"]], (v) => {
+          for (const k of ["quantity", "record", "storage", "tariff", "subunit", "function"]) delete a[k];
+          if (v === "#") a.record = 0; else { a.quantity = v; p.data_type = mbusDataType(v); if (MBUS_UNITS[v]) p.unit = MBUS_UNITS[v]; else delete p.unit; } render(); }),
+        byRecord ? optNum(`p-rec-${i}`, a.record, (v) => { a.record = v ?? 0; }, {min: 0, max: 255, "aria-label": "Record position", style: "width:70px"}) : null)),
+      h("td", {class: "where"}, byRecord ? h("span", {class: "muted"}, "—") : h("div", {class: "inline"},
+        optNum(`p-sto-${i}`, a.storage, (v) => { setOpt(a, "storage", v || undefined); }, {min: 0, max: 1023, placeholder: "storage 0", "aria-label": "Storage", style: "width:84px;flex:none"}),
+        optNum(`p-tar-${i}`, a.tariff, (v) => { setOpt(a, "tariff", v || undefined); }, {min: 0, max: 63, placeholder: "tariff 0", "aria-label": "Tariff", style: "width:76px;flex:none"}),
+        h("span", {style: "width:96px;flex:none"}, sel(`p-fn-${i}`, a.function || "instantaneous", [["instantaneous", "value"], ["maximum", "max"], ["minimum", "min"], ["error", "error"]], (v) => { setOpt(a, "function", v === "instantaneous" ? undefined : v); }))))];
+  }
+  function step3meter() {
+    const c = st.cfg, t = c.type, devs = (c.connection.devices || []).map((d) => [d.id, d.name ? `${d.id} · ${d.name}` : d.id]);
+    const canRead = st.mode === "edit" && st.sourceRunning && t !== "wmbus";
+    const head = t === "dlms" ? ["Meter", "OBIS code", "Class", "Attribute / column"] : t === "iec62056" ? ["Meter", "Code", "Value #"] : ["Meter", "Quantity", "Storage · tariff · function"];
+    const widths = t === "dlms" ? [120, 160, 170, 150] : t === "iec62056" ? [140, 160, 80] : [130, 210, 290];
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      ...meterWhereCell(p, i, devs), typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const blank = () => t === "dlms" ? {obis: "1.0.1.8.0.255"} : t === "iec62056" ? {code: "1.8.0"} : {quantity: "energy"};
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => { const a = {device: c.points.at(-1)?.address.device || devs[0]?.[0], ...blank()};
+        const p = {tag_id: uniqueTag(`value-${c.points.length + 1}`), address: a, data_type: "float"}; if (a.quantity) p.unit = "kWh"; c.points.push(p); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover(t === "wmbus" ? {listen_s: 10} : {}); }},
+        st.browse?.busy ? (t === "wmbus" ? "Listening…" : "Reading…") : t === "wmbus" ? "Listen for meters" : "Browse meters"),
+      h("span", {class: "muted small"}, t === "dlms" ? "Browse reads a meter's object list with OBIS names and sample values; open a load profile (class 7) to pick its columns. Common codes: 1.0.1.8.0.255 energy import, 1.0.32.7.0.255 voltage L1, 1.0.99.1.0.255 load profile."
+        : t === "iec62056" ? "Browse makes one readout and lists every code with its value and unit. Common codes: 1.8.0 energy import, 1.6.0 maximum demand (value # 1 = its time), C.1.0 meter number."
+        : t === "mbus" ? "Browse reads each meter's records by meaning (quantity, storage = historic value, tariff), and can search the bus for meters to add."
+        : "Listen hears the meters around the receiver for 10 s: configured meters show their records, others can be added."));
+    return h("div", {class: "step3"}, tools, browsePanel(), errorList(),
+      tagTable(["Tag ID", ...head, "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [220, ...widths, 110, 70, 70, 70, 70, canRead ? 90 : 10, 44]));
+  }
+  function addMeterFromBrowse(item, p) {
+    const a = p.address, t = st.cfg.type;
+    const what = t === "dlms" ? (a.column || a.obis) : t === "iec62056" ? `${a.code}${a.value_index ? "-" + a.value_index : ""}` : item.name;
+    p.tag_id = uniqueTag(`${a.device}-${String(what).replace(/[.:*/ ]+/g, "-")}`);
+    p.data_type = item.data_type || "float";
+    if (item.info?.unit && numeric(p)) p.unit = item.info.unit;
+  }
+  const meterDeviceKey = (d) => st.cfg.type === "wmbus" ? d.meter_id : d.secondary_address !== undefined ? `s${d.secondary_address}` : `p${d.primary_address}`;
+
   function addPlcDeviceFromBrowse(item, p) {
     const conn = st.cfg.connection, ds = conn.devices || (conn.devices = []), e = item.device_entry;
-    const same = (d) => st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station;
+    const same = (d) => METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station;
     let d = ds.find(same);
     if (!d) {
-      const blankOnly = ds.length === 1 && !(ds[0].host || ds[0].name_of_station);
+      const blankOnly = ds.length === 1 && (METER_TYPES.has(st.cfg.type) ? st.cfg.type === "wmbus" ? !ds[0].meter_id : !st.cfg.points.length && ds[0].id === "meter-1" : !(ds[0].host || ds[0].name_of_station));
       d = {...e, id: ds.some((x) => x.id === e.id) && !blankOnly ? recordId(e.id, ds) : e.id};
       if (blankOnly) { renameDevice(ds[0].id, d.id); ds.splice(0, 1, d); } else ds.push(d);
     }
@@ -2892,9 +3173,10 @@
       }
       if (it.device_entry && it.kind === "folder") {                                          // enip / profinet: a device found on the network
         const ds = st.cfg.connection.devices || [], e = it.device_entry, inf = it.info || {};
-        const known = ds.some((d) => st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station);
+        const known = ds.some((d) => METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station);
         return h("tr", {class: "group"}, h("td", {colspan: 3}, it.has_children ? h("button", {type: "button", class: "linkish", onclick: () => browseInto(it)}, h("b", {}, `📁 ${it.name}`)) : h("b", {}, it.name),
-          h("span", {class: "muted small"}, st.cfg.type === "lwm2m" ? ` · tried to register from ${inf.peer} · LwM2M ${inf.version}, binding ${inf.binding} · refused until added` : ` · found · ${[inf.host || inf.ip, inf.vendor, inf.device_type || inf.type_of_station, inf.revision ? `rev ${inf.revision}` : "", inf.mac].filter(Boolean).join(" · ")}`)),
+          h("span", {class: "muted small"}, METER_TYPES.has(st.cfg.type) ? ` · ${st.cfg.type === "wmbus" ? `heard ${inf.count ?? 1}×${inf.rssi_dbm != null ? `, ${inf.rssi_dbm} dBm` : ""} · ${inf.encrypted ? `encrypted (mode ${inf.security_mode}): needs its key` : "not encrypted"}` : `found${inf.primary_address !== undefined ? ` at address ${inf.primary_address}` : ""}${inf.secondary_address ? ` as ${inf.secondary_address}` : ""}`}`
+            : st.cfg.type === "lwm2m" ? ` · tried to register from ${inf.peer} · LwM2M ${inf.version}, binding ${inf.binding} · refused until added` : ` · found · ${[inf.host || inf.ip, inf.vendor, inf.device_type || inf.type_of_station, inf.revision ? `rev ${inf.revision}` : "", inf.mac].filter(Boolean).join(" · ")}`)),
           h("td", {}, h("button", {type: "button", class: "btn", disabled: known, "data-add-device": e.id, onclick: () => { addPlcDeviceFromBrowse(it); render(); }}, known ? "Added" : "Add device")));
       }
       if (st.cfg.type === "profinet" && it.kind === "folder" && !it.has_children) {           // a device without a NameOfStation
@@ -2911,6 +3193,9 @@
         return h("tr", {class: "group"}, h("td", {colspan: 3}, h("button", {type: "button", class: "linkish", onclick: () => browseInto(it)},
           h("b", {}, `${it.kind === "folder" ? "📁" : "▸"} ${it.name}`)), h("span", {class: "muted small"}, ` · ${it.kind}`)),
           h("td", {}, h("button", {type: "button", class: "btn ghost", onclick: () => browseInto(it)}, "Open")));
+      }
+      if (METER_TYPES.has(st.cfg.type) && it.kind === "variable" && !it.address) {                // DLMS objects that hold no readable value
+        return h("tr", {}, h("td", {class: "mono"}, it.name), h("td", {}, it.info?.class || ""), h("td", {class: "muted small"}, it.info?.access || "not a value"), h("td", {}));
       }
       if ((st.cfg.type === "dnp3" || st.cfg.type === "iec104") && it.kind === "object") {
         const inGroup = (x) => st.cfg.type === "dnp3" ? x.address.group === it.path : `${x.address.ca}/${IEC104_FAM[x.address.type]}` === it.path;
@@ -2940,18 +3225,18 @@
           h("button", {type: "button", class: "btn", disabled: added, onclick: () => addFromBrowse(it)}, added ? "Added" : "Add")));
     });
     const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found"
-      : st.cfg.type === "knx" ? "Group addresses heard" : st.cfg.type === "lon" || st.cfg.type === "enip" || st.cfg.type === "profinet" || st.cfg.type === "coap" || st.cfg.type === "lwm2m" || AREA_TYPES.has(st.cfg.type) ? "Devices"
+      : st.cfg.type === "knx" ? "Group addresses heard" : st.cfg.type === "lon" || st.cfg.type === "enip" || st.cfg.type === "profinet" || st.cfg.type === "coap" || st.cfg.type === "lwm2m" || AREA_TYPES.has(st.cfg.type) ? "Devices" : METER_TYPES.has(st.cfg.type) ? "Meters"
       : st.cfg.type === "hl7" ? "Senders and locations" : st.cfg.type === "astm" ? "Analyzers" : st.cfg.type === "sdc" ? "Devices" : st.cfg.type === "fhir" ? "Searches"
       : st.cfg.type === "sql" ? "Database" : st.cfg.type === "rest" ? "Requests" : st.cfg.type === "file" ? "File entries" : "Objects";
     const crumbs = NAV_TYPES.has(st.cfg.type) ? h("div", {class: "crumbs small"}, (st.uaPath || []).length ? [
       h("button", {type: "button", class: "linkish", onclick: () => { st.uaPath = []; discover({}); }}, root),
       ...st.uaPath.flatMap((x, i) => [" / ", h("button", {type: "button", class: "linkish", onclick: () => { st.uaPath = st.uaPath.slice(0, i + 1); discover({path: x.path}); }}, x.name)])] : root,
-      items.some((i) => i.kind === "variable" && !have.has(JSON.stringify(i.address))) ? h("button", {type: "button", class: "btn", id: "add-all", onclick: () => {
-        items.filter((i) => i.kind === "variable" && !have.has(JSON.stringify(i.address))).forEach((i) => addFromBrowse(i, false)); render(); }}, "Add all values here") : null) : null;
+      items.some((i) => i.kind === "variable" && i.address && !have.has(JSON.stringify(i.address))) ? h("button", {type: "button", class: "btn", id: "add-all", onclick: () => {
+        items.filter((i) => i.kind === "variable" && i.address && !have.has(JSON.stringify(i.address))).forEach((i) => addFromBrowse(i, false)); render(); }}, "Add all values here") : null) : null;
     return h("div", {class: "browse"}, crumbs, b.note ? h("p", {class: "muted small browse-note"}, b.note) : null, h("div", {class: "row"}, h("b", {}, b.busy ? "Reading…" : NAV_TYPES.has(st.cfg.type) && !items.some((i) => i.kind === "variable") ? `${items.length} item(s)` : `${items.filter((i) => i.kind === "variable").length} value(s) found`),
       b.next ? h("button", {type: "button", class: "btn", onclick: () => discover({path: b.next, max_items: 200, append: true})}, "More") : null, close),
       items.length ? h("div", {class: "table-wrap plain browse-list"}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Value", "Type", "Sample", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
-        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "knx" ? "No group telegram in 10 s. Most devices send on change: switch something, or import the ETS group addresses." : st.cfg.type === "lon" ? "This device answers no network variable fetch (check the domain, subnet and node)." : AREA_TYPES.has(st.cfg.type) ? "Nothing readable here." : st.cfg.type === "enip" ? "Nothing here. A device found by List Identity is added with its button; tags can also be typed by name." : st.cfg.type === "profinet" ? "No PROFINET device answered on this interface. Check the cable or switch port, and that the edge node is on the PROFINET segment." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
+        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "knx" ? "No group telegram in 10 s. Most devices send on change: switch something, or import the ETS group addresses." : st.cfg.type === "lon" ? "This device answers no network variable fetch (check the domain, subnet and node)." : AREA_TYPES.has(st.cfg.type) ? "Nothing readable here." : st.cfg.type === "wmbus" ? "No meter heard. Check the link mode (T1 or C1) and that meters transmit near the receiver; many send only every few minutes." : METER_TYPES.has(st.cfg.type) ? "The meter returned nothing readable here." : st.cfg.type === "enip" ? "Nothing here. A device found by List Identity is added with its button; tags can also be typed by name." : st.cfg.type === "profinet" ? "No PROFINET device answered on this interface. Check the cable or switch port, and that the edge node is on the PROFINET segment." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
   }
 
   // ------------------------------------------------------------------ step 4: review and save
