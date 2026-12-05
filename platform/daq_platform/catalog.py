@@ -165,6 +165,27 @@ SNMP_V3 = P("SNMPv3 (secure)", "RFC 3414 USM, RFC 3826 AES, RFC 7860", "snmp", {
 MODBUS_METER = P("Modbus meters (RS-485 / TCP)", "Modbus over Serial Line v1.02, Modbus TCP", "modbus", {"transport": "rtu"}, None,
                  ["Power meters and analysers (Schneider PM / iEM, ABB, Janitza, Socomec, Carlo Gavazzi) through register maps"])
 
+HART_DEVICES = ["Pressure, temperature, flow and level transmitters (Rosemount, Yokogawa EJA, Endress+Hauser, Krohne, VEGA)",
+                "HART multiplexers and I/O systems with HART-IP (Pepperl+Fuchs, Phoenix Contact, Moore Industries, MTL)",
+                "WirelessHART gateways and their field devices (Emerson 1410, Yokogawa, Endress+Hauser SWG)",
+                "Gas analyzers, Coriolis meters and valve positioners (read only) with HART 5, 6 or 7"]
+HART_SERIAL_DEVICES = ["A HART FSK modem (USB or RS-232) on a 4-20 mA loop: one instrument, or up to 15 in multidrop",
+                       "Tank gauging and wellhead instruments in multidrop by polling address",
+                       "Instruments behind a transparent serial-to-Ethernet gateway"]
+WITS0_DEVICES = ["Rig electronic drilling recorders (NOV RigSense, Pason EDR, Petron, MD Totco)",
+                 "Mud-logging units (Geoservices, Weatherford, Halliburton Sperry) on RS-232 or TCP",
+                 "Bit and hole depth, hookload, WOB, RPM, torque, standpipe pressure, pump strokes, pit volumes, gas"]
+WITSML_DEVICES = ["Rig contractor and service company WITSML 1.4.1.1 / 1.3.1.1 stores (Kongsberg SiteCom, Petrolink, NOV, Halliburton InSite)",
+                  "Operator real-time centres and aggregators serving time and depth logs",
+                  "Surface time logs, mud logs and MWD / LWD depth logs"]
+ETP_DEVICES = ["WITSML 2.0 / ETP 1.2 stores and rig-site aggregators (Petrolink, Kongsberg, Halliburton, SLB)",
+               "OSDU real-time services and RDDMS stores (RESQML, PRODML)",
+               "Drilling and production channels streamed in real time, back-filled after outages"]
+OPCDA_DEVICES = ["DCS and SCADA OPC DA servers (Honeywell Experion, Yokogawa CENTUM, ABB 800xA, Emerson DeltaV, Siemens WinCC)",
+                 "PLC drivers with OPC DA (Kepware KEPServerEX, Matrikon, RSLinx, SIMATIC NET)",
+                 "Historians with OPC HDA (PI OPC HDA server, Aspen IP.21, Honeywell PHD, AVEVA Historian)",
+                 "Runs in the Opcare OPC Classic bridge on the OPC server's Windows computer"]
+
 CATALOG = [
     {"id": "energy", "name": "Energy & Utilities", "short": "Substations, IEDs, RTUs, meters",
      "description": "Protection relays, intelligent electronic devices, RTUs and meters in power substations, "
@@ -198,6 +219,20 @@ CATALOG = [
                    P("Mitsubishi MELSEC (MC protocol)", "MELSEC communication protocol / SLMP, 3E frame binary", "melsec", {}, 5007, MELSEC_DEVICES),
                    P("Omron FINS", "FINS (Factory Interface Network Service) over UDP / TCP", "fins", {}, 9600, FINS_DEVICES),
                    P("PROFINET (discovery and diagnosis)", "IEC 61158-6-10 / 61784 CPF 3 (DCP, I&M, diagnosis)", "profinet", {}, None, PROFINET_DEVICES)]},
+    {"id": "oilgas", "name": "Oil & Gas / Process", "short": "Field instruments, rigs, DCS",
+     "description": "Process plants, wells and drilling rigs: HART field instruments, the rig's WITS feed and WITSML / ETP drilling "
+                    "data stores, and DCS or SCADA servers that only speak OPC Classic (DA / HDA) through a Windows bridge.",
+     "standards": ["IEC 62591 (WirelessHART)", "HCF_SPEC-085 (HART-IP)", "WITS (API RP 3855)", "Energistics WITSML 1.4.1.1",
+                   "Energistics ETP 1.2", "OPC DA 2.05a / 3.0", "OPC HDA 1.20"],
+     "protocols": [P("HART-IP", "HCF_SPEC-085 HART-IP over UDP / TCP, HART 5 / 6 / 7 universal and common-practice commands", "hart", {"transport": "hartip"}, 5094, HART_DEVICES),
+                   P("HART (FSK modem)", "HCF_SPEC-054 FSK physical layer, HCF_SPEC-081 data link, polling addresses 0-63", "hart", {"transport": "serial"}, None, HART_SERIAL_DEVICES),
+                   P("WITS level 0", "Wellsite Information Transfer Specification (API RP 3855), level 0 ASCII", "wits0", {}, None, WITS0_DEVICES),
+                   P("WITSML 1.4.1.1 (SOAP Store API)", "Energistics WITSML 1.4.1.1 / 1.3.1.1 Store API", "witsml", {}, 443, WITSML_DEVICES),
+                   P("ETP 1.2 (WITSML 2.0 real time)", "Energistics Transfer Protocol 1.2 over WebSocket (Avro)", "etp", {}, 443, ETP_DEVICES),
+                   P("OPC DA / HDA (OPC Classic)", "OPC Data Access 2.05a / 3.0, OPC Historical Data Access 1.20 (COM/DCOM)", "opcda", {}, None, OPCDA_DEVICES),
+                   OPCUA,
+                   P("Modbus TCP (flow computers)", "Modbus Application Protocol v1.1b3", "modbus", {"transport": "tcp"}, 502,
+                     ["Flow computers (ABB TotalFlow, Emerson FloBoss, KROHNE Summit, Emerson S600+) through register maps"])]},
     {"id": "meter", "name": "Utility Metering", "short": "Electricity, water, gas, heat",
      "description": "Revenue and sub-meters for electricity, water, gas and heat: registers, instantaneous values and load "
                     "profiles, read over DLMS/COSEM, the IEC 62056-21 readout, wired M-Bus or wireless M-Bus radio.",

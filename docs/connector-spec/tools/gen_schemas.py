@@ -735,12 +735,13 @@ protocol("hart", "HART configuration (HART-IP over UDP or TCP, sub-devices behin
 
 protocol("wits0", "WITS level 0 configuration (rig EDR / mud-logging feed: serial line, TCP client or TCP listener)",
          ({"mode": enum(["client", "listen", "serial"], "client"), "host": P("host"), "port": P("port"),
-           "bind_address": {"type": "string", "maxLength": 64}, "bind_port": integer(1, 65535), "serial": SERIAL,
+           "bind_address": {"type": "string", "maxLength": 64}, "bind_port": integer(1, 65535),
+           "allowed_senders": {"type": "array", "maxItems": 16, "items": {"type": "string", "minLength": 2, "maxLength": 64}}, "serial": SERIAL,
            "heartbeat_s": integer(0, 3600, 0), "silence_s": integer(5, 86400, 60), "use_block_time": {"type": "boolean"},
            "time_zone": {"type": "string", "maxLength": 64}}, []),
          ({"item": {"type": "string", "pattern": r"^[0-9]{4}$"}}, ["item"]),
          conn_rules=[{"if": {"properties": {"mode": {"const": "serial"}}, "required": ["mode"]}, "then": {"required": ["serial"]}},
-                     {"if": {"properties": {"mode": {"const": "listen"}}, "required": ["mode"]}, "then": {"required": ["bind_port"]},
+                     {"if": {"properties": {"mode": {"const": "listen"}}, "required": ["mode"]}, "then": {"required": ["bind_port", "allowed_senders"]},
                       "else": {"if": {"properties": {"mode": {"const": "serial"}}, "required": ["mode"]}, "then": {},
                                "else": {"required": ["host", "port"]}}}])
 protocol("witsml", "WITSML 1.4.1.1 / 1.3.1.1 store configuration (SOAP Store API, logs read incrementally with back-fill)",

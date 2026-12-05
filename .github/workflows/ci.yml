@@ -524,6 +524,26 @@ jobs:
             -v -rs -p no:cacheprovider | tee metering.log
           ! grep -E "^SKIPPED" metering.log
 
+  oil-gas-interop:
+    name: Oil & gas · HART vs hartip-py, ETP Avro vs fastavro + etptypes, ETP store vs a websockets client (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          pip install jsonschema referencing pytest "paho-mqtt>=2.1,<3" "pyserial>=3.5,<4" tzdata \
+            "hartip-py==0.*" "etptypes==1.*" "fastavro==1.*" "websockets>=12"
+      - name: HART, WITS0, WITSML, ETP and OPC Classic (simulated servers) tests (nothing is skipped but the Windows COM tests)
+        run: |
+          set -o pipefail
+          python -m pytest connectors/hart/tests connectors/wits0/tests connectors/witsml/tests connectors/etp/tests \
+            connectors/opcda/tests/test_opcda.py -v -rs -p no:cacheprovider | tee oilgas.log
+          ! grep -E "^SKIPPED" oilgas.log
+
   opc-classic:
     name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)
     runs-on: windows-latest
@@ -570,7 +590,25 @@ jobs:
         run: |
           set -o pipefail
           python -m pytest connectors/opcda/tests -v -rs -p no:cacheprovider | tee opc.log
-          ! grep -E "^SKIPPED" opc.log
+          if grep -E "^SKIPPED" opc.log | grep -v "the COM backend is real"; then exit 1; fi
+      - name: HDA diagnostics (on failure)
+        if: failure()
+        run: python tools/simulators/windows/hda_probe.py Opcare.HdaTest.1
+      - name: Bridge installer and Windows service (install, running, stop, remove)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Set-Content -Path "$env:RUNNER_TEMP\pw" -Value "unused"
+          .\bridges\opc-classic\install-bridge.ps1 -Broker mqtt://127.0.0.1:1883 -Site ci-site -EdgeId opc-host-ci `
+            -Username bridge-ci -PasswordFile "$env:RUNNER_TEMP\pw"
+          Start-Sleep -Seconds 15
+          $svc = Get-Service OpcareBridge
+          "OpcareBridge: $($svc.Status)"
+          Get-WinEvent -LogName Application -MaxEvents 20 | Where-Object { $_.ProviderName -like "*Opcare*" -or $_.Message -like "*Opcare*" } | Format-List TimeCreated, Message
+          if ($svc.Status -ne "Running") { exit 1 }
+          & "$env:ProgramFiles\Opcare\bridge\venv\Scripts\python.exe" -m edge_agent.winservice stop
+          Start-Sleep -Seconds 5
+          & "$env:ProgramFiles\Opcare\bridge\venv\Scripts\python.exe" -m edge_agent.winservice remove
 
   docker:
     name: Container images build
@@ -698,12 +736,21 @@ jobs:
             docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
               "import importlib.util as u, sys; bad=[m for m in ('gurux_dlms','dlms_cosem','iec62056_21','meterbus','pymbus','wmbus') if u.find_spec(m)]; print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
           done
+      - name: HART, WITS0, WITSML and ETP connector images (opcda runs in the Windows bridge, no image)
+        run: |
+          for c in hart wits0 witsml etp; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Oil & gas images hold no HART, WITSML, ETP, WebSocket or Avro library (Opcare's own stacks only)"
+        run: |
+          for c in hart wits0 witsml etp; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('hartip','hart_protocol','etptypes','etpproto','etpclient','fastavro','avro','websockets','websocket','zeep','suds','requests','lxml') if u.find_spec(m)]; print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
       - name: Platform image
         run: docker build -f platform/Dockerfile -t opcare/daq-platform:ci .
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"

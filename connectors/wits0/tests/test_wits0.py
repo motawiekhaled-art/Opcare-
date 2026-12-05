@@ -68,7 +68,7 @@ def test_feed_modes_values_heartbeat_and_browse(mode):
                 conn = {"mode": "serial", "serial": {"device": f"socket://127.0.0.1:{feed.port}"}}
             else:
                 port = free_port()
-                conn = {"mode": "listen", "bind_address": "127.0.0.1", "bind_port": port, "silence_s": 5}
+                conn = {"mode": "listen", "bind_address": "127.0.0.1", "bind_port": port, "silence_s": 5, "allowed_senders": ["127.0.0.1"]}
                 await feed.push_to("127.0.0.1", port)
             async with Harness(Wits0Connector(), site=SITE) as h:
                 if mode != "listen":
@@ -107,5 +107,30 @@ def test_validation():
     async def run():
         errs = await Wits0Connector().validate(cfg({"mode": "client"}, [("a", "0108", "float"), ("b", "0108", "float")]))
         assert any("host and port" in e for e in errs) and any("item 0108 is also" in e for e in errs)
-        assert any("bind_port" in e for e in await Wits0Connector().validate(cfg({"mode": "listen"}, [])))
+        errs = await Wits0Connector().validate(cfg({"mode": "listen"}, []))
+        assert any("bind_port" in e for e in errs) and any("allowed_senders" in e for e in errs)
+    asyncio.run(run())
+
+
+def test_listener_closes_unknown_senders():
+    """Spec 2 rule 4: a connection from an address that is not a configured sender is closed before anything is read."""
+    from wits0_connector.connector import Feed
+    from opcare_connector_sdk import ReadOnlyGuard
+
+    async def run():
+        port = free_port()
+        feed = Feed({"mode": "listen", "bind_address": "127.0.0.1", "bind_port": port, "allowed_senders": ["10.20.30.40"]},
+                    ReadOnlyGuard("wits0", ALLOW["wits0"]), 2)
+        opening = asyncio.create_task(feed.open())
+        await asyncio.sleep(0.2)
+        r, w = await asyncio.open_connection("127.0.0.1", port)
+        w.write(W.encode({"0108": 1.5}))
+        try:
+            got = await asyncio.wait_for(r.read(10), 3)
+        except ConnectionResetError:
+            got = b""
+        assert got == b""                                                  # closed (or reset) by the listener
+        assert feed.rejected == {"127.0.0.1": 1} and not opening.done()
+        opening.cancel()
+        await feed.close()
     asyncio.run(run())

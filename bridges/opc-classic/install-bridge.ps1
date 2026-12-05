@@ -33,12 +33,12 @@ New-Item -ItemType Directory -Force -Path $home_, "$home_\data", "$home_\secrets
 & "$app\venv\Scripts\python.exe" -m pip install --disable-pip-version-check --quiet "paho-mqtt>=2.1,<3" "jsonschema>=4.18" "referencing>=0.30" "comtypes>=1.4,<2" "pywin32>=306"
 foreach ($d in @("connectors\sdk-python\opcare_connector_sdk", "connectors\opcda\opcda_connector", "edge\edge_agent", "docs\connector-spec\schemas")) {
     $target = Join-Path $app ($d -replace '^.*\\', '')
-    if ($d -like "docs*") { $target = Join-Path $app "schemas" }
+    if ($d -like "docs*") { $target = Join-Path $app "docs\connector-spec\schemas"; New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null }
     Copy-Item -Recurse -Force (Join-Path $Source $d) $target
 }
 $sitePackages = & "$app\venv\Scripts\python.exe" -c "import site; print(site.getsitepackages()[-1])"
 Set-Content -Path (Join-Path $sitePackages "opcare-bridge.pth") -Value $app
-[Environment]::SetEnvironmentVariable("OPCARE_SCHEMA_DIR", (Join-Path $app "schemas"), "Machine")
+# (the SDK finds the schemas at $app\docs\connector-spec\schemas by walking up from its own files)
 
 # Settings and the broker password (readable by administrators and the service account only)
 Copy-Item -Force $PasswordFile "$home_\mqtt_password"

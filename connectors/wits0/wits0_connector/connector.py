@@ -53,6 +53,7 @@ class Feed:
         self.server = None
         self.accepted: asyncio.Queue = asyncio.Queue()
         self.peer = None
+        self.rejected: dict[str, int] = {}
 
     async def open(self) -> None:
         c = self.conn
@@ -73,6 +74,11 @@ class Feed:
             self.stream = await open_stream({"transport": "tcp", "host": c["host"], "port": c["port"]}, self.timeout)
 
     async def _accept(self, r, w) -> None:
+        peer = (w.get_extra_info("peername") or ("?",))[0]
+        if peer not in (self.conn.get("allowed_senders") or []):   # spec 2 rule 4: configured senders only
+            self.rejected[peer] = self.rejected.get(peer, 0) + 1
+            w.close()
+            return
         if self.stream is not None and not getattr(self.stream, "closed", False):
             w.close()                                   # one rig feed at a time
             return
@@ -154,6 +160,8 @@ class Wits0Connector(Connector):
             errs.append("connecting to the EDR needs its host and port")
         if c.get("mode") == "listen" and not c.get("bind_port"):
             errs.append("listening for the EDR needs bind_port")
+        if c.get("mode") == "listen" and not c.get("allowed_senders"):
+            errs.append("listening for the EDR needs allowed_senders (the EDR's IP addresses)")
         for p in config["points"]:
             code = p["address"]["item"]
             if (code, p["data_type"]) in seen:
@@ -322,4 +330,5 @@ class Wits0Connector(Connector):
 
     async def diagnostics(self) -> dict:
         return {**self.stats, "state": self.state, "items_seen": len(self.last),
-                "peer": str(self.feed.peer) if self.feed and self.feed.peer else None}
+                "peer": str(self.feed.peer) if self.feed and self.feed.peer else None,
+                "rejected_senders": dict(self.feed.rejected) if self.feed else {}}

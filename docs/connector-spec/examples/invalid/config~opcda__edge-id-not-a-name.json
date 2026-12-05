@@ -1,0 +1,50 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "zohr-gas-plant",
+  "source_id": "opcda-dcs",
+  "type": "opcda",
+  "name": "Gas plant DCS via OPC DA / HDA",
+  "enabled": true,
+  "edge_id": "OPC Host 01",
+  "connection": {
+    "server_progid": "Matrikon.OPC.Simulation.1",
+    "hda_progid": "Matrikon.OPC.HDA.Simulation.1",
+    "read_source": "cache",
+    "hda_backfill_h": 24
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 5000,
+    "default_scan_ms": 1000
+  },
+  "points": [
+    {
+      "tag_id": "zohr-gas-plant.dcs.pt101",
+      "address": {
+        "item_id": "Plant.Separator.PT101.PV"
+      },
+      "data_type": "float",
+      "unit": "bar"
+    },
+    {
+      "tag_id": "zohr-gas-plant.dcs.fv201-pos",
+      "address": {
+        "item_id": "Plant.Export.FV201.OUT"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "zohr-gas-plant.dcs.pt101-hist",
+      "address": {
+        "item_id": "Plant/PT101",
+        "source": "hda"
+      },
+      "data_type": "float",
+      "unit": "bar"
+    }
+  ]
+}

@@ -37,6 +37,15 @@
               "minimum": 1,
               "maximum": 65535
             },
+            "allowed_senders": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 64
+              }
+            },
             "serial": {
               "type": "object",
               "properties": {
@@ -131,7 +140,8 @@
               },
               "then": {
                 "required": [
-                  "bind_port"
+                  "bind_port",
+                  "allowed_senders"
                 ]
               },
               "else": {

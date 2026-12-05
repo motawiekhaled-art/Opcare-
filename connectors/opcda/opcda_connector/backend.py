@@ -20,9 +20,20 @@ import sys
 from opcare_connector_sdk import ConnectorError
 
 
+RPC_E_CHANGED_MODE = -2147417850
+
+
 def _com_init() -> None:
+    """Join the multithreaded apartment on the backend's thread. comtypes initialises COM itself in the thread that
+    first imports it (as an STA unless sys.coinit_flags says otherwise), so tell it MTA before a first import here."""
+    if "comtypes" not in sys.modules:
+        sys.coinit_flags = 0                                   # COINIT_MULTITHREADED for comtypes' own CoInitializeEx
     import comtypes
-    comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    try:
+        comtypes.CoInitializeEx(comtypes.COINIT_MULTITHREADED)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != RPC_E_CHANGED_MODE:
+            raise
 
 
 def executor_for(backend) -> concurrent.futures.ThreadPoolExecutor:

@@ -81,7 +81,11 @@ def test_com_hda_history_backfill():
             res = (await h.admin("test_connection", {"config": cfg(POINTS[:1] + pts, HDA)}, timeout_ms=30000))["result"]["devices"]
             assert [r["ok"] for r in res] == [True, True], res
             h.config(cfg(POINTS[:1] + pts, HDA))
-            await h.wait_for(lambda: len([m for m in h.mq.values() if m["t"].endswith(".hist")]) >= 360, 30, "history")
+            try:
+                await h.wait_for(lambda: len([m for m in h.mq.values() if m["t"].endswith(".hist")]) >= 360, 30, "history")
+            except AssertionError:
+                raise AssertionError(f"history: {len([m for m in h.mq.values() if m['t'].endswith('.hist')])} values; "
+                                     f"events {h.mq.msgs('event')[-5:]}; status {h.mq.msgs('status')[-1:]}") from None
             hist = [m for m in h.mq.values() if m["t"].endswith(".hist")]
             assert [m["ts"] for m in hist] == sorted({m["ts"] for m in hist}) and all(m["q"] == 192 for m in hist)
     asyncio.run(run())

@@ -31,7 +31,7 @@ except ImportError:                                                  # not Windo
 
 
 def settings() -> list[str]:
-    cfg = json.loads((HOME / "bridge.json").read_text())
+    cfg = json.loads((HOME / "bridge.json").read_text(encoding="utf-8-sig"))     # PowerShell 5 writes a BOM
     args = ["--broker", cfg["broker"], "--site", cfg["site"], "--edge-id", cfg["edge_id"], "--username", cfg["username"],
             "--password-file", cfg.get("password_file", str(HOME / "mqtt_password")),
             "--data-dir", cfg.get("data_dir", str(HOME / "data")), "--secrets-dir", cfg.get("secrets_dir", str(HOME / "secrets")),
