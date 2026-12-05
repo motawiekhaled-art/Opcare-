@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/coap.config.schema.json",
+  "title": "CoAP client configuration (UDP or DTLS 1.2 PSK; GET and Observe only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "coap"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "host": {
+                    "$ref": "../common.schema.json#/$defs/host"
+                  },
+                  "port": {
+                    "$ref": "../common.schema.json#/$defs/port"
+                  },
+                  "security": {
+                    "enum": [
+                      "none",
+                      "psk"
+                    ],
+                    "default": "none"
+                  },
+                  "psk_identity": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "psk_key_ref": {
+                    "$ref": "../common.schema.json#/$defs/secretRef"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "id",
+                  "host"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "path": {
+                    "type": "string",
+                    "pattern": "^/[^?#\\s]*(\\?[^#\\s]*)?$",
+                    "maxLength": 255
+                  },
+                  "accept": {
+                    "oneOf": [
+                      {
+                        "enum": [
+                          "text",
+                          "json",
+                          "cbor",
+                          "senml+json",
+                          "senml+cbor",
+                          "octets"
+                        ]
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 65535
+                      }
+                    ]
+                  },
+                  "pointer": {
+                    "type": "string",
+                    "maxLength": 255
+                  },
+                  "observe": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                },
+                "required": [
+                  "device",
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

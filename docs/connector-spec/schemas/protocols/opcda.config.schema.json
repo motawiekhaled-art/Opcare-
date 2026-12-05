@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/opcda.config.schema.json",
+  "title": "OPC Classic configuration (OPC DA 2.05a / 3.0 and OPC HDA 1.20 over COM/DCOM, through the Windows bridge)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "opcda"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "server_progid": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "server_clsid": {
+              "type": "string",
+              "pattern": "^\\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}?$"
+            },
+            "host": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "hda_progid": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_.\\-]{0,127}$"
+            },
+            "hda_clsid": {
+              "type": "string",
+              "pattern": "^\\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\\}?$"
+            },
+            "read_source": {
+              "enum": [
+                "cache",
+                "device"
+              ],
+              "default": "cache"
+            },
+            "update_rate_ms": {
+              "type": "integer",
+              "minimum": 50,
+              "maximum": 3600000
+            },
+            "locale_id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 65535,
+              "default": 1033
+            },
+            "hda_scan_ms": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 86400000,
+              "default": 60000
+            },
+            "hda_backfill_h": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 720,
+              "default": 24
+            },
+            "hda_max_values": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 100000,
+              "default": 10000
+            },
+            "hda_max_requests": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            }
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "anyOf": [
+                {
+                  "required": [
+                    "server_progid"
+                  ]
+                },
+                {
+                  "required": [
+                    "server_clsid"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {
+            "default_scan_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 86400000,
+              "default": 1000
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "item_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "access_path": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "source": {
+                    "enum": [
+                      "da",
+                      "hda"
+                    ],
+                    "default": "da"
+                  }
+                },
+                "required": [
+                  "item_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

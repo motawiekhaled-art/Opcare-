@@ -3,8 +3,8 @@
 | Item | Value |
 |---|---|
 | Document | OSS-DAQ-CON-001 |
-| Spec version | **1.0.0-draft.11** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4); draft.10 adds the PLC profiles `enip` and `profinet` (15.20, 15.21) and raw Ethernet for `profinet` (2 rule 4); draft.11 adds the native PLC profiles `s7`, `melsec` and `fins` (15.22–15.24) |
-| Date | 29 November 2026 |
+| Spec version | **1.0.0-draft.14** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4); draft.10 adds the PLC profiles `enip` and `profinet` (15.20, 15.21) and raw Ethernet for `profinet` (2 rule 4); draft.11 adds the native PLC profiles `s7`, `melsec` and `fins` (15.22–15.24); draft.12 adds the IoT messaging profiles `coap`, `lwm2m` and `amqp` (15.25–15.27), the LwM2M server's UDP ports (2 rule 4) and AMQP acknowledgements (12 rule 6); draft.13 adds the metering profiles `dlms`, `iec62056`, `mbus` and `wmbus` (15.28–15.31), the HLS-GMAC reply and the M-Bus link requests (12 rule 7); draft.14 adds the oil & gas and process profiles `hart`, `wits0`, `witsml`, `etp` and `opcda` (15.32–15.36), placement of a source on a named edge node (6 rule 9, `edge_id`), the OPC Classic bridge (2 rule 8), the WITS0 listener (2 rule 4), `OPCARE_MQTT_CA_FILE` (3) and the WITS heartbeat and HART session requests (12 rule 7) |
+| Date | 5 December 2026 |
 | Parent documents | MVP Scope OSS-DAQ-MVP-001 v0.2 · Architecture OSS-DAQ-ARC-001 v0.1 (section 7) |
 | Status | Draft for engineering review |
 | Owner | Opcare Smart Services |
@@ -57,10 +57,12 @@ Where this text and a schema disagree, **the schema wins** and the text must be 
 3. The container **MUST** run as a non-root user (UID `10001`), **MUST** work with a read-only root file system, and **MAY** write only to:
    - `/data` (persistent, per source; at most 100 MB) — e.g. the read positions of `sql` history queries and `file` logs (draft.7), which **MUST** survive a restart so rows are neither repeated nor lost
    - `/tmp` (tmpfs)
-4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8), `snmp` with traps enabled (section 15.9) and `bacnet` with `local_port` set (section 15.10) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). `hl7` in mode `listen` (15.14) and `astm` with transport `tcp_listen` (15.15) **MAY** bind the one TCP port named in their configuration (draft.8): a connection from an address that is not a configured sender **MUST** be closed at once, before anything is read (counted in diagnostics). `knx` in mode `routing` (15.18) **MAY** bind the KNX IP multicast port of its configuration (3671) and join its multicast group, and `lon` (15.19) **MAY** bind its IP-852 channel port (`bind_port`, 1628) (draft.9); `knx` tunnelling and `lon` **MUST** drop datagrams that do not come from the configured interface or routers. `profinet` (15.21) binds no port but reads and sends raw Ethernet frames of the PROFINET EtherType (0x8892) on one interface (draft.10): its container **MUST** be given `CAP_NET_RAW` and the host network (or a macvlan interface on the PROFINET segment) and no other capability; it **MUST** ignore every other EtherType. Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
+4. The container **MUST NOT** open listening ports. All communication is outbound to the local broker and to field devices. **Exception — listener connectors:** `udp` (section 15.8), `snmp` with traps enabled (section 15.9) and `bacnet` with `local_port` set (section 15.10) **MAY** bind the one UDP port named in their configuration, and no other. They **MUST** drop every datagram whose source address is not in their configuration (counted in diagnostics, never published). `hl7` in mode `listen` (15.14) and `astm` with transport `tcp_listen` (15.15) **MAY** bind the one TCP port named in their configuration (draft.8): a connection from an address that is not a configured sender **MUST** be closed at once, before anything is read (counted in diagnostics). `knx` in mode `routing` (15.18) **MAY** bind the KNX IP multicast port of its configuration (3671) and join its multicast group, and `lon` (15.19) **MAY** bind its IP-852 channel port (`bind_port`, 1628) (draft.9); `knx` tunnelling and `lon` **MUST** drop datagrams that do not come from the configured interface or routers. `profinet` (15.21) binds no port but reads and sends raw Ethernet frames of the PROFINET EtherType (0x8892) on one interface (draft.10): its container **MUST** be given `CAP_NET_RAW` and the host network (or a macvlan interface on the PROFINET segment) and no other capability; it **MUST** ignore every other EtherType. `lwm2m` (15.26) is an LwM2M server: devices register with it, so it **MAY** bind its two UDP ports, `port` (CoAP, 5683) and `dtls_port` (CoAP over DTLS, 5684) (draft.12); it answers registrations only from configured endpoints (others get 4.03 Forbidden and are listed in browse), and over DTLS only from the PSK identity configured for that endpoint. `wits0` in mode `listen` (15.33) **MAY** bind the one TCP port `bind_port` (draft.14); a connection from an address not in `allowed_senders` **MUST** be closed at once, and only one feed is accepted at a time. Ports below 1024 (e.g. syslog 514, SNMP traps 162) cannot be bound by the non-root user: the connector binds a port ≥ 1024 and the edge agent maps the standard port to it (e.g. `-p 514:5514/udp`).
 5. **One container runs exactly one source.** Scaling is done by running more containers.
 6. The image **MUST** carry OCI labels `org.opencontainers.image.version` and `org.opencontainers.image.licenses` (SPDX expression).
 7. **GPL rule.** A connector that links GPL code (none today: `iec104` uses Opcare's own IEC 104 stack since draft.4) **MUST** live in its own repository with its own licence file, **MUST** depend on the platform only through this specification (MQTT messages), and **MUST NOT** import any code from the closed platform repositories, including `sdk-python`. Such a connector implements the generic behaviour of this spec itself (the C SDK is released with it under GPL).
+
+8. **Windows bridge (draft.14).** A connector whose protocol only exists on Windows (`opcda`, 15.36: COM/DCOM) **MAY** be delivered as a Python package run by the **Opcare edge bridge** instead of a container: a Windows service (`OpcareBridge`, installed by `bridges/opc-classic/install-bridge.ps1`) on the OPC server's computer or a computer with DCOM access to it. The bridge is an edge node of its own (6 rule 9): it connects to the site broker over MQTT/TLS (`mqtts://`, with the site CA in `OPCARE_MQTT_CA_FILE`), runs only the sources whose `edge_id` is its own, gives each the environment of section 3 and a data directory of its own, and answers admin requests on `agent-{edge_id}`. Every other rule of this spec applies unchanged (one source per runtime, read-only guard, topics, status, events); rules 1–3 and 6 (image, manifest file, user, labels) are replaced by the package's manifest in `connectors/{type}/manifest.json` and the service account the site chooses for DCOM. The bridge opens no listening port.
 
 ### 2.1 Manifest (`/opcare/manifest.json`)
 
@@ -98,6 +100,7 @@ The edge agent starts each connector with these environment variables. A connect
 | `OPCARE_SECRETS_DIR` | no | `/run/secrets` | Directory of secret files (default `/run/secrets`) |
 | `OPCARE_DATA_DIR` | no | `/data` | Persistent directory (default `/data`) |
 | `OPCARE_LOG_LEVEL` | no | `info` | `debug`, `info`, `warn`, `error` |
+| `OPCARE_MQTT_CA_FILE` | no | `C:\\ProgramData\\Opcare\\bridge\\site-ca.pem` | CA certificate (PEM) that signed the broker's certificate, for `mqtts://` when it is not publicly trusted (draft.14; the edge bridge, 2 rule 8) |
 
 **Secrets** (device passwords, private keys) are never inside the configuration document. Fields ending in `_ref` **inside `connection`** name a file in `OPCARE_SECRETS_DIR` (elsewhere `_ref` is an ordinary name, e.g. the IEC 61850 `object_ref` and `rcb_ref` of 15.4). Example: `"password_ref": "relay-f21-password"` → read `/run/secrets/relay-f21-password`. A missing secret file is error `SECRET_MISSING`.
 
@@ -225,6 +228,7 @@ A configuration is valid only if **all** of these hold:
 6. Every `*_ref` secret file named in `connection` exists and is readable.
 7. Every `scan_ms` ≥ manifest `limits.min_scan_ms`; number of points ≤ `limits.max_points`.
 8. Protocol-specific checks in section 15 pass.
+9. **Placement (draft.14).** The optional top-level field `edge_id` (`^[a-z0-9][a-z0-9-]{0,62}$`) names the edge node that runs the source. An edge agent runs a source when `edge_id` equals its own id, or when `edge_id` is absent and it is the site's main edge node; every other agent ignores the document. When a new revision moves a source to another node, the old node stops it without clearing its status (the new node takes the status over) and the new node starts it. Admin requests for a source that is not yet saved (`test_connection`, `browse`) go to the component `agent-{edge_id}` of the named node; the main node also answers on `edge-agent`. A node that is offline leaves its sources `stopped` in the platform's view until it reconnects.
 
 ### 6.2 Point fields
 
@@ -417,7 +421,8 @@ The MVP never changes anything on a field device.
 3. Library features that send writes automatically (for example DNP3 time synchronisation, IEC 104 clock sync, OPC UA "write on reconnect") **MUST** be switched off explicitly in code, with a comment pointing to this section.
 4. The only writes allowed are the **reporting-setup** writes listed per protocol (IEC 61850 report control block attributes, DNP3 enable-unsolicited and IIN restart-bit clear). They change how the device reports, never a process value or setting.
 5. The conformance kit runs each connector against a simulator that records every request; any request outside the allow-list fails the build.
-6. **Protocol acknowledgements (draft.8).** Receivers of pushed data (`hl7`, `astm`) **MUST** answer what the device sends with the acknowledgement its protocol requires — the HL7 ACK (MSA AA / AE), the ASTM E1381 ACK / NAK — and nothing else. An acknowledgement confirms receipt; it changes nothing on the device. They **MUST NOT** send queries, orders, results or any other message, **MUST NOT** answer host queries (an analyzer's Q record stays unanswered) and **MUST NOT** bid for the line (no ENQ).
+6. **Protocol acknowledgements (draft.8).** Receivers of pushed data (`hl7`, `astm`) **MUST** answer what the device sends with the acknowledgement its protocol requires — the HL7 ACK (MSA AA / AE), the ASTM E1381 ACK / NAK — and nothing else. An acknowledgement confirms receipt; it changes nothing on the device. They **MUST NOT** send queries, orders, results or any other message, **MUST NOT** answer host queries (an analyzer's Q record stays unanswered) and **MUST NOT** bid for the line (no ENQ). **AMQP (draft.12)**: `amqp` (15.27) acknowledges each message it has received (0-9-1 Basic.Ack, 1.0 disposition `accepted`), which removes it from the queue it was consumed from; it never rejects, requeues or publishes.
+7. **Requests that a read needs (draft.13).** Some protocols cannot be read without a request that is not itself a read. They are allowed, each only in the form named here: `dlms` (15.28) sends the ACTION `reply_to_HLS_authentication` (class 15, 0.0.40.0.0.255, method 1) once per association when high-level security (HLS-GMAC) is configured — it proves the client's key and changes nothing in the meter — and no other ACTION or any SET. `mbus` (15.30) sends SND_NKE (link reset) and the secondary-address selection (SND_UD, CI 0x52, to address 253), which only choose which meter answers the next REQ_UD2; never an application reset, data write, baud rate or address change. `wmbus` (15.31) sets the link mode of its own receiver (an IMST or Amber stick), which is not a field device, and transmits nothing to meters. **Draft.14**: `hart` (15.32) opens and keeps its HART-IP session (Session Initiate, Keep Alive, Session Close: message types of the HART-IP header, not HART commands) and wraps read commands in command 77 to reach a sub-device behind an I/O system — command 77 carries only the read commands of 15.32, never another 77. `wits0` (15.33) MAY send the empty WITS block (`&&` `!!`) as a heartbeat every `heartbeat_s` seconds when the EDR needs one to keep the feed going; it carries no item and nothing else is ever sent.
 
 ## 13. Timing, retries and performance
 
@@ -1107,6 +1112,195 @@ For Omron CPUs over FINS (Factory Interface Network Service) on FINS/UDP or FINS
 **Browse**: `""` → devices; a device → its operating mode and memory areas; an area → its first words with samples (D0–D31, CIO0–15, W0–15, H0–15, E0_0–15) and for A the usual status words (A262 cycle time …). `test_connection`: controller model and version (Controller Data Read), operating mode, node numbers.
 
 **Allowed requests** (guard names): `MEMORY_AREA_READ` (0101), `CONTROLLER_DATA_READ` (0501), `CONTROLLER_STATUS_READ` (0601), `NODE_ADDRESS` (FINS/TCP node address request). **Forbidden**: Memory Area Write / Fill / Transfer (0102–0105), parameter and program area writes, RUN / STOP (0401, 0402), clock write, message clear, access right acquire, forced set / reset, file commands and every other command.
+
+### 15.25 CoAP client — type `coap`
+
+For constrained devices and gateways that serve CoAP (RFC 7252): sensor nodes, Thread / 6LoWPAN border routers, smart meters, building controllers. Over UDP (port 5683) or DTLS 1.2 with a pre-shared key (port 5684; RFC 6347, RFC 4279; cipher suites TLS_PSK_WITH_AES_128_CCM_8 and TLS_PSK_WITH_AES_128_CBC_SHA256). Certificates and raw public keys are not supported in draft.12.
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `devices[]` | — | `{id, host, port (5683, or 5684 with psk), security ("none"|"psk"), psk_identity?, psk_key_ref?, name?}`. The key secret holds the key in hex. |
+
+**address**: `{device, path, accept?, pointer?, observe (false)}`. `path` starts with `/` and may carry a query (`/sensors/temp?unit=C`). `accept`: a content format number or one of `text`, `json`, `cbor`, `senml+json`, `senml+cbor`, `octets`; without it the device chooses. `pointer`: an RFC 6901 pointer into JSON / CBOR, or a SenML record name (base name + name). `observe: true` registers an Observe (RFC 7641) and takes notifications as values; a device that answers without the Observe option is polled at `default_scan_ms` instead. An observation silent for longer than its Max-Age + 30 s is registered again.
+
+**Values**: plain text is read as a number, `true` / `false` or text (8a). Large resources are read block-wise (Block2, RFC 7959). Response codes: 4.04 → 4 `NOT_FOUND`; 4.01 / 4.03 → 4 `ACCESS_DENIED`; 4.05 → 4 `NOT_SUPPORTED`; 4.06 → 4 `NOT_ACCEPTABLE`; any other 4.xx / 5.xx → 4 `REFUSED`; an unreadable payload → 4 `DECODE_ERROR`; a value that does not convert → 4 `TYPE_MISMATCH`. No answer after the retransmissions of RFC 7252 (4.8) → the device is unreachable (24). A DTLS handshake that gets no Finished from the device most often means a wrong key or identity; the error says so.
+
+**Browse**: `""` → devices; a device → the resources of `/.well-known/core` (RFC 6690) with `rt`, `if`, `ct`, `obs` and a sample read of each. `test_connection`: security in use (suite and identity), resource and observable counts.
+
+**Allowed requests** (guard names): `GET`, `OBSERVE` (a GET with the Observe option, including its deregistration). **Forbidden**: POST, PUT, DELETE, FETCH, PATCH, iPATCH and every other method.
+
+### 15.26 LwM2M server — type `lwm2m`
+
+OMA Lightweight M2M 1.0 / 1.1 / 1.2 devices (NB-IoT and LTE-M meters, trackers, sensors) register with the connector, which acts as their LwM2M server over CoAP / DTLS 1.2 PSK. It implements the Registration interface and the Read and Observe operations of Device Management and Information Reporting; there is no bootstrap server (devices are provisioned with the server's address, their endpoint name and PSK).
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `bind_host` | `0.0.0.0` | |
+| `port` / `dtls_port` | 5683 / 5684 | `null` switches that listener off |
+| `accept_unknown` | true | Endpoints that are not configured get 4.03 either way; `true` lists them in browse (to add them), `false` does not record them |
+| `devices[]` | — | `{id, endpoint, security ("psk"|"none"), psk_identity?, psk_key_ref?, name?}` |
+
+**address**: `{device, path ("/3303/0/5700", or a resource instance "/3/0/7/0"), observe (true)}`.
+
+**Behaviour**: a device is `unreachable` until it registers, and again when it de-registers (event `lwm2m.deregistered`, medium) or its lifetime runs out without an update (+30 s grace). On registration (event `lwm2m.registered`, info) the connector observes the configured resources (`observe: true`) and reads the others every `default_scan_ms`. Read asks for plain text for single resources, SenML JSON (1.1+) or TLV for instances, and falls back in that order. Queue-mode devices (binding with `Q`) are only read while awake: 93 s after any message from them (CoAP MAX_TRANSMIT_WAIT); values keep their last time stamp in between. Response codes map as in 15.25; an endpoint that is not registered → 24 `NOT_REGISTERED`.
+
+**Browse**: `""` → configured devices (registered or not) and unknown endpoints that tried to register; a device → its objects and instances from the registration, with OMA / IPSO names; an object instance → its resources with names, types and a sample read. `test_connection`: registrations and versions, or, with no running source, whether the ports can be bound.
+
+**Allowed requests** (guard names): `REGISTER_RESPONSE` (2.01 / 2.04 / 2.02 answers to Register, Update and De-register), `READ`, `OBSERVE`. An observation is cancelled by answering its next notification with Reset (RFC 7641 3.6). **Forbidden**: Discover is not needed (the registration lists the objects), Write, Write-Attributes, Execute, Create, Delete, Bootstrap, firmware update and every other operation.
+
+### 15.27 AMQP consumer — type `amqp`
+
+Messages from a client's AMQP broker. Two protocols: **0-9-1** (RabbitMQ, LavinMQ, Amazon MQ for RabbitMQ) and **1.0** (OASIS / ISO/IEC 19464: Azure Event Hubs and Service Bus, RabbitMQ 4, Apache ActiveMQ Artemis, Qpid). Values are read from message bodies the same way as `mqtt` (15.3).
+
+**connection**
+
+| Field | Default | Notes |
+|---|---|---|
+| `version` | `0-9-1` | `0-9-1` or `1.0` |
+| `host`, `port` | — , 5672 / 5671 with TLS | |
+| `tls` | off | Event Hubs and Service Bus need TLS (port 5671) |
+| `auth` | `plain` | `plain` (SASL PLAIN, `username` + `password_ref`; for Event Hubs the shared access key name and key), `anonymous`, `external` (TLS client certificate) |
+| `vhost` | `/` (0-9-1); the host (1.0) | 1.0: the `hostname` of Open, e.g. the Event Hubs namespace |
+| `heartbeat_s` | 30 | 0-9-1 heartbeat; 1.0 idle time-out |
+| `prefetch` | 200 | 0-9-1 Basic.Qos; 1.0 link credit |
+| `sources[]` | — | 0-9-1: `{exchange, binding_keys? (["#"]), headers_match?}` — the connector's own exclusive, auto-delete, server-named queue bound to that exchange, so it gets a copy of the stream without affecting other consumers — or `{queue}`: an existing queue (checked with a passive declare, never created), whose messages it consumes. 1.0: `{address, selector?, browse (false)}`: a receiving link on a queue, topic subscription or Event Hubs partition (`hub/ConsumerGroups/group/Partitions/0`); `selector` is a JMS / Event Hubs selector filter (e.g. `amqp.annotation.x-opt-offset > '@latest'`); `browse: true` asks for non-destructive reading (distribution mode `copy`) where the broker offers it |
+
+**address**: `{format ("json"|"raw"), source?, routing_key?, headers?, value_pointer?, timestamp_pointer?, timestamp_format?}`. A message feeds a point when all given selectors match: `source` (exchange, queue or 1.0 address it came through), `routing_key` (topic syntax: `*` one word, `#` zero or more; for 1.0 the `x-routing-key` annotation, else the `subject` property), `headers` (equality on 0-9-1 headers or 1.0 application properties). `value_pointer`, `timestamp_pointer` and `timestamp_format` are as in 15.3. Without `timestamp_pointer` the message time stamp is used when present (0-9-1 `timestamp` property; 1.0 `x-opt-enqueued-time` annotation, else `creation-time`), else the time of receipt.
+
+**Values**: an unparseable body → 0 `PARSE_ERROR`; a 1.0 `amqp-value` body (string, number, map) is read as its JSON form. The broker is the one device, `broker`; when the connection is lost every point gets 24 and the connector reconnects with the back-off of section 13 (the temporary queues disappear with the connection and are declared again). A link or channel the broker closes (queue deleted, access withdrawn) is treated the same way, with the broker's reason.
+
+**Browse**: listens for `listen_s` (default 10, max 60) on the sources that do not take messages from others (0-9-1 exchanges through a temporary queue; 1.0 sources with `browse: true`) and lists routing keys seen with sample JSON leaves; `path` narrows 0-9-1 binding keys. Existing queues and destructive 1.0 links are not consumed by browse: their keys come from the running source. `test_connection`: broker product and version, protocol, TLS, and per source whether it can be opened (queues and addresses are checked without consuming).
+
+**Allowed requests** (guard names): `CONNECT` (handshake, SASL, Open / Begin, channel and Qos, heartbeats, Close), `CONSUME` (0-9-1 temporary queue declare and bind, passive declare, Basic.Consume; 1.0 attach as receiver and flow), `ACKNOWLEDGE` (Basic.Ack, disposition accepted; rule 12.6). **Forbidden**: Basic.Publish, 1.0 sender links and transfers, Exchange.Declare / Delete / Bind, non-exclusive or durable queue declares, Queue.Purge / Delete / Unbind, Basic.Reject / Nack / Recover / Get, transactions, and management API calls.
+
+### 15.28 DLMS/COSEM — type `dlms`
+
+Electricity, water, gas and heat meters that speak DLMS/COSEM (IEC 62056, the DLMS UA Blue and Green Books): smart meters in utility rollouts, substation and feeder meters, data concentrators. Transports: TCP with the wrapper (IEC 62056-47, port 4059), or HDLC (IEC 62056-46) over a serial line (RS-485, optical probe in mode E) or a serial-to-Ethernet gateway. Logical-name referencing only.
+
+**connection**: `devices[]`, each:
+
+| Field | Default | Notes |
+|---|---|---|
+| `id`, `name` | — | |
+| `transport` | `tcp` | `tcp` (`host`, `port` 4059) or `serial` (`serial`: device, baud, parity…) |
+| `framing` | `wrapper` on TCP, `hdlc` on serial | HDLC over TCP for meters behind a transparent gateway |
+| `client_sap` | 16 | the client (association) address: 16 public, others per the meter's security setup (e.g. 32 reader, 1 management) |
+| `server_logical`, `server_physical` | 1, — | HDLC server address: logical device and, on a bus, the physical (lower) address |
+| `auth` | `none` | `none`; `low` (`password_ref`); `high_gmac` (HLS-GMAC with security suite 0: `system_title` 16 hex digits, `encryption_key_ref`, `authentication_key_ref`, keys in hex). All APDUs are then ciphered (AES-GCM-128, authenticated and encrypted) |
+| `invocation_counter_obis` | — | e.g. `0.0.43.1.1.255`: read the meter's invocation counter with the public client before each high-security association. Without it the connector continues from its own saved counter (in `/data`), which a meter that has been read by another system may refuse |
+| `time_zone`, `deviation_convention` | —, `blue_book` | the meter's time zone, for times without a deviation; `inverted` for meters that write the deviation with the opposite sign |
+| `max_pdu`, `hdlc_max_info` | 1024, 128 | |
+| `profile_backfill_h` | 48 | how far back the first read of a load profile goes, and the longest gap it fills after an outage |
+
+**address**: `{device, obis, class_id (3), attribute (2), apply_scaler (true), element?, column?, column_attribute?}`. `obis` as `A.B.C.D.E.F` or `A-B:C.D.E*F` (F defaults to 255). Registers (classes 3, 4, 5) are scaled with their scaler (attribute 3) and published in the meter's unit; `element` picks an item of a structure or array (e.g. `attribute 3, element 1` = the unit code). A load profile point is `class_id 7` with `column` = the OBIS code of the captured value (attribute `column_attribute`, default the captured one).
+
+**Behaviour**: each scan (default 60 s) the connector opens the line, associates, reads the configured registers (up to ten attributes per request, block transfer when the answer is long), reads each configured load profile **by range** from the newest row it has (saved in `/data`) to now, releases and closes, so devices sharing a serial line or gateway take turns. Profile rows are published as records (7.2 rule 6) with the row's time stamp from the meter's clock column; rows missed while the meter or the edge node was unreachable are read on the next successful scan, up to `profile_backfill_h` back. The meter's clock is read every scan; a clock more than 300 s off raises `dlms.clock_drift` (low). Errors: association refused → `AUTH_FAILED` (authentication failure, wrong keys) or `OP_FORBIDDEN` (client not allowed); no answer to SNRM → `CONN_TIMEOUT`. Per point: object undefined → 4 `NOT_FOUND`; read-write denied → 4 `ACCESS_DENIED`; a value that does not convert → 4 `TYPE_MISMATCH`.
+
+**Browse**: `""` → meters; `<device>` → the association's object list with OBIS names, class, a sample value with its unit; `<device>/<profile OBIS>` → the profile's columns and capture period. `test_connection`: security, negotiated PDU size and conformance, serial number, logical device name, firmware, meter time and offset, number of objects.
+
+**Allowed requests** (guard names): `ASSOCIATE` (AARQ), `GET` (normal, with list, next block, with selective access), `HLS_REPLY` (12 rule 7), `RELEASE` (RLRQ). **Forbidden**: SET, ACTION (except 12 rule 7), short-name READ / WRITE, image transfer, disconnect control, clock setting, every write.
+
+### 15.29 IEC 62056-21 readout — type `iec62056`
+
+Meters with an optical port or a serial interface that answer the IEC 62056-21 (formerly IEC 61107) data readout: electricity meters of many generations, heat meters, gas volume correctors. Modes A and C (mode C negotiates the readout speed). Over an optical probe on a serial port, a serial line, or a transparent TCP gateway (`switch_baud` false: the gateway keeps its speed).
+
+**connection**: `devices[]`: `{id, name, transport, host, port, serial (300 baud, 7E1 by default), address (device address in the sign-on, up to 32 characters; required for each meter when several share a line), mode (C|A), max_baud, switch_baud, readout_timeout_s (120)}`.
+
+**address**: `{device, code, value_index (0)}`. `code` is the data line's address as the meter prints it (`1.8.0`, `1-0:1.8.0*255`, `C.1.0`, `F.F`); `1.8.0` also finds `1-0:1.8.0`. `value_index` picks a later bracket on the line (e.g. `1.6.0(02.345*kW)(26-12-01 10:15)`: 0 the demand, 1 its time). Numbers are read with their decimals; the unit after `*` is shown in browse.
+
+**Behaviour**: each scan (default 300 s) signs on, acknowledges with option 0 (data readout), reads the data block, checks the block check character and publishes the configured codes; a missing code → 4 `NOT_FOUND`. No identification → `TIMEOUT`. **Browse**: `<device>` → every code of a readout with its values and units. **Allowed requests**: `SIGN_ON`, `READOUT` (the acknowledgement with option 0), `BREAK`. **Forbidden**: programming mode (option 1), passwords (P1/P2), write and execute commands.
+
+### 15.30 Wired M-Bus — type `mbus`
+
+Heat, water, gas and electricity meters on a wired M-Bus segment (EN 13757-2, -3) through a level converter on a serial port (2400 baud 8E1 by default) or a transparent M-Bus-to-Ethernet gateway.
+
+**connection**: `{transport, host, port, serial, answer_timeout_ms (1000), retries (2), devices[]}`; each device `{id, name, primary_address (0-250) | secondary_address (8 digits), manufacturer?, max_telegrams (8)}`.
+
+**address**: `{device, quantity, storage (0), tariff (0), subunit (0), function (instantaneous)}`, or `{device, record}` (position in the readout). Quantities are named from the VIF: `energy` (kWh), `volume` (m³), `mass` (kg), `power` (kW), `volume_flow` (m³/h), `mass_flow`, `flow_temperature`, `return_temperature`, `external_temperature` (°C), `temperature_difference` (K), `pressure` (bar), `voltage` (V), `current` (A), `on_time`, `operating_time` (s), `date`, `datetime`, `fabrication_no`, `error_flags`, `remaining_battery_days`, …; values are scaled to those units whatever the meter's own exponent.
+
+**Behaviour**: each scan (default 60 s) every meter is selected (secondary addressing), reset (SND_NKE) and read with REQ_UD2, toggling FCB while the meter signals more records (DIF 1F). No answer → the meter is unreachable (24); a garbled answer (several meters at one address) → `PROTOCOL_ERROR`. **Browse**: `""` → meters plus two bus searches: `scan:primary` (SND_NKE to each address) and `scan:secondary` (wildcard selection, digit by digit); found meters come with a `device_entry` to add them; `<device>` → its records with quantity, unit and sample. **Allowed requests**: `SND_NKE`, `REQ_UD2`, `SELECT`, `DESELECT` (12 rule 7). **Forbidden**: application reset, data write (SND_UD CI 0x51), baud-rate and address changes, every other SND_UD.
+
+### 15.31 Wireless M-Bus — type `wmbus`
+
+Water, heat, gas and electricity meters and heat cost allocators that transmit wireless M-Bus (EN 13757-4, OMS 4; modes T1, C1, S1), received by an IMST iM871A / iU891A or Amber AMB8465 USB stick (local or shared over TCP), or by any gateway that forwards telegrams as hex lines (`raw`).
+
+**connection**: `{receiver (imst|amber|raw), transport, host, port, serial (57600 for IMST, 9600 for Amber), link_mode (T1|C1|C1+T1|S1), configure_receiver (true), devices[]}`; each device `{id, name, meter_id (8 digits), key_ref? (AES-128, 32 hex digits), silence_s (900)}`.
+
+**address**: as 15.30.
+
+**Behaviour**: telegrams are decoded through the link layer, the extended link layer (CI 0x8C) and the authentication and fragmentation layer (CI 0x90), with security mode 5 (AES-128-CBC with the IV from address and access number) or mode 7 (AES-128-CBC with keys derived by CMAC from the message counter, and the AFL MAC checked). Repeated copies of one telegram (repeaters) are published once. A configured meter not heard for `silence_s` becomes unreachable (24). A telegram that cannot be decrypted (no key, wrong key, bad MAC) → the meter's state is `AUTH_FAILED`. Meters heard but not configured are listed (manufacturer, medium, RSSI, encrypted or not) and never published. **Browse**: `""` → configured meters and meters heard (with a `device_entry`); `<device>` → the records of its latest telegram. `test_connection`: opens the receiver, sets its link mode, listens 8 s and reports each configured meter (heard, decrypted, records, RSSI). **Allowed requests**: `RECEIVER_SETUP` (12 rule 7), `RECEIVE`. **Forbidden**: transmitting to meters (installation, access, data requests to bidirectional meters).
+
+### 15.32 HART — type `hart`
+
+Field instruments (pressure, temperature, flow, level, analyzers, valve positioners read only) that speak HART 5, 6 or 7 (FieldComm Group HCF_SPEC-127 universal and HCF_SPEC-151 common-practice commands). Three ways in: **HART-IP** (HCF_SPEC-085, UDP or TCP port 5094) to an instrument with an Ethernet port, a WirelessHART gateway, a HART multiplexer or an I/O system; **sub-devices** behind such a gateway, by unique address through the gateway's session (commands 74 / 84) or by I/O card and channel with command 77; and a **HART FSK modem** on a serial port (1200 baud 8O1, or a transparent serial-to-Ethernet gateway), point to point or multidrop by polling address. The connector is always a primary master.
+
+**connection**: `devices[]`, each:
+
+| Field | Default | Notes |
+|---|---|---|
+| `id`, `name` | — | |
+| `transport` | `hartip` | `hartip` (`host`, `port` 5094, `protocol` `udp`/`tcp`, `inactivity_ms` 60000: the session's inactivity timer, kept with Keep Alive at a third of it) or `serial` (`serial`: device, baud 1200, parity odd; `preambles` 5; `rts_control` for half-duplex modems that need RTS to transmit) |
+| `polling_address` | 0 | 0–63; on a multidrop line each instrument has its own |
+| `via`, `unique_id` | — | a sub-device: `via` names the gateway or I/O-system device, `unique_id` is its 5-byte unique address in hex (expanded device type + device id, from browse) |
+| `card`, `channel` | — | for an I/O system that routes by card and channel: the request is wrapped in command 77 |
+
+**address**: `{device, variable (pv), code?}`. `variable`: `pv`, `sv`, `tv`, `qv` (command 3, with their units from HART common table 2), `loop_current` (mA), `percent_range` (command 2), `device_variable` with `code` (0–255; command 9 on HART 6 and 7 with the variable's own status and time; command 33 is not used) and `device_status` (the field device status byte as an integer).
+
+**Behaviour**: the first contact reads command 0 (identity: manufacturer, device type, revision, unique id, configuration change counter), then each scan (default 5 s) reads command 3 (plus 2 and 9 when points need them). Quality: a device malfunction bit → 12 with event `hart.malfunction` (high; `hart.malfunction_cleared` when it clears); loop current fixed → 216, saturated → 84; PV / non-PV out of limits → 84; command 9 status: process data bad → 0, poor accuracy → 80, fixed → 216, limited → 84. A changed configuration change counter raises `hart.config_changed` (medium) with the old and new value. Response codes: command not implemented → `OP_UNSUPPORTED`, busy or delayed response (32–34) → retried, then `DEVICE_BUSY`, invalid selection of a command-9 code → that point 4 `NOT_FOUND` (the other codes are retried one by one). No answer → the device is unreachable (24); a gateway that answers but a sub-device that does not → only the sub-device is unreachable.
+
+**Browse**: `""` → devices; `<device>` → its variables with units and samples (and, on HART 6 and 7, its device variables by command 9, up to 16); `subdevices:<gateway>` → the sub-devices the gateway lists (command 74 then 84 for each index) with a `device_entry` to add each; `scan:<serial device>` → polling addresses 0–15 on the line (command 0), each found instrument with a `device_entry`. `test_connection`: identity (manufacturer, model, HART revision, tag from command 13 / 20, unique id), PV and loop current.
+
+**Allowed requests** (guard names): `SESSION_INITIATE`, `KEEP_ALIVE`, `SESSION_CLOSE` (12 rule 7) and `CMD_n` for the read commands 0, 1, 2, 3, 7, 8, 9, 11, 12, 13, 14, 15, 16, 20, 21, 48, 74, 77 (read commands only inside), 84. **Forbidden**: every other command — writes (6, 17, 18, 19, 22, …), range and damping changes (34, 35, 44), loop current fixing (40), trims (43, 45, 46), resets (42), burst mode setup (103–109), device-specific commands (128–253).
+
+### 15.33 WITS level 0 — type `wits0`
+
+The ASCII Wellsite Information Transfer Specification feed of a rig's electronic drilling recorder (EDR) or mud-logging unit: bit and hole depth, hookload, WOB, RPM, torque, standpipe pressure, pump strokes, pit volumes, gas. Each data block is framed by `&&` and `!!` lines; each line is a four-digit item code (record and item, e.g. `0108` bit depth) followed by the value. Feeds without the framing are read line by line.
+
+**connection**: `{mode (client|listen|serial), host, port, bind_address, bind_port, allowed_senders[], serial (9600 8N1), heartbeat_s (0 = off), silence_s (60), use_block_time (false), time_zone}`. `client` connects to the EDR's TCP port; `listen` waits for the EDR to connect (2 rule 4: only from `allowed_senders`, one feed at a time); `serial` reads an RS-232 line or a transparent gateway.
+
+**address**: `{item}` — the four-digit item code. Numbers are read as decimals; `-999.25` and empty values are "absent" (no value published). Item names and units of record 1 (time-based drilling) are shown in browse.
+
+**Behaviour**: every block publishes the configured items it carries, time-stamped at reception, or with the block's own date and time (items 0105 YYMMDD and 0106 HHMMSS, in `time_zone`) when `use_block_time` is set. No block for `silence_s` → the feed is unreachable (24) and a client reconnects. **Browse**: the items heard (from the running source, or by listening `listen_s` seconds) with names, units and samples. `test_connection`: connects (or waits for the EDR), reports blocks, items and the peer. **Allowed requests**: `CONNECT`, `RECEIVE`, `HEARTBEAT` (12 rule 7). **Forbidden**: sending any data block.
+
+### 15.34 WITSML 1.4.1.1 — type `witsml`
+
+Drilling data in a WITSML store (Energistics WITSML 1.4.1.1, also 1.3.1.1) through the SOAP Store API (WMLS): the rig contractor's or service company's server, the mud logger's, an operator's aggregator. Logs (time- or depth-indexed curves) are read; other objects are browsed only.
+
+**connection**: `{url, version (1.4.1.1), username, password_ref (Basic authentication), verify_tls (true), ca_ref, max_rows (10000), max_requests (20), devices[]}`; each device is a log: `{id, name, uid_well, uid_wellbore, uid_log, backfill_h (24)}`.
+
+**address**: `{device, mnemonic}` — a curve of the log; `@index` is the log's index curve (time or depth).
+
+**Behaviour**: on start the connector reads the log header (`returnElements=header-only`: index type, curves, units). Each scan (default 10 s) a **time-indexed** log is read with `WMLS_GetFromStore` and `returnElements=data-only` from the newest row the connector has (kept in `/data`; the first read goes `backfill_h` back) to now, at most `max_rows` rows per request; result 2 (partial) is followed from the last row returned, up to `max_requests` requests per scan. Rows are published as records (7.2 rule 6) with the row's time. A **depth-indexed** log publishes its newest row, time-stamped at reception. Errors: HTTP 401 → `AUTH_FAILED`; certificate → `TLS_FAILED`; no such log (-433 and similar) → the device's points 4 `POINT_NOT_FOUND`; a SOAP fault → `PROTOCOL_ERROR`. A mnemonic not in the header → that point 4 `NOT_FOUND`.
+
+**Browse**: `""` → wells; `<uid_well>` → wellbores; `<uid_well>/<uid_wellbore>` → logs with index type and a `device_entry`; `<device>` → curves with units. `test_connection`: `WMLS_GetVersion`, `WMLS_GetCap` (server name, vendor, supported objects) and each log's header. **Allowed requests**: `WMLS_GetVersion`, `WMLS_GetCap`, `WMLS_GetFromStore`. **Forbidden**: `WMLS_AddToStore`, `WMLS_UpdateInStore`, `WMLS_DeleteFromStore`.
+
+### 15.35 ETP 1.2 — type `etp`
+
+Real-time channels from an Energistics Transfer Protocol 1.2 store over WebSocket (`wss://`, subprotocol `etp12.energistics.org`, binary Avro messages): WITSML 2.0 stores, rig-site aggregators, RESQML / PRODML stores, OSDU real-time services.
+
+**connection**: `{url, auth (basic|bearer|none), username, password_ref, token_ref, verify_tls (true), ca_ref, dataspace_uri?, devices[]}`; each device is a data object: `{id, name, uri (eml:///…Log or ChannelSet), backfill_h (24)}`.
+
+**address**: `{device, mnemonic}` — a channel of the data object.
+
+**Behaviour**: the connector opens a session (RequestSession / OpenSession, as customer of Discovery (3) and ChannelSubscribe (21)), finds the channels of each data object (`GetResources`, then `GetChannelMetadata`) and subscribes to the configured channels (`SubscribeChannels`) from the last index it published (kept in `/data`; the first subscription goes `backfill_h` back on time-indexed channels). `ChannelData` rows are published as records with the channel's own time; depth-indexed channels publish their new rows time-stamped at reception. The connector answers the store's Ping with Pong (and WebSocket pings itself); a closed socket or session reconnects with back-off and resubscribes from the marks. `SubscriptionsStopped` raises `etp.subscription_stopped` (medium) and resubscribes; a refused subscription → `etp.subscribe_refused` (medium) and those points 4. Errors: HTTP 401 / ProtocolException EAUTHORIZATION_* → `AUTH_FAILED`; ENOT_FOUND / EINVALID_URI → the device's points 4 `POINT_NOT_FOUND`; other ProtocolExceptions → `PROTOCOL_ERROR`. A channel not in the metadata → that point 4 `NOT_FOUND`.
+
+**Browse**: `""` → data objects under `dataspace_uri` (or the default dataspace) with a `device_entry`; `<device>` → its channels with units and index kind. `test_connection`: the server's application name and version, supported protocols, and each device's channels. **Allowed requests** (message names): `RequestSession`, `CloseSession`, `Ping`, `Pong`, `Acknowledge`, `GetResources`, `GetChannelMetadata`, `SubscribeChannels`, `UnsubscribeChannels`, `GetRanges`, `CancelGetRanges`. **Forbidden**: every Store (4), ChannelDataLoad (22), Transaction (18) and DataArray put message, `PutGrowingDataObjects…`, and acting as a producer of any protocol.
+
+### 15.36 OPC Classic (DA / HDA) — type `opcda`
+
+OPC Data Access 2.05a / 3.0 and OPC Historical Data Access 1.20 servers over COM/DCOM: DCS and SCADA OPC servers, PLC drivers (Kepware, Matrikon, RSLinx…), historians that offer OPC HDA. Runs in the Opcare edge bridge on Windows (2 rule 8); the source's `edge_id` names the bridge (6 rule 9).
+
+**connection**: `{server_progid | server_clsid, host? (remote computer over DCOM; empty = local), hda_progid | hda_clsid?, read_source (cache|device), update_rate_ms?, locale_id (1033), hda_scan_ms (60000), hda_backfill_h (24), hda_max_values (10000), hda_max_requests (20)}`.
+
+**address**: `{item_id, access_path?, source (da|hda)}`.
+
+**Behaviour**: **DA**: the connector creates one group (no callbacks), adds the configured items (rejected items → 4 `NOT_FOUND` with the server's error text, listed in `test_connection`), and every scan (default 1 s) reads them with `IOPCSyncIO::Read` from cache (or device when `read_source` is `device`), with the server's time stamp. The OPC quality word maps directly to the codes of section 8 (good 192, local override 216, uncertain 64–84, bad 0–28; not connected → 24, sensor failure → 12; the limit bits are dropped). Server status (`GetStatus`) is read on connection and every 30 s: a state other than running raises `opcda.server_state` (medium; low when it is running again). **HDA**: `ReadRaw` from the last time stamp the connector has (kept in `/data`; the first read goes `hda_backfill_h` back) to now, at most `hda_max_values` per request, following `OPC_S_MOREDATA`; values are published as records with their own time and quality. COM errors: class not registered / access denied → `CONN_REFUSED` / `AUTH_FAILED` with the HRESULT text; RPC server unavailable → `CONN_CLOSED`. On a computer that is not Windows the connector answers `OP_UNSUPPORTED` ("runs in the OPC Classic bridge").
+
+**Browse**: `da` → the server's address space (`IOPCBrowseServerAddressSpace`, branches and leaves; leaves with data type, access rights, a sample and an `address`); `da/<branch>/…` → deeper; `hda` → the HDA server's browser when it has one. `test_connection`: vendor, version, state, start and current time, group update rate, items accepted and rejected; HDA status and item handles. **Allowed requests** (guard names): `CONNECT`, `STATUS`, `ADD_GROUP`, `ADD_ITEMS`, `REMOVE_ITEMS`, `REMOVE_GROUP`, `SYNC_READ`, `BROWSE`, `PROPERTIES`, `HDA_CONNECT`, `HDA_STATUS`, `HDA_HANDLES`, `HDA_RELEASE`, `HDA_READ_RAW`, `HDA_BROWSE`. **Forbidden**: `IOPCSyncIO::Write`, `IOPCAsyncIO2/3::Write`, `WriteVQT`, item deadband and sampling writes to the server, HDA `Insert` / `Replace` / `InsertReplace` / `DeleteRaw` / `DeleteAtTime`, annotations and playback. The connector's COM interface declarations hold no Write method (the slot is declared `_never_Write`).
 
 ## 16. Conformance kit
 

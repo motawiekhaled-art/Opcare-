@@ -57,6 +57,7 @@ class Env:
         self.secrets_dir = pathlib.Path(e.get("OPCARE_SECRETS_DIR", "/run/secrets"))
         self.data_dir = pathlib.Path(e.get("OPCARE_DATA_DIR", "/data"))
         self.log_level = e.get("OPCARE_LOG_LEVEL", "info")
+        self.mqtt_ca_file = e.get("OPCARE_MQTT_CA_FILE") or None       # private CA of the site broker (bridges, spec 3)
         self.schema_dir = e.get("OPCARE_SCHEMA_DIR", "/opcare/schemas")
 
     def topic(self, kind: str) -> str:
@@ -126,7 +127,7 @@ class PahoClient:
         with open(env.mqtt_password_file) as fh:
             self.c.username_pw_set(env.mqtt_username, fh.read().strip())
         if self.url.scheme == "mqtts":
-            self.c.tls_set()
+            self.c.tls_set(ca_certs=env.mqtt_ca_file)
         self.subs: list[tuple[str, int]] = []
         self.on_message: Callable[[str, bytes], None] = lambda t, p: None
         self.c.on_message = lambda c, u, m: self.on_message(m.topic, m.payload)

@@ -35,6 +35,33 @@ MELSEC_DEVICES = ["Mitsubishi MELSEC-Q (Q03UDV, Q04UDEH …) built-in Ethernet o
 FINS_DEVICES = ["Omron CJ2M / CJ2H, CJ1M, CS1 and CP1L-E / CP1H / CP2E CPUs (FINS/UDP or FINS/TCP)",
                 "Omron NJ / NX controllers with FINS enabled (AT-specified variables)",
                 "DM, CIO, W, H, A and EM memory areas; run mode (PROGRAM / MONITOR / RUN)"]
+COAP_DEVICES = ["Constrained sensor nodes and Thread / 6LoWPAN border routers (OpenThread, Zephyr, RIOT, Contiki-NG)",
+                "Smart meters and building controllers with CoAP resources (JSON, CBOR, SenML)",
+                "Industrial IoT gateways with CoAP over DTLS (pre-shared keys)",
+                "Any CoAP server: resource discovery through /.well-known/core, Observe for pushed values"]
+LWM2M_DEVICES = ["NB-IoT and LTE-M water, gas and electricity meters (OMA LwM2M 1.0 / 1.1)",
+                 "Asset trackers and fleet devices (Location object 6), environmental sensors (IPSO 3303 / 3304 / 3323)",
+                 "Cellular modules with built-in LwM2M clients (Nordic nRF91, Quectel, u-blox, Sierra Wireless)",
+                 "Devices built on Zephyr, Anjay, Wakaama or Leshan clients; queue mode for sleeping devices"]
+AMQP_DEVICES = ["RabbitMQ, LavinMQ and Amazon MQ telemetry exchanges and queues (AMQP 0-9-1)",
+                "Azure Event Hubs and Service Bus (AMQP 1.0, SAS key), Azure IoT Hub's built-in endpoint",
+                "RabbitMQ 4, Apache ActiveMQ Artemis and Qpid (AMQP 1.0)",
+                "MES, SCADA and IoT platforms that publish to a message broker (JSON or plain values)"]
+DLMS_DEVICES = ["Smart electricity meters in utility rollouts (Landis+Gyr E450 / E570, Itron SL7000 / ACE, Kamstrup OMNIPOWER, Iskraemeco, Sagemcom, Hexing, ZIV)",
+                "Substation, feeder and generation meters with RS-485 or Ethernet (HDLC or the TCP wrapper on port 4059)",
+                "Data concentrators and head-end gateways that expose meters as DLMS logical devices",
+                "Water, gas and heat meters with DLMS / IDIS / SMETS companion specifications",
+                "Load profiles (15-minute energy), billing registers, instantaneous values, events and the meter clock"]
+IEC62056_DEVICES = ["Electricity meters with an optical port or RS-485 / CL0 interface (Landis+Gyr ZMD / ZxF, Elster A1700 / AS1440, Itron ACE6000, EMH, Iskra)",
+                    "Heat meters and gas volume correctors with an IEC 62056-21 readout (Elster EK, Itron Corus)",
+                    "Older meters through an optical probe on the edge node's USB port, or a serial-to-Ethernet gateway"]
+MBUS_DEVICES = ["Heat and cooling meters (Kamstrup MULTICAL, Landis+Gyr ULTRAHEAT, Diehl SHARKY, Itron CF Echo, Engelmann SensoStar)",
+                "Water meters with M-Bus modules (Sensus, Zenner, Itron, Diehl HYDRUS)",
+                "Electricity sub-meters with M-Bus (ABB, Schneider iEM, Carlo Gavazzi, Janitza)",
+                "Gas meters and pulse collectors; M-Bus level converters and M-Bus-to-Ethernet gateways (Relay, ADFweb, Lansen)"]
+WMBUS_DEVICES = ["Radio water and heat meters (Kamstrup MULTICAL / flowIQ, Diehl IZAR, Itron, Apator, Techem, Engelmann, Sensus)",
+                 "Heat cost allocators and smoke detectors with OMS radio", "Electricity and gas meters with OMS wireless M-Bus",
+                 "Received with an IMST iM871A or Amber stick on the edge node, or a gateway that forwards telegrams"]
 UDP_TELEMETRY = ["GNSS / GPS receivers and marine instruments (NMEA 0183)", "Weather stations and environmental sensors",
                  "Vibration and condition-monitoring sensors", "LiDAR, radar and level sensors with UDP output",
                  "Power-quality analysers, inverters and UPSs with UDP telemetry", "Custom IoT sensors (CSV or JSON)"]
@@ -135,6 +162,30 @@ MQTT = P("MQTT / Sparkplug B", "ISO/IEC 20922, OASIS MQTT 5.0, Eclipse Sparkplug
 SNMP_V2C = P("SNMP v1 / v2c", "RFC 1157, RFC 3416 (community)", "snmp", {"version": "2c"}, 161, SNMP_DEVICES)
 SNMP_V3 = P("SNMPv3 (secure)", "RFC 3414 USM, RFC 3826 AES, RFC 7860", "snmp", {"version": "3"}, 161, SNMP_DEVICES)
 
+MODBUS_METER = P("Modbus meters (RS-485 / TCP)", "Modbus over Serial Line v1.02, Modbus TCP", "modbus", {"transport": "rtu"}, None,
+                 ["Power meters and analysers (Schneider PM / iEM, ABB, Janitza, Socomec, Carlo Gavazzi) through register maps"])
+
+HART_DEVICES = ["Pressure, temperature, flow and level transmitters (Rosemount, Yokogawa EJA, Endress+Hauser, Krohne, VEGA)",
+                "HART multiplexers and I/O systems with HART-IP (Pepperl+Fuchs, Phoenix Contact, Moore Industries, MTL)",
+                "WirelessHART gateways and their field devices (Emerson 1410, Yokogawa, Endress+Hauser SWG)",
+                "Gas analyzers, Coriolis meters and valve positioners (read only) with HART 5, 6 or 7"]
+HART_SERIAL_DEVICES = ["A HART FSK modem (USB or RS-232) on a 4-20 mA loop: one instrument, or up to 15 in multidrop",
+                       "Tank gauging and wellhead instruments in multidrop by polling address",
+                       "Instruments behind a transparent serial-to-Ethernet gateway"]
+WITS0_DEVICES = ["Rig electronic drilling recorders (NOV RigSense, Pason EDR, Petron, MD Totco)",
+                 "Mud-logging units (Geoservices, Weatherford, Halliburton Sperry) on RS-232 or TCP",
+                 "Bit and hole depth, hookload, WOB, RPM, torque, standpipe pressure, pump strokes, pit volumes, gas"]
+WITSML_DEVICES = ["Rig contractor and service company WITSML 1.4.1.1 / 1.3.1.1 stores (Kongsberg SiteCom, Petrolink, NOV, Halliburton InSite)",
+                  "Operator real-time centres and aggregators serving time and depth logs",
+                  "Surface time logs, mud logs and MWD / LWD depth logs"]
+ETP_DEVICES = ["WITSML 2.0 / ETP 1.2 stores and rig-site aggregators (Petrolink, Kongsberg, Halliburton, SLB)",
+               "OSDU real-time services and RDDMS stores (RESQML, PRODML)",
+               "Drilling and production channels streamed in real time, back-filled after outages"]
+OPCDA_DEVICES = ["DCS and SCADA OPC DA servers (Honeywell Experion, Yokogawa CENTUM, ABB 800xA, Emerson DeltaV, Siemens WinCC)",
+                 "PLC drivers with OPC DA (Kepware KEPServerEX, Matrikon, RSLinx, SIMATIC NET)",
+                 "Historians with OPC HDA (PI OPC HDA server, Aspen IP.21, Honeywell PHD, AVEVA Historian)",
+                 "Runs in the Opcare OPC Classic bridge on the OPC server's Windows computer"]
+
 CATALOG = [
     {"id": "energy", "name": "Energy & Utilities", "short": "Substations, IEDs, RTUs, meters",
      "description": "Protection relays, intelligent electronic devices, RTUs and meters in power substations, "
@@ -142,6 +193,7 @@ CATALOG = [
      "standards": ["IEC 61850", "IEC 60870-5-104", "IEEE 1815 (DNP3)", "IEC 62351"],
      "protocols": [IEC61850,
                    IEC104,
+                   P("DLMS/COSEM meters", "IEC 62056 (DLMS/COSEM), TCP wrapper or HDLC", "dlms", {"transport": "tcp", "framing": "wrapper"}, 4059, DLMS_DEVICES),
                    DNP3,
                    OPCUA,
                    P("Modbus TCP", "Modbus Application Protocol v1.1b3", "modbus", {"transport": "tcp"}, 502),
@@ -167,6 +219,30 @@ CATALOG = [
                    P("Mitsubishi MELSEC (MC protocol)", "MELSEC communication protocol / SLMP, 3E frame binary", "melsec", {}, 5007, MELSEC_DEVICES),
                    P("Omron FINS", "FINS (Factory Interface Network Service) over UDP / TCP", "fins", {}, 9600, FINS_DEVICES),
                    P("PROFINET (discovery and diagnosis)", "IEC 61158-6-10 / 61784 CPF 3 (DCP, I&M, diagnosis)", "profinet", {}, None, PROFINET_DEVICES)]},
+    {"id": "oilgas", "name": "Oil & Gas / Process", "short": "Field instruments, rigs, DCS",
+     "description": "Process plants, wells and drilling rigs: HART field instruments, the rig's WITS feed and WITSML / ETP drilling "
+                    "data stores, and DCS or SCADA servers that only speak OPC Classic (DA / HDA) through a Windows bridge.",
+     "standards": ["IEC 62591 (WirelessHART)", "HCF_SPEC-085 (HART-IP)", "WITS (API RP 3855)", "Energistics WITSML 1.4.1.1",
+                   "Energistics ETP 1.2", "OPC DA 2.05a / 3.0", "OPC HDA 1.20"],
+     "protocols": [P("HART-IP", "HCF_SPEC-085 HART-IP over UDP / TCP, HART 5 / 6 / 7 universal and common-practice commands", "hart", {"transport": "hartip"}, 5094, HART_DEVICES),
+                   P("HART (FSK modem)", "HCF_SPEC-054 FSK physical layer, HCF_SPEC-081 data link, polling addresses 0-63", "hart", {"transport": "serial"}, None, HART_SERIAL_DEVICES),
+                   P("WITS level 0", "Wellsite Information Transfer Specification (API RP 3855), level 0 ASCII", "wits0", {}, None, WITS0_DEVICES),
+                   P("WITSML 1.4.1.1 (SOAP Store API)", "Energistics WITSML 1.4.1.1 / 1.3.1.1 Store API", "witsml", {}, 443, WITSML_DEVICES),
+                   P("ETP 1.2 (WITSML 2.0 real time)", "Energistics Transfer Protocol 1.2 over WebSocket (Avro)", "etp", {}, 443, ETP_DEVICES),
+                   P("OPC DA / HDA (OPC Classic)", "OPC Data Access 2.05a / 3.0, OPC Historical Data Access 1.20 (COM/DCOM)", "opcda", {}, None, OPCDA_DEVICES),
+                   OPCUA,
+                   P("Modbus TCP (flow computers)", "Modbus Application Protocol v1.1b3", "modbus", {"transport": "tcp"}, 502,
+                     ["Flow computers (ABB TotalFlow, Emerson FloBoss, KROHNE Summit, Emerson S600+) through register maps"])]},
+    {"id": "meter", "name": "Utility Metering", "short": "Electricity, water, gas, heat",
+     "description": "Revenue and sub-meters for electricity, water, gas and heat: registers, instantaneous values and load "
+                    "profiles, read over DLMS/COSEM, the IEC 62056-21 readout, wired M-Bus or wireless M-Bus radio.",
+     "standards": ["IEC 62056 (DLMS/COSEM)", "IEC 62056-21", "EN 13757-2 / -3 (M-Bus)", "EN 13757-4 (wireless M-Bus)", "OMS 4"],
+     "protocols": [P("DLMS/COSEM over TCP (wrapper)", "IEC 62056-47 / -5-3 / -6-2 (DLMS UA Blue and Green Books)", "dlms", {"transport": "tcp", "framing": "wrapper"}, 4059, DLMS_DEVICES),
+                   P("DLMS/COSEM over HDLC (serial)", "IEC 62056-46 HDLC, IEC 62056-5-3 / -6-2", "dlms", {"transport": "serial", "framing": "hdlc"}, None, DLMS_DEVICES),
+                   P("IEC 62056-21 readout (optical / serial)", "IEC 62056-21 (IEC 61107) modes A and C", "iec62056", {}, None, IEC62056_DEVICES),
+                   P("M-Bus (wired)", "EN 13757-2 / -3 (Meter-Bus)", "mbus", {}, None, MBUS_DEVICES),
+                   P("Wireless M-Bus (OMS)", "EN 13757-4, OMS 4 (modes T1, C1, S1; AES modes 5 and 7)", "wmbus", {}, None, WMBUS_DEVICES),
+                   MODBUS_METER]},
     {"id": "cam", "name": "Video & Cameras", "short": "IP, PTZ, thermal cameras",
      "description": "IP and thermal cameras and NVRs, for live video and AI video analytics.",
      "standards": ["ONVIF Profile S / T", "RFC 7826 (RTSP 2.0)", "RFC 3550 (RTP)", "ITU-T H.264 / H.265"],
@@ -175,10 +251,14 @@ CATALOG = [
                    P("SRT", "SRT Protocol"), P("WebRTC", "W3C WebRTC"), P("GigE Vision", "GigE Vision 2.x")]},
     {"id": "iot", "name": "IoT Sensors & Gateways", "short": "Edge devices, smart meters",
      "description": "Sensors, smart meters and gateways that publish telemetry over lightweight messaging.",
-     "standards": ["ISO/IEC 20922 (MQTT)", "Sparkplug B", "RFC 7252 (CoAP)"],
+     "standards": ["ISO/IEC 20922 (MQTT)", "Sparkplug B", "RFC 7252 (CoAP)", "RFC 6347 (DTLS 1.2)", "OMA LwM2M 1.2",
+                   "ISO/IEC 19464 (AMQP 1.0)", "AMQP 0-9-1"],
      "protocols": [MQTT,
                    P("UDP datagrams", "RFC 768 (NMEA 0183, CSV, JSON, binary)", "udp", {}, 5514, UDP_TELEMETRY),
-                   P("CoAP", "RFC 7252"), P("LwM2M", "OMA LwM2M 1.2"), P("AMQP", "ISO/IEC 19464")]},
+                   P("CoAP (UDP / DTLS)", "RFC 7252, RFC 7641 Observe, RFC 7959 block-wise, RFC 6347 DTLS 1.2 PSK", "coap", {}, 5683, COAP_DEVICES),
+                   P("LwM2M server", "OMA LwM2M 1.0 / 1.1 / 1.2 (registration, Read, Observe; DTLS PSK)", "lwm2m", {}, 5683, LWM2M_DEVICES),
+                   P("AMQP 0-9-1 (RabbitMQ)", "AMQP 0-9-1", "amqp", {"version": "0-9-1"}, 5672, AMQP_DEVICES),
+                   P("AMQP 1.0 (Event Hubs, Service Bus)", "ISO/IEC 19464 (OASIS AMQP 1.0)", "amqp", {"version": "1.0"}, 5671, AMQP_DEVICES)]},
     {"id": "it", "name": "IT & Network", "short": "Switches, servers, UPS, firewalls",
      "description": "IT and network infrastructure that the operation depends on: switches, routers, firewalls, servers, "
                     "UPSs, PDUs and industrial Ethernet. Health, traffic and alarms through SNMP polling, traps and syslog.",

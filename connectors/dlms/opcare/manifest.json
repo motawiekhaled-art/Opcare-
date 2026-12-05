@@ -1,0 +1,19 @@
+{
+  "spec": "1.0",
+  "type": "dlms",
+  "name": "DLMS/COSEM meters (IEC 62056): TCP wrapper or HDLC, LLS and HLS-GMAC, load profiles",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": ["poll"],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": true,
+    "tls": false
+  },
+  "limits": {
+    "max_points": 5000,
+    "min_scan_ms": 1000
+  }
+}

@@ -7,7 +7,7 @@ Layout follows Architecture document OSS-DAQ-ARC-001 section 13.1. Only the part
 
 ```
 docs/connector-spec/        Connector specification OSS-DAQ-CON-001: rulebook, schemas, AsyncAPI, examples
-connectors/sdk-python/      Python connector SDK (runtime, value pipeline, guard, test harness)
+connectors/sdk-python/      Python connector SDK (runtime, value pipeline, guard, test harness, CoAP and DTLS 1.2 PSK)
 connectors/modbus/          Modbus TCP / RTU connector 1.0.0 (reference connector)
 connectors/mqtt/            MQTT subscriber 1.0.0 (3.1.1 / 5.0, TLS): JSON, plain values and Sparkplug B from IoT and edge gateways
 connectors/opcua/           OPC UA client 1.0.0 with Opcare's own stack: all four security policies, subscriptions, browse
@@ -30,12 +30,25 @@ connectors/profinet/        PROFINET monitor 1.0.0 with Opcare's own DCP and DCE
 connectors/s7/              Siemens S7 client 1.0.0 with Opcare's own S7comm / ISO-on-TCP stack: data blocks, M / I / Q, timers, counters, CPU state, DB browse; Read Var only
 connectors/melsec/          Mitsubishi MELSEC client 1.0.0 with Opcare's own MC protocol (3E binary, TCP / UDP): word and bit devices; Batch Read only
 connectors/fins/            Omron FINS client 1.0.0 with Opcare's own FINS/UDP and FINS/TCP stack: DM / CIO / W / H / A / EM areas, run mode; Memory Area Read only
+connectors/coap/            CoAP client 1.0.0 with Opcare's own CoAP and DTLS 1.2 PSK code (in the SDK): Observe, block-wise, JSON / CBOR / SenML, resource discovery; GET only
+connectors/lwm2m/           LwM2M 1.0 / 1.1 server 1.0.0: registration over CoAP / DTLS PSK, Read and Observe, OMA / IPSO object names, queue mode; no writes or executes
+connectors/amqp/            AMQP consumer 1.0.0 with Opcare's own 0-9-1 and 1.0 code: RabbitMQ exchanges and queues, Event Hubs / Service Bus / Artemis links; never publishes
+connectors/dlms/            DLMS/COSEM client 1.0.0 with Opcare's own HDLC, wrapper, A-XDR and HLS-GMAC code: registers, clock, load profiles with back-fill; GET only
+connectors/iec62056/        IEC 62056-21 readout 1.0.0 (modes A and C) over an optical probe, serial line or TCP gateway; never enters programming mode
+connectors/mbus/            Wired M-Bus master 1.0.0 (EN 13757-2/-3): primary and secondary addressing, multi-telegram reads, bus search; REQ_UD2 only
+connectors/wmbus/           Wireless M-Bus receiver 1.0.0 (EN 13757-4, OMS 4): IMST, Amber or raw gateways, AES modes 5 and 7 with the AFL MAC; receive only
+connectors/hart/            HART connector 1.0.0 with Opcare's own HART code: HART-IP (UDP / TCP), instruments behind gateways and multiplexers (74 / 84 / 77), FSK modems; read commands only
+connectors/wits0/           WITS level 0 receiver 1.0.0: rig EDR / mud-logging feeds over serial, TCP client or listener; receive only
+connectors/witsml/          WITSML 1.4.1.1 / 1.3.1.1 store client 1.0.0 (Opcare SOAP code): time logs read incrementally with back-fill; GetFromStore only
+connectors/etp/             ETP 1.2 client 1.0.0 with Opcare's own WebSocket, Avro and ETP code: channel streaming with back-fill; read-only
+connectors/opcda/           OPC Classic DA / HDA client 1.0.0 (Opcare COM code on comtypes), run by the Windows edge bridge (bridges/opc-classic); no writes
 connectors/udp/             UDP listener 1.0.0: NMEA 0183, CSV, JSON, binary telegrams and syslog pushed by devices
 connectors/snmp/            SNMP manager 1.0.0 (v1, v2c, v3): switches, servers, UPSs, firewalls; traps as events
 platform/                   Central platform: ingest, storage, configuration service, API, live-values and configuration screens
-edge/                       Edge agent: starts a connector per configured source, tests configurations before saving
-tools/simulators/           Device simulators (Modbus TCP, SNMP agent, MQTT broker, OPC UA server, DNP3 outstation, IEC 61850 server from SCL, IEC 104 station, BACnet device and router, ONVIF / RTSP camera, REST API, FTP / FTPS / SFTP servers, HL7 monitor gateway, ASTM analyzer, SDC monitor, FHIR server, KNX IP router, LON/IP router)
-tools/demo/                 One-command demo: substation, pump station, switch + UPS, GNSS/weather station, water meters + solar plant (MQTT), bottling line PLC (OPC UA), feeder RTU (DNP3), feeder relay (IEC 61850), substation gateway (IEC 104), building BMS (BACnet), gate and loading-bay cameras, tank farm portal (REST), lab and logger exports (files), ICU monitor gateway (HL7 v2), bed monitor (SDC), chemistry analyzer (ASTM), hospital FHIR server, office floor (KNX IP), building B (LonWorks), tank farm PLCs (EtherNet/IP, Siemens S7), PROFINET devices, press line (MELSEC), bottling line (Omron FINS)
+edge/                       Edge agent: starts a connector per configured source, tests configurations before saving; placement on edge nodes (edge_id) and the edge bridge (MQTT/TLS, Windows service)
+bridges/opc-classic/        Installer of the OPC Classic bridge on the OPC server's Windows computer
+tools/simulators/           Device simulators (Modbus TCP, SNMP agent, MQTT broker, OPC UA server, DNP3 outstation, IEC 61850 server from SCL, IEC 104 station, BACnet device and router, ONVIF / RTSP camera, REST API, FTP / FTPS / SFTP servers, HL7 monitor gateway, ASTM analyzer, SDC monitor, FHIR server, KNX IP router, LON/IP router, EtherNet/IP, PROFINET and native PLCs, CoAP gateway, LwM2M devices, AMQP broker, DLMS smart meter, IEC 62056-21 meters, wired M-Bus segment, wireless M-Bus meters)
+tools/demo/                 One-command demo: substation, pump station, switch + UPS, GNSS/weather station, water meters + solar plant (MQTT), bottling line PLC (OPC UA), feeder RTU (DNP3), feeder relay (IEC 61850), substation gateway (IEC 104), building BMS (BACnet), gate and loading-bay cameras, tank farm portal (REST), lab and logger exports (files), ICU monitor gateway (HL7 v2), bed monitor (SDC), chemistry analyzer (ASTM), hospital FHIR server, office floor (KNX IP), building B (LonWorks), tank farm PLCs (EtherNet/IP, Siemens S7), PROFINET devices, press line (MELSEC), bottling line (Omron FINS), pump room CoAP gateway, NB-IoT meter and tracker (LwM2M), plant RabbitMQ and building meters (AMQP 0-9-1 / 1.0), feeder and incomer smart meters (DLMS/COSEM), older meters (IEC 62056-21), plant room M-Bus and building B radio meters (wireless M-Bus), wellpad HART instruments, rig 7 WITS0 / WITSML / ETP feeds, gas plant DCS (OPC DA / HDA through a bridge node)
 ```
 
 Still to come: alarms, the container-based production edge agent, other connectors,

@@ -1,0 +1,58 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "zohr-gas-plant",
+  "source_id": "witsml-rig7",
+  "type": "witsml",
+  "name": "Rig 7 WITSML store (time log)",
+  "enabled": true,
+  "connection": {
+    "url": "https://witsml.rig7.example.com/witsml/store",
+    "username": "opcare-reader",
+    "password_ref": "witsml-rig7-password",
+    "devices": [
+      {
+        "id": "time-log",
+        "name": "Rig 7 surface time log",
+        "uid_well": "W-ZOHR-7",
+        "uid_wellbore": "WB-ZOHR-7-1",
+        "backfill_h": 48
+      }
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 5000,
+    "default_scan_ms": 10000
+  },
+  "points": [
+    {
+      "tag_id": "zohr-gas-plant.rig7.log.index",
+      "address": {
+        "device": "time-log",
+        "mnemonic": "@index"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "zohr-gas-plant.rig7.log.hkld",
+      "address": {
+        "device": "time-log",
+        "mnemonic": "HKLD"
+      },
+      "data_type": "float",
+      "unit": "kN"
+    },
+    {
+      "tag_id": "zohr-gas-plant.rig7.log.dbtm",
+      "address": {
+        "device": "time-log",
+        "mnemonic": "DBTM"
+      },
+      "data_type": "float",
+      "unit": "m"
+    }
+  ]
+}

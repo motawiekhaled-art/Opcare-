@@ -331,6 +331,23 @@ ALLOW = {
     "s7": frozenset({"COTP_CONNECT", "SETUP_COMMUNICATION", "READ_VAR", "READ_SZL", "LIST_BLOCKS"}),
     "melsec": frozenset({"READ_CPU_MODEL", "BATCH_READ"}),
     "fins": frozenset({"NODE_ADDRESS", "MEMORY_AREA_READ", "CONTROLLER_DATA_READ", "CONTROLLER_STATUS_READ"}),
+    "coap": frozenset({"GET", "OBSERVE"}),
+    "lwm2m": frozenset({"REGISTER_RESPONSE", "READ", "OBSERVE"}),
+    "amqp": frozenset({"CONNECT", "CONSUME", "ACKNOWLEDGE"}),
+    "dlms": frozenset({"ASSOCIATE", "GET", "HLS_REPLY", "RELEASE"}),
+    "iec62056": frozenset({"SIGN_ON", "READOUT", "BREAK"}),
+    "mbus": frozenset({"SND_NKE", "REQ_UD2", "SELECT", "DESELECT"}),
+    "wmbus": frozenset({"RECEIVER_SETUP", "RECEIVE"}),
+    # HART (15.32): the HART-IP session messages and the read commands only (hart_connector.hart.READ_COMMANDS)
+    "hart": frozenset({"SESSION_INITIATE", "SESSION_CLOSE", "KEEP_ALIVE"} | {f"CMD_{c}" for c in (
+        0, 1, 2, 3, 7, 8, 9, 11, 12, 13, 14, 15, 16, 20, 21, 48, 74, 77, 84)}),
+    "wits0": frozenset({"CONNECT", "RECEIVE", "HEARTBEAT"}),
+    "witsml": frozenset({"WMLS_GetVersion", "WMLS_GetCap", "WMLS_GetFromStore"}),
+    "etp": frozenset({"RequestSession", "CloseSession", "Ping", "Pong", "Acknowledge", "GetResources", "GetChannelMetadata",
+                      "SubscribeChannels", "UnsubscribeChannels", "GetRanges", "CancelGetRanges"}),
+    # OPC Classic (15.36): DA groups, items, synchronous reads, browsing, properties, status; HDA handles, ReadRaw, browsing
+    "opcda": frozenset({"CONNECT", "STATUS", "ADD_GROUP", "ADD_ITEMS", "REMOVE_ITEMS", "REMOVE_GROUP", "SYNC_READ", "BROWSE",
+                        "PROPERTIES", "HDA_CONNECT", "HDA_STATUS", "HDA_HANDLES", "HDA_RELEASE", "HDA_READ_RAW", "HDA_BROWSE"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),
