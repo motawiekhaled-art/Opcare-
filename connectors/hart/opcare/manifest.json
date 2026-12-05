@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "hart",
+  "name": "HART field instruments: HART-IP, gateway and multiplexer sub-devices, FSK modem",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "poll"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": false,
+    "tls": false
+  },
+  "limits": {
+    "max_points": 2000,
+    "min_scan_ms": 500
+  }
+}

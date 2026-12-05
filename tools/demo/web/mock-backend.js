@@ -735,8 +735,8 @@
     if (dt === "string") return {v: String(val), q: 192};
     return {v: scale(p, val), q: 192};
   }
-  const devOfPoint = (cfg, p) => IOT_TYPES.includes(cfg.type) ? iotDevOf(cfg, p) : cfg.type === "knx" ? "bus" : PLC_TYPES.includes(cfg.type) || AREA_TYPES.includes(cfg.type) ? p.address.device : cfg.type === "lon" ? p.address.device : MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
-  const devicesOf = (cfg) => IOT_TYPES.includes(cfg.type) ? iotDevices(cfg) : cfg.type === "knx" ? [{id: "bus"}] : PLC_TYPES.includes(cfg.type) || AREA_TYPES.includes(cfg.type) ? cfg.connection.devices : cfg.type === "lon" ? cfg.connection.devices : MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
+  const devOfPoint = (cfg, p) => OG_TYPES.includes(cfg.type) ? ogDevOf(cfg, p) : IOT_TYPES.includes(cfg.type) ? iotDevOf(cfg, p) : cfg.type === "knx" ? "bus" : PLC_TYPES.includes(cfg.type) || AREA_TYPES.includes(cfg.type) ? p.address.device : cfg.type === "lon" ? p.address.device : MED_TYPES.includes(cfg.type) ? medDevOf(cfg, p) : cfg.type === "mqtt" ? "broker" : cfg.type === "opcua" ? "server" : cfg.type === "dnp3" ? "outstation" : cfg.type === "iec61850" ? "ied" : cfg.type === "iec104" ? "station" : cfg.type === "camera" ? "camera" : RECORD_TYPES.includes(cfg.type) ? recordDevice[cfg.type] : p.address.device;
+  const devicesOf = (cfg) => OG_TYPES.includes(cfg.type) ? ogDevices(cfg) : IOT_TYPES.includes(cfg.type) ? iotDevices(cfg) : cfg.type === "knx" ? [{id: "bus"}] : PLC_TYPES.includes(cfg.type) || AREA_TYPES.includes(cfg.type) ? cfg.connection.devices : cfg.type === "lon" ? cfg.connection.devices : MED_TYPES.includes(cfg.type) ? medDevices(cfg) : cfg.type === "udp" ? cfg.connection.senders : cfg.type === "mqtt" ? [{id: "broker"}] : cfg.type === "opcua" ? [{id: "server"}] : cfg.type === "dnp3" ? [{id: "outstation"}] : cfg.type === "iec61850" ? [{id: "ied"}] : cfg.type === "iec104" ? [{id: "station"}] : cfg.type === "camera" ? [{id: "camera"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type]}] : cfg.connection.devices;
   function walk(cfg, path, maxItems) {
     const [devId, rest = "1.3.6.1.2.1"] = String(path || "").split(/\/(.*)/s);
     const dev = cfg.connection.devices.find((d) => d.id === (devId || cfg.connection.devices[0].id));
@@ -2356,12 +2356,261 @@
       if ((cfg.type === "mbus" || cfg.type === "wmbus") && (a.record === undefined) === !a.quantity) e.push(`${p.tag_id}: give either record (position) or quantity`); });
   }
 
+  // ------------------------------------------------------------------ oil & gas / process: HART instruments, the rig (WITS0, WITSML, ETP), OPC Classic via the bridge
+  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda"];
+  const RIG = {user: "opcare", password: "rig-data", wits: {host: "10.50.1.15", port: 5001}, witsml: "https://witsml.rig7.example.com/witsml/store", etp: "wss://etp.rig7.example.com/etp",
+    well: "w-zohr-7", wellbore: "wb-zohr-7-st0", timeLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a01)", depthLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a02)"};
+  const RIG_CH = [["BITDEP", "m", "Bit depth", "0108"], ["HOLEDEP", "m", "Hole depth", "0110"], ["BLKPOS", "m", "Block position", "0112"], ["ROP", "m/h", "Rate of penetration", "0113"],
+    ["HKLD", "kN", "Hookload", "0114"], ["WOB", "kN", "Weight on bit", "0116"], ["TORQUE", "kN.m", "Rotary torque", "0118"], ["RPM", "rpm", "Rotary speed", "0120"],
+    ["SPP", "kPa", "Standpipe pressure", "0121"], ["SPM1", "1/min", "Pump 1 stroke rate", "0123"], ["TVA", "m3", "Active tank volume", "0126"], ["FLOWIN", "L/min", "Flow in", "0130"],
+    ["MWIN", "kg/m3", "Mud density in", "0132"], ["GASA", "%", "Total gas", "0140"]];
+  const RIG_T0 = Date.UTC(2026, 11, 1) / 1000;
+  function rigModel(ms) {
+    const e = ms / 1000 - RIG_T0, cycle = e % 1800, drilling = cycle < 1620;
+    const hole = 3000 + Math.floor(e / 1800) * 1620 * 18 / 3600 + Math.min(cycle, 1620) * (18 / 3600);
+    return {BITDEP: r(drilling ? hole : hole - 0.5, 2), HOLEDEP: r(hole, 2), BLKPOS: r(drilling ? 28 - (cycle / 1620) * 27 : 28, 2),
+      ROP: r(drilling ? 18 + 4 * Math.sin(e / 600) + 2 * Math.sin(e / 97) : 0, 2), HKLD: r(drilling ? 1180 - 95 * Math.sin(e / 300) : 1450, 1),
+      WOB: r(drilling ? 95 + 12 * Math.sin(e / 300) : 0, 1), TORQUE: r(drilling ? 18.5 + 2 * Math.sin(e / 45) : 0, 2), RPM: r(drilling ? 120 + 5 * Math.sin(e / 33) : 0, 1),
+      SPP: r(drilling ? 21500 + 400 * Math.sin(e / 120) : 300, 0), SPM1: drilling ? 95 : 0, TVA: r(82.4 + 0.6 * Math.sin(e / 900), 2),
+      FLOWIN: r(drilling ? 2850 + 40 * Math.sin(e / 200) : 0, 0), MWIN: r(1210 + 2 * Math.sin(e / 1800), 1), GASA: r(Math.max(0, 0.8 + 0.6 * Math.sin(e / 400) + (cycle > 900 && cycle < 960 ? 1.5 : 0)), 2)};
+  }
+  function witsItems(ms) {
+    const m = rigModel(ms), d = new Date(ms), p2 = (x) => String(x).padStart(2, "0");
+    const out = {"0101": "ZOHR-7", "0105": `${p2(d.getUTCFullYear() % 100)}${p2(d.getUTCMonth() + 1)}${p2(d.getUTCDate())}`, "0106": `${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}${p2(d.getUTCSeconds())}`};
+    RIG_CH.forEach(([mn, , , w]) => { out[w] = m[mn].toFixed(2); });
+    return out;
+  }
+  const WITS_NAMES_MOCK = {"0101": ["Well identifier"], "0105": ["Date", "YYMMDD"], "0106": ["Time", "HHMMSS"], ...Object.fromEntries(RIG_CH.map(([, u, n, w]) => [w, [n, u]]))};
+  // HART: a HART-IP multiplexer with three instruments behind it, an H2S detector on HART-IP, and a FSK loop with two transmitters
+  const HARTSIM = {mux: {host: "10.40.2.21", port: 5094}, gas: {host: "10.40.2.22", port: 5094}, serial: "/dev/ttyUSB0",
+    subs: [{uid: "21A000A101", tag: "PT-101", long: "PT-101 Wellhead pressure", card: 1, channel: 0, units: ["kPa", "°C", "°C", "%"], pv: (t) => 5400 + 120 * Math.sin(t / 50), lo: 0, hi: 10000},
+           {uid: "21A100A102", tag: "TT-102", long: "TT-102 Separator temperature", card: 1, channel: 1, units: ["°C", "°C"], pv: (t) => 64 + 1.5 * Math.sin(t / 80), lo: 0, hi: 150},
+           {uid: "21A200A103", tag: "FT-103", long: "FT-103 Export oil Coriolis", card: 1, channel: 2, units: ["kg/h", "kg/m3", "°C", "t"], pv: (t) => 41250 + 900 * Math.sin(t / 40), lo: 0, hi: 80000}],
+    gasDev: {uid: "21B000B001", tag: "AT-201", long: "AT-201 H2S gas detector", units: ["ppm", "°C"], pv: (t) => Math.max(0, 1.2 + 0.8 * Math.sin(t / 70)), lo: 0, hi: 50},
+    loop: {1: {uid: "21C000C001", tag: "LT-301", long: "LT-301 Crude tank level", rev: 6, units: ["m", "m3"], pv: (t) => 6.3 + 0.4 * Math.sin(t / 300), lo: 0, hi: 12},
+           2: {uid: "21C100C002", tag: "PT-302", long: "PT-302 Pump discharge", rev: 5, units: ["bar"], pv: (t) => 18.2 + 0.6 * Math.sin(t / 45), lo: 0, hi: 40}}};
+  function hartInstrument(cfg, d) {
+    const ds = cfg.connection.devices || [];
+    if (!d) return {error: {code: "ADDR_INVALID", message: "unknown instrument"}};
+    if (d.via) {
+      const gw = ds.find((x) => x.id === d.via), g = gw && hartInstrument(cfg, gw);
+      if (!gw) return {error: {code: "CFG_INVALID", message: `${d.id}: gateway '${d.via}' is not configured`}};
+      if (g.error) return g;
+      if (g.inst !== "mux") return {error: {code: "TIMEOUT", message: `${d.via} is not a multiplexer: it lists no sub-devices`}};
+      const s = HARTSIM.subs.find((x) => x.uid === String(d.unique_id || "").toUpperCase());
+      return s ? {inst: s, rev: 7} : {error: {code: "TIMEOUT", message: `no instrument ${d.unique_id} behind ${d.via} (browse lists PT-101, TT-102, FT-103)`}};
+    }
+    if (d.transport === "serial") {
+      if ((d.serial?.device || "") !== HARTSIM.serial) return {error: {code: "CONN_REFUSED", message: `${d.serial?.device || "serial port"}: no such port (in this demo the HART modem is ${HARTSIM.serial})`}};
+      const s = HARTSIM.loop[d.polling_address ?? 0];
+      return s ? {inst: s, rev: s.rev} : {error: {code: "TIMEOUT", message: `no answer at polling address ${d.polling_address ?? 0} (instruments at 1 and 2)`}};
+    }
+    if (d.host === HARTSIM.mux.host && Number(d.port || 5094) === 5094) return {inst: "mux", rev: 7};
+    if (d.host === HARTSIM.gas.host && Number(d.port || 5094) === 5094) return {inst: HARTSIM.gasDev, rev: 7};
+    return {error: {code: "CONN_TIMEOUT", message: `${d.host || "?"}:${d.port || 5094}: no HART-IP session (in this demo: multiplexer ${HARTSIM.mux.host}, detector ${HARTSIM.gas.host})`}};
+  }
+  function hartVars(s, ms) {
+    if (s === "mux") return {pv: 100, units: ["%"], current: 20, pct: 100};
+    const t = ms / 1000, pv = s.pv(t), pct = (pv - s.lo) / (s.hi - s.lo) * 100;
+    return {pv: r(pv, 3), sv: s.units[1] ? r(38 + 2 * Math.sin(t / 90), 2) : undefined, tv: s.units[2] ? r(31 + Math.sin(t / 120), 2) : undefined, qv: s.units[3] ? r(1250 + t / 3600 * 41.25 % 1e5, 1) : undefined,
+      units: s.units, current: r(4 + 16 * pct / 100, 3), pct: r(pct, 3)};
+  }
+  function opcAccess(cfg, which) {
+    const c = cfg.connection || {};
+    if (cfg.edge_id !== OPCSIM.edge) return {error: {code: "TIMEOUT", message: `no answer from edge node '${cfg.edge_id || "?"}': is its OPC Classic bridge installed and running? (in this demo: ${OPCSIM.edge})`}};
+    if (which === "hda") return (c.hda_progid || "") === OPCSIM.hda ? {} : {error: {code: "CONN_REFUSED", message: `cannot start ${c.hda_progid}: class not registered (in this demo: ${OPCSIM.hda})`}};
+    return (c.server_progid || "") === OPCSIM.da ? {} : {error: {code: "CONN_REFUSED", message: `cannot start ${c.server_progid || c.server_clsid}: class not registered (in this demo: ${OPCSIM.da})`}};
+  }
+  const OPCSIM = {edge: "opc-host-01", da: "Opcare.Sim.DA.1", hda: "Opcare.Sim.HDA.1"};
+  function opcValues(ms) {
+    const t = ms / 1000;
+    return {"Plant.Separator.PT101.PV": [r(42.5 + 1.2 * Math.sin(t / 40), 3), "bar"], "Plant.Separator.LT102.PV": [r(55 + 4 * Math.sin(t / 90), 2), "%"],
+      "Plant.Separator.TT103.PV": [r(68.4 + 0.8 * Math.sin(t / 60), 2), "°C"], "Plant.Compressor.K201.Speed": [r(9450 + 60 * Math.sin(t / 25), 1), "rpm"],
+      "Plant.Compressor.K201.Running": [true], "Plant.Compressor.K201.Alarm": [Math.floor(t / 300) % 7 === 0], "Plant.Export.FT301.Total": [r(1.25e6 + (t % 1e6) * 0.9, 1), "m³"],
+      "Simulation.Random.Real8": [r(50 + 30 * Math.sin(t / 7), 4)]};
+  }
+  const storeAuth = (c, url) => (c.url || "").replace(/\/$/, "") !== url ? {error: {code: "CONN_REFUSED", message: `${c.url || "?"}: no such server (in this demo: ${url})`}}
+    : (c.auth || "basic") === "basic" && (c.username !== RIG.user || String(secrets.get(c.password_ref) || "") !== RIG.password) ? {error: {code: "AUTH_FAILED", message: `HTTP 401: user ${c.username || "?"} was refused (in this demo: ${RIG.user} / ${RIG.password})`}}
+    : (c.auth === "bearer" || c.auth === "none") ? {error: {code: "AUTH_FAILED", message: "the store asks for a user name and password"}} : {};
+  function ogAccess(cfg, d) {
+    const c = cfg.connection || {};
+    if (cfg.type === "hart") return hartInstrument(cfg, d);
+    if (cfg.type === "wits0") {
+      const m = c.mode || "client";
+      if (m === "serial") return {error: {code: "CONN_REFUSED", message: `${c.serial?.device || "serial port"}: no such port (in this demo the EDR is on TCP ${RIG.wits.host}:${RIG.wits.port})`}};
+      if (m === "listen") return (c.allowed_senders || []).includes(RIG.wits.host) ? {} : {error: {code: "TIMEOUT", message: `the rig did not connect (the EDR ${RIG.wits.host} sends to port ${c.bind_port}; add it to the accepted addresses)`}};
+      return c.host === RIG.wits.host && Number(c.port) === RIG.wits.port ? {} : {error: {code: "CONN_REFUSED", message: `${c.host || "?"}:${c.port || "?"}: connection refused (in this demo: ${RIG.wits.host}:${RIG.wits.port})`}};
+    }
+    if (cfg.type === "witsml") {
+      const a = storeAuth(c, RIG.witsml);
+      if (a.error) return a;
+      if (!d) return {};
+      return d.uid_well === RIG.well && d.uid_wellbore === RIG.wellbore && ["log-time", "log-depth"].includes(d.uid_log) ? {log: d.uid_log}
+        : {error: {code: "POINT_NOT_FOUND", message: `-433 the object does not exist: log ${d.uid_log} in ${d.uid_well} / ${d.uid_wellbore}`}};
+    }
+    if (cfg.type === "etp") {
+      const a = storeAuth(c, RIG.etp);
+      if (a.error) return a;
+      if (!d) return {};
+      return d.uri === RIG.timeLog || d.uri === RIG.depthLog ? {log: d.uri === RIG.timeLog ? "time" : "depth"} : {error: {code: "POINT_NOT_FOUND", message: `ENOT_FOUND: ${d.uri}`}};
+    }
+    return opcAccess(cfg, d?.id);
+  }
+  function ogValue(cfg, p, ms) {
+    const a = p.address || {}, c = cfg.connection;
+    if (cfg.type === "hart") {
+      const d = (c.devices || []).find((x) => x.id === a.device), acc = hartInstrument(cfg, d);
+      if (acc.error) return {v: null, q: 24};
+      const v = hartVars(acc.inst, ms), w = a.variable || "pv";
+      if (w === "device_status") return {v: 0, q: 192};
+      if (w === "loop_current") return {v: scale(p, v.current), q: 192};
+      if (w === "percent_range") return {v: scale(p, v.pct), q: 192};
+      if (w === "device_variable") { if (acc.rev < 6) return {v: null, q: 4, f: ["OP_UNSUPPORTED"]}; const x = [v.pv, v.sv, v.tv, v.qv][a.code ?? 0]; return x === undefined ? {v: null, q: 4, f: ["NOT_FOUND"]} : {v: scale(p, x), q: 192}; }
+      const x = v[w];
+      return x === undefined ? {v: null, q: 4, f: ["NOT_FOUND"]} : {v: scale(p, x), q: 192};
+    }
+    if (cfg.type === "wits0") { const x = witsItems(ms)[a.item]; return x === undefined ? null : {v: p.data_type === "string" ? x : scale(p, Number(x)), q: 192}; }
+    if (cfg.type === "witsml" || cfg.type === "etp") {
+      const d = (c.devices || []).find((x) => x.id === a.device), acc = ogAccess(cfg, d);
+      if (acc.error) return {v: null, q: 4, f: ["POINT_NOT_FOUND"]};
+      if (a.mnemonic === "@index") return {v: acc.log === "log-depth" || acc.log === "depth" ? String(rigModel(ms).HOLEDEP) : iso(Math.floor(ms / 5000) * 5000), q: 192};
+      const m = rigModel(Math.floor(ms / 5000) * 5000), x = m[a.mnemonic];
+      const depthOk = ["ROP", "WOB", "RPM", "GASA", "TORQUE"].includes(a.mnemonic);
+      return x === undefined || ((acc.log === "log-depth" || acc.log === "depth") && !depthOk) ? {v: null, q: 4, f: ["NOT_FOUND"]} : {v: scale(p, x), q: 192};
+    }
+    const vals = opcValues(a.source === "hda" ? Math.floor(ms / 10000) * 10000 : ms), x = vals[a.item_id];
+    if (a.item_id === "Plant.Export.FT301.Status") return {v: null, q: 4, f: ["ACCESS_DENIED"]};
+    if (!x) return {v: null, q: 4, f: ["NOT_FOUND"]};
+    return {v: typeof x[0] === "boolean" ? (p.data_type === "bool" ? x[0] : x[0] ? 1 : 0) : scale(p, x[0]), q: 192};
+  }
+  const ogDevices = (cfg) => cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
+  const ogDevOf = (cfg, p) => cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
+  async function ogTest(cfg) {
+    const c = cfg.connection, ms = now();
+    await sleep(cfg.type === "wits0" ? 2600 : cfg.type === "opcda" ? rnd(500, 900) : rnd(250, 700));
+    return {devices: ogDevices(cfg).map((d) => {
+      const acc = ogAccess(cfg, d);
+      if (acc.error) return {id: d.id, ok: false, latency_ms: /TIMEOUT/.test(acc.error.code) ? 5000 : r(rnd(3, 30), 1), error: acc.error};
+      if (cfg.type === "hart") { const s = acc.inst === "mux" ? {uid: "21AF00AF01", tag: "MUX-1", long: "MUX-1 Wellpad HART multiplexer"} : acc.inst, v = hartVars(acc.inst, ms);
+        return {id: d.id, ok: true, latency_ms: r(d.transport === "serial" ? rnd(280, 420) : rnd(2, 9), 1), info: {manufacturer: "Opcare (simulated)", unique_id: s.uid, tag: s.tag, long_tag: s.long,
+          hart_revision: acc.rev, config_counter: 3, io_system: acc.inst === "mux", pv: v.pv, pv_unit: v.units[0], loop_current_ma: v.current, status: []}}; }
+      if (cfg.type === "wits0") return {id: d.id, ok: true, latency_ms: 2600, info: {blocks: 2, items: 17, records: ["01"], bad_lines: 0, sample: witsItems(ms), ...(c.mode === "listen" ? {peer: RIG.wits.host} : {})}};
+      if (cfg.type === "witsml") return {id: d.id, ok: true, latency_ms: r(rnd(40, 120), 1), info: {server: "Opcare simulated rig store", vendor: "Opcare Smart Services", versions: "1.4.1.1,1.3.1.1",
+        log: acc.log === "log-time" ? "Surface time log 5 s" : "Depth log 0.5 m", well: "ZOHR-7", wellbore: "ZOHR-7 ST0", index_type: acc.log === "log-time" ? "date time" : "measured depth",
+        index_curve: acc.log === "log-time" ? "TIME" : "DEPTH", curves: acc.log === "log-time" ? 15 : 5, growing: true}};
+      if (cfg.type === "etp") return {id: d.id, ok: true, latency_ms: r(rnd(30, 90), 1), info: {server: "Opcare simulated ETP store", server_version: "1.2.0", protocols: [3, 21],
+        channels: acc.log === "time" ? 14 : 4, active: acc.log === "time" ? 14 : 4, index_kinds: [acc.log === "time" ? "DateTime" : "MeasuredDepth"]}};
+      return d.id === "hda" ? {id: "hda", ok: true, latency_ms: r(rnd(5, 20), 1), info: {state: "up", version: "1.20.0", max_return_values: 500, vendor: "Opcare simulated OPC HDA server", status: "OK", server: OPCSIM.hda}}
+        : {id: "da", ok: true, latency_ms: r(rnd(5, 20), 1), info: {state: "running", vendor: "Opcare simulated OPC DA server", version: "3.0.1", groups: 1, revised_update_ms: Math.max(100, cfg.acquisition?.default_scan_ms || 1000), server: OPCSIM.da,
+          items_checked: (cfg.points || []).filter((p) => p.address?.source !== "hda").length, items_rejected: (cfg.points || []).filter((p) => p.address?.source !== "hda" && !opcValues(ms)[p.address?.item_id]).map((p) => `${p.address.item_id}: unknown item id`)}};
+    })};
+  }
+  function ogBrowse(cfg, args) {
+    const c = cfg.connection || {}, ds = c.devices || [], path = String(args.path || ""), ms = now();
+    if (cfg.type === "hart") {
+      if (!path) return {items: [...ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {}})),
+        ...ds.filter((d) => !d.via && !d.transport && hartInstrument(cfg, d).inst === "mux").map((d) => ({path: `subdevices:${d.id}`, name: `Instruments behind ${d.name || d.id} (gateway / multiplexer)`, kind: "folder", has_children: true})),
+        ...ds.filter((d) => d.transport === "serial").slice(0, 1).map((d) => ({path: `scan:${d.id}`, name: `Search the loop of ${d.name || d.id} (polling addresses 0-15)`, kind: "folder", has_children: true}))]};
+      if (path.startsWith("subdevices:")) {
+        const gw = ds.find((d) => d.id === path.slice(11)), acc = hartInstrument(cfg, gw);
+        if (acc.error) return {error: acc.error};
+        return {items: HARTSIM.subs.map((s) => ({path: `${path}/${s.uid}`, name: s.long, kind: "folder", has_children: false,
+          device_entry: {id: s.tag.toLowerCase(), name: s.long, via: gw.id, unique_id: s.uid, card: s.card, channel: s.channel},
+          info: {found: true, card: s.card, channel: s.channel, unique_id: s.uid, manufacturer: "Opcare (simulated)", hart_revision: 7}}))};
+      }
+      if (path.startsWith("scan:")) {
+        const d = ds.find((x) => x.id === path.slice(5));
+        if ((d?.serial?.device || "") !== HARTSIM.serial) return {error: hartInstrument(cfg, d).error};
+        return {items: Object.entries(HARTSIM.loop).map(([pa, s]) => ({path: `${path}/${pa}`, name: `${s.tag} at polling address ${pa}`, kind: "folder", has_children: false,
+          device_entry: {id: s.tag.toLowerCase(), name: s.long, transport: "serial", serial: {...d.serial}, polling_address: Number(pa), unique_id: s.uid},
+          info: {found: true, manufacturer: "Opcare (simulated)", hart_revision: s.rev, polling_address: Number(pa), unique_id: s.uid}}))};
+      }
+      const d = ds.find((x) => x.id === path), acc = hartInstrument(cfg, d);
+      if (acc.error) return {error: acc.error};
+      const v = hartVars(acc.inst, ms), u = v.units;
+      const names = [["pv", "PV (primary variable)", v.pv, u[0]], ["sv", "SV (secondary variable)", v.sv, u[1]], ["tv", "TV (tertiary variable)", v.tv, u[2]], ["qv", "QV (quaternary variable)", v.qv, u[3]],
+        ["loop_current", "Loop current", v.current, "mA"], ["percent_range", "Percent of range", v.pct, "%"]].filter((x) => x[2] !== undefined);
+      return {items: [...names.map(([k, n, x, unit]) => ({path: `${path}/${k}`, name: n, kind: "variable", has_children: false, data_type: "float", address: {device: path, variable: k}, info: {unit, sample: x, quality: 192}})),
+        ...(acc.rev >= 6 ? names.slice(0, 4).map(([, , x, unit], i) => ({path: `${path}/dv${i}`, name: `Device variable ${i}`, kind: "variable", has_children: false, data_type: "float",
+          address: {device: path, variable: "device_variable", code: i}, info: {unit, sample: x, quality: 192}})) : []),
+        {path: `${path}/device_status`, name: "Field device status (byte)", kind: "variable", has_children: false, data_type: "int", address: {device: path, variable: "device_status"}, info: {sample: 0}}]};
+    }
+    const acc = ogAccess(cfg, null);
+    if (acc.error) return {error: acc.error};
+    if (cfg.type === "wits0") return {items: Object.entries(witsItems(ms)).map(([k, x]) => ({path: k, name: `${k} · ${WITS_NAMES_MOCK[k]?.[0] || "item"}`, kind: "variable", has_children: false,
+      data_type: k === "0101" ? "string" : "float", address: {item: k}, info: {sample: x, record: k.slice(0, 2), ...(WITS_NAMES_MOCK[k]?.[1] ? {unit: WITS_NAMES_MOCK[k][1]} : {})}}))};
+    if (cfg.type === "witsml") {
+      if (!path) return {items: [...ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {uid_log: d.uid_log}})),
+        {path: `well:${RIG.well}`, name: "Well ZOHR-7", kind: "folder", has_children: true, info: {field: "Zohr", operator: "Opcare demo operator", status: "drilling"}}]};
+      if (path.startsWith("well:")) return {items: [{path: `wellbore:${RIG.well}/${RIG.wellbore}`, name: "Wellbore ZOHR-7 ST0", kind: "folder", has_children: true, info: {status: "drilling", active: "true"}}]};
+      if (path.startsWith("wellbore:")) return {items: [["log-time", "Surface time log 5 s", "date time", 15], ["log-depth", "Depth log 0.5 m", "measured depth", 5]].map(([uid, n, it, k]) => ({
+        path: `${path}/${uid}`, name: `${n} (${it}, ${k} curves)`, kind: "folder", has_children: false, device_entry: {id: n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/, ""), name: n, uid_well: RIG.well, uid_wellbore: RIG.wellbore, uid_log: uid},
+        info: {found: true, index_type: it, start: it === "date time" ? iso(ms - 48 * 3600e3) : "3000.0", end: it === "date time" ? iso(Math.floor(ms / 5000) * 5000) : String(rigModel(ms).HOLEDEP), curves: k, growing: true}}))};
+      const d = ds.find((x) => x.id === path), da = ogAccess(cfg, d);
+      if (da.error) return {error: da.error};
+      const m = rigModel(ms), chans = da.log === "log-time" ? RIG_CH : RIG_CH.filter(([mn]) => ["ROP", "WOB", "RPM", "GASA", "TORQUE"].includes(mn));
+      return {items: [{path: `${path}/${da.log === "log-time" ? "TIME" : "DEPTH"}`, name: `${da.log === "log-time" ? "TIME" : "DEPTH"} (index)`, kind: "variable", has_children: false, data_type: "string",
+        address: {device: path, mnemonic: "@index"}, info: {description: "Index", sample: da.log === "log-time" ? iso(Math.floor(ms / 5000) * 5000) : String(m.HOLEDEP)}},
+        ...chans.map(([mn, u, desc]) => ({path: `${path}/${mn}`, name: mn, kind: "variable", has_children: false, data_type: "float", address: {device: path, mnemonic: mn}, info: {description: desc, unit: u, sample: String(m[mn])}}))]};
+    }
+    if (cfg.type === "etp") {
+      if (!path) return {items: [...ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {uri: d.uri}})),
+        ...[[RIG.timeLog, "Surface time log"], [RIG.depthLog, "Depth log 0.5 m"]].map(([u, n]) => ({path: `resource:${u}`, name: n, kind: "folder", has_children: false,
+          device_entry: {id: n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/, ""), name: n, uri: u}, info: {found: true, uri: u, active: true, last_changed: iso(ms)}}))]};
+      const d = ds.find((x) => x.id === path), da = ogAccess(cfg, d);
+      if (da.error) return {error: da.error};
+      const chans = da.log === "time" ? RIG_CH : RIG_CH.filter(([mn]) => ["ROP", "WOB", "RPM", "GASA"].includes(mn));
+      return {items: chans.map(([mn, u, desc]) => ({path: `${path}/${mn}`, name: mn, kind: "variable", has_children: false, data_type: "float", address: {device: path, mnemonic: mn},
+        info: {unit: u, index: da.log === "time" ? "DateTime" : "MeasuredDepth", status: "Active", description: desc}}))};
+    }
+    // OPC Classic: da / hda address spaces of the simulated servers
+    if (!path) return {items: [{path: "da", name: `OPC DA server ${c.server_progid}`, kind: "folder", has_children: true}, ...(c.hda_progid ? [{path: "hda", name: `OPC HDA historian ${c.hda_progid}`, kind: "folder", has_children: true}] : [])]};
+    const [root, ...rest] = path.split("/");
+    if (root === "hda" && opcAccess(cfg, "hda").error) return {error: opcAccess(cfg, "hda").error};
+    const vals = opcValues(ms), ids = Object.keys(vals).concat(root === "da" ? ["Plant.Export.FT301.Status"] : []), pre = rest.join(".");
+    const under = ids.filter((i) => !pre || i.startsWith(pre + ".")).map((i) => (pre ? i.slice(pre.length + 1) : i).split("."));
+    const branches = [...new Set(under.filter((x) => x.length > 1).map((x) => x[0]))].sort();
+    const leaves = under.filter((x) => x.length === 1).map((x) => x[0]).sort();
+    return {items: [...branches.map((b) => ({path: `${path}/${b}`, name: b, kind: "folder", has_children: true})),
+      ...leaves.map((l) => { const id = pre ? `${pre}.${l}` : l, x = vals[id];
+        return {path: `${path}/${l}`, name: l, kind: "variable", has_children: false, data_type: x ? (typeof x[0] === "boolean" ? "bool" : "float") : "string",
+          address: {item_id: id, ...(root === "hda" ? {source: "hda"} : {})}, info: x ? {sample: String(x[0]), quality: 192, ...(x[1] ? {unit: x[1]} : {})} : {access: "write only"}}; })]};
+  }
+  function validateOg(cfg, e) {
+    const c = cfg.connection || {}, ds = c.devices || [], ids = new Set(ds.map((d) => d.id));
+    if (cfg.type === "hart") ds.forEach((d, i) => {
+      if (d.via && !/^[0-9A-Fa-f]{10}$/.test(d.unique_id || "")) e.push(`connection/devices/${i}: 'unique_id' is a required property (10 hex digits)`);
+      if (!d.via && d.transport === "serial" && !d.serial?.device) e.push(`connection/devices/${i}: 'serial' is a required property`);
+      if (!d.via && d.transport !== "serial" && !d.host) e.push(`connection/devices/${i}: 'host' is a required property`);
+      if (d.via && !ids.has(d.via)) e.push(`connection/devices/${i}/via: no device '${d.via}'`); });
+    if (cfg.type === "wits0") { const m = c.mode || "client";
+      if (m === "client" && !(c.host && c.port)) e.push("connection: a TCP client needs host and port");
+      if (m === "listen" && !(c.allowed_senders || []).length) e.push("connection: listening for the EDR needs allowed_senders (the EDR's IP addresses)");
+      if (m === "serial" && !c.serial?.device) e.push("connection: 'serial' is a required property"); }
+    if (cfg.type === "witsml" || cfg.type === "etp") {
+      if (!(cfg.type === "witsml" ? /^https?:\/\//.test(c.url || "") : /^wss?:\/\//.test(c.url || ""))) e.push(`connection/url: '${c.url || ""}' is not a ${cfg.type === "witsml" ? "http(s)" : "ws(s)"} URL`);
+      if ((c.auth || "basic") === "basic" && !(c.username && c.password_ref)) e.push("connection: 'username' and 'password_ref' are required");
+      ds.forEach((d, i) => { if (cfg.type === "witsml" ? !(d.uid_well && d.uid_wellbore && d.uid_log) : !/^eml:\/\/\//.test(d.uri || "")) e.push(`connection/devices/${i}: ${cfg.type === "witsml" ? "uid_well, uid_wellbore and uid_log are required" : "'uri' must start with eml:///"}`); });
+    }
+    if (cfg.type === "opcda") {
+      if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(cfg.edge_id || "")) e.push(`edge_id: '${cfg.edge_id || ""}': OPC Classic runs in a Windows bridge; name its edge node`);
+      if (!c.server_progid && !c.server_clsid) e.push("connection: 'server_progid' is a required property");
+    }
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if (["hart", "witsml", "etp"].includes(cfg.type) && !ids.has(a.device)) e.push(`${p.tag_id}: unknown device '${a.device}'`);
+      if (cfg.type === "wits0" && !/^[0-9]{4}$/.test(a.item || "")) e.push(`points/${i}/address/item: '${a.item || ""}' is not a four-digit WITS item code`);
+      if ((cfg.type === "witsml" || cfg.type === "etp") && !a.mnemonic) e.push(`points/${i}/address: 'mnemonic' is a required property`);
+      if (cfg.type === "opcda" && !a.item_id) e.push(`points/${i}/address: 'item_id' is a required property`);
+      if (cfg.type === "opcda" && a.source === "hda" && !c.hda_progid) e.push(`${p.tag_id}: a history point needs the HDA server (hda_progid)`); });
+  }
+
   function validateOther(cfg) {
     const e = [], c = cfg.connection || {};
     if (!cfg.name) e.push("name: 'name' is a required property");
     if (!ID_RE.test(cfg.source_id || "")) e.push(`source_id: '${cfg.source_id || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
     if (!ID_RE.test(cfg.site || "")) e.push(`site: '${cfg.site || ""}' does not match the ID pattern (lower case letters, digits, dashes)`);
     const devs = (cfg.type === "udp" ? c.senders : cfg.type === "mqtt" ? [{id: "broker", host: "x"}] : cfg.type === "opcua" ? [{id: "server", host: "x"}] : cfg.type === "dnp3" ? [{id: "outstation", host: "x"}] : cfg.type === "iec61850" ? [{id: "ied", host: "x"}] : cfg.type === "iec104" ? [{id: "station", host: "x"}] : cfg.type === "camera" ? [{id: "camera", host: "x"}] : RECORD_TYPES.includes(cfg.type) ? [{id: recordDevice[cfg.type], host: "x"}] : cfg.type === "knx" ? [{id: "bus", host: "x"}] : cfg.type === "amqp" ? [{id: "broker", host: "x"}] : cfg.type === "lwm2m" || METER_TYPES.includes(cfg.type) ? (c.devices || []).map((d) => ({...d, host: "x"}))
+      : OG_TYPES.includes(cfg.type) ? ogDevices(cfg).map((d) => ({...d, host: "x"}))
       : cfg.type === "lon" || cfg.type === "profinet" ? (c.devices || []).map((d) => ({...d, host: "x"})) : MED_TYPES.includes(cfg.type) ? medDevices(cfg).map((d) => ({...d, host: d.host || "x"})) : c.devices) || [],
       what = cfg.type === "udp" || ((cfg.type === "hl7" || cfg.type === "astm") && pushedListen(cfg)) ? "senders" : "devices";
     if (RECORD_TYPES.includes(cfg.type)) validateRecords(cfg, e);
@@ -2371,6 +2620,7 @@
     if (AREA_TYPES.includes(cfg.type)) validateArea(cfg, e);
     if (IOT_TYPES.includes(cfg.type)) validateIot(cfg, e);
     if (METER_TYPES.includes(cfg.type)) validateMeter(cfg, e);
+    if (OG_TYPES.includes(cfg.type)) validateOg(cfg, e);
     if (!devs.length) e.push(`connection/${what}: at least one is required`);
     if (cfg.type === "mqtt") {
       if (!/^mqtts?:\/\/[^/:]+(:\d+)?\/?$/.test(c.broker_url || "")) e.push("connection/broker_url: must be mqtt://host[:port] or mqtts://host[:port]");
@@ -2476,7 +2726,7 @@
       if (!TAG_RE.test(p.tag_id || "")) e.push(`points/${i}/tag_id: '${p.tag_id}' does not match the tag pattern (lower case, dot-separated)`);
       if (seen.has(p.tag_id)) e.push(`points/${i}/tag_id: duplicate tag_id '${p.tag_id}'`);
       seen.add(p.tag_id);
-      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES, ...PLC_TYPES, ...AREA_TYPES, ...IOT_TYPES, ...METER_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
+      if (!["mqtt", "opcua", "dnp3", "iec61850", "iec104", "camera", ...RECORD_TYPES, ...MED_TYPES, ...BLD_TYPES, ...PLC_TYPES, ...AREA_TYPES, ...IOT_TYPES, ...METER_TYPES, ...OG_TYPES].includes(cfg.type) && !devs.some((d) => d.id === a.device)) e.push(`points/${i}/address/device: unknown ${cfg.type === "udp" ? "sender" : "device"} '${a.device}'`);
       if (cfg.type === "snmp" && !/^\.?[0-2](\.(0|[1-9]\d{0,9}))+$/.test(a.oid || "")) e.push(`points/${i}/address/oid: '${a.oid || ""}' is not a numeric OID`);
       if (cfg.type === "udp" && a.format === "json" && !/^(\/[^/]*)*$/.test(a.value_pointer || "x")) e.push(`points/${i}/address/value_pointer: must start with /`);
       if (cfg.type === "udp" && a.format === "nmea" && !(a.sentence && a.field >= 1)) e.push(`points/${i}/address: NMEA needs a sentence and a field from 1`);
@@ -2516,6 +2766,7 @@
     if (AREA_TYPES.includes(cfg.type)) return !areaSim(cfg, dev).error;
     if (IOT_TYPES.includes(cfg.type)) return iotReachable(cfg, dev);
     if (METER_TYPES.includes(cfg.type)) return !meterAccess(cfg, dev).error;
+    if (OG_TYPES.includes(cfg.type)) return !ogAccess(cfg, dev).error;
     if (MED_TYPES.includes(cfg.type)) return !medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : dev).error;
     if (cfg.type === "snmp") return !snmpAccess(cfg, dev).error;
     if (cfg.source_id === "modbus-mcc-01") return !(dev.id === "feeder-2" && feeder2Down(ms));
@@ -2540,6 +2791,7 @@
     if (AREA_TYPES.includes(cfg.type)) return areaValue(cfg, p, ms);
     if (IOT_TYPES.includes(cfg.type)) return iotValue(cfg, p, ms);
     if (METER_TYPES.includes(cfg.type)) return meterValue(cfg, p, ms);
+    if (OG_TYPES.includes(cfg.type)) return ogValue(cfg, p, ms);
     if (cfg.type === "snmp") {
       const dev = cfg.connection.devices.find((d) => d.id === p.address.device), acc = dev ? snmpAccess(cfg, dev) : {};
       return acc.kind ? snmpConvert(p, mib(acc.kind, ms)[String(p.address.oid).replace(/^\./, "")], s, ms) : null;
@@ -2565,7 +2817,7 @@
         }
         s.devState[d.id] = up ? "connected" : "unreachable";
         if (up) s.lastOk[d.id] = iso(ms);
-        const e = up ? null : IOT_TYPES.includes(cfg.type) ? iotError(cfg, d) : METER_TYPES.includes(cfg.type) ? meterAccess(cfg, d).error : AREA_TYPES.includes(cfg.type) ? areaSim(cfg, d).error : cfg.type === "enip" ? enipAccess(cfg, d).error : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
+        const e = up ? null : IOT_TYPES.includes(cfg.type) ? iotError(cfg, d) : METER_TYPES.includes(cfg.type) ? meterAccess(cfg, d).error : OG_TYPES.includes(cfg.type) ? ogAccess(cfg, d).error : AREA_TYPES.includes(cfg.type) ? areaSim(cfg, d).error : cfg.type === "enip" ? enipAccess(cfg, d).error : cfg.type === "knx" ? knxAccess(cfg).error : cfg.type === "lon" ? lonAccess(cfg, d).error : MED_TYPES.includes(cfg.type) ? medAccess(cfg, cfg.type === "fhir" || !pushedListen(cfg) && cfg.type !== "sdc" ? undefined : d).error : RECORD_TYPES.includes(cfg.type) ? recordAccess(cfg).error : cfg.type === "opcua" ? uaAccess(cfg).error : cfg.type === "dnp3" ? dnpAccess(cfg).error : cfg.type === "iec61850" ? iecAccess(cfg).error : cfg.type === "iec104" ? gwAccess(cfg).error : cfg.type === "mqtt" ? {code: "CONN_REFUSED", message: `cannot connect to ${cfg.connection.broker_url} (in this demo the broker is ${BROKER})`}
           : cfg.type === "snmp" ? snmpAccess(cfg, d).error : cfg.type === "udp"
           ? {code: "CONN_TIMEOUT", message: `no datagram from sender ${d.id} for ${cfg.connection.silence_timeout_s ?? 60} s`}
           : {code: "CONN_TIMEOUT", message: `No response from unit ${d.unit_id} within ${cfg.acquisition?.request_timeout_ms ?? 1000} ms`};
@@ -2662,7 +2914,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -2674,10 +2926,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["amqp", "astm", "bacnet", "camera", "coap", "dlms", "dnp3", "enip", "fhir", "file", "fins", "hl7", "iec104", "iec61850", "iec62056", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "udp", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["amqp", "astm", "bacnet", "camera", "coap", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "hart", "hl7", "iec104", "iec61850", "iec62056", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "udp", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -2790,6 +3042,24 @@
         connection: {receiver: "raw", host: WMSIM.host, port: WMSIM.port, devices: [{id: "water", name: "Building B water", meter_id: "12345678"}]},
         secrets: {"key-water": WMSIM.water},
         tags: [{name: "water-volume", address: {quantity: "volume"}, data_type: "float", unit: "m³"}]},
+      {type: "hart", name: "Wellpad 7 HART instruments", description: `HART-IP multiplexer ${HARTSIM.mux.host} (PT-101, TT-102, FT-103 behind it) · H2S detector ${HARTSIM.gas.host} · FSK modem ${HARTSIM.serial} (polling addresses 1 and 2)`,
+        connection: {devices: [{id: "mux", name: "Wellpad multiplexer", host: HARTSIM.mux.host, protocol: "tcp"}, {id: "pt-101", name: "PT-101 Wellhead pressure", via: "mux", unique_id: "21A000A101"},
+          {id: "gas", name: "AT-201 H2S detector", host: HARTSIM.gas.host}, {id: "lt-301", name: "LT-301 Crude tank level", transport: "serial", serial: {device: HARTSIM.serial, baud: 1200, parity: "O"}, polling_address: 1}]},
+        tags: [{name: "wellhead-pressure", address: {device: "pt-101", variable: "pv"}, data_type: "float", unit: "kPa"}]},
+      {type: "wits0", name: "Rig 7 WITS0 feed", description: `EDR on TCP ${RIG.wits.host}:${RIG.wits.port} · well ZOHR-7, a block every second`,
+        connection: {mode: "client", host: RIG.wits.host, port: RIG.wits.port},
+        tags: [{name: "bit-depth", address: {item: "0108"}, data_type: "float", unit: "m"}, {name: "hookload", address: {item: "0114"}, data_type: "float", unit: "kN"}]},
+      {type: "witsml", name: "Rig 7 WITSML store", description: `${RIG.witsml} · user ${RIG.user} / ${RIG.password} · well ZOHR-7: 48 h time log and a depth log`,
+        connection: {url: RIG.witsml, username: RIG.user, devices: [{id: "surface", name: "Surface time log", uid_well: RIG.well, uid_wellbore: RIG.wellbore, uid_log: "log-time", backfill_h: 24}]},
+        secrets: {password: RIG.password},
+        tags: [{name: "hookload", address: {mnemonic: "HKLD"}, data_type: "float", unit: "kN"}]},
+      {type: "etp", name: "Rig 7 ETP 1.2 store", description: `${RIG.etp} · user ${RIG.user} / ${RIG.password} · surface time log and depth log channels`,
+        connection: {url: RIG.etp, username: RIG.user, devices: [{id: "surface", name: "Surface time log", uri: RIG.timeLog, backfill_h: 24}]},
+        secrets: {password: RIG.password},
+        tags: [{name: "rpm", address: {mnemonic: "RPM"}, data_type: "float", unit: "rpm"}]},
+      {type: "opcda", name: "Gas plant DCS (OPC DA / HDA)", description: `OPC servers ${OPCSIM.da} and ${OPCSIM.hda} on the Windows bridge '${OPCSIM.edge}'`, edge_id: OPCSIM.edge,
+        connection: {server_progid: OPCSIM.da, hda_progid: OPCSIM.hda, hda_backfill_h: 24},
+        tags: [{name: "separator-pressure", address: {item_id: "Plant.Separator.PT101.PV"}, data_type: "float", unit: "bar"}]},
       {type: "udp", name: "GNSS and weather station", bind_port: STATION.port, senders: [{id: "station", host: "127.0.0.1", name: "GNSS + weather station"}]}]}};
   }
 
@@ -2804,7 +3074,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['amqp', 'astm', 'bacnet', 'camera', 'coap', 'dlms', 'dnp3', 'enip', 'fhir', 'file', 'fins', 'hl7', 'iec104', 'iec61850', 'iec62056', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'udp', 'wmbus']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['amqp', 'astm', 'bacnet', 'camera', 'coap', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'udp', 'wits0', 'witsml', 'wmbus']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -2834,6 +3104,7 @@
     if (AREA_TYPES.includes(cfg.type)) return areaTest(cfg);
     if (IOT_TYPES.includes(cfg.type)) return iotTest(cfg);
     if (METER_TYPES.includes(cfg.type)) return meterTest(cfg);
+    if (OG_TYPES.includes(cfg.type)) return ogTest(cfg);
     if (cfg.type === "camera") {
       await sleep(rnd(400, 800));
       const w = camWhich(cfg);
@@ -3159,6 +3430,11 @@
     if (BLD_TYPES.includes(doc.type)) {
       await sleep(doc.type === "knx" && !args.path ? Math.min(10, args.listen_s || 10) * 200 : rnd(250, 600));
       const out = doc.type === "knx" ? (knxAccess(doc).error ? {error: knxAccess(doc).error} : knxBrowse(doc)) : lonBrowse(doc, args);
+      return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
+    }
+    if (OG_TYPES.includes(doc.type)) {
+      await sleep(doc.type === "wits0" ? 1600 : String(args.path || "").startsWith("scan:") ? 3000 : rnd(300, 700));
+      const out = ogBrowse(doc, args);
       return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (METER_TYPES.includes(doc.type)) {

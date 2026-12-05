@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "opcda",
+  "name": "OPC Classic DA 2.05a/3.0 and HDA 1.20 over COM/DCOM (runs in the Windows bridge)",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "docs/connector-spec/schemas/protocols/opcda.config.schema.json",
+  "capabilities": {
+    "modes": [
+      "poll"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": true,
+    "tls": false
+  },
+  "limits": {
+    "max_points": 10000,
+    "min_scan_ms": 100
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "zohr-gas-plant",
+  "source_id": "hart-separator",
+  "type": "hart",
+  "name": "Separator instruments (HART-IP multiplexer and FSK loop)",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "mux",
+        "name": "HART multiplexer MUX-1",
+        "host": "10.40.2.21",
+        "protocol": "tcp"
+      },
+      {
+        "id": "pt101",
+        "name": "PT-101 separator pressure",
+        "via": "mux",
+        "unique_id": "21A000A101"
+      },
+      {
+        "id": "tt102",
+        "name": "TT-102 separator temperature",
+        "via": "mux",
+        "unique_id": "21A100A102",
+        "card": 1,
+        "channel": 1
+      },
+      {
+        "id": "lt301",
+        "name": "LT-301 tank level",
+        "transport": "serial",
+        "serial": {
+          "device": "/dev/ttyUSB0",
+          "baud": 1200,
+          "parity": "O"
+        },
+        "polling_address": 1,
+        "rts_control": true
+      }
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 5000,
+    "default_scan_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "zohr-gas-plant.pt101.pv",
+      "address": {
+        "device": "pt101",
+        "variable": "pv"
+      },
+      "data_type": "float",
+      "unit": "bar"
+    },
+    {
+      "tag_id": "zohr-gas-plant.pt101.ma",
+      "address": {
+        "device": "pt101",
+        "variable": "loop_current"
+      },
+      "data_type": "float",
+      "unit": "mA"
+    },
+    {
+      "tag_id": "zohr-gas-plant.tt102.pv",
+      "address": {
+        "device": "tt102"
+      },
+      "data_type": "float",
+      "unit": "degC"
+    },
+    {
+      "tag_id": "zohr-gas-plant.lt301.dv1",
+      "address": {
+        "device": "lt301",
+        "variable": "device_variable",
+        "code": 1
+      },
+      "data_type": "float"
+    },
+    {
+      "tag_id": "zohr-gas-plant.lt301.status",
+      "address": {
+        "device": "lt301",
+        "variable": "device_status"
+      },
+      "data_type": "int"
+    }
+  ]
+}

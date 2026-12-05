@@ -46,6 +46,12 @@ class TcpStream:
     def set_baud(self, baud: int) -> None:
         """A transparent TCP gateway keeps its own line settings: nothing to do here."""
 
+    def set_rts(self, on: bool) -> None:
+        """No modem control lines on a TCP gateway."""
+
+    async def flush(self) -> None:
+        """Written data is already handed to the socket."""
+
     async def drain_input(self) -> None:
         while True:
             try:
@@ -92,6 +98,19 @@ class SerialStream:
 
     def set_baud(self, baud: int) -> None:
         self.port.baudrate = baud
+
+    def set_rts(self, on: bool) -> None:
+        """Half-duplex modems (HART FSK) transmit while RTS is on."""
+        try:
+            self.port.rts = on
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    async def flush(self) -> None:
+        try:
+            await asyncio.to_thread(self.port.flush)
+        except (OSError, ValueError):
+            pass
 
     async def drain_input(self) -> None:
         try:

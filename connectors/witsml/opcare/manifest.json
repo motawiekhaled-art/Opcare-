@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "witsml",
+  "name": "WITSML 1.4.1.1 / 1.3.1.1 store logs (SOAP Store API) with back-fill",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "poll"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": true,
+    "tls": true
+  },
+  "limits": {
+    "max_points": 5000,
+    "min_scan_ms": 1000
+  }
+}

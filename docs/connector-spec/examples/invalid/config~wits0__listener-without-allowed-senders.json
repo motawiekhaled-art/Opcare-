@@ -1,0 +1,49 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "zohr-gas-plant",
+  "source_id": "wits0-rig7",
+  "type": "wits0",
+  "name": "Rig 7 EDR WITS0 feed",
+  "enabled": true,
+  "connection": {
+    "mode": "listen",
+    "bind_port": 5001,
+    "heartbeat_s": 30,
+    "silence_s": 60,
+    "use_block_time": true,
+    "time_zone": "Africa/Cairo"
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "zohr-gas-plant.rig7.bit-depth",
+      "address": {
+        "item": "0108"
+      },
+      "data_type": "float",
+      "unit": "m"
+    },
+    {
+      "tag_id": "zohr-gas-plant.rig7.hookload",
+      "address": {
+        "item": "0114"
+      },
+      "data_type": "float",
+      "unit": "kN"
+    },
+    {
+      "tag_id": "zohr-gas-plant.rig7.spp",
+      "address": {
+        "item": "0121"
+      },
+      "data_type": "float",
+      "unit": "kPa"
+    }
+  ]
+}
