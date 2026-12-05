@@ -503,6 +503,7 @@ jobs:
       - name: Build libmbus (BSD) tools
         run: |
           set -e
+          sudo apt-get update -q && sudo apt-get install -y -q autoconf automake libtool libltdl-dev
           git clone https://github.com/rscada/libmbus.git "$RUNNER_TEMP/libmbus"
           cd "$RUNNER_TEMP/libmbus" && git checkout 94352715928182d9e1761959f887c6a66e70de93 && ./build.sh > build.log 2>&1 || (tail -40 build.log; exit 1)
           echo "LIBMBUS_BIN=$RUNNER_TEMP/libmbus/bin" >> "$GITHUB_ENV"
@@ -510,7 +511,7 @@ jobs:
       - name: Build wmbusmeters (GPL-3, test-only, never shipped)
         run: |
           set -e
-          sudo apt-get update -q && sudo apt-get install -y -q librtlsdr-dev libxml2-dev libncurses-dev libusb-1.0-0-dev
+          sudo apt-get install -y -q librtlsdr-dev libxml2-dev libncurses-dev libusb-1.0-0-dev
           git clone https://github.com/wmbusmeters/wmbusmeters.git "$RUNNER_TEMP/wmbusmeters"
           cd "$RUNNER_TEMP/wmbusmeters" && git checkout f502bf0fcaf4499d9cdfce0d6367cf5c309e8e6b
           ./configure > conf.log 2>&1 || (tail -40 conf.log; exit 1)
