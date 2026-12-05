@@ -42,6 +42,7 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/knx", "connectors/lon", "connectors/enip", "connectors/profinet",
           "connectors/s7", "connectors/melsec", "connectors/fins", "connectors/coap", "connectors/lwm2m", "connectors/amqp",
           "connectors/dlms", "connectors/iec62056", "connectors/mbus", "connectors/wmbus",
+          "connectors/hart", "connectors/wits0", "connectors/witsml", "connectors/etp", "connectors/opcda",
           "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
@@ -113,6 +114,17 @@ from mbus_connector import MbusConnector  # noqa: E402
 from mbus_meters import MbusSegment  # noqa: E402
 from wmbus_connector import WmbusConnector  # noqa: E402
 from wmbus_meters import WATER_KEY, WmbusAir  # noqa: E402
+from hart_connector import HartConnector  # noqa: E402
+from hart_devices import HartIpServer, SerialLoop, default_devices as hart_devices  # noqa: E402
+from wits0_connector import Wits0Connector  # noqa: E402
+from witsml_connector import WitsmlConnector  # noqa: E402
+from etp_connector import EtpConnector  # noqa: E402
+from opcda_connector import OpcdaConnector  # noqa: E402
+from drilling_rig import PASSWORD as RIG_PASSWORD, USER as RIG_USER, WitsFeed, WitsmlStore  # noqa: E402
+from etp_store import TIME_LOG as ETP_TIME_LOG, EtpStore  # noqa: E402
+from opc_classic import HDA_PROGID as OPC_HDA_PROGID, PROGID as OPC_PROGID, Plant as OpcPlant, SimBackend as OpcSimBackend  # noqa: E402
+
+OPC_BRIDGE_EDGE = "opc-host-01"
 
 COAP_PSK = "6f70636172652d707368617265642d6b"
 LWM2M_PSK = "6f70636172652d6c776d326d2d6b6579"
@@ -911,6 +923,16 @@ async def main() -> int:
     iec_line = await Iec62056Line().start(pick_port("127.0.0.1", 16210))
     mbus_seg = await MbusSegment().start(pick_port("127.0.0.1", 10001))
     wm_air = await WmbusAir(interval_s=5).start()
+    # oil & gas / process: a HART multiplexer and an H2S detector on HART-IP, a FSK loop, the rig's WITS0 feed, a WITSML
+    # store, an ETP 1.2 store, and an OPC DA / HDA server read by the OPC Classic bridge (simulated: no Windows here)
+    h_mux, h_gas, h_loop = hart_devices()
+    hart_mux = await HartIpServer([h_mux]).start(pick_port("127.0.0.1", 15094))
+    hart_gas = await HartIpServer([h_gas]).start(pick_port("127.0.0.1", 15095))
+    hart_loop = await SerialLoop(h_loop, echo=True).start(pick_port("127.0.0.1", 15096))
+    wits_feed = await WitsFeed(interval_s=2.0).start(pick_port("127.0.0.1", 15001))
+    witsml_store = WitsmlStore(history_h=48).start(pick_port("127.0.0.1", 18080))
+    etp_store = await EtpStore(step_s=2.0).start(pick_port("127.0.0.1", 18443))
+    opc_plant = OpcPlant()
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -1035,6 +1057,26 @@ async def main() -> int:
          "connection": {"receiver": "raw", "host": "127.0.0.1", "port": wm_air.ports["raw"], "devices": [{"id": "water", "name": "Building B water", "meter_id": "12345678"}]},
          "secrets": {"key-water": WATER_KEY.hex()},
          "tags": [{"name": "water-volume", "address": {"quantity": "volume"}, "data_type": "float", "unit": "m³"}]},
+        {"type": "hart", "name": "Wellpad 7 HART instruments", "description": f"HART-IP multiplexer 127.0.0.1:{hart_mux.port} (PT-101, TT-102, FT-103 behind it) · H2S detector 127.0.0.1:{hart_gas.port} · FSK loop 127.0.0.1:{hart_loop.port}",
+         "connection": {"devices": [{"id": "mux", "name": "Wellpad multiplexer", "host": "127.0.0.1", "port": hart_mux.port, "protocol": "tcp"},
+                                    {"id": "pt-101", "name": "PT-101 Wellhead pressure", "via": "mux", "unique_id": "21A000A101"},
+                                    {"id": "gas", "name": "AT-201 H2S detector", "host": "127.0.0.1", "port": hart_gas.port},
+                                    {"id": "lt-301", "name": "LT-301 Crude tank level", "transport": "serial", "serial": {"device": f"socket://127.0.0.1:{hart_loop.port}"}, "polling_address": 1}]},
+         "tags": [{"name": "wellhead-pressure", "address": {"variable": "pv"}, "data_type": "float", "unit": "kPa"}]},
+        {"type": "wits0", "name": "Rig 7 WITS0 feed", "description": f"EDR on TCP 127.0.0.1:{wits_feed.port} · well ZOHR-7, a block every 2 s",
+         "connection": {"mode": "client", "host": "127.0.0.1", "port": wits_feed.port},
+         "tags": [{"name": "bit-depth", "address": {"item": "0108"}, "data_type": "float", "unit": "m"}, {"name": "hookload", "address": {"item": "0114"}, "data_type": "float", "unit": "kN"}]},
+        {"type": "witsml", "name": "Rig 7 WITSML store", "description": f"{witsml_store.url} · user {RIG_USER} · well ZOHR-7, 48 h time log and a depth log",
+         "connection": {"url": witsml_store.url, "username": RIG_USER, "devices": [{"id": "surface", "name": "Surface time log", "uid_well": "w-zohr-7", "uid_wellbore": "wb-zohr-7-st0", "uid_log": "log-time", "backfill_h": 2}]},
+         "secrets": {"password": RIG_PASSWORD},
+         "tags": [{"name": "hookload", "address": {"mnemonic": "HKLD"}, "data_type": "float", "unit": "kN"}]},
+        {"type": "etp", "name": "Rig 7 ETP 1.2 store", "description": f"{etp_store.url} · user {RIG_USER} · surface time log and depth log channels",
+         "connection": {"url": etp_store.url, "username": RIG_USER, "devices": [{"id": "surface", "name": "Surface time log", "uri": ETP_TIME_LOG, "backfill_h": 1}]},
+         "secrets": {"password": RIG_PASSWORD},
+         "tags": [{"name": "rpm", "address": {"mnemonic": "RPM"}, "data_type": "float", "unit": "rpm"}]},
+        {"type": "opcda", "name": "Gas plant DCS (OPC DA / HDA)", "description": f"OPC servers {OPC_PROGID} and {OPC_HDA_PROGID} on the bridge '{OPC_BRIDGE_EDGE}' (simulated)",
+         "edge_id": OPC_BRIDGE_EDGE, "connection": {"server_progid": OPC_PROGID, "hda_progid": OPC_HDA_PROGID, "hda_backfill_h": 1},
+         "tags": [{"name": "separator-pressure", "address": {"item_id": "Plant.Separator.PT101.PV"}, "data_type": "float", "unit": "bar"}]},
         {"type": "udp", "name": "GNSS and weather station", "bind_port": udp_port,
          "senders": [{"id": "station", "host": "127.0.0.1", "name": "GNSS + weather station"}]}]}
 
@@ -1042,7 +1084,7 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
@@ -1052,9 +1094,14 @@ async def main() -> int:
                              "knx": KnxConnector, "lon": LonConnector, "enip": EnipConnector, "profinet": ProfinetConnector,
                              "s7": S7Connector, "melsec": MelsecConnector, "fins": FinsConnector,
                              "coap": CoapConnector, "lwm2m": Lwm2mConnector, "amqp": AmqpConnector,
-                             "dlms": DlmsConnector, "iec62056": Iec62056Connector, "mbus": MbusConnector, "wmbus": WmbusConnector}, validator,
+                             "dlms": DlmsConnector, "iec62056": Iec62056Connector, "mbus": MbusConnector, "wmbus": WmbusConnector,
+                             "hart": HartConnector, "wits0": Wits0Connector, "witsml": WitsmlConnector, "etp": EtpConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
+    # the OPC Classic bridge: a second edge node (spec 6 rule 9) that runs only the sources placed on it
+    bridge = LocalAgent(bus, {"opcda": lambda: OpcdaConnector(backend_factory=lambda conn, guard: OpcSimBackend(conn, guard, opc_plant))}, validator,
+                        edge_id=OPC_BRIDGE_EDGE, secrets_dir=secrets_dir, main=False)
+    await bridge.start()
 
     existing = await store.run(store.get_source, SOURCE)
     cfg = demo_config(sim_port)
@@ -1089,7 +1136,10 @@ async def main() -> int:
     try:
         await server.serve()
     finally:
+        await bridge.stop()
         await agent.stop()
+        for og_sim in (hart_mux, hart_gas, hart_loop, wits_feed, witsml_store, etp_store):
+            og_sim.stop()
         sim_task.cancel()
         pump_task.cancel()
         trap_task.cancel()

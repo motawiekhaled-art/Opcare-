@@ -1,7 +1,10 @@
 """The Opcare edge bridge as a Windows service ("OpcareBridge"), on pywin32 (PSF licence).
 
-    python -m edge_agent.winservice install       # once, as administrator (install-bridge.ps1 does it)
-    python -m edge_agent.winservice start | stop | remove
+    bridges/opc-classic/install-bridge.ps1        # installs and starts the service (as administrator)
+    Stop-Service OpcareBridge; sc.exe delete OpcareBridge     # removes it
+
+The service is hosted by python.exe itself (servicemanager.StartServiceCtrlDispatcher, as frozen Python services do), so
+it works from a virtual environment. Its log is C:\ProgramData\Opcare\bridge\bridge.log.
 
 The service reads its settings from C:\\ProgramData\\Opcare\\bridge\\bridge.json:
     {"broker": "mqtts://edge-01:8883", "site": "ss-cairo", "edge_id": "opc-host-01", "username": "bridge-opc-host-01",
@@ -60,8 +63,13 @@ if win32serviceutil:
             win32event.SetEvent(self.stop_event)
 
         def SvcDoRun(self):
+            import logging
+            import logging.handlers
             from .bridge import parse, run
+            logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                                handlers=[logging.handlers.RotatingFileHandler(HOME / "bridge.log", maxBytes=5_000_000, backupCount=3)])
             servicemanager.LogInfoMsg("Opcare bridge starting")
+            self.ReportServiceStatus(win32service.SERVICE_RUNNING)
             a = parse(settings())
 
             def go():

@@ -606,11 +606,10 @@ jobs:
           Start-Sleep -Seconds 15
           $svc = Get-Service OpcareBridge
           "OpcareBridge: $($svc.Status)"
-          Get-WinEvent -LogName Application -MaxEvents 20 | Where-Object { $_.ProviderName -like "*Opcare*" -or $_.Message -like "*Opcare*" } | Format-List TimeCreated, Message
+          Get-Content "$env:ProgramData\Opcare\bridge\bridge.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
           if ($svc.Status -ne "Running") { exit 1 }
-          & "$env:ProgramFiles\Opcare\bridge\venv\Scripts\python.exe" -m edge_agent.winservice stop
-          Start-Sleep -Seconds 5
-          & "$env:ProgramFiles\Opcare\bridge\venv\Scripts\python.exe" -m edge_agent.winservice remove
+          Stop-Service OpcareBridge
+          sc.exe delete OpcareBridge
 
   docker:
     name: Container images build
