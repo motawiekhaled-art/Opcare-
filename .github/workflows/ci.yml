@@ -467,12 +467,12 @@ jobs:
         run: |
           set -e
           for a in leshan-demo-client leshan-client-demo; do
-            v=$(curl -fsSL "https://search.maven.org/solrsearch/select?q=g:org.eclipse.leshan+AND+a:$a&core=gav&rows=50&wt=json" | python -c \
+            v=$(curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 "https://search.maven.org/solrsearch/select?q=g:org.eclipse.leshan+AND+a:$a&core=gav&rows=50&wt=json" | python -c \
               "import json,sys; d=json.load(sys.stdin)['response']['docs']; print(max(d, key=lambda x: x['timestamp'])['v'] if d else '')")
             [ -n "$v" ] || continue
             url="https://repo1.maven.org/maven2/org/eclipse/leshan/$a/$v/$a-$v-jar-with-dependencies.jar"
             echo "trying $url"
-            if curl -fsSL -o "$RUNNER_TEMP/leshan-client.jar" "$url"; then echo "LESHAN_CLIENT_JAR=$RUNNER_TEMP/leshan-client.jar" >> "$GITHUB_ENV"; exit 0; fi
+            if curl -fsSL --retry 6 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/leshan-client.jar" "$url"; then echo "LESHAN_CLIENT_JAR=$RUNNER_TEMP/leshan-client.jar" >> "$GITHUB_ENV"; exit 0; fi
           done
           echo "no Leshan demo client jar found"; exit 1
       - name: DTLS, CoAP, LwM2M and AMQP tests (nothing is skipped)
