@@ -1,0 +1,10 @@
+{
+  "spec": "1.0",
+  "type": "lwm2m",
+  "name": "LwM2M 1.0 / 1.1 server (registration, Read, Observe, queue mode; DTLS 1.2 PSK)",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": { "modes": ["poll", "subscribe"], "browse": true, "read_now": true, "device_timestamps": true, "tls": true },
+  "limits": { "max_points": 50000, "min_scan_ms": 1000 }
+}

@@ -331,6 +331,13 @@ ALLOW = {
     "s7": frozenset({"COTP_CONNECT", "SETUP_COMMUNICATION", "READ_VAR", "READ_SZL", "LIST_BLOCKS"}),
     "melsec": frozenset({"READ_CPU_MODEL", "BATCH_READ"}),
     "fins": frozenset({"NODE_ADDRESS", "MEMORY_AREA_READ", "CONTROLLER_DATA_READ", "CONTROLLER_STATUS_READ"}),
+    "coap": frozenset({"GET", "OBSERVE"}),
+    "lwm2m": frozenset({"REGISTER_RESPONSE", "READ", "OBSERVE"}),
+    "amqp": frozenset({"CONNECT", "CONSUME", "ACKNOWLEDGE"}),
+    "dlms": frozenset({"ASSOCIATE", "GET", "HLS_REPLY", "RELEASE"}),
+    "iec62056": frozenset({"SIGN_ON", "READOUT", "BREAK"}),
+    "mbus": frozenset({"SND_NKE", "REQ_UD2", "SELECT", "DESELECT"}),
+    "wmbus": frozenset({"RECEIVER_SETUP", "RECEIVE"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),

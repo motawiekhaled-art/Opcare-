@@ -1,0 +1,58 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "ss-giza-220kv",
+  "source_id": "wmbus-building-b",
+  "type": "wmbus",
+  "name": "wmbus-building-b",
+  "enabled": true,
+  "connection": {
+    "receiver": "imst",
+    "transport": "serial",
+    "serial": {
+      "device": "/dev/ttyUSB2",
+      "baud": 57600
+    },
+    "link_mode": "C1+T1",
+    "devices": [
+      {
+        "id": "water-b1",
+        "name": "Building B water",
+        "meter_id": "1234",
+        "key_ref": "water-b1-key"
+      },
+      {
+        "id": "heat-b1",
+        "meter_id": "23456789",
+        "silence_s": 1800
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 60000,
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "ss-giza-220kv.water-b1.volume",
+      "address": {
+        "device": "water-b1",
+        "quantity": "volume"
+      },
+      "data_type": "float",
+      "unit": "m³"
+    },
+    {
+      "tag_id": "ss-giza-220kv.heat-b1.energy",
+      "address": {
+        "device": "heat-b1",
+        "quantity": "energy"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    }
+  ]
+}

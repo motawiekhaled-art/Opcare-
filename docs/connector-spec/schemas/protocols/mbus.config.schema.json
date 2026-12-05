@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/mbus.config.schema.json",
+  "title": "Wired M-Bus configuration (EN 13757-2/-3: level converter on a serial port or TCP gateway)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "mbus"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "transport": {
+              "enum": [
+                "tcp",
+                "serial"
+              ],
+              "default": "tcp"
+            },
+            "host": {
+              "$ref": "../common.schema.json#/$defs/host"
+            },
+            "port": {
+              "$ref": "../common.schema.json#/$defs/port"
+            },
+            "serial": {
+              "type": "object",
+              "properties": {
+                "device": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "baud": {
+                  "type": "integer",
+                  "minimum": 300,
+                  "maximum": 115200,
+                  "default": 9600
+                },
+                "data_bits": {
+                  "enum": [
+                    7,
+                    8
+                  ],
+                  "default": 8
+                },
+                "parity": {
+                  "enum": [
+                    "N",
+                    "E",
+                    "O"
+                  ],
+                  "default": "N"
+                },
+                "stop_bits": {
+                  "enum": [
+                    1,
+                    2
+                  ],
+                  "default": 1
+                }
+              },
+              "required": [
+                "device"
+              ],
+              "additionalProperties": false
+            },
+            "answer_timeout_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 10000,
+              "default": 1000
+            },
+            "retries": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5,
+              "default": 2
+            },
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 250,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "primary_address": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 250
+                  },
+                  "secondary_address": {
+                    "type": "string",
+                    "pattern": "^[0-9]{8}$"
+                  },
+                  "manufacturer": {
+                    "type": "string",
+                    "pattern": "^[A-Z]{3}$"
+                  },
+                  "max_telegrams": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32,
+                    "default": 8
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "transport": {
+                    "const": "serial"
+                  }
+                },
+                "required": [
+                  "transport"
+                ]
+              },
+              "then": {
+                "required": [
+                  "serial"
+                ]
+              },
+              "else": {
+                "required": [
+                  "host"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "record": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "quantity": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_]{1,40}$"
+                  },
+                  "storage": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1023,
+                    "default": 0
+                  },
+                  "tariff": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 63,
+                    "default": 0
+                  },
+                  "subunit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 15,
+                    "default": 0
+                  },
+                  "function": {
+                    "enum": [
+                      "instantaneous",
+                      "maximum",
+                      "minimum",
+                      "error"
+                    ],
+                    "default": "instantaneous"
+                  }
+                },
+                "required": [
+                  "device"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

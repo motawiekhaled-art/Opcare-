@@ -85,7 +85,14 @@
         "profinet",
         "s7",
         "melsec",
-        "fins"
+        "fins",
+        "coap",
+        "lwm2m",
+        "amqp",
+        "dlms",
+        "iec62056",
+        "mbus",
+        "wmbus"
       ]
     },
     "errorCode": {

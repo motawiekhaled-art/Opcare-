@@ -1,0 +1,84 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "ss-giza-220kv",
+  "source_id": "dlms-feeders",
+  "type": "dlms",
+  "name": "dlms-feeders",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "f3",
+        "name": "Feeder 3 meter",
+        "host": "10.20.4.31",
+        "port": 4059,
+        "framing": "wrapper",
+        "client_sap": 1,
+        "auth": "high_gmac",
+        "system_title": "4F50434152450001",
+        "encryption_key_ref": "f3-ek",
+        "authentication_key_ref": "f3-ak",
+        "invocation_counter_obis": "0.0.43.1.1.255",
+        "time_zone": "Africa/Cairo",
+        "profile_backfill_h": 72
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 60000,
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "ss-giza-220kv.f3.energy-import",
+      "address": {
+        "device": "f3",
+        "obis": "1.0.1.8.0.255"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    },
+    {
+      "tag_id": "ss-giza-220kv.f3.voltage-l1",
+      "address": {
+        "device": "f3",
+        "obis": "1-0:32.7.0"
+      },
+      "data_type": "float",
+      "unit": "V"
+    },
+    {
+      "tag_id": "ss-giza-220kv.f3.active-power",
+      "address": {
+        "device": "f3",
+        "obis": "1.0.1.7.0.255"
+      },
+      "data_type": "float",
+      "unit": "W"
+    },
+    {
+      "tag_id": "ss-giza-220kv.f3.serial",
+      "address": {
+        "device": "f3",
+        "obis": "0.0.96.1.0.255",
+        "class_id": 1
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "ss-giza-220kv.f3.profile-import",
+      "address": {
+        "device": "f3",
+        "obis": "1.0.99.1.0.255",
+        "class_id": 7,
+        "column": "1.0.1.8.0.255"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    }
+  ]
+}

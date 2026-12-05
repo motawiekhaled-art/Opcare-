@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/lwm2m.config.schema.json",
+  "title": "LwM2M server configuration (devices register over CoAP / DTLS 1.2 PSK; Read, Observe and Discover only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "lwm2m"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "bind_host": {
+              "type": "string",
+              "default": "0.0.0.0",
+              "maxLength": 64
+            },
+            "port": {
+              "oneOf": [
+                {
+                  "$ref": "../common.schema.json#/$defs/port",
+                  "default": 5683
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "dtls_port": {
+              "oneOf": [
+                {
+                  "$ref": "../common.schema.json#/$defs/port",
+                  "default": 5684
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "accept_unknown": {
+              "type": "boolean",
+              "default": true
+            },
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5000,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "endpoint": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "security": {
+                    "enum": [
+                      "psk",
+                      "none"
+                    ],
+                    "default": "psk"
+                  },
+                  "psk_identity": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "psk_key_ref": {
+                    "$ref": "../common.schema.json#/$defs/secretRef"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "id",
+                  "endpoint"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "path": {
+                    "type": "string",
+                    "pattern": "^/?[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}(/[0-9]{1,5})?$"
+                  },
+                  "observe": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                },
+                "required": [
+                  "device",
+                  "path"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

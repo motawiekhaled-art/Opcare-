@@ -40,7 +40,8 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/opcua", "connectors/dnp3", "connectors/iec61850", "connectors/iec104", "connectors/bacnet", "connectors/camera",
           "connectors/sql", "connectors/rest", "connectors/file", "connectors/hl7", "connectors/astm", "connectors/sdc", "connectors/fhir",
           "connectors/knx", "connectors/lon", "connectors/enip", "connectors/profinet",
-          "connectors/s7", "connectors/melsec", "connectors/fins",
+          "connectors/s7", "connectors/melsec", "connectors/fins", "connectors/coap", "connectors/lwm2m", "connectors/amqp",
+          "connectors/dlms", "connectors/iec62056", "connectors/mbus", "connectors/wmbus",
           "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
@@ -98,6 +99,54 @@ from melsec_connector import MelsecConnector  # noqa: E402
 from melsec_plc import MelsecPlc  # noqa: E402
 from fins_connector import FinsConnector  # noqa: E402
 from fins_plc import FinsPlc  # noqa: E402
+from coap_connector import CoapConnector  # noqa: E402
+from coap_device import CoapDevice  # noqa: E402
+from lwm2m_connector import Lwm2mConnector  # noqa: E402
+from lwm2m_device import Lwm2mDevice  # noqa: E402
+from amqp_connector import AmqpConnector  # noqa: E402
+from amqp_broker import AmqpBroker  # noqa: E402
+from dlms_connector import DlmsConnector  # noqa: E402
+from dlms_meter import AK as DLMS_AK, EK as DLMS_EK, DlmsMeter  # noqa: E402
+from iec62056_connector import Iec62056Connector  # noqa: E402
+from iec62056_meter import Iec62056Line  # noqa: E402
+from mbus_connector import MbusConnector  # noqa: E402
+from mbus_meters import MbusSegment  # noqa: E402
+from wmbus_connector import WmbusConnector  # noqa: E402
+from wmbus_meters import WATER_KEY, WmbusAir  # noqa: E402
+
+COAP_PSK = "6f70636172652d707368617265642d6b"
+LWM2M_PSK = "6f70636172652d6c776d326d2d6b6579"
+
+
+async def keep_registered(make) -> None:
+    """A simulated LwM2M device that registers again (new DTLS handshake) whenever the server forgets it or restarts."""
+    while True:
+        dev = make()
+        try:
+            await dev.start()
+            await asyncio.gather(dev.tasks[0])
+        except asyncio.CancelledError:
+            await dev.stop(deregister=False)
+            raise
+        except Exception:                                            # noqa: BLE001 — no server yet, or it went away
+            pass
+        await dev.stop(deregister=False)
+        await asyncio.sleep(5)
+
+
+async def amqp_feed(broker: AmqpBroker) -> None:
+    """Plant messages: line 1 and chiller on the 'plant' topic exchange (0-9-1), meter readings in the 'meters' queue (1.0)."""
+    t0 = time.time()
+    while True:
+        t = time.time() - t0
+        broker.publish("plant", "line1.filler.status", json.dumps({"speed": round(118 + 6 * math.sin(t / 60), 1), "running": int(t / 120) % 5 != 4,
+                                                                    "bottles": int(t * 2), "ts": datetime.now(timezone.utc).isoformat()}))
+        broker.publish("plant", "utilities.chiller.meter", json.dumps({"kw": round(84 + 9 * math.sin(t / 90), 1), "kwh": round(152000 + t * 0.024, 1)}),
+                       {"headers": {"meter": "chiller-1"}})
+        broker.publish("plant", "utilities.boiler.temp", f"{78 + 2 * math.sin(t / 45):.1f}")
+        if len(broker.queues["meters"].messages) < 200:
+            broker.enqueue("meters", json.dumps({"meter": "bldg-b", "kwh": round(48000 + t * 0.011, 2), "pf": 0.94}), {"headers": {"meter": "bldg-b"}})
+        await asyncio.sleep(2)
 
 KNX_DEMO_TAGS = [
     {"name": "room-101-temp", "address": {"group_address": "1/1/1", "dpt": "9.001"}, "data_type": "float", "unit": "°C"},
@@ -846,6 +895,22 @@ async def main() -> int:
     s7_cpu = await S7Plc(port=pick_port("127.0.0.1", 10102)).start()
     mc_cpu = await MelsecPlc(port=pick_port("127.0.0.1", 15007)).start()
     fins_cpu = await FinsPlc(port=pick_port("127.0.0.1", 19600)).start()
+    # IoT messaging: a CoAP gateway (UDP and DTLS), LwM2M devices that register with the LwM2M source, an AMQP broker
+    coap_dev = await CoapDevice(port=pick_udp_port("127.0.0.1", 15683), dtls_port=pick_udp_port("127.0.0.1", 15684)).start()
+    lw_port, lw_dport = pick_udp_port("127.0.0.1", 25683), pick_udp_port("127.0.0.1", 25684)
+    lwm2m_tasks = [asyncio.create_task(keep_registered(lambda: Lwm2mDevice(("127.0.0.1", lw_dport), psk=(b"wm-004117", bytes.fromhex(LWM2M_PSK)), lifetime=120))),
+                   asyncio.create_task(keep_registered(lambda: Lwm2mDevice(("127.0.0.1", lw_port), endpoint="urn:dev:tracker-07", version="1.0", lifetime=120)))]
+    mq = AmqpBroker(users={"daq": "daq-demo"})
+    await mq.start(pick_port("127.0.0.1", 15672), pick_port("127.0.0.1", 15673))
+    mq.declare_exchange("plant", "topic")
+    mq.declare_queue("meters")
+    amqp_task = asyncio.create_task(amqp_feed(mq))
+    # utility metering: a DLMS smart meter (wrapper and HDLC ports), two IEC 62056-21 meters behind a gateway, a wired M-Bus
+    # segment with four meters, and wireless M-Bus meters heard by a raw receiver
+    dlms_meter = await DlmsMeter().start(pick_port("127.0.0.1", 14059), pick_port("127.0.0.1", 14060))
+    iec_line = await Iec62056Line().start(pick_port("127.0.0.1", 16210))
+    mbus_seg = await MbusSegment().start(pick_port("127.0.0.1", 10001))
+    wm_air = await WmbusAir(interval_s=5).start()
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -926,6 +991,50 @@ async def main() -> int:
          "tags": [{"name": "filler-level", "address": {"address": "D100", "type": "REAL"}, "data_type": "float"},
                   {"name": "run-mode", "address": {"status": "run_mode"}, "data_type": "string"}],
          "description": "D100 REAL, D102 speed, D104 DINT bottles, D110 text, D120 BCD, CIO bits, W, H, A262 cycle time, EM bank 0"},
+        {"type": "coap", "name": "Pump room CoAP gateway", "devices": [{"id": "gw", "host": "127.0.0.1", "port": coap_dev.dtls_port, "security": "psk",
+                                                                        "psk_identity": "pump-room-gw", "psk": COAP_PSK, "name": "Pump room gateway"}],
+         "tags": [{"name": "pump-room-temp", "address": {"path": "/sensors/temp", "observe": True}, "data_type": "float", "unit": "°C"},
+                  {"name": "pump-power", "address": {"path": "/meter/energy", "pointer": "power"}, "data_type": "float", "unit": "W"}],
+         "description": f"DTLS PSK (key {COAP_PSK}); temperature and energy observable, humidity, SenML meter, CBOR, block-wise log; plain UDP on {coap_dev.port}"},
+        {"type": "lwm2m", "name": "NB-IoT devices (LwM2M server)", "port": lw_port, "dtls_port": lw_dport,
+         "devices": [{"id": "wm-004117", "endpoint": "urn:imei:356938035643809", "security": "psk", "psk_identity": "wm-004117", "psk": LWM2M_PSK, "name": "Water meter, building B"},
+                     {"id": "tracker-07", "endpoint": "urn:dev:tracker-07", "security": "none", "name": "Tanker tracker"}],
+         "tags": [{"name": "meter-temp", "address": {"path": "/3303/0/5700"}, "data_type": "float", "unit": "°C"},
+                  {"name": "meter-battery", "address": {"path": "/3/0/9", "observe": False}, "data_type": "int", "unit": "%"},
+                  {"name": "meter-rssi", "address": {"path": "/4/0/2"}, "data_type": "int", "unit": "dBm"}],
+         "description": "a water meter over DTLS and a tracker over plain CoAP keep registering; save the source, then browse their objects"},
+        {"type": "amqp", "name": "Plant RabbitMQ (AMQP 0-9-1)", "version": "0-9-1", "host": "127.0.0.1", "port": mq.port, "username": "daq", "password": "daq-demo",
+         "sources": [{"exchange": "plant", "binding_keys": ["line1.#", "utilities.#"]}],
+         "tags": [{"name": "filler-speed", "address": {"format": "json", "routing_key": "line1.filler.status", "value_pointer": "/speed", "timestamp_pointer": "/ts",
+                                                       "timestamp_format": "rfc3339"}, "data_type": "float", "unit": "bpm"},
+                  {"name": "chiller-kw", "address": {"format": "json", "routing_key": "utilities.*.meter", "headers": {"meter": "chiller-1"}, "value_pointer": "/kw"},
+                   "data_type": "float", "unit": "kW"}],
+         "description": "user daq / daq-demo; exchange 'plant': filler status, chiller meter (header meter=chiller-1), boiler temperature every 2 s"},
+        {"type": "amqp", "name": "Building meters (AMQP 1.0)", "version": "1.0", "host": "127.0.0.1", "port": mq.port10, "username": "daq", "password": "daq-demo",
+         "sources": [{"address": "meters"}],
+         "tags": [{"name": "bldg-b-kwh", "address": {"format": "json", "headers": {"meter": "bldg-b"}, "value_pointer": "/kwh"}, "data_type": "float", "unit": "kWh"}],
+         "description": "user daq / daq-demo; queue 'meters' over AMQP 1.0 (as Event Hubs or Service Bus would send them)"},
+        {"type": "dlms", "name": "Feeder 3 smart meter (DLMS, HLS-GMAC)", "description": f"TCP wrapper 127.0.0.1:{dlms_meter.wrapper_port} · management client, HLS-GMAC keys filled in · 15-minute load profile",
+         "connection": {"devices": [{"id": "feeder-3", "name": "Feeder 3 meter", "host": "127.0.0.1", "port": dlms_meter.wrapper_port, "client_sap": 1, "auth": "high_gmac",
+                                     "system_title": "4F50434152450001", "invocation_counter_obis": "0.0.43.1.1.255", "time_zone": "Africa/Cairo", "profile_backfill_h": 24}]},
+         "secrets": {"ek-feeder-3": DLMS_EK.hex(), "ak-feeder-3": DLMS_AK.hex()},
+         "tags": [{"name": "energy-import", "address": {"obis": "1.0.1.8.0.255"}, "data_type": "float", "unit": "Wh"},
+                  {"name": "profile-energy", "address": {"obis": "1.0.99.1.0.255", "class_id": 7, "column": "1.0.1.8.0.255"}, "data_type": "float", "unit": "Wh"}]},
+        {"type": "dlms", "name": "Incomer meter on RS-485 (DLMS over HDLC)", "description": f"HDLC through a gateway 127.0.0.1:{dlms_meter.hdlc_port} · physical address 17 · reader client, password 12345678",
+         "connection": {"devices": [{"id": "incomer", "name": "Incomer meter", "host": "127.0.0.1", "port": dlms_meter.hdlc_port, "framing": "hdlc", "server_physical": 17,
+                                     "client_sap": 32, "auth": "low"}]},
+         "secrets": {"pw-incomer": "12345678"}},
+        {"type": "iec62056", "name": "Older meters (IEC 62056-21)", "description": f"serial gateway 127.0.0.1:{iec_line.port} · meters 418 and 4711",
+         "connection": {"devices": [{"id": "incomer", "name": "Incomer", "host": "127.0.0.1", "port": iec_line.port, "address": "418"},
+                                    {"id": "aux", "name": "Auxiliary", "host": "127.0.0.1", "port": iec_line.port, "address": "4711"}]},
+         "tags": [{"name": "incomer-energy", "address": {"code": "1.8.0"}, "data_type": "float", "unit": "kWh"}]},
+        {"type": "mbus", "name": "Plant room M-Bus", "description": f"M-Bus gateway 127.0.0.1:{mbus_seg.port} · heat meter at address 2; search the bus for the others",
+         "connection": {"host": "127.0.0.1", "port": mbus_seg.port, "answer_timeout_ms": 300, "devices": [{"id": "heat", "name": "Chiller heat meter", "primary_address": 2}]},
+         "tags": [{"name": "heat-energy", "address": {"quantity": "energy"}, "data_type": "float", "unit": "kWh"}]},
+        {"type": "wmbus", "name": "Building B radio meters", "description": f"gateway 127.0.0.1:{wm_air.ports['raw']} (raw telegrams) · water meter 12345678 with its key; three more meters on the air",
+         "connection": {"receiver": "raw", "host": "127.0.0.1", "port": wm_air.ports["raw"], "devices": [{"id": "water", "name": "Building B water", "meter_id": "12345678"}]},
+         "secrets": {"key-water": WATER_KEY.hex()},
+         "tags": [{"name": "water-volume", "address": {"quantity": "volume"}, "data_type": "float", "unit": "m³"}]},
         {"type": "udp", "name": "GNSS and weather station", "bind_port": udp_port,
          "senders": [{"id": "station", "host": "127.0.0.1", "name": "GNSS + weather station"}]}]}
 
@@ -933,7 +1042,7 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
@@ -941,7 +1050,9 @@ async def main() -> int:
                              "sql": SqlConnector, "rest": RestConnector, "file": FileConnector,
                              "hl7": Hl7Connector, "astm": AstmConnector, "sdc": SdcConnector, "fhir": FhirConnector,
                              "knx": KnxConnector, "lon": LonConnector, "enip": EnipConnector, "profinet": ProfinetConnector,
-                             "s7": S7Connector, "melsec": MelsecConnector, "fins": FinsConnector}, validator,
+                             "s7": S7Connector, "melsec": MelsecConnector, "fins": FinsConnector,
+                             "coap": CoapConnector, "lwm2m": Lwm2mConnector, "amqp": AmqpConnector,
+                             "dlms": DlmsConnector, "iec62056": Iec62056Connector, "mbus": MbusConnector, "wmbus": WmbusConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
 
@@ -999,6 +1110,12 @@ async def main() -> int:
         pn_devices.stop()
         for cpu in (s7_cpu, mc_cpu, fins_cpu):
             cpu.stop()
+        coap_dev.stop()
+        for t in [*lwm2m_tasks, amqp_task]:
+            t.cancel()
+        await mq.stop()
+        for meter_sim in (dlms_meter, iec_line, mbus_seg, wm_air):
+            meter_sim.stop()
         fhir.stop()
         opcua_task.cancel()
         rtu_task.cancel()

@@ -1,0 +1,10 @@
+{
+  "spec": "1.0",
+  "type": "coap",
+  "name": "CoAP client (UDP and DTLS 1.2 PSK, Observe, block-wise, SenML / CBOR)",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": { "modes": ["poll", "subscribe"], "browse": true, "read_now": true, "device_timestamps": true, "tls": true },
+  "limits": { "max_points": 20000, "min_scan_ms": 1000 }
+}

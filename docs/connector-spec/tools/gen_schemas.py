@@ -57,7 +57,8 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
                "DEVICE_BUSY", "OP_UNSUPPORTED", "OP_FORBIDDEN", "TIMEOUT", "PROTOCOL_ERROR", "INTERNAL"]
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
-         "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins"]
+         "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
+         "iec62056", "mbus", "wmbus"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -594,7 +595,125 @@ protocol("fins", "Omron FINS client configuration (FINS/UDP or FINS/TCP; memory 
            "status": enum(["run_mode"])},
           ["device"]))
 
-INDIVIDUAL = {"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
+PSK_IDENTITY = {"type": "string", "minLength": 1, "maxLength": 128}
+protocol("coap", "CoAP client configuration (UDP or DTLS 1.2 PSK; GET and Observe only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj(
+               {"id": DEVICE_ID, "host": P("host"), "port": P("port"),
+                "security": enum(["none", "psk"], "none"), "psk_identity": PSK_IDENTITY, "psk_key_ref": SECRET,
+                "name": {"type": "string", "maxLength": 100}}, ["id", "host"])}},
+          ["devices"]),
+         ({"device": DEVICE_ID, "path": {"type": "string", "pattern": r"^/[^?#\s]*(\?[^#\s]*)?$", "maxLength": 255},
+           "accept": {"oneOf": [enum(["text", "json", "cbor", "senml+json", "senml+cbor", "octets"]), integer(0, 65535)]},
+           "pointer": {"type": "string", "maxLength": 255}, "observe": {"type": "boolean", "default": False}},
+          ["device", "path"]))
+
+protocol("lwm2m", "LwM2M server configuration (devices register over CoAP / DTLS 1.2 PSK; Read, Observe and Discover only)",
+         ({"bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64},
+           "port": {"oneOf": [{**P("port"), "default": 5683}, {"type": "null"}]},
+           "dtls_port": {"oneOf": [{**P("port"), "default": 5684}, {"type": "null"}]},
+           "accept_unknown": {"type": "boolean", "default": True},
+           "devices": {"type": "array", "minItems": 1, "maxItems": 5000, "items": obj(
+               {"id": DEVICE_ID, "endpoint": {"type": "string", "minLength": 1, "maxLength": 128},
+                "security": enum(["psk", "none"], "psk"), "psk_identity": PSK_IDENTITY, "psk_key_ref": SECRET,
+                "name": {"type": "string", "maxLength": 100}}, ["id", "endpoint"])}},
+          ["devices"]),
+         ({"device": DEVICE_ID, "path": {"type": "string", "pattern": r"^/?[0-9]{1,5}/[0-9]{1,5}/[0-9]{1,5}(/[0-9]{1,5})?$"},
+           "observe": {"type": "boolean", "default": True}},
+          ["device", "path"]))
+
+POINTER = {"type": "string", "pattern": r"^(/[^/]*)*$"}
+protocol("amqp", "AMQP consumer configuration (0-9-1: RabbitMQ; 1.0: Event Hubs, Service Bus, RabbitMQ 4, Artemis)",
+         ({"version": enum(["0-9-1", "1.0"], "0-9-1"),
+           "host": P("host"), "port": P("port"), "tls": TLS,
+           "auth": enum(["plain", "anonymous", "external"], "plain"),
+           "username": {"type": "string", "maxLength": 256}, "password_ref": SECRET,
+           "vhost": {"type": "string", "maxLength": 255},
+           "heartbeat_s": integer(0, 3600, 30), "prefetch": integer(1, 65535, 200),
+           "client_name": {"type": "string", "maxLength": 100},
+           "sources": {"type": "array", "minItems": 1, "maxItems": 64, "items": obj(
+               {"exchange": {"type": "string", "maxLength": 255},
+                "binding_keys": {"type": "array", "maxItems": 64, "items": {"type": "string", "maxLength": 255}},
+                "headers_match": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
+                "queue": {"type": "string", "minLength": 1, "maxLength": 255},
+                "address": {"type": "string", "minLength": 1, "maxLength": 1024},
+                "selector": {"type": "string", "maxLength": 1024},
+                "browse": {"type": "boolean", "default": False}}, [])}},
+          ["host", "sources"]),
+         ({"format": enum(["json", "raw"]), "source": {"type": "string", "maxLength": 1024},
+           "routing_key": {"type": "string", "maxLength": 255},
+           "headers": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
+           "value_pointer": POINTER, "timestamp_pointer": POINTER,
+           "timestamp_format": enum(["rfc3339", "epoch_ms", "epoch_s"])},
+          ["format"]),
+         conn_rules=[{"if": {"properties": {"auth": {"const": "plain"}}},
+                      "then": {"required": ["username", "password_ref"]}}])
+
+OBIS = {"type": "string", "pattern": r"^\s*\d{1,3}[-.]\d{1,3}[:.]\d{1,3}\.\d{1,3}\.\d{1,3}([.*]\d{1,3})?\s*$",
+        "description": "OBIS code: A.B.C.D.E.F or A-B:C.D.E*F"}
+SERIAL = obj({"device": {"type": "string", "minLength": 1, "maxLength": 256}, "baud": integer(300, 115200, 9600),
+              "data_bits": enum([7, 8], 8), "parity": enum(["N", "E", "O"], "N"), "stop_bits": enum([1, 2], 1)}, ["device"])
+LINE_RULES = [{"if": {"properties": {"transport": {"const": "serial"}}, "required": ["transport"]}, "then": {"required": ["serial"]},
+               "else": {"required": ["host"]}}]
+HEX16 = {"type": "string", "pattern": r"^[0-9A-Fa-f]{16}$"}
+DEVICE_ID = {"type": "string", "pattern": r"^[a-z0-9][a-z0-9-]{0,62}$"}
+
+protocol("dlms", "DLMS/COSEM meter configuration (IEC 62056: TCP wrapper or HDLC; none, low or HLS-GMAC security)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 256, "items": {**obj(
+             {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128},
+              "transport": enum(["tcp", "serial"], "tcp"), "host": P("host"), "port": {**P("port"), "default": 4059}, "serial": SERIAL,
+              "framing": enum(["wrapper", "hdlc"]), "client_sap": integer(1, 127, 16), "server_logical": integer(0, 16383, 1),
+              "server_physical": integer(0, 16383), "auth": enum(["none", "low", "high_gmac"], "none"), "password_ref": SECRET,
+              "system_title": HEX16, "encryption_key_ref": SECRET, "authentication_key_ref": SECRET,
+              "invocation_counter_obis": OBIS, "time_zone": {"type": "string", "maxLength": 64},
+              "deviation_convention": enum(["blue_book", "inverted"], "blue_book"), "max_pdu": integer(64, 65535, 1024),
+              "hdlc_max_info": integer(32, 2030, 128), "profile_backfill_h": integer(1, 2160, 48)}, ["id"]),
+             "allOf": LINE_RULES + [
+                 {"if": {"properties": {"auth": {"const": "low"}}, "required": ["auth"]}, "then": {"required": ["password_ref"]}},
+                 {"if": {"properties": {"auth": {"const": "high_gmac"}}, "required": ["auth"]},
+                  "then": {"required": ["system_title", "encryption_key_ref", "authentication_key_ref"]}}]}}},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "obis": OBIS, "class_id": integer(1, 255, 3), "attribute": integer(1, 127, 2),
+           "column": OBIS, "column_attribute": integer(1, 127), "apply_scaler": {"type": "boolean", "default": True},
+           "element": {"oneOf": [integer(0, 1023), {"type": "array", "maxItems": 8, "items": integer(0, 1023)}]}},
+          ["device", "obis"]))
+
+protocol("iec62056", "IEC 62056-21 (IEC 61107) readout configuration (modes A and C; optical probe, serial line or TCP gateway)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 256, "items": {**obj(
+             {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "transport": enum(["tcp", "serial"], "tcp"),
+              "host": P("host"), "port": P("port"), "serial": SERIAL, "address": {"type": "string", "pattern": r"^[0-9A-Za-z ]{0,32}$"},
+              "mode": enum(["C", "A"], "C"), "max_baud": enum([300, 600, 1200, 2400, 4800, 9600, 19200], 19200),
+              "switch_baud": {"type": "boolean"}, "readout_timeout_s": integer(5, 900, 120)}, ["id"]),
+             "allOf": LINE_RULES + [{"if": {"properties": {"transport": {"const": "tcp"}}}, "then": {"required": ["port"]}}]}}},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "code": {"type": "string", "pattern": r"^[0-9A-Za-z.:*&\-]{1,32}$"},
+           "value_index": integer(0, 15, 0)},
+          ["device", "code"]),
+         acq_extra={"default_scan_ms": integer(1000, 86400000, 300000)})
+
+MBUS_QUANTITY = {"type": "string", "pattern": r"^[a-z][a-z0-9_]{1,40}$"}
+MBUS_ADDRESS = ({"device": {"type": "string", "minLength": 1}, "record": integer(0, 255), "quantity": MBUS_QUANTITY,
+                 "storage": integer(0, 1023, 0), "tariff": integer(0, 63, 0), "subunit": integer(0, 15, 0),
+                 "function": enum(["instantaneous", "maximum", "minimum", "error"], "instantaneous")}, ["device"])
+protocol("mbus", "Wired M-Bus configuration (EN 13757-2/-3: level converter on a serial port or TCP gateway)",
+         ({"transport": enum(["tcp", "serial"], "tcp"), "host": P("host"), "port": P("port"), "serial": SERIAL,
+           "answer_timeout_ms": integer(100, 10000, 1000), "retries": integer(0, 5, 2),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 250, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "primary_address": integer(0, 250),
+                "secondary_address": {"type": "string", "pattern": r"^[0-9]{8}$"},
+                "manufacturer": {"type": "string", "pattern": r"^[A-Z]{3}$"}, "max_telegrams": integer(1, 32, 8)}, ["id"])}},
+          ["devices"]),
+         MBUS_ADDRESS, conn_rules=LINE_RULES)
+protocol("wmbus", "Wireless M-Bus configuration (EN 13757-4, OMS: iM871A, Amber or raw receivers; AES modes 5 and 7)",
+         ({"receiver": enum(["imst", "amber", "raw"], "imst"), "transport": enum(["tcp", "serial"], "tcp"), "host": P("host"),
+           "port": P("port"), "serial": SERIAL, "link_mode": enum(["T1", "C1", "C1+T1", "S1"], "T1"),
+           "configure_receiver": {"type": "boolean", "default": True},
+           "devices": {"type": "array", "minItems": 1, "maxItems": 2000, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "meter_id": {"type": "string", "pattern": r"^[0-9]{8}$"},
+                "key_ref": SECRET, "silence_s": integer(30, 604800, 900)}, ["id", "meter_id"])}},
+          ["devices"]),
+         MBUS_ADDRESS, conn_rules=LINE_RULES)
+
+INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
          ({"mode": enum(["tunnel", "routing"], "tunnel"),
            "host": P("host"), "port": {**P("port"), "default": 3671},

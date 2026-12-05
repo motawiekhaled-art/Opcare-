@@ -1,0 +1,82 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "ss-giza-220kv",
+  "source_id": "iec62056-old-meters",
+  "type": "iec62056",
+  "name": "iec62056-old-meters",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "inc",
+        "name": "Incomer",
+        "address": "418",
+        "max_baud": 9600,
+        "transport": "serial",
+        "serial": {
+          "device": "/dev/ttyUSB1",
+          "baud": 300,
+          "data_bits": 7,
+          "parity": "E"
+        }
+      },
+      {
+        "id": "aux",
+        "name": "Auxiliary",
+        "address": "4711",
+        "transport": "serial",
+        "serial": {
+          "device": "/dev/ttyUSB1",
+          "baud": 300,
+          "data_bits": 7,
+          "parity": "E"
+        }
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 900000,
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "ss-giza-220kv.inc.energy",
+      "address": {
+        "device": "inc"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    },
+    {
+      "tag_id": "ss-giza-220kv.inc.max-demand",
+      "address": {
+        "device": "inc",
+        "code": "1.6.0"
+      },
+      "data_type": "float",
+      "unit": "kW"
+    },
+    {
+      "tag_id": "ss-giza-220kv.inc.max-demand-time",
+      "address": {
+        "device": "inc",
+        "code": "1.6.0",
+        "value_index": 1
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "ss-giza-220kv.aux.energy",
+      "address": {
+        "device": "aux",
+        "code": "1-0:1.8.0*255"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    }
+  ]
+}
