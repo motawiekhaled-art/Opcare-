@@ -1,0 +1,49 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "zohr-gas-plant",
+  "source_id": "etp-rig7",
+  "type": "etp",
+  "name": "Rig 7 ETP 1.2 real-time channels",
+  "enabled": true,
+  "connection": {
+    "url": "wss://etp.rig7.example.com/etp",
+    "auth": "bearer",
+    "token_ref": "etp-rig7-token",
+    "dataspace_uri": "eml:///dataspace('rig7')",
+    "devices": [
+      {
+        "id": "time-log",
+        "name": "Surface time log",
+        "uri": "eml:///dataspace('rig7')/witsml20.Log(5b2c1a90-1e4d-4b5f-9c5a-0d7e8f9a1b2c)",
+        "backfill_h": 24
+      }
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "request_timeout_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "zohr-gas-plant.rig7.etp.hkld",
+      "address": {
+        "device": "time-log",
+        "mnemonic": "HKLD"
+      },
+      "data_type": "float",
+      "unit": "kN"
+    },
+    {
+      "tag_id": "zohr-gas-plant.rig7.etp.rpm",
+      "address": {
+        "device": "time-log",
+        "mnemonic": "RPM"
+      },
+      "data_type": "float",
+      "unit": "rpm"
+    }
+  ]
+}

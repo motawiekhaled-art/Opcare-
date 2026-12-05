@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "wits0",
+  "name": "WITS level 0 drilling feed (rig EDR, mud logging): serial, TCP client or listener",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "subscribe"
+    ],
+    "browse": true,
+    "read_now": false,
+    "device_timestamps": false,
+    "tls": false
+  },
+  "limits": {
+    "max_points": 500,
+    "min_scan_ms": 1000
+  }
+}

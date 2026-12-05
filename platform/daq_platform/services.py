@@ -212,8 +212,8 @@ class Platform:
                            timeout_ms: int = 15000) -> dict:
         """'Test connection' before saving: the site's edge agent opens a short-lived connection."""
         doc = await self.check_source(body, create, source_id)
-        return await self._relay(doc["site"], "edge-agent", "test_connection", {"config": doc}, user, timeout_ms,
-                                 who="the edge agent")
+        component, who = agent_of(doc)
+        return await self._relay(doc["site"], component, "test_connection", {"config": doc}, user, timeout_ms, who=who)
 
     async def browse_unsaved(self, body: dict, user: str, create: bool, source_id: str | None = None,
                              timeout_ms: int = 20000) -> dict:
@@ -222,8 +222,8 @@ class Platform:
             raise ApiError(400, "BAD_REQUEST", "body must be {config, path?, listen_s?, max_items?, depth?, address?}")
         doc = await self.check_source(body["config"], create, source_id)
         args = {k: body[k] for k in ("path", "listen_s", "max_items", "depth", "address") if k in body}
-        return await self._relay(doc["site"], "edge-agent", "browse", {**args, "config": doc}, user, timeout_ms,
-                                 who="the edge agent")
+        component, who = agent_of(doc)
+        return await self._relay(doc["site"], component, "browse", {**args, "config": doc}, user, timeout_ms, who=who)
 
     # ------------------------------------------------------------ secrets (device passwords, communities)
     def store_secret(self, name: str, value: str) -> None:
@@ -281,6 +281,13 @@ class Platform:
             raise ApiError(504, "TIMEOUT", f"{who or 'connector ' + component} did not answer (offline?)") from exc
         finally:
             self._pending.pop(rid, None)
+
+
+def agent_of(doc: dict) -> tuple[str, str]:
+    """The agent that tests and browses a source before it is saved: the edge node named by its edge_id (spec 6
+    rule 9: the OPC Classic bridge, a second gateway), otherwise the site's main edge agent."""
+    edge = doc.get("edge_id")
+    return (f"agent-{edge}", f"the edge node '{edge}'") if edge else ("edge-agent", "the edge agent")
 
 
 SECRET_NAME = re.compile(r"[A-Za-z0-9._-]{1,128}")

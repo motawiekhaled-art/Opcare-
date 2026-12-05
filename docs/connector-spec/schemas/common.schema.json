@@ -92,7 +92,12 @@
         "dlms",
         "iec62056",
         "mbus",
-        "wmbus"
+        "wmbus",
+        "hart",
+        "wits0",
+        "witsml",
+        "etp",
+        "opcda"
       ]
     },
     "errorCode": {

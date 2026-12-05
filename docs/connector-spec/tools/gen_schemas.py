@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -253,6 +253,8 @@ write("config-envelope.schema.json", {
         "spec": ref("spec"), "revision": integer(1), "site": ref("siteId"), "source_id": ref("sourceId"),
         "type": ref("connectorType"), "name": {"type": "string", "maxLength": 200},
         "enabled": {"type": "boolean"},
+        "edge_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                    "description": "The edge node that runs this source (6 rule 9); omitted: the site's main edge node"},
         "connection": {"type": "object"},
         "acquisition": ref("acquisitionCommon"),
         "points": {"type": "array", "items": ref("point"), "maxItems": 100000},
@@ -712,6 +714,77 @@ protocol("wmbus", "Wireless M-Bus configuration (EN 13757-4, OMS: iM871A, Amber 
                 "key_ref": SECRET, "silence_s": integer(30, 604800, 900)}, ["id", "meter_id"])}},
           ["devices"]),
          MBUS_ADDRESS, conn_rules=LINE_RULES)
+
+HART_UNIQUE = {"type": "string", "pattern": r"^[0-9A-Fa-f]{10}$"}
+protocol("hart", "HART configuration (HART-IP over UDP or TCP, sub-devices behind gateways and multiplexers, FSK modem on a serial line)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 512, "items": {**obj(
+             {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "transport": enum(["hartip", "serial"], "hartip"),
+              "host": P("host"), "port": {**P("port"), "default": 5094}, "protocol": enum(["udp", "tcp"], "udp"),
+              "inactivity_ms": integer(5000, 3600000, 60000), "serial": SERIAL, "preambles": integer(2, 20, 5),
+              "rts_control": {"type": "boolean"}, "polling_address": integer(0, 63, 0), "unique_id": HART_UNIQUE,
+              "via": DEVICE_ID, "card": integer(0, 255), "channel": integer(0, 255)}, ["id"]),
+             "allOf": [{"if": {"required": ["via"]}, "then": {"required": ["unique_id"]},
+                        "else": {"if": {"properties": {"transport": {"const": "serial"}}, "required": ["transport"]},
+                                 "then": {"required": ["serial"]}, "else": {"required": ["host"]}}}]}}},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1},
+           "variable": enum(["pv", "sv", "tv", "qv", "loop_current", "percent_range", "device_variable", "device_status"], "pv"),
+           "code": integer(0, 255)},
+          ["device"], ),
+         acq_extra={"default_scan_ms": integer(500, 86400000, 5000)})
+
+protocol("wits0", "WITS level 0 configuration (rig EDR / mud-logging feed: serial line, TCP client or TCP listener)",
+         ({"mode": enum(["client", "listen", "serial"], "client"), "host": P("host"), "port": P("port"),
+           "bind_address": {"type": "string", "maxLength": 64}, "bind_port": integer(1, 65535),
+           "allowed_senders": {"type": "array", "maxItems": 16, "items": {"type": "string", "minLength": 2, "maxLength": 64}}, "serial": SERIAL,
+           "heartbeat_s": integer(0, 3600, 0), "silence_s": integer(5, 86400, 60), "use_block_time": {"type": "boolean"},
+           "time_zone": {"type": "string", "maxLength": 64}}, []),
+         ({"item": {"type": "string", "pattern": r"^[0-9]{4}$"}}, ["item"]),
+         conn_rules=[{"if": {"properties": {"mode": {"const": "serial"}}, "required": ["mode"]}, "then": {"required": ["serial"]}},
+                     {"if": {"properties": {"mode": {"const": "listen"}}, "required": ["mode"]}, "then": {"required": ["bind_port", "allowed_senders"]},
+                      "else": {"if": {"properties": {"mode": {"const": "serial"}}, "required": ["mode"]}, "then": {},
+                               "else": {"required": ["host", "port"]}}}])
+protocol("witsml", "WITSML 1.4.1.1 / 1.3.1.1 store configuration (SOAP Store API, logs read incrementally with back-fill)",
+         ({"url": {"type": "string", "pattern": r"^https?://", "maxLength": 512}, "version": enum(["1.4.1.1", "1.3.1.1"], "1.4.1.1"),
+           "username": {"type": "string", "maxLength": 128}, "password_ref": {"type": "string", "minLength": 1, "maxLength": 128},
+           "verify_tls": {"type": "boolean", "default": True}, "ca_ref": {"type": "string", "maxLength": 128},
+           "max_rows": integer(10, 100000, 10000), "max_requests": integer(1, 200, 20),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 256, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "uid_well": {"type": "string", "minLength": 1, "maxLength": 64},
+                "uid_wellbore": {"type": "string", "minLength": 1, "maxLength": 64}, "uid_log": {"type": "string", "minLength": 1, "maxLength": 64},
+                "backfill_h": {"type": "number", "minimum": 0, "maximum": 720, "default": 24}}, ["id", "uid_well", "uid_wellbore", "uid_log"])}},
+          ["url", "devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "mnemonic": {"type": "string", "minLength": 1, "maxLength": 64}},
+          ["device", "mnemonic"]),
+         acq_extra={"default_scan_ms": integer(1000, 86400000, 10000)})
+
+protocol("etp", "ETP 1.2 configuration (Energistics Transfer Protocol over WebSocket: channel streaming with back-fill)",
+         ({"url": {"type": "string", "pattern": r"^wss?://", "maxLength": 512}, "auth": enum(["basic", "bearer", "none"], "basic"),
+           "username": {"type": "string", "maxLength": 128}, "password_ref": {"type": "string", "minLength": 1, "maxLength": 128},
+           "token_ref": {"type": "string", "minLength": 1, "maxLength": 128}, "verify_tls": {"type": "boolean", "default": True},
+           "ca_ref": {"type": "string", "maxLength": 128}, "dataspace_uri": {"type": "string", "pattern": r"^eml:///", "maxLength": 512},
+           "devices": {"type": "array", "minItems": 1, "maxItems": 256, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128},
+                "uri": {"type": "string", "pattern": r"^eml:///", "maxLength": 512}, "backfill_h": {"type": "number", "minimum": 0, "maximum": 720, "default": 24}}, ["id", "uri"])}},
+          ["url", "devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "mnemonic": {"type": "string", "minLength": 1, "maxLength": 128}},
+          ["device", "mnemonic"]),
+         conn_rules=[{"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]},
+                      "else": {"if": {"properties": {"auth": {"const": "none"}}, "required": ["auth"]}, "then": {},
+                               "else": {"required": ["username", "password_ref"]}}}])
+
+PROGID = {"type": "string", "pattern": r"^[A-Za-z][A-Za-z0-9_.\-]{0,127}$"}
+CLSID = {"type": "string", "pattern": r"^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$"}
+protocol("opcda", "OPC Classic configuration (OPC DA 2.05a / 3.0 and OPC HDA 1.20 over COM/DCOM, through the Windows bridge)",
+         ({"server_progid": PROGID, "server_clsid": CLSID, "host": {"type": "string", "maxLength": 255},
+           "hda_progid": PROGID, "hda_clsid": CLSID, "read_source": enum(["cache", "device"], "cache"),
+           "update_rate_ms": integer(50, 3600000), "locale_id": integer(0, 65535, 1033), "hda_scan_ms": integer(1000, 86400000, 60000),
+           "hda_backfill_h": {"type": "number", "minimum": 0, "maximum": 720, "default": 24}, "hda_max_values": integer(10, 100000, 10000),
+           "hda_max_requests": integer(1, 200, 20)}, []),
+         ({"item_id": {"type": "string", "minLength": 1, "maxLength": 512}, "access_path": {"type": "string", "maxLength": 256},
+           "source": enum(["da", "hda"], "da")}, ["item_id"]),
+         conn_rules=[{"anyOf": [{"required": ["server_progid"]}, {"required": ["server_clsid"]}]}],
+         acq_extra={"default_scan_ms": integer(100, 86400000, 1000)})
 
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",

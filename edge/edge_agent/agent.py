@@ -5,6 +5,10 @@ configured source; stops it when the configuration is deleted. It also answers `
 for configurations that are not saved yet (the configuration screen's "Test connection" button),
 on the admin topic of component `edge-agent`.
 
+Placement (spec 6 rule 9): a source whose configuration names an `edge_id` runs on that edge node only; the
+others run on the site's main edge node. An agent that is not the main one (the OPC Classic bridge on a Windows
+host, a second gateway) answers only on its own admin component `agent-{edge_id}` and starts only its sources.
+
 This version runs connectors in-process (development, tests, demo, single-box sites). The production
 agent applies the same rules but starts one container per source (`opcare/connector-{type}`) with the
 environment of spec section 3; only `_start`/`_stop` differ.
@@ -28,11 +32,12 @@ AGENT_ID = "edge-agent"
 class LocalAgent:
     def __init__(self, bus, connectors: dict[str, Callable[[], object]], validator: SchemaValidator,
                  site: str = "+", edge_id: str = "edge-local", log_level: str = "warn",
-                 secrets_dir: str | pathlib.Path | None = None):
+                 secrets_dir: str | pathlib.Path | None = None, main: bool = True):
         """bus: InMemoryBus-like (publish/subscribe/client). connectors: {type: factory}.
-        secrets_dir: OPCARE_SECRETS_DIR given to every connector (device passwords); default a private temp dir."""
+        secrets_dir: OPCARE_SECRETS_DIR given to every connector (device passwords); default a private temp dir.
+        main: the site's main edge node (runs every source without an edge_id)."""
         self.bus, self.factories, self.validate = bus, connectors, validator
-        self.site, self.edge_id, self.log_level = site, edge_id, log_level
+        self.site, self.edge_id, self.log_level, self.main = site, edge_id, log_level, main
         self.secrets = pathlib.Path(secrets_dir) if secrets_dir else pathlib.Path(tempfile.mkdtemp(prefix="opcare-agent-"))
         self.secrets.mkdir(parents=True, exist_ok=True)
         (self.secrets / "mqtt_password").write_text("local")
@@ -48,7 +53,17 @@ class LocalAgent:
         push = lambda t, p: self._loop.call_soon_threadsafe(self._queue.put_nowait, (t, p))  # noqa: E731
         self._task = asyncio.create_task(self._consume())
         self._subs.append(self.bus.subscribe(f"opcare/v1/{self.site}/config/+", push))
-        self._subs.append(self.bus.subscribe(f"opcare/v1/{self.site}/admin/{AGENT_ID}/req", push))
+        for component in self.components:
+            self._subs.append(self.bus.subscribe(f"opcare/v1/{self.site}/admin/{component}/req", push))
+
+    @property
+    def components(self) -> list[str]:
+        """The admin components this agent answers: its own, and `edge-agent` on the main node."""
+        return ([AGENT_ID] if self.main else []) + [agent_component(self.edge_id)]
+
+    def mine(self, cfg: dict) -> bool:
+        edge = cfg.get("edge_id")
+        return edge == self.edge_id or (edge is None and self.main)
 
     async def stop(self) -> None:
         for sid in self._subs:
@@ -67,7 +82,7 @@ class LocalAgent:
                 if parts[3] == "config":
                     await self._on_config(parts[2], parts[4], payload)
                 elif parts[3] == "admin":
-                    asyncio.create_task(self._on_admin(parts[2], payload))
+                    asyncio.create_task(self._on_admin(parts[2], payload, parts[4]))
             except Exception:
                 log.exception("agent failed handling %s", topic)
 
@@ -77,11 +92,16 @@ class LocalAgent:
         if not payload:                                   # deleted (spec 5.2)
             await self._stop(key)
             return
-        if key in self.running:                           # the running connector applies new revisions itself
-            return
         try:
-            ctype = json.loads(payload).get("type")
+            doc = json.loads(payload)
+            ctype = doc.get("type")
         except ValueError:
+            return
+        if not self.mine(doc):
+            if key in self.running:                       # moved to another edge node: stop here, keep its status
+                await self._stop(key, clear_status=False)
+            return
+        if key in self.running:                           # the running connector applies new revisions itself
             return
         if ctype not in self.factories:
             log.warning("no connector available for type %s (source %s)", ctype, source_id)
@@ -99,27 +119,28 @@ class LocalAgent:
         self.running[key] = (rt, asyncio.create_task(rt.main()))
         log.info("started %s connector for %s/%s", ctype, site, source_id)
 
-    async def _stop(self, key: tuple[str, str]) -> None:
+    async def _stop(self, key: tuple[str, str], clear_status: bool = True) -> None:
         entry = self.running.pop(key, None)
         if entry:
             rt, task = entry
             rt.request_stop()
             await asyncio.gather(task, return_exceptions=True)
             # remove the retained status so a deleted source does not linger as "stopped"
-            self.bus.publish(f"opcare/v1/{key[0]}/status/{key[1]}", b"", retain=True)
+            if clear_status:
+                self.bus.publish(f"opcare/v1/{key[0]}/status/{key[1]}", b"", retain=True)
             log.info("stopped connector for %s/%s", *key)
 
     # ------------------------------------------------------------ test before save
-    async def _on_admin(self, site: str, payload: bytes) -> None:
+    async def _on_admin(self, site: str, payload: bytes, component: str = AGENT_ID) -> None:
         try:
             req = json.loads(payload)
             rid, op = req["request_id"], req["op"]
         except (ValueError, KeyError, TypeError):
             return
-        res = {"spec": "1.0", "request_id": rid, "src": AGENT_ID, "ts": now_iso(), "done": True}
+        res = {"spec": "1.0", "request_id": rid, "src": component, "ts": now_iso(), "done": True}
         try:
             if op == "ping":
-                result = {"types": sorted(self.factories), "running": len(self.running)}
+                result = {"types": sorted(self.factories), "running": len(self.running), "edge_id": self.edge_id, "main": self.main}
             elif op in ("test_connection", "browse"):
                 args = req.get("args") or {}
                 result = await asyncio.wait_for(self._probe(args.get("config"), op, args),
@@ -134,7 +155,7 @@ class LocalAgent:
         except Exception as exc:                          # noqa: BLE001
             log.exception("probe failed")
             res.update(ok=False, error={"code": "INTERNAL", "message": str(exc)[:300]})
-        self.bus.publish(f"opcare/v1/{site}/admin/{AGENT_ID}/res", json.dumps(res))
+        self.bus.publish(f"opcare/v1/{site}/admin/{component}/res", json.dumps(res))
 
     async def _probe(self, cfg: dict | None, op: str = "test_connection", args: dict | None = None) -> dict:
         if not isinstance(cfg, dict) or cfg.get("type") not in self.factories:
@@ -154,6 +175,11 @@ class LocalAgent:
                 raise ConnectorError("OP_UNSUPPORTED", f"the {cfg['type']} connector cannot browse")
             return await connector.browse({**(args or {}), "config": cfg})
         return await connector.test_connection(cfg)       # opens its own short-lived connection
+
+
+def agent_component(edge_id: str) -> str:
+    """The admin component of the agent of edge node `edge_id` (spec 6 rule 9)."""
+    return f"agent-{edge_id}"
 
 
 def probe_request(op: str, args: dict, user: str, timeout_ms: int = 10000) -> dict:

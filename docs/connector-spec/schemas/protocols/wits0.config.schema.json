@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/wits0.config.schema.json",
+  "title": "WITS level 0 configuration (rig EDR / mud-logging feed: serial line, TCP client or TCP listener)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "wits0"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "client",
+                "listen",
+                "serial"
+              ],
+              "default": "client"
+            },
+            "host": {
+              "$ref": "../common.schema.json#/$defs/host"
+            },
+            "port": {
+              "$ref": "../common.schema.json#/$defs/port"
+            },
+            "bind_address": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind_port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "allowed_senders": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 64
+              }
+            },
+            "serial": {
+              "type": "object",
+              "properties": {
+                "device": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "baud": {
+                  "type": "integer",
+                  "minimum": 300,
+                  "maximum": 115200,
+                  "default": 9600
+                },
+                "data_bits": {
+                  "enum": [
+                    7,
+                    8
+                  ],
+                  "default": 8
+                },
+                "parity": {
+                  "enum": [
+                    "N",
+                    "E",
+                    "O"
+                  ],
+                  "default": "N"
+                },
+                "stop_bits": {
+                  "enum": [
+                    1,
+                    2
+                  ],
+                  "default": 1
+                }
+              },
+              "required": [
+                "device"
+              ],
+              "additionalProperties": false
+            },
+            "heartbeat_s": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600,
+              "default": 0
+            },
+            "silence_s": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 86400,
+              "default": 60
+            },
+            "use_block_time": {
+              "type": "boolean"
+            },
+            "time_zone": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "mode": {
+                    "const": "serial"
+                  }
+                },
+                "required": [
+                  "mode"
+                ]
+              },
+              "then": {
+                "required": [
+                  "serial"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "mode": {
+                    "const": "listen"
+                  }
+                },
+                "required": [
+                  "mode"
+                ]
+              },
+              "then": {
+                "required": [
+                  "bind_port",
+                  "allowed_senders"
+                ]
+              },
+              "else": {
+                "if": {
+                  "properties": {
+                    "mode": {
+                      "const": "serial"
+                    }
+                  },
+                  "required": [
+                    "mode"
+                  ]
+                },
+                "then": {},
+                "else": {
+                  "required": [
+                    "host",
+                    "port"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "item": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4}$"
+                  }
+                },
+                "required": [
+                  "item"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

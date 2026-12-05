@@ -297,6 +297,12 @@ def test_every_connector_manifest_and_dockerfile_match_the_spec():
         folder = m.parents[1]
         assert (root / "docs/connector-spec/schemas/protocols" / f"{doc['type']}.config.schema.json").exists(), m
         assert f"protocols/{doc['type']}.config.schema.json /opcare/config.schema.json" in (folder / "Dockerfile").read_text(), m
+    # connectors run by the Windows edge bridge (spec 2 rule 8) have no image: their manifest sits in the connector folder
+    for m in sorted(root.glob("connectors/*/manifest.json")):
+        doc = json.loads(m.read_text())
+        assert v("manifest.schema.json", doc) == [], m
+        assert doc["type"] == m.parent.name and not (m.parent / "Dockerfile").exists(), m
+        assert (root / doc["config_schema"]).exists(), m
 
 
 def test_every_error_code_used_by_a_connector_is_in_the_spec():

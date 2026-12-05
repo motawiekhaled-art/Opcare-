@@ -27,6 +27,7 @@ BANNER = ('<div class="demo-banner" role="note"><strong>Interactive demo</strong
           '<b>Industrial PLC</b> &rarr; EtherNet/IP (ControlLogix tags and structures, SLC data files, Find devices), PROFINET (ET 200SP and G120: discovery, identification, diagnosis), Siemens S7 (S7-300: data blocks, paste a tag list), MELSEC (Q03UDV press) or Omron FINS (CJ2M bottling line), '
           '<b>IoT Sensors</b> &rarr; CoAP (pump room gateway over DTLS: browse resources, Observe), LwM2M (NB-IoT water meter registers: browse objects; a tracker asks to be added) or AMQP 0-9-1 / 1.0 (plant RabbitMQ: listen &amp; pick values; building meters queue), '
           '<b>Utility Metering</b> &rarr; DLMS/COSEM (feeder smart meter with HLS-GMAC keys: browse OBIS objects and the load profile), IEC 62056-21 (two older meters on one line), M-Bus (plant room: search the bus) or wireless M-Bus (building B radio meters: listen, add a heard meter), '
+          '<b>Oil &amp; Gas / Process</b> &rarr; HART-IP (wellpad multiplexer: find the instruments behind it), HART modem (tank loop: search polling addresses), WITS0 (rig 7 EDR feed: listen &amp; pick items), WITSML 1.4.1.1 or ETP 1.2 (rig stores: walk wells to logs, back-filled) or OPC DA / HDA (gas plant DCS through the Windows bridge node), '
           'or Energy &amp; Utilities &rarr; Modbus TCP (pump station) &rarr; &ldquo;Use these settings&rdquo;.</div>')
 BANNER_CSS = """
 .demo-banner{background:#FFF7E0;color:#5A4300;border-bottom:1px solid #F0D58A;padding:8px 24px;font-size:13px;line-height:1.4}
