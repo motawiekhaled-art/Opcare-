@@ -92,7 +92,8 @@
         "dlms",
         "iec62056",
         "mbus",
-        "wmbus"
+        "wmbus",
+        "hart"
       ]
     },
     "errorCode": {

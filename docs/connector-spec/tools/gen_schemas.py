@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus"]
+         "iec62056", "mbus", "wmbus", "hart"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -712,6 +712,24 @@ protocol("wmbus", "Wireless M-Bus configuration (EN 13757-4, OMS: iM871A, Amber 
                 "key_ref": SECRET, "silence_s": integer(30, 604800, 900)}, ["id", "meter_id"])}},
           ["devices"]),
          MBUS_ADDRESS, conn_rules=LINE_RULES)
+
+HART_UNIQUE = {"type": "string", "pattern": r"^[0-9A-Fa-f]{10}$"}
+protocol("hart", "HART configuration (HART-IP over UDP or TCP, sub-devices behind gateways and multiplexers, FSK modem on a serial line)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 512, "items": {**obj(
+             {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "transport": enum(["hartip", "serial"], "hartip"),
+              "host": P("host"), "port": {**P("port"), "default": 5094}, "protocol": enum(["udp", "tcp"], "udp"),
+              "inactivity_ms": integer(5000, 3600000, 60000), "serial": SERIAL, "preambles": integer(2, 20, 5),
+              "rts_control": {"type": "boolean"}, "polling_address": integer(0, 63, 0), "unique_id": HART_UNIQUE,
+              "via": DEVICE_ID, "card": integer(0, 255), "channel": integer(0, 255)}, ["id"]),
+             "allOf": [{"if": {"required": ["via"]}, "then": {"required": ["unique_id"]},
+                        "else": {"if": {"properties": {"transport": {"const": "serial"}}, "required": ["transport"]},
+                                 "then": {"required": ["serial"]}, "else": {"required": ["host"]}}}]}}},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1},
+           "variable": enum(["pv", "sv", "tv", "qv", "loop_current", "percent_range", "device_variable", "device_status"], "pv"),
+           "code": integer(0, 255)},
+          ["device"], ),
+         acq_extra={"default_scan_ms": integer(500, 86400000, 5000)})
 
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
