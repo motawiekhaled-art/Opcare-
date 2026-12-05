@@ -451,13 +451,26 @@ class HartConnector(Connector):
             async def scan(cache):
                 found = []
                 ep = await self._open(cfg, line, cache)
-                for pa in range(args.get("first", 0), args.get("last", 15) + 1):
-                    try:
-                        ident = await H.identify(ep.link, polling_address=pa)
-                        await H.read_tags(ep.link, ident)
+                keep = getattr(ep.link, "timeout", None)
+                if keep:                                   # an empty address only costs one short wait (HART STO is ~0.3 s)
+                    ep.link.timeout = min(keep, 0.8)
+                try:
+                    for pa in range(args.get("first", 0), args.get("last", 15) + 1):
+                        try:
+                            ident = await H.identify(ep.link, polling_address=pa, retries=0)
+                        except ConnectorError:
+                            continue
+                        ep.link.timeout = keep or ep.link.timeout
+                        try:
+                            await H.read_tags(ep.link, ident)
+                        except ConnectorError:
+                            pass
                         found.append(ident)
-                    except ConnectorError:
-                        continue
+                        if keep:
+                            ep.link.timeout = min(keep, 0.8)
+                finally:
+                    if keep:
+                        ep.link.timeout = keep
                 return found
             found = await self._with(cfg, scan)
             items = []

@@ -593,7 +593,9 @@ jobs:
           if grep -E "^SKIPPED" opc.log | grep -v "the COM backend is real"; then exit 1; fi
       - name: HDA diagnostics (on failure)
         if: failure()
-        run: python tools/simulators/windows/hda_probe.py Opcare.HdaTest.1
+        run: |
+          python tools/simulators/windows/hda_probe.py Opcare.HdaTest.1
+          Get-Content "$env:TEMP\opcare_hda_test_server.log" -ErrorAction SilentlyContinue
       - name: Bridge installer and Windows service (install, running, stop, remove)
         shell: pwsh
         run: |

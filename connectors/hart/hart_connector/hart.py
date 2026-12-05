@@ -607,7 +607,7 @@ class SerialHart(Link):
 
 # --------------------------------------------------------------------------------------------- device helpers
 async def identify(link: Link, polling_address: int | None = None, unique: bytes | None = None,
-                   via: tuple | None = None) -> Identity:
+                   via: tuple | None = None, retries: int = 2) -> Identity:
     """Command 0 by polling address (short frame) or command 0/13/20 by unique address; via = (gateway unique
     address, card, channel) for a sub-device reached with command 77."""
     if via:
@@ -616,7 +616,7 @@ async def identify(link: Link, polling_address: int | None = None, unique: bytes
     elif unique is not None:
         r = await link.command(long_address(unique), 0)
     else:
-        r = await link.command(short_address(polling_address or 0), 0)
+        r = await link.command(short_address(polling_address or 0), 0, retries=retries)
     ident = parse_cmd0(r.data)
     ident.polling_address = polling_address
     ident.extra["status"] = r.status

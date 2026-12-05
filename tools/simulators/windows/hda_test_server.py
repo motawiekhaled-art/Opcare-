@@ -9,6 +9,7 @@ OPC-Classic-CoreComponents, MIT). No open-source OPC HDA server exists to test a
 from __future__ import annotations
 
 import ctypes
+import ctypes.wintypes
 import datetime as dt
 import math
 import sys
@@ -17,12 +18,12 @@ from ctypes import POINTER, byref, c_ulong, c_void_p, cast, sizeof
 
 import comtypes
 import comtypes.server.localserver
-from comtypes import COMObject, GUID
+from comtypes import COMObject, GUID, HRESULT
 from comtypes.automation import VARIANT
 
 sys.path.insert(0, __import__("os").path.join(__import__("os").path.dirname(__file__), "../../../connectors/opcda"))
 sys.path.insert(0, __import__("os").path.join(__import__("os").path.dirname(__file__), "../../../connectors/sdk-python"))
-from opcda_connector.com import (FILETIME, OPCHDA_ITEM, IOPCHDA_Server, IOPCHDA_SyncRead, dt_to_ft, ft_to_dt)  # noqa: E402
+from opcda_connector.com import (FILETIME, OPCHANDLE, OPCHDA_ITEM, IOPCHDA_Server, IOPCHDA_SyncRead, dt_to_ft, ft_to_dt)  # noqa: E402
 
 _alloc = ctypes.windll.ole32.CoTaskMemAlloc
 _alloc.restype = c_void_p
@@ -50,6 +51,23 @@ def array(ctype, n: int):
     return cast(p, POINTER(ctype))
 
 
+LOG = __import__("os").path.join(__import__("tempfile").gettempdir(), "opcare_hda_test_server.log")
+
+
+def logged(fn):
+    """A Python exception inside a COM method becomes E_FAIL for the client; keep the traceback for CI diagnostics."""
+    def wrap(self, this, *args):                                      # comtypes passes `this` when the 2nd parameter is named so
+        try:
+            return fn(self, this, *args)
+        except Exception:                                              # noqa: BLE001
+            import traceback
+            with open(LOG, "a") as f:
+                f.write(traceback.format_exc())
+            return -2147467259                                         # E_FAIL
+    wrap.__name__ = fn.__name__
+    return wrap
+
+
 class HdaTestServer(COMObject):
     _com_interfaces_ = [IOPCHDA_Server, IOPCHDA_SyncRead]
     _reg_clsid_ = GUID("{5E0B6A51-6C32-4C5E-8B7E-0A9F1D2C3B41}")
@@ -61,14 +79,17 @@ class HdaTestServer(COMObject):
     calls: list[str] = []
 
     # ---------------------------------------------------------------- IOPCHDA_Server
+    @logged
     def IOPCHDA_Server_GetItemAttributes(self, this, pdwCount, ppdwAttrID, ppszAttrName, ppszAttrDesc, ppvtAttrDataType):
         pdwCount[0] = 0
         return S_OK
 
+    @logged
     def IOPCHDA_Server_GetAggregates(self, this, pdwCount, ppdwAggrID, ppszAggrName, ppszAggrDesc):
         pdwCount[0] = 0
         return S_OK
 
+    @logged
     def IOPCHDA_Server_GetHistorianStatus(self, this, pwStatus, pftCurrentTime, pftStartTime, pwMajor, pwMinor, pwBuild,
                                           pdwMaxReturnValues, ppszStatusString, ppszVendorInfo):
         pwStatus[0] = 1
@@ -81,8 +102,9 @@ class HdaTestServer(COMObject):
         ppszVendorInfo[0] = wstr("Opcare OPC HDA test server")
         return S_OK
 
+    @logged
     def IOPCHDA_Server_GetItemHandles(self, this, dwCount, pszItemID, phClient, pphServer, ppErrors):
-        hs, errs = array(c_ulong, dwCount), array(ctypes.c_long, dwCount)
+        hs, errs = array(OPCHANDLE, dwCount), array(HRESULT, dwCount)
         for i in range(dwCount):
             name = pszItemID[i]
             if name in ITEMS:
@@ -92,27 +114,31 @@ class HdaTestServer(COMObject):
         pphServer[0], ppErrors[0] = hs, errs
         return S_OK
 
+    @logged
     def IOPCHDA_Server_ReleaseItemHandles(self, this, dwCount, phServer, ppErrors):
-        errs = array(ctypes.c_long, dwCount)
+        errs = array(HRESULT, dwCount)
         ppErrors[0] = errs
         return S_OK
 
+    @logged
     def IOPCHDA_Server_ValidateItemIDs(self, this, dwCount, pszItemID, ppErrors):
-        errs = array(ctypes.c_long, dwCount)
+        errs = array(HRESULT, dwCount)
         for i in range(dwCount):
             errs[i] = S_OK if pszItemID[i] in ITEMS else OPC_E_UNKNOWNITEMID
         ppErrors[0] = errs
         return S_OK
 
+    @logged
     def IOPCHDA_Server_CreateBrowse(self, this, dwCount, pdwAttrID, pOperator, vFilter, pphBrowser, ppErrors):
         return -2147467263                                     # E_NOTIMPL
 
     # ---------------------------------------------------------------- IOPCHDA_SyncRead
+    @logged
     def IOPCHDA_SyncRead_ReadRaw(self, this, htStartTime, htEndTime, dwNumValues, bBounds, dwNumItems, phServer, ppItemValues, ppErrors):
         start = ft_to_dt(htStartTime[0].ftTime) or dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=1)
         end = ft_to_dt(htEndTime[0].ftTime) or dt.datetime.now(dt.timezone.utc)
         maxv = min(dwNumValues or 200, 200)
-        items, errs = array(OPCHDA_ITEM, dwNumItems), array(ctypes.c_long, dwNumItems)
+        items, errs = array(OPCHDA_ITEM, dwNumItems), array(HRESULT, dwNumItems)
         for i in range(dwNumItems):
             h = phServer[i]
             it = items[i]
@@ -126,7 +152,7 @@ class HdaTestServer(COMObject):
                 times.append(t)
                 t += STEP
             n = len(times)
-            fts, qs, vs = array(FILETIME, n), array(c_ulong, n), array(VARIANT, n)
+            fts, qs, vs = array(FILETIME, n), array(ctypes.wintypes.DWORD, n), array(VARIANT, n)
             for k, ts in enumerate(times):
                 fts[k] = dt_to_ft(dt.datetime.fromtimestamp(ts, dt.timezone.utc))
                 qs[k] = 0x000400C0                                  # raw, good
