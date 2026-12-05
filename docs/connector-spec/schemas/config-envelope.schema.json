@@ -27,6 +27,11 @@
     "enabled": {
       "type": "boolean"
     },
+    "edge_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+      "description": "The edge node that runs this source (6 rule 9); omitted: the site's main edge node"
+    },
     "connection": {
       "type": "object"
     },

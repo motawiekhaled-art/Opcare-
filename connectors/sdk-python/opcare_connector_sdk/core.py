@@ -345,6 +345,9 @@ ALLOW = {
     "witsml": frozenset({"WMLS_GetVersion", "WMLS_GetCap", "WMLS_GetFromStore"}),
     "etp": frozenset({"RequestSession", "CloseSession", "Ping", "Pong", "Acknowledge", "GetResources", "GetChannelMetadata",
                       "SubscribeChannels", "UnsubscribeChannels", "GetRanges", "CancelGetRanges"}),
+    # OPC Classic (15.36): DA groups, items, synchronous reads, browsing, properties, status; HDA handles, ReadRaw, browsing
+    "opcda": frozenset({"CONNECT", "STATUS", "ADD_GROUP", "ADD_ITEMS", "REMOVE_ITEMS", "REMOVE_GROUP", "SYNC_READ", "BROWSE",
+                        "PROPERTIES", "HDA_CONNECT", "HDA_STATUS", "HDA_HANDLES", "HDA_RELEASE", "HDA_READ_RAW", "HDA_BROWSE"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),

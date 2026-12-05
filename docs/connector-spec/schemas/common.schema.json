@@ -96,7 +96,8 @@
         "hart",
         "wits0",
         "witsml",
-        "etp"
+        "etp",
+        "opcda"
       ]
     },
     "errorCode": {

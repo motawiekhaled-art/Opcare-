@@ -524,6 +524,54 @@ jobs:
             -v -rs -p no:cacheprovider | tee metering.log
           ! grep -E "^SKIPPED" metering.log
 
+  opc-classic:
+    name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Build the OPC Foundation core components (MIT) with the OPC DA test server
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git clone https://github.com/OPCF-Members/OPC-Classic-CoreComponents.git "$env:RUNNER_TEMP\occ"
+          git -C "$env:RUNNER_TEMP\occ" checkout efe0d1d1ea86a8a727bf26a501a261765e836766
+          cmake -S "$env:RUNNER_TEMP\occ" -B "$env:RUNNER_TEMP\occ-build" -A x64 -DOPC_BUILD_TESTS=ON
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build "$env:RUNNER_TEMP\occ-build" --config Release --parallel
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --install "$env:RUNNER_TEMP\occ-build" --config Release --prefix "$env:RUNNER_TEMP\opc"
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem "$env:RUNNER_TEMP\opc\bin"
+      - name: Register the proxy/stubs and the test servers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $bin = "$env:RUNNER_TEMP\opc\bin"
+          foreach ($d in Get-ChildItem "$bin\*.dll") {
+            $p = Start-Process regsvr32.exe -ArgumentList "/s", "`"$($d.FullName)`"" -Wait -PassThru
+            "regsvr32 $($d.Name): $($p.ExitCode)"
+          }
+          $p = Start-Process "$bin\OpcTestServer_x64.exe" -ArgumentList "/RegServer" -Wait -PassThru
+          "OpcTestServer /RegServer: $($p.ExitCode)"
+          pip install "comtypes==1.4.*" pytest jsonschema referencing "paho-mqtt>=2.1,<3"
+          python tools/simulators/windows/hda_test_server.py /regserver
+          if ($LASTEXITCODE) { exit 1 }
+          Get-Item "Registry::HKEY_CLASSES_ROOT\OPC.OpcTestServer_x64.1", "Registry::HKEY_CLASSES_ROOT\Opcare.HdaTest.1"
+      - name: OPC DA and HDA over COM (nothing is skipped)
+        env:
+          OPC_DA_PROGID: OPC.OpcTestServer_x64.1
+          OPC_HDA_PROGID: Opcare.HdaTest.1
+        shell: bash
+        run: |
+          set -o pipefail
+          python -m pytest connectors/opcda/tests -v -rs -p no:cacheprovider | tee opc.log
+          ! grep -E "^SKIPPED" opc.log
+
   docker:
     name: Container images build
     runs-on: ubuntu-latest

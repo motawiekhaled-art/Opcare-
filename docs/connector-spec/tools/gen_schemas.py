@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -253,6 +253,8 @@ write("config-envelope.schema.json", {
         "spec": ref("spec"), "revision": integer(1), "site": ref("siteId"), "source_id": ref("sourceId"),
         "type": ref("connectorType"), "name": {"type": "string", "maxLength": 200},
         "enabled": {"type": "boolean"},
+        "edge_id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                    "description": "The edge node that runs this source (6 rule 9); omitted: the site's main edge node"},
         "connection": {"type": "object"},
         "acquisition": ref("acquisitionCommon"),
         "points": {"type": "array", "items": ref("point"), "maxItems": 100000},
@@ -769,6 +771,19 @@ protocol("etp", "ETP 1.2 configuration (Energistics Transfer Protocol over WebSo
          conn_rules=[{"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]},
                       "else": {"if": {"properties": {"auth": {"const": "none"}}, "required": ["auth"]}, "then": {},
                                "else": {"required": ["username", "password_ref"]}}}])
+
+PROGID = {"type": "string", "pattern": r"^[A-Za-z][A-Za-z0-9_.\-]{0,127}$"}
+CLSID = {"type": "string", "pattern": r"^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$"}
+protocol("opcda", "OPC Classic configuration (OPC DA 2.05a / 3.0 and OPC HDA 1.20 over COM/DCOM, through the Windows bridge)",
+         ({"server_progid": PROGID, "server_clsid": CLSID, "host": {"type": "string", "maxLength": 255},
+           "hda_progid": PROGID, "hda_clsid": CLSID, "read_source": enum(["cache", "device"], "cache"),
+           "update_rate_ms": integer(50, 3600000), "locale_id": integer(0, 65535, 1033), "hda_scan_ms": integer(1000, 86400000, 60000),
+           "hda_backfill_h": {"type": "number", "minimum": 0, "maximum": 720, "default": 24}, "hda_max_values": integer(10, 100000, 10000),
+           "hda_max_requests": integer(1, 200, 20)}, []),
+         ({"item_id": {"type": "string", "minLength": 1, "maxLength": 512}, "access_path": {"type": "string", "maxLength": 256},
+           "source": enum(["da", "hda"], "da")}, ["item_id"]),
+         conn_rules=[{"anyOf": [{"required": ["server_progid"]}, {"required": ["server_clsid"]}]}],
+         acq_extra={"default_scan_ms": integer(100, 86400000, 1000)})
 
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
