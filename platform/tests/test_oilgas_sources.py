@@ -113,6 +113,7 @@ def base(type_, sid, connection, points, scan=1000, **extra):
 
 
 def test_oilgas_sources_through_the_platform():
+    pytest.importorskip("serial")                                          # the FSK loop is a pyserial socket:// line
     async def run():
         async with Stack() as s:
             _, cat = await s.call("GET", f"{s.base}/api/catalog", "t-view")
@@ -188,6 +189,7 @@ def test_oilgas_sources_through_the_platform():
 
 
 def test_screens_create_oilgas_sources_in_a_browser():
+    pytest.importorskip("serial")                                          # the FSK loop is a pyserial socket:// line
     pw = pytest.importorskip("playwright.async_api")
 
     async def run():

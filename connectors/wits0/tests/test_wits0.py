@@ -59,6 +59,8 @@ def test_parser():
 
 @pytest.mark.parametrize("mode", ["client", "listen", "serial"])
 def test_feed_modes_values_heartbeat_and_browse(mode):
+    if mode == "serial":
+        pytest.importorskip("serial")
     async def run():
         feed = await WitsFeed(interval_s=0.3).start()
         try:

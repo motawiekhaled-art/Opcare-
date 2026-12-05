@@ -85,6 +85,7 @@ def test_frames_ascii_and_parsers():
 
 
 def test_values_through_hart_ip_multiplexer_and_serial_loop():
+    pytest.importorskip("serial")                                          # the FSK loop is a pyserial socket:// line
     async def run():
         (mux, gas, loop), (a, b, c) = await sims()
         try:
@@ -129,6 +130,7 @@ def test_values_through_hart_ip_multiplexer_and_serial_loop():
 
 
 def test_tcp_browse_subdevices_loop_search_and_validation():
+    pytest.importorskip("serial")                                          # the FSK loop is a pyserial socket:// line
     async def run():
         (mux, gas, loop), (a, b, c) = await sims()
         try:
@@ -164,6 +166,7 @@ def test_tcp_browse_subdevices_loop_search_and_validation():
 
 
 def test_guard_blocks_write_commands_and_wrong_instrument():
+    pytest.importorskip("serial")                                          # the FSK loop is a pyserial socket:// line
     async def run():
         (mux, gas, loop), (a, b, c) = await sims()
         blocked = []
