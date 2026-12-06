@@ -260,9 +260,8 @@ def test_socketcan_with_python_can_and_canopen_peers():
     async def run():
         peer_bus = can.Bus(interface="socketcan", channel="vcan0")
         net = canopen.Network(peer_bus)
-        net.connect() if not hasattr(net, "bus") or net.bus is None else None
         od = canopen.ObjectDictionary()
-        for idx, name, dtype, val in ((0x1008, "Device name", canopen.objectdictionary.VISIBLE_STRING, b"peer node via canopen"),
+        for idx, name, dtype, val in ((0x1008, "Device name", canopen.objectdictionary.VISIBLE_STRING, "peer node via canopen"),
                                       (0x2100, "Temperature x10", canopen.objectdictionary.INTEGER16, struct.pack("<h", 215))):
             var = canopen.objectdictionary.ODVariable(name, idx, 0)
             var.data_type = dtype
@@ -280,7 +279,8 @@ def test_socketcan_with_python_can_and_canopen_peers():
                 peer_bus.send(can.Message(arbitration_id=0x0CF00400, data=bytes([0xF1, 0x91, 0x91, 0x80, 0x2E, 0, 0xFF, 0xFF]), is_extended_id=True))
                 peer_bus.send(can.Message(arbitration_id=0x709, data=b"\x05", is_extended_id=False))
                 await asyncio.sleep(0.1)
-        listener = can.Notifier(peer_bus, [lambda m: sent.append(m) if m.arbitration_id == 0x609 else None])
+        # one notifier for the bus: the canopen node's SDO server plus a recorder of what the connector sent it
+        listener = net.notifier = can.Notifier(peer_bus, [*net.listeners, lambda m: sent.append(m) if m.arbitration_id == 0x609 else None])
         task = asyncio.create_task(j1939_sender())
         try:
             conn = {"adapter": "socketcan", "interface": "vcan0"}
@@ -297,6 +297,6 @@ def test_socketcan_with_python_can_and_canopen_peers():
             stop.set()
             await task
             listener.stop()
-            net.disconnect() if hasattr(net, "disconnect") else peer_bus.shutdown()
+            peer_bus.shutdown()
         _ = orig_send, time
     asyncio.run(run())
