@@ -846,6 +846,19 @@ protocol("ais", "AIS receiver configuration (!AIVDM / !AIVDO over TCP, UDP or a 
                       "else": {"if": {"properties": {"mode": {"const": "serial"}}, "required": ["mode"]}, "then": {"required": ["serial"]},
                                "else": {"required": ["host", "port"]}}}])
 
+protocol("teltonika", "Teltonika tracker configuration (AVL Codec 8 / 8E over TCP; trackers connect to the edge node)",
+         ({"bind_address": {"type": "string", "maxLength": 64}, "bind_port": integer(1024, 65535, 5027),
+           "allowed_networks": {"type": "array", "maxItems": 32, "items": {"type": "string", "minLength": 2, "maxLength": 64}},
+           "session_timeout_s": integer(30, 86400, 600), "test_listen_s": integer(1, 600, 20),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 2000, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "imei": {"type": "string", "pattern": r"^[0-9]{15}$"},
+                "silence_s": integer(2, 604800, 900)}, ["id", "imei"])}},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "field": enum(["latitude", "longitude", "altitude", "angle", "satellites", "speed", "priority"]),
+           "io": integer(0, 65535), "factor": {"type": "number"}, "offset": {"type": "number"}, "signed": {"type": "boolean"}},
+          ["device"]),
+         addr_rules=[{"oneOf": [{"required": ["field"]}, {"required": ["io"]}]}])
+
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
          ({"mode": enum(["tunnel", "routing"], "tunnel"),
