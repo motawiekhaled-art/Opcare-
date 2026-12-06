@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "nmea2000",
+  "name": "NMEA 2000 networks through YDWG, Actisense, CAN-to-Ethernet or SocketCAN; listen only",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "subscribe"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": true,
+    "tls": false
+  },
+  "limits": {
+    "max_points": 2000,
+    "min_scan_ms": 100
+  }
+}

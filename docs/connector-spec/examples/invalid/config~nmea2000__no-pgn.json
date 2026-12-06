@@ -1,0 +1,63 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "port-said-base",
+  "source_id": "n2k-mv-pioneer",
+  "type": "nmea2000",
+  "name": "MV Opcare Pioneer NMEA 2000",
+  "enabled": true,
+  "connection": {
+    "adapter": "ydraw",
+    "transport": "tcp",
+    "host": "192.168.4.1",
+    "port": 1457
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 1000
+  },
+  "points": [
+    {
+      "tag_id": "port-said-base.pioneer.latitude",
+      "address": {
+        "field": "latitude"
+      },
+      "data_type": "float",
+      "unit": "°"
+    },
+    {
+      "tag_id": "port-said-base.pioneer.port-rpm",
+      "address": {
+        "pgn": 127488,
+        "field": "speed",
+        "instance": 0
+      },
+      "data_type": "float",
+      "unit": "rpm"
+    },
+    {
+      "tag_id": "port-said-base.pioneer.fuel-1",
+      "address": {
+        "pgn": 127505,
+        "field": "level",
+        "instance": 1,
+        "match": {
+          "fluid_type": "fuel"
+        }
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "port-said-base.pioneer.depth",
+      "address": {
+        "pgn": 128267,
+        "field": "depth"
+      },
+      "data_type": "float",
+      "unit": "m"
+    }
+  ]
+}
