@@ -350,8 +350,9 @@ ALLOW = {
                         "PROPERTIES", "HDA_CONNECT", "HDA_STATUS", "HDA_HANDLES", "HDA_RELEASE", "HDA_READ_RAW", "HDA_BROWSE"}),
     # CAN (15.37): the J1939 request and its address claim, CANopen SDO upload; everything else is received
     "can": frozenset({"REQUEST_PGN", "ADDRESS_CLAIM", "SDO_UPLOAD"}),
-    # NMEA 2000 (15.38): ISO request for product information and address claims (browse); everything else is received
-    "nmea2000": frozenset({"ISO_REQUEST", "ADDRESS_CLAIM"}),
+    # NMEA 2000 (15.38): ISO request for product information and address claims (browse), with our own address claim;
+    # setting an Actisense gateway to pass every PGN; everything else is received
+    "nmea2000": frozenset({"ISO_REQUEST", "ADDRESS_CLAIM", "RECEIVER_SETUP"}),
     "ais": frozenset({"CONNECT", "RECEIVE"}),
     # Teltonika (15.40): accepting a tracker's IMEI (or refusing it) and acknowledging its records
     "teltonika": frozenset({"IMEI_REPLY", "RECORDS_ACK"}),

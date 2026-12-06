@@ -1,0 +1,295 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/nmea2000.config.schema.json",
+  "title": "NMEA 2000 network configuration (through a YDWG / YDEN, Actisense, CAN-to-Ethernet or SLCAN gateway, or SocketCAN)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "nmea2000"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "adapter": {
+              "enum": [
+                "ydraw",
+                "actisense",
+                "socketcan",
+                "canet",
+                "slcan"
+              ],
+              "default": "ydraw"
+            },
+            "interface": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.:-]{1,15}$"
+            },
+            "transport": {
+              "enum": [
+                "tcp",
+                "udp",
+                "serial"
+              ],
+              "default": "tcp"
+            },
+            "host": {
+              "$ref": "../common.schema.json#/$defs/host"
+            },
+            "port": {
+              "$ref": "../common.schema.json#/$defs/port"
+            },
+            "local_port": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535
+            },
+            "serial": {
+              "type": "object",
+              "properties": {
+                "device": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "baud": {
+                  "type": "integer",
+                  "minimum": 300,
+                  "maximum": 115200,
+                  "default": 9600
+                },
+                "data_bits": {
+                  "enum": [
+                    7,
+                    8
+                  ],
+                  "default": 8
+                },
+                "parity": {
+                  "enum": [
+                    "N",
+                    "E",
+                    "O"
+                  ],
+                  "default": "N"
+                },
+                "stop_bits": {
+                  "enum": [
+                    1,
+                    2
+                  ],
+                  "default": 1
+                }
+              },
+              "required": [
+                "device"
+              ],
+              "additionalProperties": false
+            },
+            "bitrate": {
+              "enum": [
+                10000,
+                20000,
+                50000,
+                100000,
+                125000,
+                250000,
+                500000,
+                800000,
+                1000000
+              ],
+              "default": 250000
+            },
+            "configure_gateway": {
+              "type": "boolean",
+              "default": true
+            },
+            "allow_requests": {
+              "type": "boolean",
+              "default": false
+            },
+            "own_address": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 252,
+              "default": 252
+            },
+            "silence_s": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 3600,
+              "default": 10
+            },
+            "stale_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600,
+              "default": 10
+            },
+            "test_listen_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "default": 4
+            }
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "adapter": {
+                    "const": "socketcan"
+                  }
+                },
+                "required": [
+                  "adapter"
+                ]
+              },
+              "then": {
+                "required": [
+                  "interface"
+                ]
+              },
+              "else": {
+                "if": {
+                  "properties": {
+                    "transport": {
+                      "const": "serial"
+                    }
+                  },
+                  "required": [
+                    "transport"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "serial"
+                  ]
+                },
+                "else": {
+                  "if": {
+                    "properties": {
+                      "adapter": {
+                        "const": "actisense"
+                      }
+                    },
+                    "required": [
+                      "adapter"
+                    ]
+                  },
+                  "then": {},
+                  "else": {
+                    "required": [
+                      "host",
+                      "port"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {
+            "default_scan_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 86400000,
+              "default": 1000
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "pgn": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 262143
+                  },
+                  "field": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9_]{1,40}$"
+                  },
+                  "instance": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "source": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 253
+                  },
+                  "match": {
+                    "type": "object",
+                    "maxProperties": 4,
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number"
+                      ]
+                    }
+                  },
+                  "start_bit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1784
+                  },
+                  "length": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 64
+                  },
+                  "signed": {
+                    "type": "boolean"
+                  },
+                  "factor": {
+                    "type": "number"
+                  },
+                  "offset": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "pgn"
+                ],
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "field"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "start_bit",
+                          "length"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

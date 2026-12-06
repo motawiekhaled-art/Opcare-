@@ -816,6 +816,36 @@ protocol("can", "CAN bus configuration (SAE J1939, DBC signals, CANopen; SocketC
                                 {"required": ["index"]}, {"required": ["field"]}]}],
          acq_extra={"default_scan_ms": integer(100, 86400000, 1000)})
 
+protocol("nmea2000", "NMEA 2000 network configuration (through a YDWG / YDEN, Actisense, CAN-to-Ethernet or SLCAN gateway, or SocketCAN)",
+         ({**CAN_ADAPTER, "adapter": enum(["ydraw", "actisense", "socketcan", "canet", "slcan"], "ydraw"), "configure_gateway": {"type": "boolean", "default": True},
+           "allow_requests": {"type": "boolean", "default": False}, "own_address": integer(0, 252, 252), "silence_s": integer(2, 3600, 10),
+           "stale_s": integer(1, 3600, 10), "test_listen_s": integer(1, 30, 4)}, []),
+         ({"pgn": integer(0, 262143), "field": {"type": "string", "pattern": r"^[a-z0-9_]{1,40}$"}, "instance": integer(0, 255),
+           "source": integer(0, 253), "match": {"type": "object", "maxProperties": 4, "additionalProperties": {"type": ["string", "number"]}},
+           "start_bit": integer(0, 1784), "length": integer(1, 64), "signed": {"type": "boolean"}, "factor": {"type": "number"}, "offset": {"type": "number"}},
+          ["pgn"]),
+         conn_rules=[{"if": {"properties": {"adapter": {"const": "socketcan"}}, "required": ["adapter"]}, "then": {"required": ["interface"]},
+                      "else": {"if": {"properties": {"transport": {"const": "serial"}}, "required": ["transport"]}, "then": {"required": ["serial"]},
+                               "else": {"if": {"properties": {"adapter": {"const": "actisense"}}, "required": ["adapter"]}, "then": {},
+                                        "else": {"required": ["host", "port"]}}}}],
+         addr_rules=[{"anyOf": [{"required": ["field"]}, {"required": ["start_bit", "length"]}]}],
+         acq_extra={"default_scan_ms": integer(100, 86400000, 1000)})
+
+AIS_FIELDS = ["latitude", "longitude", "sog", "cog", "heading", "rot", "nav_status", "name", "callsign", "imo", "ship_type", "destination", "eta",
+              "draught", "length", "beam", "class", "aid_type", "off_position", "utc", "vessels", "messages_per_min", "bad_sentences"]
+protocol("ais", "AIS receiver configuration (!AIVDM / !AIVDO over TCP, UDP or a serial line)",
+         ({"mode": enum(["client", "udp", "serial"], "client"), "host": P("host"), "port": P("port"), "bind_address": {"type": "string", "maxLength": 64},
+           "bind_port": integer(1, 65535), "allowed_senders": {"type": "array", "maxItems": 16, "items": {"type": "string", "minLength": 2, "maxLength": 64}},
+           "serial": SERIAL, "test_listen_s": integer(1, 60, 10),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "kind": enum(["vessel", "receiver"], "vessel"),
+                "mmsi": integer(1, 999999999), "silence_s": integer(5, 604800, 600)}, ["id"])}},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "field": enum(AIS_FIELDS)}, ["device", "field"]),
+         conn_rules=[{"if": {"properties": {"mode": {"const": "udp"}}, "required": ["mode"]}, "then": {"required": ["bind_port", "allowed_senders"]},
+                      "else": {"if": {"properties": {"mode": {"const": "serial"}}, "required": ["mode"]}, "then": {"required": ["serial"]},
+                               "else": {"required": ["host", "port"]}}}])
+
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
          ({"mode": enum(["tunnel", "routing"], "tunnel"),
