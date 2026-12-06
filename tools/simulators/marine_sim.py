@@ -45,7 +45,7 @@ def vessel(t: float) -> dict:
     lat, lon = BASE[0] + 0.02 * math.sin(a), BASE[1] + 0.025 * math.cos(a)
     cog = (math.degrees(math.atan2(math.cos(a) * 0.02, -math.sin(a) * 0.025 * math.cos(math.radians(BASE[0])))) + 360) % 360
     return {"lat": lat, "lon": lon, "cog": cog, "sog": 8.4 + 0.3 * math.sin(t / 50), "heading": (cog + 2) % 360,
-            "rpm": [1650 + 20 * math.sin(t / 30), 1640 + 20 * math.sin(t / 31)], "depth": 18.5 + 2 * math.sin(t / 120),
+            "rpm": [1660 + 15 * math.sin(t / 30), 1620 + 15 * math.sin(t / 31)], "depth": 18.5 + 2 * math.sin(t / 120),
             "wind": 14.2 + 3 * math.sin(t / 40), "wind_angle": (35 + 10 * math.sin(t / 60)) % 360, "water_t": 21.4, "air_t": 24.8 + math.sin(t / 600)}
 
 
