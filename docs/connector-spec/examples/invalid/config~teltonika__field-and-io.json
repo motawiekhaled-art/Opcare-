@@ -1,0 +1,56 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "port-said-base",
+  "source_id": "fleet-cairo",
+  "type": "teltonika",
+  "name": "Cairo delivery fleet",
+  "enabled": true,
+  "connection": {
+    "bind_port": 5027,
+    "allowed_networks": [
+      "10.64.0.0/10"
+    ],
+    "devices": [
+      {
+        "id": "truck-07",
+        "name": "Truck 07",
+        "imei": "356307042441013"
+      }
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900
+  },
+  "points": [
+    {
+      "tag_id": "port-said-base.fleet.truck-07-lat",
+      "address": {
+        "device": "truck-07",
+        "field": "latitude",
+        "io": 1
+      },
+      "data_type": "float",
+      "unit": "°"
+    },
+    {
+      "tag_id": "port-said-base.fleet.truck-07-ignition",
+      "address": {
+        "device": "truck-07",
+        "io": 239
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "port-said-base.fleet.truck-07-volts",
+      "address": {
+        "device": "truck-07",
+        "io": 66
+      },
+      "data_type": "float",
+      "unit": "V"
+    }
+  ]
+}

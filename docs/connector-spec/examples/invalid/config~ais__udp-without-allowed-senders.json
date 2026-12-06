@@ -1,0 +1,56 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "port-said-base",
+  "source_id": "ais-port-said",
+  "type": "ais",
+  "name": "Port Said AIS receiver",
+  "enabled": true,
+  "connection": {
+    "mode": "udp",
+    "bind_port": 10110,
+    "devices": [
+      {
+        "id": "receiver",
+        "kind": "receiver"
+      },
+      {
+        "id": "pioneer",
+        "name": "MT Opcare Pioneer",
+        "mmsi": 622123456
+      }
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900
+  },
+  "points": [
+    {
+      "tag_id": "port-said-base.ais.vessels",
+      "address": {
+        "device": "receiver",
+        "field": "vessels"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "port-said-base.ais.pioneer-lat",
+      "address": {
+        "device": "pioneer",
+        "field": "latitude"
+      },
+      "data_type": "float",
+      "unit": "°"
+    },
+    {
+      "tag_id": "port-said-base.ais.pioneer-destination",
+      "address": {
+        "device": "pioneer",
+        "field": "destination"
+      },
+      "data_type": "string"
+    }
+  ]
+}

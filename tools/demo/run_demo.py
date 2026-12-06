@@ -43,6 +43,7 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/s7", "connectors/melsec", "connectors/fins", "connectors/coap", "connectors/lwm2m", "connectors/amqp",
           "connectors/dlms", "connectors/iec62056", "connectors/mbus", "connectors/wmbus",
           "connectors/hart", "connectors/wits0", "connectors/witsml", "connectors/etp", "connectors/opcda",
+          "connectors/can", "connectors/nmea2000", "connectors/ais", "connectors/teltonika",
           "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
@@ -123,6 +124,13 @@ from opcda_connector import OpcdaConnector  # noqa: E402
 from drilling_rig import PASSWORD as RIG_PASSWORD, USER as RIG_USER, WitsFeed, WitsmlStore  # noqa: E402
 from etp_store import TIME_LOG as ETP_TIME_LOG, EtpStore  # noqa: E402
 from opc_classic import HDA_PROGID as OPC_HDA_PROGID, PROGID as OPC_PROGID, Plant as OpcPlant, SimBackend as OpcSimBackend  # noqa: E402
+from can_connector import CanConnector  # noqa: E402
+from nmea2000_connector import Nmea2000Connector  # noqa: E402
+from ais_connector import AisConnector  # noqa: E402
+from teltonika_connector import TeltonikaConnector  # noqa: E402
+from vehicle_bus import DBC_TEXT, VehicleBus  # noqa: E402
+from marine_sim import AisFeed, NmeaNetwork  # noqa: E402
+from teltonika_sim import Tracker  # noqa: E402
 
 OPC_BRIDGE_EDGE = "opc-host-01"
 
@@ -933,6 +941,14 @@ async def main() -> int:
     witsml_store = WitsmlStore(history_h=48).start(pick_port("127.0.0.1", 18080))
     etp_store = await EtpStore(step_s=2.0).start(pick_port("127.0.0.1", 18443))
     opc_plant = OpcPlant()
+    # vehicles, marine and fleet: a genset CAN bus behind a CAN-to-Ethernet gateway, a supply vessel's NMEA 2000 network
+    # behind a YDWG, an AIS receiver feed, and two trackers that connect to the Teltonika source once it is created
+    can_bus = await VehicleBus(period_s=0.1).start(pick_port("127.0.0.1", 14001), pick_port("127.0.0.1", 14002), pick_port("127.0.0.1", 14003))
+    n2k_net = await NmeaNetwork(period_s=0.25).start(pick_port("127.0.0.1", 11457), pick_port("127.0.0.1", 15001 + 10))
+    ais_feed = await AisFeed(interval_s=2.0).start(pick_port("127.0.0.1", 15631))
+    tel_port = pick_port("127.0.0.1", 15027)
+    trackers = [Tracker("356307042441013", 0x8E, "ring-road", period_s=5).start("127.0.0.1", tel_port),
+                Tracker("356307042441021", 0x08, "suez-road", period_s=5).start("127.0.0.1", tel_port)]
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -1077,6 +1093,29 @@ async def main() -> int:
         {"type": "opcda", "name": "Gas plant DCS (OPC DA / HDA)", "description": f"OPC servers {OPC_PROGID} and {OPC_HDA_PROGID} on the bridge '{OPC_BRIDGE_EDGE}' (simulated)",
          "edge_id": OPC_BRIDGE_EDGE, "connection": {"server_progid": OPC_PROGID, "hda_progid": OPC_HDA_PROGID, "hda_backfill_h": 1},
          "tags": [{"name": "separator-pressure", "address": {"item_id": "Plant.Separator.PT101.PV"}, "data_type": "float", "unit": "bar"}]},
+        {"type": "can", "name": "Genset 1 CAN bus", "description": f"CAN-to-Ethernet gateway 127.0.0.1:{can_bus.ports['canet']} · J1939 engine (address 0), CANopen I/O node 5, body controller (import its DBC file)",
+         "connection": {"adapter": "canet", "transport": "tcp", "host": "127.0.0.1", "port": can_bus.ports["canet"],
+                        "request_pgns": [{"pgn": 65253, "device": "engine", "interval_s": 30}],
+                        "devices": [{"id": "engine", "name": "Genset 1 engine", "kind": "j1939", "source_address": 0},
+                                    {"id": "io", "name": "CANopen I/O node", "kind": "canopen", "node_id": 5}, {"id": "body", "name": "Body controller", "kind": "frames"}]},
+         "dbc": DBC_TEXT,
+         "tags": [{"name": "engine-speed", "address": {"device": "engine", "spn": 190}, "data_type": "float", "unit": "rpm"},
+                  {"name": "generator-power", "address": {"device": "engine", "spn": 2452}, "data_type": "float", "unit": "W"},
+                  {"name": "active-faults", "address": {"device": "engine", "dm1": "active_count"}, "data_type": "int"}]},
+        {"type": "nmea2000", "name": "MV Opcare Pioneer NMEA 2000", "description": f"YDWG-02 RAW 127.0.0.1:{n2k_net.ports['ydraw']} · twin engines, tanks, batteries, GNSS, depth, wind",
+         "connection": {"adapter": "ydraw", "transport": "tcp", "host": "127.0.0.1", "port": n2k_net.ports["ydraw"], "allow_requests": True},
+         "tags": [{"name": "latitude", "address": {"pgn": 129025, "field": "latitude"}, "data_type": "float", "unit": "°"},
+                  {"name": "port-engine-rpm", "address": {"pgn": 127488, "field": "speed", "instance": 0}, "data_type": "float", "unit": "rpm"}]},
+        {"type": "ais", "name": "Port Said AIS receiver", "description": f"AIS feed 127.0.0.1:{ais_feed.port} · five vessels, a base station and a buoy",
+         "connection": {"mode": "client", "host": "127.0.0.1", "port": ais_feed.port, "devices": [{"id": "receiver", "kind": "receiver"},
+                                                                                                  {"id": "pioneer", "name": "MT Opcare Pioneer", "mmsi": 622123456}]},
+         "tags": [{"name": "vessels-in-range", "address": {"device": "receiver", "field": "vessels"}, "data_type": "int"},
+                  {"name": "pioneer-latitude", "address": {"device": "pioneer", "field": "latitude"}, "data_type": "float", "unit": "°"}]},
+        {"type": "teltonika", "name": "Cairo delivery fleet", "description": f"trackers connect to TCP {tel_port} · truck 07 (IMEI 356307042441013) and van 12 (356307042441021)",
+         "connection": {"bind_address": "127.0.0.1", "bind_port": tel_port, "devices": [{"id": "truck-07", "name": "Truck 07", "imei": "356307042441013"},
+                                                                                         {"id": "van-12", "name": "Van 12", "imei": "356307042441021"}]},
+         "tags": [{"name": "truck-07-speed", "address": {"device": "truck-07", "field": "speed"}, "data_type": "int", "unit": "km/h"},
+                  {"name": "truck-07-volts", "address": {"device": "truck-07", "io": 66}, "data_type": "float", "unit": "V"}]},
         {"type": "udp", "name": "GNSS and weather station", "bind_port": udp_port,
          "senders": [{"id": "station", "host": "127.0.0.1", "name": "GNSS + weather station"}]}]}
 
@@ -1084,7 +1123,7 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
@@ -1095,7 +1134,8 @@ async def main() -> int:
                              "s7": S7Connector, "melsec": MelsecConnector, "fins": FinsConnector,
                              "coap": CoapConnector, "lwm2m": Lwm2mConnector, "amqp": AmqpConnector,
                              "dlms": DlmsConnector, "iec62056": Iec62056Connector, "mbus": MbusConnector, "wmbus": WmbusConnector,
-                             "hart": HartConnector, "wits0": Wits0Connector, "witsml": WitsmlConnector, "etp": EtpConnector}, validator,
+                             "hart": HartConnector, "wits0": Wits0Connector, "witsml": WitsmlConnector, "etp": EtpConnector,
+                             "can": CanConnector, "nmea2000": Nmea2000Connector, "ais": AisConnector, "teltonika": TeltonikaConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
     # the OPC Classic bridge: a second edge node (spec 6 rule 9) that runs only the sources placed on it
@@ -1138,7 +1178,7 @@ async def main() -> int:
     finally:
         await bridge.stop()
         await agent.stop()
-        for og_sim in (hart_mux, hart_gas, hart_loop, wits_feed, witsml_store, etp_store):
+        for og_sim in (hart_mux, hart_gas, hart_loop, wits_feed, witsml_store, etp_store, can_bus, n2k_net, ais_feed, *trackers):
             og_sim.stop()
         sim_task.cancel()
         pump_task.cancel()

@@ -2357,7 +2357,7 @@
   }
 
   // ------------------------------------------------------------------ oil & gas / process: HART instruments, the rig (WITS0, WITSML, ETP), OPC Classic via the bridge
-  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda"];
+  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"];
   const RIG = {user: "opcare", password: "rig-data", wits: {host: "10.50.1.15", port: 5001}, witsml: "https://witsml.rig7.example.com/witsml/store", etp: "wss://etp.rig7.example.com/etp",
     well: "w-zohr-7", wellbore: "wb-zohr-7-st0", timeLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a01)", depthLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a02)"};
   const RIG_CH = [["BITDEP", "m", "Bit depth", "0108"], ["HOLEDEP", "m", "Hole depth", "0110"], ["BLKPOS", "m", "Block position", "0112"], ["ROP", "m/h", "Rate of penetration", "0113"],
@@ -2433,6 +2433,7 @@
     : (c.auth || "basic") === "basic" && (c.username !== RIG.user || String(secrets.get(c.password_ref) || "") !== RIG.password) ? {error: {code: "AUTH_FAILED", message: `HTTP 401: user ${c.username || "?"} was refused (in this demo: ${RIG.user} / ${RIG.password})`}}
     : (c.auth === "bearer" || c.auth === "none") ? {error: {code: "AUTH_FAILED", message: "the store asks for a user name and password"}} : {};
   function ogAccess(cfg, d) {
+    if (VM_TYPES.includes(cfg.type)) return vmAccess(cfg, d);
     const c = cfg.connection || {};
     if (cfg.type === "hart") return hartInstrument(cfg, d);
     if (cfg.type === "wits0") {
@@ -2457,6 +2458,7 @@
     return opcAccess(cfg, d?.id);
   }
   function ogValue(cfg, p, ms) {
+    if (VM_TYPES.includes(cfg.type)) return vmValue(cfg, p, ms);
     const a = p.address || {}, c = cfg.connection;
     if (cfg.type === "hart") {
       const d = (c.devices || []).find((x) => x.id === a.device), acc = hartInstrument(cfg, d);
@@ -2483,9 +2485,10 @@
     if (!x) return {v: null, q: 4, f: ["NOT_FOUND"]};
     return {v: typeof x[0] === "boolean" ? (p.data_type === "bool" ? x[0] : x[0] ? 1 : 0) : scale(p, x[0]), q: 192};
   }
-  const ogDevices = (cfg) => cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
-  const ogDevOf = (cfg, p) => cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
+  const ogDevices = (cfg) => VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
+  const ogDevOf = (cfg, p) => VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
   async function ogTest(cfg) {
+    if (VM_TYPES.includes(cfg.type)) return vmTest(cfg);
     const c = cfg.connection, ms = now();
     await sleep(cfg.type === "wits0" ? 2600 : cfg.type === "opcda" ? rnd(500, 900) : rnd(250, 700));
     return {devices: ogDevices(cfg).map((d) => {
@@ -2506,6 +2509,7 @@
     })};
   }
   function ogBrowse(cfg, args) {
+    if (VM_TYPES.includes(cfg.type)) return vmBrowse(cfg, args);
     const c = cfg.connection || {}, ds = c.devices || [], path = String(args.path || ""), ms = now();
     if (cfg.type === "hart") {
       if (!path) return {items: [...ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {}})),
@@ -2577,6 +2581,7 @@
           address: {item_id: id, ...(root === "hda" ? {source: "hda"} : {})}, info: x ? {sample: String(x[0]), quality: 192, ...(x[1] ? {unit: x[1]} : {})} : {access: "write only"}}; })]};
   }
   function validateOg(cfg, e) {
+    if (VM_TYPES.includes(cfg.type)) return validateVm(cfg, e);
     const c = cfg.connection || {}, ds = c.devices || [], ids = new Set(ds.map((d) => d.id));
     if (cfg.type === "hart") ds.forEach((d, i) => {
       if (d.via && !/^[0-9A-Fa-f]{10}$/.test(d.unique_id || "")) e.push(`connection/devices/${i}: 'unique_id' is a required property (10 hex digits)`);
@@ -2602,6 +2607,316 @@
       if ((cfg.type === "witsml" || cfg.type === "etp") && !a.mnemonic) e.push(`points/${i}/address: 'mnemonic' is a required property`);
       if (cfg.type === "opcda" && !a.item_id) e.push(`points/${i}/address: 'item_id' is a required property`);
       if (cfg.type === "opcda" && a.source === "hda" && !c.hda_progid) e.push(`${p.tag_id}: a history point needs the HDA server (hda_progid)`); });
+  }
+
+  // ------------------------------------------------------------------ vehicles, marine & fleet: a genset CAN bus (J1939, CANopen, DBC signals), a supply vessel's NMEA 2000
+  // network, an AIS receiver at Port Said and two Teltonika trackers in Cairo (same devices as run_demo.py)
+  const VM_TYPES = ["can", "nmea2000", "ais", "teltonika"];
+  const VMSIM = {canet: {host: "10.70.1.20", port: 4001}, ydwg: {host: "10.80.0.10", port: 1457}, ais: {host: "10.80.0.5", port: 5631}, tel: 5027,
+    trackers: {"356307042441013": {name: "Truck 07", codec: "8E", route: [[30.0131, 31.2089], [30.0444, 31.2357], [30.0626, 31.2497], [30.0870, 31.3241], [30.1219, 31.4061], [30.0566, 31.4913], [29.9668, 31.2502]]},
+      "356307042441021": {name: "Van 12", codec: "8", route: [[29.9602, 31.2569], [29.9792, 31.2804], [30.0071, 31.3155], [30.0298, 31.4002], [30.0500, 31.4700]]}},
+    stranger: "356307042449999"};
+  const vt = (ms) => ms / 1000;
+  const J1939_MOCK = {190: ["Engine speed", "rpm", "61444 EEC1", (t) => r(1500 + 6 * Math.sin(t / 7) + rnd(-1, 1), 3)], 92: ["Engine percent load at current speed", "%", "61443 EEC2", (t) => Math.round(63 + 6 * Math.sin(t / 40))],
+    513: ["Actual engine percent torque", "%", "61444 EEC1", (t) => Math.round(61 + 6 * Math.sin(t / 40))], 91: ["Accelerator pedal position 1", "%", "61443 EEC2", (t) => r(48 + 4 * Math.sin(t / 40), 1)],
+    110: ["Engine coolant temperature", "°C", "65262 ET1", (t) => Math.round(84 + 2 * Math.sin(t / 300))], 175: ["Engine oil temperature 1", "°C", "65262 ET1", (t) => r(96 + 1.5 * Math.sin(t / 300), 2)],
+    100: ["Engine oil pressure", "kPa", "65263 EFL/P1", (t) => 420 + 4 * Math.round(2 * Math.sin(t / 60))], 94: ["Engine fuel delivery pressure", "kPa", "65263 EFL/P1", () => 352],
+    183: ["Engine fuel rate", "L/h", "65266 LFE", (t) => r(62 + 5 * Math.sin(t / 40), 2)], 96: ["Fuel level 1", "%", "65276 DD", (t) => r(71 - (t % 86400) / 8640, 1)],
+    168: ["Battery potential / power input 1", "V", "65271 VEP1", (t) => r(27.6 + 0.1 * Math.sin(t / 90), 2)], 102: ["Intake manifold 1 pressure", "kPa", "65270 IC1", (t) => Math.round(180 + 10 * Math.sin(t / 40))],
+    105: ["Intake manifold 1 temperature", "°C", "65270 IC1", () => 48], 108: ["Barometric pressure", "kPa", "65269 AMB", () => 101], 171: ["Ambient air temperature", "°C", "65269 AMB", (t) => r(31 + 2 * Math.sin(t / 3600), 2)],
+    2436: ["Generator average AC frequency", "Hz", "65030 GAAC", (t) => r(50 + 0.02 * Math.sin(t / 5), 3)], 2440: ["Generator average line-line AC RMS voltage", "V", "65030 GAAC", (t) => Math.round(400 + 2 * Math.sin(t / 9))],
+    2441: ["Generator average line-neutral AC RMS voltage", "V", "65030 GAAC", (t) => Math.round(231 + Math.sin(t / 9))], 2448: ["Generator average AC RMS current", "A", "65030 GAAC", (t) => Math.round(260 + 25 * Math.sin(t / 40))],
+    2452: ["Generator total real power", "W", "65029 GTACP", (t) => Math.round(180000 + 17000 * Math.sin(t / 40))], 2456: ["Generator total apparent power", "VA", "65029 GTACP", (t) => Math.round(196000 + 18000 * Math.sin(t / 40))],
+    247: ["Engine total hours of operation", "h", "65253 HOURS", (t) => r(12450.35 + (t - 1764547200) / 3600, 2), 65253], 250: ["Engine total fuel used", "L", "65257 LFC", (t) => r(812345.5 + (t - 1764547200) * 62 / 3600, 1), 65257]};
+  const DM1_MOCK = {active_count: 2, dtcs: "SPN 3216 FMI 4 ×1; SPN 111 FMI 18 ×3", lamp_mil: false, lamp_red: false, lamp_amber: true, lamp_protect: false};
+  const CO_OD = {"1000.0": ["Device type", "u32", "0x000F0191"], "1001.0": ["Error register", "u8", 0], "1008.0": ["Manufacturer device name", "string", "Opcare IO-8 simulated node"],
+    "1009.0": ["Manufacturer hardware version", "string", "HW 2.1"], "100A.0": ["Manufacturer software version", "string", "FW 4.3.7"], "1017.0": ["Producer heartbeat time", "u16", 1000],
+    "1018.1": ["Identity · vendor ID", "u32", "0x000004F1"], "1018.2": ["Identity · product code", "u32", "0x00010008"], "1018.3": ["Identity · revision", "u32", "0x00020001"], "1018.4": ["Identity · serial number", "u32", 26120531],
+    "2001.0": ["Pump run hours", "u32", (t) => Math.floor(48211 + (t - 1764547200) / 3600)], "2002.0": ["Pump starts", "u32", (t) => 9120 + Math.floor((t - 1764547200) / 1800)], "2100.0": ["Panel temperature ×10", "i16", (t) => Math.round(345 + 15 * Math.sin(t / 600))]};
+  const CO_TPDO = [[1, 0, 16, "Analog input 1 (0x6401:1)", (t) => Math.round(12000 + 800 * Math.sin(t / 30))], [1, 16, 16, "Analog input 2 (0x6401:2)", (t) => Math.round(4100 + 200 * Math.sin(t / 50))],
+    [1, 32, 16, "Digital inputs (0x6000:1)", (t) => (Math.floor(t / 20) % 2 ? 0x05 : 0x04)], [2, 0, 32, "Pump run hours (0x2001)", (t) => Math.floor(48211 + (t - 1764547200) / 3600)], [2, 32, 32, "Pump starts (0x2002)", (t) => 9120 + Math.floor((t - 1764547200) / 1800)]];
+  const BODY = {1000: {BatterySoc: (t) => r(76 + 4 * Math.sin(t / 900), 1), VehicleSpeed: () => 0, CabinTemp: (t) => Math.round(24 + Math.sin(t / 600)), DoorOpen: (t) => (Math.floor(t / 120) % 5 === 0 ? 1 : 0), Odometer: () => 48211.7},
+    [0x18FF50E5]: {Page: (t) => 1 + Math.floor(t) % 2, PumpPressure: (t) => r(182 + 6 * Math.sin(t / 30), 1), OilTemp: (t) => Math.round(58 + 3 * Math.sin(t / 400)), ValveCurrent: (t) => Math.round(820 + 40 * Math.sin(t / 25))}};
+  const BODY_SIG = {"1000:0": "BatterySoc", "1000:15": "VehicleSpeed", "1000:24": "CabinTemp", "1000:32": "DoorOpen", "1000:47": "Odometer", [`${0x18FF50E5}:8:1`]: "PumpPressure", [`${0x18FF50E5}:24:1`]: "OilTemp", [`${0x18FF50E5}:8:2`]: "ValveCurrent"};
+  function dbcParse(text) {
+    const out = [], cm = {};
+    let msg = null;
+    for (const m of text.matchAll(/^CM_ SG_ (\d+) (\w+) "([^"]*)"/gm)) cm[`${m[1]}/${m[2]}`] = m[3];
+    for (const line of text.split(/\r?\n/)) {
+      let m = /^BO_ (\d+) (\w+)\s*:/.exec(line);
+      if (m) { msg = {id: Number(m[1]), name: m[2]}; continue; }
+      m = /^\s+SG_ (\w+)\s*(M|m\d+)?\s*:\s*(\d+)\|(\d+)@([01])([+-])\s*\(([^,]+),([^)]+)\)\s*\[[^\]]*\]\s*"([^"]*)"/.exec(line);
+      if (!m || !msg) continue;
+      const ext = msg.id >= 0x80000000, id = ext ? msg.id - 0x80000000 : msg.id;
+      out.push({msg, name: m[1], mux: m[2], start: Number(m[3]), len: Number(m[4]), bo: m[5] === "1" ? "little_endian" : "big_endian", signed: m[6] === "-", factor: Number(m[7]), offset: Number(m[8]), unit: m[9], id, ext, comment: cm[`${msg.id}/${m[1]}`]});
+    }
+    const muxer = (s) => out.find((x) => x.msg === s.msg && x.mux === "M");
+    return out.filter((s) => s.mux !== "M").map((s) => ({...s, muxer: s.mux ? muxer(s) : null, muxValue: s.mux ? Number(s.mux.slice(1)) : undefined}));
+  }
+  const N2K_MOCK = {126992: ["System time", 3, {date: (ms) => iso(ms).slice(0, 10), time: (ms) => iso(ms).slice(11, 19)}],
+    127250: ["Vessel heading", 40, {heading: (t) => r(236 + 2 * Math.sin(t / 60), 1), deviation: () => 0, variation: () => 4.6}],
+    127257: ["Attitude", 40, {yaw: (t) => r(236 + 2 * Math.sin(t / 60), 1), pitch: (t) => r(1.2 * Math.sin(t / 4), 1), roll: (t) => r(3.5 * Math.sin(t / 6), 1)}],
+    127488: ["Engine parameters, rapid update", 10, {speed: (t, i) => r(1650 + (i ? -12 : 8) + 10 * Math.sin(t / 9 + i), 2), boost_pressure: (t, i) => 180 + 2 * i, tilt_trim: () => 0}, [0, 1]],
+    127489: ["Engine parameters, dynamic", 10, {oil_pressure: (t, i) => 418 + 6 * i, oil_temperature: (t, i) => r(96.45 - i, 2), temperature: (t, i) => r(83.4 + i, 1), alternator_potential: () => 28.2,
+      fuel_rate: (t, i) => r(62.5 + 3 * Math.sin(t / 40) - i, 1), total_hours: (t, i) => r(8135.5 + i * 7.25 + (t - 1764547200) / 3600, 3), coolant_pressure: () => 120, fuel_pressure: () => 350, load: (t) => Math.round(68 + 5 * Math.sin(t / 40)), torque: (t) => Math.round(64 + 5 * Math.sin(t / 40))}, [0, 1]],
+    127505: ["Fluid level", 21, {level: (t, i) => [r(82 - (t % 86400) / 4320, 2), r(64.5 - (t % 86400) / 2880, 2), 31.0][i], capacity: (t, i) => [12000, 45000, 6000][i], fluid_type: (t, i) => ["fresh water", "fuel", "waste water"][i]}, [0, 1, 2]],
+    127508: ["Battery status", 30, {voltage: (t, i) => r((i ? 13.4 : 26.8) + 0.1 * Math.sin(t / 90), 2), current: (t, i) => r((i ? 2.1 : -14.5) + Math.sin(t / 20), 1), temperature: () => 29.5}, [0, 1]],
+    128259: ["Speed", 40, {speed_water: (t) => r(5.8 + 0.3 * Math.sin(t / 30), 2), speed_ground: (t) => r(6.1 + 0.3 * Math.sin(t / 30), 2)}],
+    128267: ["Water depth", 40, {depth: (t) => r(18.4 + 1.6 * Math.sin(t / 120), 2), offset: () => -0.8}],
+    129025: ["Position, rapid update", 3, {latitude: (t) => r(31.2650 + 0.004 * Math.sin(t / 900), 7), longitude: (t) => r(32.3190 + 0.006 * Math.cos(t / 900), 7)}],
+    129026: ["COG & SOG, rapid update", 3, {cog: (t) => r(236 + 3 * Math.sin(t / 60), 1), sog: (t) => r(6.1 + 0.3 * Math.sin(t / 30), 2)}],
+    129029: ["GNSS position data", 3, {latitude: (t) => r(31.2650 + 0.004 * Math.sin(t / 900), 7), longitude: (t) => r(32.3190 + 0.006 * Math.cos(t / 900), 7), altitude: () => 12.4, satellites: () => 11, hdop: () => 0.8, pdop: () => 1.4, method: () => "GNSS fix"}],
+    130306: ["Wind data", 40, {wind_speed: (t) => r(7.2 + 1.5 * Math.sin(t / 25), 2), wind_angle: (t) => r(318 + 8 * Math.sin(t / 40), 1), reference: () => "apparent"}],
+    130310: ["Environmental parameters", 40, {water_temperature: () => 21.6, air_temperature: (t) => r(24 + Math.sin(t / 3600), 1), pressure: () => 1013.2}],
+    130312: ["Temperature", 21, {temperature: (t, i) => [r(4.2 + 0.3 * Math.sin(t / 300), 1), r(-18.5 + 0.4 * Math.sin(t / 300), 1)][i], set_temperature: (t, i) => [4, -18][i], source: (t, i) => ["refrigeration", "freezer"][i]}, [0, 1]]};
+  const N2K_UNITS = {speed: "rpm", boost_pressure: "kPa", oil_pressure: "kPa", oil_temperature: "°C", temperature: "°C", alternator_potential: "V", fuel_rate: "L/h", total_hours: "h", coolant_pressure: "kPa", fuel_pressure: "kPa",
+    load: "%", torque: "%", level: "%", capacity: "L", voltage: "V", current: "A", heading: "°", deviation: "°", variation: "°", yaw: "°", pitch: "°", roll: "°", speed_water: "kn", speed_ground: "kn", depth: "m", offset: "m",
+    latitude: "°", longitude: "°", cog: "°", sog: "kn", altitude: "m", wind_speed: "m/s", wind_angle: "°", water_temperature: "°C", air_temperature: "°C", pressure: "hPa", set_temperature: "°C"};
+  const N2K_DEVS = {3: ["Opcare GNSS-20 (sim)", "navigation"], 10: ["Opcare twin engine gateway (sim)", "propulsion"], 21: ["Opcare tank sensor (sim)", "instrumentation / general systems"],
+    30: ["Opcare battery monitor (sim)", "electrical generation"], 40: ["Opcare multisensor (sim)", "external environment"]};
+  const AIS_SHIPS = [{mmsi: 622123456, name: "OPCARE PIONEER", cls: "A", type: "tanker", status: "under way using engine", lat: 31.3150, lon: 32.2725, sog: 11.5, cog: 236.3, hdg: 236, dest: "PORT SAID EAST", cs: "SUFG2", imo: 9876543, draught: 9.8, len: 180, beam: 30, eta: "12-07 14:30"},
+    {mmsi: 636091234, name: "NILE STAR", cls: "A", type: "cargo", status: "under way using engine", lat: 31.3524, lon: 32.2744, sog: 13.2, cog: 182.0, hdg: 181, dest: "EGPSE", cs: "D5AB7", imo: 9654321, draught: 11.2, len: 229, beam: 32, eta: "12-06 22:00"},
+    {mmsi: 538007788, name: "ATLAS SPIRIT", cls: "A", type: "tanker", status: "moored", lat: 31.3254, lon: 32.2715, sog: 0, cog: 0, hdg: 90, dest: "SUEZ CANAL N", cs: "V7XY9", imo: 9512345, draught: 14.1, len: 250, beam: 44, eta: "12-08 06:00"},
+    {mmsi: 622001122, name: "MARINER 7", cls: "A", type: "tug", status: "under way using engine", lat: 31.3145, lon: 32.2935, sog: 7.1, cog: 300.0, hdg: 298, dest: "PORT SAID", cs: "SUMR7", imo: 9400123, draught: 4.5, len: 32, beam: 11, eta: "12-06 18:00"},
+    {mmsi: 622999001, name: "SEA BREEZE", cls: "B", type: "pleasure craft", lat: 31.3454, lon: 32.2613, sog: 6.1, cog: 45.0, hdg: 44, cs: "SU1234", len: 14, beam: 4},
+    {mmsi: 992626012, name: "PSE BUOY 12", cls: "aid to navigation", lat: 31.2710, lon: 32.3200},
+    {mmsi: 2622001, cls: "base station", lat: 31.2589, lon: 32.3049}];
+  function aisShip(s, ms) {
+    const t = vt(ms) % 3600, k = s.sog ? (s.sog * 1852 / 3600) * t / 111320 : 0, rad = (s.cog || 0) * Math.PI / 180;
+    return {...s, lat: r(s.lat + k * Math.cos(rad) * 0.05, 6), lon: r(s.lon + k * Math.sin(rad) * 0.05 / Math.cos(s.lat * Math.PI / 180), 6)};
+  }
+  const AIS_FIELDS_MOCK = [["latitude", "Latitude", "float", "°", (s) => s.lat], ["longitude", "Longitude", "float", "°", (s) => s.lon], ["sog", "Speed over ground", "float", "kn", (s) => s.sog],
+    ["cog", "Course over ground", "float", "°", (s) => s.cog], ["heading", "True heading", "int", "°", (s) => s.hdg], ["rot", "Rate of turn", "float", "°/min", (s) => (s.cls === "A" ? 0 : undefined)],
+    ["nav_status", "Navigational status", "string", "", (s) => s.status], ["name", "Name", "string", "", (s) => s.name], ["callsign", "Call sign", "string", "", (s) => s.cs], ["imo", "IMO number", "int", "", (s) => s.imo],
+    ["ship_type", "Ship type", "string", "", (s) => s.type], ["destination", "Destination", "string", "", (s) => s.dest], ["eta", "ETA (month-day hour:minute UTC)", "string", "", (s) => s.eta],
+    ["draught", "Draught", "float", "m", (s) => s.draught], ["length", "Length", "float", "m", (s) => s.len], ["beam", "Beam", "float", "m", (s) => s.beam], ["class", "AIS class", "string", "", (s) => s.cls]];
+  const TEL_IO_MOCK = {239: ["Ignition", "", "bool"], 240: ["Movement", "", "bool"], 21: ["GSM signal", "", "int"], 69: ["GNSS status", "", "int"], 66: ["External voltage", "V", "float"], 67: ["Battery voltage", "V", "float"],
+    68: ["Battery current", "A", "float"], 16: ["Total odometer", "km", "float"], 24: ["Speed", "km/h", "int"], 72: ["Dallas temperature 1", "°C", "float"], 89: ["Fuel level (CAN)", "%", "int"], 85: ["Engine RPM (CAN)", "rpm", "int"],
+    110: ["Fuel rate (CAN)", "L/h", "float"], 83: ["Fuel consumed (CAN)", "L", "float"], 113: ["Battery level", "%", "int"]};
+  function telRecord(imei, ms) {
+    const tr = VMSIM.trackers[imei], period = 60e3, ts = Math.floor(ms / period) * period, t = ts / 1000, route = tr.route, leg = (t / 240) % (route.length - 1), i = Math.floor(leg), f = leg - i;
+    const [a, b] = [route[i], route[i + 1]], moving = Math.floor(t / 1800) % 4 !== 3, speed = moving ? Math.round(48 + 18 * Math.sin(t / 300)) : 0;
+    const ang = Math.round((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI + 360) % 360), truck = tr.codec === "8E";
+    return {ts, gps: {latitude: r(a[0] + (b[0] - a[0]) * f, 7), longitude: r(a[1] + (b[1] - a[1]) * f, 7), altitude: 74, angle: ang, satellites: 13, speed},
+      io: {239: moving ? 1 : 0, 240: speed > 0 ? 1 : 0, 21: 4, 69: 1, 66: r(truck ? 28.1 : 14.2, 3), 67: 4.05, 68: 0, 16: r((truck ? 187430 : 64210) + (t - 1764547200) / 90, 1), 24: speed,
+        ...(truck ? {72: r(4.5 + 0.5 * Math.sin(t / 900), 1), 89: Math.round(62 - (t % 86400) / 2880), 85: moving ? Math.round(1350 + 200 * Math.sin(t / 300)) : 600, 110: r(moving ? 21.5 : 2.1, 1), 83: r(122400 + (t - 1764547200) / 200, 1)} : {113: 100})}};
+  }
+  function vmAccess(cfg, d) {
+    const c = cfg.connection || {};
+    const at = (want, label) => {
+      if (c.adapter === "socketcan") return {error: {code: "CONN_REFUSED", message: `SocketCAN interface ${c.interface || "?"}: no such device on this edge node (in this demo the bus is behind ${label} ${want.host}:${want.port})`}};
+      if ((c.transport || (c.adapter === "actisense" ? "serial" : "tcp")) === "serial") return {error: {code: "CONN_REFUSED", message: `${c.serial?.device || "serial port"}: no such port (in this demo: ${label} ${want.host}:${want.port})`}};
+      if (c.host !== want.host || Number(c.port) !== want.port) return {error: {code: c.transport === "udp" ? "TIMEOUT" : "CONN_REFUSED", message: `${c.host || "?"}:${c.port || "?"}: ${c.transport === "udp" ? "no datagram in 3 s" : "connection refused"} (in this demo: ${label} ${want.host}:${want.port})`}};
+      return {};
+    };
+    if (cfg.type === "can") {
+      const e = c.adapter !== "canet" && c.adapter !== "slcan" && c.adapter !== "ydraw" && c.adapter !== "socketcan" ? {} : c.adapter === "canet" || c.adapter === "socketcan" ? at(VMSIM.canet, "the CAN-to-Ethernet gateway")
+        : {error: {code: "PROTOCOL_ERROR", message: `the device at ${c.host || "?"}:${c.port || "?"} does not answer as ${c.adapter === "slcan" ? "an SLCAN adapter" : "a YDWG"} (in this demo: CAN-to-Ethernet gateway ${VMSIM.canet.host}:${VMSIM.canet.port})`}};
+      if (e.error || !d) return e;
+      const k = d.kind || "j1939";
+      if (k === "j1939" && d.source_address !== undefined && ![0, 23, 229].includes(Number(d.source_address))) return {error: {code: "TIMEOUT", message: `nothing heard from source address ${d.source_address} in 3 s (heard: 0, 23, 229)`}};
+      if (k === "canopen" && Number(d.node_id) !== 5) return {error: {code: "TIMEOUT", message: `no heartbeat from node ${d.node_id} in 3 s (heard: node 5)`}};
+      return {kind: k, sa: d.source_address === undefined ? 0 : Number(d.source_address)};
+    }
+    if (cfg.type === "nmea2000") return c.adapter === "ydraw" ? at(VMSIM.ydwg, "the YDWG-02") : {error: {code: c.adapter === "socketcan" ? "CONN_REFUSED" : "PROTOCOL_ERROR",
+      message: c.adapter === "socketcan" ? `SocketCAN interface ${c.interface || "?"}: no such device (in this demo: YDWG-02 RAW ${VMSIM.ydwg.host}:${VMSIM.ydwg.port})` : `no ${c.adapter} gateway answers there (in this demo: YDWG-02 RAW ${VMSIM.ydwg.host}:${VMSIM.ydwg.port})`}};
+    if (cfg.type === "ais") {
+      const m = c.mode || "client";
+      if (m === "serial") return {error: {code: "CONN_REFUSED", message: `${c.serial?.device || "serial port"}: no such port (in this demo the receiver is on TCP ${VMSIM.ais.host}:${VMSIM.ais.port})`}};
+      if (m === "udp") return (c.allowed_senders || []).includes(VMSIM.ais.host) ? {} : {error: {code: "TIMEOUT", message: `no AIS sentence in 10 s (the receiver ${VMSIM.ais.host} sends to UDP ${c.bind_port}; add it to the accepted addresses)`}};
+      if (c.host !== VMSIM.ais.host || Number(c.port) !== VMSIM.ais.port) return {error: {code: "CONN_REFUSED", message: `${c.host || "?"}:${c.port || "?"}: connection refused (in this demo: ${VMSIM.ais.host}:${VMSIM.ais.port})`}};
+      if (!d || d.kind === "receiver") return {};
+      const s = AIS_SHIPS.find((x) => x.mmsi === Number(d.mmsi));
+      return s ? {ship: s} : {error: {code: "TIMEOUT", message: `MMSI ${d.mmsi} not heard in 10 s (${AIS_SHIPS.length} other stations heard)`}};
+    }
+    if (Number(c.bind_port ?? 5027) !== VMSIM.tel) return {error: {code: "TIMEOUT", message: `no tracker connected to port ${c.bind_port} in 5 s (in this demo the trackers send to ${VMSIM.tel})`}};
+    if (!d) return {};
+    return VMSIM.trackers[d.imei] ? {imei: d.imei} : {error: {code: "TIMEOUT", message: `IMEI ${d.imei || "?"} has not connected (connected: ${Object.keys(VMSIM.trackers).join(", ")})`}};
+  }
+  const vmDevices = (cfg) => cfg.type === "nmea2000" ? [{id: "network"}] : cfg.connection.devices || [];
+  const vmDevOf = (cfg, p) => cfg.type === "nmea2000" ? "network" : p.address?.device;
+  function n2kVal(a, ms) {
+    const pg = N2K_MOCK[a.pgn];
+    if (!pg || !(a.field in pg[2])) return undefined;
+    let inst = pg[3] ? (a.instance ?? pg[3][0]) : 0;
+    if (a.match?.fluid_type) inst = pg[3].find((i) => pg[2].fluid_type(0, i) === a.match.fluid_type) ?? -1;
+    if (pg[3] && !pg[3].includes(inst)) return undefined;
+    if (a.source !== undefined && Number(a.source) !== pg[1]) return undefined;
+    return pg[2][a.field](a.pgn === 126992 ? ms : vt(ms), inst);
+  }
+  function canSignal(a, t) {
+    const sig = BODY_SIG[`${a.can_id}:${a.start_bit}${a.mux_value !== undefined ? `:${a.mux_value}` : ""}`], m = BODY[a.can_id];
+    if (!m || !sig) return undefined;
+    if (a.mux_value !== undefined && m.Page(t) !== a.mux_value) return m[sig](t - 1);
+    return m[sig](t);
+  }
+  function vmValue(cfg, p, ms) {
+    const a = p.address || {}, t = vt(ms), c = cfg.connection, ds = c.devices || [];
+    const d = ds.find((x) => x.id === a.device), acc = vmAccess(cfg, cfg.type === "nmea2000" ? null : d);
+    if (acc.error) return {v: null, q: 8, f: ["NOT_HEARD"]};
+    let x;
+    if (cfg.type === "can") {
+      if (acc.kind === "j1939") {
+        if ("dm1" in a) x = acc.sa === 0 ? DM1_MOCK[a.dm1] : a.dm1 === "active_count" ? 0 : a.dm1 === "dtcs" ? "" : false;
+        else if ("spn" in a) { const s = J1939_MOCK[a.spn]; x = acc.sa === 0 && s && (!s[4] || (c.request_pgns || []).some((q) => q.pgn === s[4])) ? s[3](t) : acc.sa === 23 && a.spn === 96 ? J1939_MOCK[96][3](t) : undefined; }
+        else x = undefined;
+      } else if (acc.kind === "canopen") {
+        if (a.field === "state") x = "operational";
+        else if ("pdo" in a) { const m = CO_TPDO.find(([n, sb]) => n === a.pdo && sb === a.start_bit); x = m ? m[4](t) : undefined; }
+        else { const o = CO_OD[`${hex4(a.index)}.${a.subindex ?? 0}`]; x = o ? (typeof o[2] === "function" ? o[2](t) : typeof o[2] === "string" && o[2].startsWith("0x") ? parseInt(o[2], 16) : o[2]) : undefined;
+          if (o === undefined) return {v: null, q: 4, f: ["NOT_FOUND"]}; }
+      } else x = canSignal(a, t);
+    } else if (cfg.type === "nmea2000") x = n2kVal(a, ms);
+    else if (cfg.type === "ais") {
+      if (d?.kind === "receiver") x = {vessels: AIS_SHIPS.length, messages_per_min: Math.round(214 + 12 * Math.sin(t / 60)), bad_sentences: 0}[a.field];
+      else { const s = aisShip(acc.ship, ms); x = AIS_FIELDS_MOCK.find(([f]) => f === a.field)?.[4](s); }
+    } else {
+      const rec = telRecord(acc.imei, ms);
+      x = "field" in a ? rec.gps[a.field] : rec.io[a.io];
+      if (x !== undefined && "io" in a) x = TEL_IO_MOCK[a.io]?.[2] === "bool" ? Boolean(x) : x;
+    }
+    if (x === undefined || x === null) return {v: null, q: 8, f: [cfg.type === "teltonika" ? "NOT_REPORTED" : "NOT_HEARD"]};
+    if (p.data_type === "string") return {v: String(x), q: 192};
+    if (p.data_type === "bool") return {v: Boolean(x), q: 192};
+    if (typeof x === "string") return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    const v = scale(p, Number(x));
+    return {v: p.data_type === "int" ? Math.round(v) : v, q: 192};
+  }
+  const hex4 = (n) => (Number(n) || 0).toString(16).toUpperCase().padStart(4, "0");
+  async function vmTest(cfg) {
+    const c = cfg.connection, ms = now(), t = vt(ms);
+    await sleep(cfg.type === "ais" ? 3000 : cfg.type === "teltonika" ? 1800 : rnd(1200, 1800));
+    return {devices: vmDevices(cfg).map((d) => {
+      const acc = vmAccess(cfg, cfg.type === "nmea2000" ? null : d);
+      if (acc.error) return {id: d.id, ok: false, latency_ms: /TIMEOUT/.test(acc.error.code) ? 3000 : r(rnd(3, 30), 1), error: acc.error};
+      if (cfg.type === "can") {
+        if (acc.kind === "j1939") return {id: d.id, ok: true, latency_ms: 3001.2, info: acc.sa === 0 ? {pgns: 11, known: ["EEC2", "EEC1", "GTACP", "GAAC", "DM1", "ET1", "EFL/P1", "LFE", "AMB", "IC1", "VEP1"], active_dtcs: 2, lamps: "amber"}
+          : {pgns: 1, known: acc.sa === 23 ? ["DD"] : [], active_dtcs: 0}};
+        if (acc.kind === "canopen") return {id: d.id, ok: true, latency_ms: 1004.3, info: {state: "operational", tpdos: ["0x185", "0x285"], name: "Opcare IO-8 simulated node", vendor_id: "0x000004F1", product_code: "0x00010008"}};
+        const ids = new Set((cfg.points || []).filter((p) => p.address?.device === d.id).map((p) => p.address.can_id));
+        return {id: d.id, ok: true, latency_ms: 3000.8, info: {frames: Math.round(rnd(1180, 1240)), identifiers_configured: ids.size, identifiers_heard: [...ids].filter((i) => BODY[i]).length}};
+      }
+      if (cfg.type === "nmea2000") { const want = [...new Set((cfg.points || []).map((p) => p.address?.pgn))];
+        return {id: "network", ok: true, latency_ms: 4001.7, info: {messages: Math.round(rnd(300, 330)), devices: 5, pgns: Object.keys(N2K_MOCK).length + 2, known: Object.values(N2K_MOCK).slice(0, 6).map((x) => x[0]),
+          not_heard: want.filter((p) => p && !N2K_MOCK[p]).map(String)}}; }
+      if (cfg.type === "ais") { if (d.kind === "receiver") return {id: d.id, ok: true, latency_ms: 10001.8, info: {sentences: Math.round(rnd(240, 260)), messages: 221, vessels: AIS_SHIPS.length, bad_checksum: 0, peer: VMSIM.ais.host}};
+        const s = aisShip(acc.ship, ms);
+        return {id: d.id, ok: true, latency_ms: r(rnd(800, 6000), 1), info: {name: s.name, class: s.cls, ship_type: s.type, latitude: s.lat, longitude: s.lon, ...(s.sog !== undefined ? {sog: s.sog} : {}), ...(s.dest ? {destination: s.dest} : {})}}; }
+      const rec = telRecord(acc.imei, ms);
+      return {id: d.id, ok: true, latency_ms: 1800, info: {last_record: iso(rec.ts), latitude: rec.gps.latitude, longitude: rec.gps.longitude, speed: rec.gps.speed, satellites: rec.gps.satellites,
+        io_elements: Object.keys(rec.io).length, codec: VMSIM.trackers[acc.imei].codec, peer: acc.imei.endsWith("13") ? "10.64.12.7" : "10.64.20.31"}};
+    })};
+  }
+  function vmBrowse(cfg, args) {
+    const c = cfg.connection || {}, ds = c.devices || [], path = String(args.path || ""), ms = now(), t = vt(ms);
+    const top = vmAccess(cfg, null);
+    if (top.error && !(cfg.type === "can" && path === "dbc")) return {error: top.error};
+    if (cfg.type === "can") {
+      if (!path) return {items: [...ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {kind: d.kind || "j1939", ...(d.source_address !== undefined ? {source_address: d.source_address} : {}), ...(d.node_id ? {node_id: d.node_id} : {})}})),
+        {path: "heard", name: "Everything heard on the bus (J1939 sources, CANopen nodes, identifiers)", kind: "folder", has_children: true}]};
+      if (path === "heard") return {items: [
+        {path: "heard/sa0", name: "J1939 source address 0 (0x00)", kind: "folder", has_children: false, info: {found: true, known: true, pgns: 11, messages: "EEC2, EEC1, GTACP, GAAC, DM1, ET1, EFL/P1, LFE, AMB, IC1"}, device_entry: {id: "ecu-0", name: "ECU at source address 0", kind: "j1939", source_address: 0}},
+        {path: "heard/sa23", name: "J1939 source address 23 (0x17)", kind: "folder", has_children: false, info: {found: true, known: false, pgns: 1, messages: "DD"}, device_entry: {id: "ecu-23", name: "ECU at source address 23", kind: "j1939", source_address: 23}},
+        {path: "heard/sa229", name: "J1939 source address 229 (0xE5)", kind: "folder", has_children: false, info: {found: true, known: false, pgns: 1, messages: "proprietary B 0xFF50"}, device_entry: {id: "ecu-229", name: "ECU at source address 229", kind: "j1939", source_address: 229}},
+        {path: "heard/node5", name: "CANopen node 5 (operational)", kind: "folder", has_children: false, info: {found: true, known: true, state: "operational"}, device_entry: {id: "node-5", name: "CANopen node 5", kind: "canopen", node_id: 5}},
+        {path: "heard/std", name: "1 other 11-bit identifier(s): 0x3E8", kind: "object", has_children: false, info: {frames: Math.round(rnd(38, 42))}}]};
+      if (path === "dbc") {
+        const sigs = dbcParse(String(args.dbc || ""));
+        if (!sigs.length) return {error: {code: "CFG_INVALID", message: "no BO_ / SG_ definitions found: is this a DBC file?"}};
+        const dev = ds.find((d) => d.kind === "frames")?.id || "signals";
+        return {note: `${new Set(sigs.map((s) => s.msg.id)).size} message(s), ${sigs.length} signal(s)${ds.some((d) => d.kind === "frames") ? "" : " · add a 'CAN signals (DBC)' device for them in step 2"}`,
+          items: sigs.map((s) => { const a = {device: dev, can_id: s.id, extended: s.ext, start_bit: s.start, length: s.len, byte_order: s.bo, signed: s.signed, factor: s.factor, offset: s.offset,
+            ...(s.muxer ? {mux_start_bit: s.muxer.start, mux_length: s.muxer.len, mux_value: s.muxValue} : {})}, x = canSignal(a, t);
+          return {path: `dbc/${s.msg.name}/${s.name}`, name: `${s.msg.name}.${s.name}`, kind: "variable", has_children: false, data_type: s.len === 1 ? "bool" : "float", address: a,
+            info: {message: `0x${s.id.toString(16).toUpperCase()}${s.ext ? " (29-bit)" : ""}`, ...(s.unit ? {unit: s.unit === "degC" ? "°C" : s.unit} : {}), ...(s.comment ? {comment: s.comment} : {}),
+              ...(s.muxer ? {multiplexed: `${s.muxer.name} = ${s.muxValue}`} : {}), ...(x !== undefined ? {sample: x} : {heard: false})}}; })};
+      }
+      const d = ds.find((x) => x.id === path), acc = vmAccess(cfg, d);
+      if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+      if (acc.error) return {error: acc.error};
+      if (acc.kind === "j1939") {
+        if (acc.sa !== 0) return {items: acc.sa === 23 ? [{path: `${path}/spn96`, name: "SPN 96 · Fuel level 1", kind: "variable", has_children: false, data_type: "float", address: {device: path, spn: 96}, info: {unit: "%", sample: J1939_MOCK[96][3](t), pgn: "65276 DD"}}] : []};
+        return {items: [...Object.entries(J1939_MOCK).map(([n, [name, unit, pgn, f, req]]) => ({path: `${path}/spn${n}`, name: `SPN ${n} · ${name}`, kind: "variable", has_children: false, data_type: "float",
+          address: {device: path, spn: Number(n)}, info: {unit, pgn, ...(req && !(c.request_pgns || []).some((q) => q.pgn === req) ? {on_request: `add a request for PGN ${req}`} : {sample: f(t)})}})),
+          ...Object.entries(DM1_MOCK).map(([k, v]) => ({path: `${path}/dm1/${k}`, name: `DM1 · ${k.replace(/_/g, " ")}`, kind: "variable", has_children: false, data_type: typeof v === "boolean" ? "bool" : typeof v === "number" ? "int" : "string",
+            address: {device: path, dm1: k}, info: {sample: v, pgn: "65226 DM1"}}))]};
+      }
+      if (acc.kind === "canopen") return {items: [{path: `${path}/state`, name: "Node state (heartbeat)", kind: "variable", has_children: false, data_type: "string", address: {device: path, field: "state"}, info: {sample: "operational"}},
+        ...CO_TPDO.map(([n, sb, len, name, f]) => ({path: `${path}/tpdo${n}/${sb}`, name: `TPDO${n} bits ${sb}-${sb + len - 1} · ${name}`, kind: "variable", has_children: false, data_type: "int",
+          address: {device: path, pdo: n, start_bit: sb, length: len, signed: false}, info: {sample: f(t), cob_id: `0x${(n * 0x100 + 0x80 + 5).toString(16).toUpperCase()}`}})),
+        ...Object.entries(CO_OD).map(([k, [name, kind, v]]) => { const [ix, sub] = k.split(".");
+          return {path: `${path}/${k}`, name: `0x${ix}:${sub} · ${name}`, kind: "variable", has_children: false, data_type: kind === "string" ? "string" : "int",
+            address: {device: path, index: parseInt(ix, 16), subindex: Number(sub), data_kind: kind}, info: {sample: typeof v === "function" ? v(t) : v, sdo: true}}; })]};
+      return {items: Object.entries(BODY_SIG).filter(([k]) => (cfg.points || []).some((p) => p.address?.device === path && `${p.address.can_id}` === k.split(":")[0])).length ? [] : [],
+        note: "Signals of a 'CAN signals' device come from a DBC file: use Import a DBC file, or add them by identifier and bits."};
+    }
+    if (cfg.type === "nmea2000") {
+      if (!path) return {items: [{path: "pgns", name: "Data on the network (PGNs and their fields)", kind: "folder", has_children: true}, {path: "devices", name: "Devices on the network", kind: "folder", has_children: true}]};
+      if (path === "devices") return {items: Object.entries(N2K_DEVS).map(([a, [n, cls]]) => ({path: `devices/${a}`, name: `${n} (address ${a})`, kind: "object", has_children: false,
+        info: c.allow_requests ? {manufacturer: "Opcare (simulated)", class: cls, unique_number: 10000 + Number(a), software: "3.1.4", serial: `OPC-${String(a).padStart(3, "0")}-2026`,
+          pgns: Object.entries(N2K_MOCK).filter(([, x]) => x[1] === Number(a)).map(([p]) => p).join(", ")} : {note: "name and product information need 'Ask devices for their name' in step 2"}}))};
+      if (path === "pgns") return {items: Object.entries(N2K_MOCK).flatMap(([p, [name, src, f, inst]]) => (inst || [null]).map((i) => ({path: `pgn:${p}${i === null ? "" : `:${i}`}`,
+        name: `${p} · ${name}${i === null ? "" : ` · instance ${i}`}${p === "127505" ? ` (${f.fluid_type(0, i)})` : ""}`, kind: "folder", has_children: true, info: {source: src}})))};
+      const m = /^pgn:(\d+)(?::(\d+))?$/.exec(path);
+      const pg = m && N2K_MOCK[m[1]];
+      if (!pg) return {error: {code: "ADDR_INVALID", message: `nothing heard at ${path}`}};
+      const inst = m[2] === undefined ? undefined : Number(m[2]);
+      return {items: Object.keys(pg[2]).map((f) => { const a = {pgn: Number(m[1]), ...(inst !== undefined ? {instance: inst} : {}), field: f}, x = n2kVal(a, ms);
+        return {path: `${path}/${f}`, name: f.replace(/_/g, " ").replace(/^./, (s) => s.toUpperCase()), kind: "variable", has_children: false, data_type: typeof x === "string" ? "string" : "float", address: a,
+          info: {...(N2K_UNITS[f] ? {unit: N2K_UNITS[f]} : {}), sample: x}}; })};
+    }
+    if (cfg.type === "ais") {
+      if (!path) {
+        const known = new Set(ds.map((d) => Number(d.mmsi)));
+        return {items: [...ds.map((d) => { const s = AIS_SHIPS.find((x) => x.mmsi === Number(d.mmsi)), sh = s && aisShip(s, ms);
+            return {path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: d.kind === "receiver" ? {kind: "receiver"} : {kind: "vessel", mmsi: d.mmsi, ...(sh ? {name: sh.name, class: sh.cls, ship_type: sh.type, latitude: sh.lat, longitude: sh.lon, sog: sh.sog, destination: sh.dest} : {heard: false})}}; }),
+          ...AIS_SHIPS.filter((s) => !known.has(s.mmsi)).map((s0) => { const s = aisShip(s0, ms);
+            return {path: `heard:${s.mmsi}`, name: `${s.name || "unnamed"} · MMSI ${s.mmsi}`, kind: "folder", has_children: false,
+              info: {found: true, ...(s.name ? {name: s.name} : {}), class: s.cls, ...(s.type ? {ship_type: s.type} : {}), ...(s.status ? {nav_status: s.status} : {}), latitude: s.lat, longitude: s.lon, ...(s.sog !== undefined ? {sog: s.sog} : {}), ...(s.dest ? {destination: s.dest} : {})},
+              device_entry: {id: `mmsi-${s.mmsi}`, name: s.name || `MMSI ${s.mmsi}`, kind: "vessel", mmsi: s.mmsi}}; })]};
+      }
+      const d = ds.find((x) => x.id === path), acc = vmAccess(cfg, d);
+      if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+      if (acc.error) return {error: acc.error};
+      if (d.kind === "receiver") return {items: [["vessels", "Vessels in range (10 min)", AIS_SHIPS.length], ["messages_per_min", "Messages per minute", Math.round(214 + 12 * Math.sin(t / 60))], ["bad_sentences", "Sentences with a bad checksum", 0]]
+        .map(([f, n, x]) => ({path: `${path}/${f}`, name: n, kind: "variable", has_children: false, data_type: "int", address: {device: path, field: f}, info: {sample: x}}))};
+      const s = aisShip(acc.ship, ms);
+      return {items: AIS_FIELDS_MOCK.map(([f, n, dt, u, g]) => ({path: `${path}/${f}`, name: n, kind: "variable", has_children: false, data_type: dt, address: {device: path, field: f}, info: {...(u ? {unit: u} : {}), ...(g(s) !== undefined ? {sample: g(s)} : {})}}))};
+    }
+    if (!path) {
+      const known = new Set(ds.map((d) => d.imei));
+      return {items: [...ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {imei: d.imei, connected: Boolean(VMSIM.trackers[d.imei]), ...(VMSIM.trackers[d.imei] ? {last_record: iso(telRecord(d.imei, ms).ts)} : {})}})),
+        ...[...Object.keys(VMSIM.trackers), VMSIM.stranger].filter((i) => !known.has(i)).map((imei) => ({path: `refused:${imei}`, name: `Tracker ${imei} (refused: not configured)`, kind: "folder", has_children: false,
+          info: {found: true, peer: imei === VMSIM.stranger ? "10.64.33.90" : "10.64.20.31", count: Math.round(t / 60) % 9 + 1}, device_entry: {id: `tracker-${imei.slice(-6)}`, name: `Tracker ${imei}`, imei}}))]};
+    }
+    const d = ds.find((x) => x.id === path), acc = vmAccess(cfg, d);
+    if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+    if (acc.error) return {error: acc.error};
+    const rec = telRecord(acc.imei, ms);
+    return {items: [...[["latitude", "Latitude", "float", "°"], ["longitude", "Longitude", "float", "°"], ["altitude", "Altitude", "int", "m"], ["angle", "Heading", "int", "°"], ["satellites", "Satellites", "int", ""], ["speed", "GPS speed", "int", "km/h"]]
+      .map(([f, n, dt, u]) => ({path: `${path}/${f}`, name: n, kind: "variable", has_children: false, data_type: dt, address: {device: path, field: f}, info: {...(u ? {unit: u} : {}), sample: rec.gps[f], record: iso(rec.ts)}})),
+      ...Object.entries(rec.io).map(([k, x]) => { const [n, u, dt] = TEL_IO_MOCK[k] || [`IO ${k}`, "", "float"];
+        return {path: `${path}/io${k}`, name: `IO ${k} · ${n}`, kind: "variable", has_children: false, data_type: dt, address: {device: path, io: Number(k)}, info: {...(u ? {unit: u} : {}), sample: dt === "bool" ? Boolean(x) : x, record: iso(rec.ts)}}; })]};
+  }
+  function validateVm(cfg, e) {
+    const c = cfg.connection || {}, ds = c.devices || [], ids = new Set(ds.map((d) => d.id));
+    if (cfg.type === "can" || cfg.type === "nmea2000") {
+      if (c.adapter === "socketcan" && !c.interface) e.push("connection: 'interface' is a required property");
+      else if (c.adapter !== "socketcan" && (c.transport || (c.adapter === "actisense" ? "serial" : "tcp")) === "serial" && !c.serial?.device) e.push("connection: 'serial' is a required property");
+      else if (c.adapter !== "socketcan" && (c.transport || "tcp") !== "serial" && !(c.host && c.port)) e.push("connection: host and port are required");
+    }
+    if (cfg.type === "can") ds.forEach((d, i) => { if (d.kind === "canopen" && !(d.node_id >= 1 && d.node_id <= 127)) e.push(`connection/devices/${i}/node_id: 1 to 127`); });
+    if (cfg.type === "ais") { const m = c.mode || "client";
+      if (m === "udp" && !(c.allowed_senders || []).length) e.push("connection: listening for UDP needs allowed_senders (the receiver's IP addresses)");
+      ds.forEach((d, i) => { if (d.kind !== "receiver" && !(d.mmsi >= 1 && d.mmsi <= 999999999)) e.push(`connection/devices/${i}: 'mmsi' is a required property (up to 9 digits)`); }); }
+    if (cfg.type === "teltonika") ds.forEach((d, i) => { if (!/^\d{15}$/.test(d.imei || "")) e.push(`connection/devices/${i}/imei: '${d.imei || ""}' is not 15 digits`); });
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if (cfg.type !== "nmea2000" && !ids.has(a.device)) e.push(`${p.tag_id}: unknown device '${a.device}'`);
+      if (cfg.type === "nmea2000" && !a.pgn) e.push(`points/${i}/address: 'pgn' is a required property`);
+      if (cfg.type === "teltonika" && ("field" in a) === ("io" in a)) e.push(`points/${i}/address: give either field or io`);
+      if (cfg.type === "can") { const d = ds.find((x) => x.id === a.device), k = d?.kind || "j1939";
+        if (d && k === "j1939" && !("spn" in a || "dm1" in a || "pgn" in a)) e.push(`points/${i}/address: a J1939 point needs spn, dm1 or pgn + bits`);
+        if (d && k === "frames" && a.can_id === undefined) e.push(`points/${i}/address: 'can_id' is a required property`); } });
   }
 
   function validateOther(cfg) {
@@ -2914,7 +3229,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -2926,10 +3241,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["amqp", "astm", "bacnet", "camera", "coap", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "hart", "hl7", "iec104", "iec61850", "iec62056", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "udp", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "hart", "hl7", "iec104", "iec61850", "iec62056", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "nmea2000", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "teltonika", "udp", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -3060,6 +3375,21 @@
       {type: "opcda", name: "Gas plant DCS (OPC DA / HDA)", description: `OPC servers ${OPCSIM.da} and ${OPCSIM.hda} on the Windows bridge '${OPCSIM.edge}'`, edge_id: OPCSIM.edge,
         connection: {server_progid: OPCSIM.da, hda_progid: OPCSIM.hda, hda_backfill_h: 24},
         tags: [{name: "separator-pressure", address: {item_id: "Plant.Separator.PT101.PV"}, data_type: "float", unit: "bar"}]},
+      {type: "can", name: "Genset 1 CAN bus", description: `CAN-to-Ethernet gateway ${VMSIM.canet.host}:${VMSIM.canet.port} · J1939 engine (address 0), CANopen I/O node 5, body controller (use the demo's DBC file in step 3)`,
+        connection: {adapter: "canet", transport: "tcp", host: VMSIM.canet.host, port: VMSIM.canet.port, request_pgns: [{pgn: 65253, device: "engine", interval_s: 30}],
+          devices: [{id: "engine", name: "Genset 1 engine", kind: "j1939", source_address: 0}, {id: "io", name: "CANopen I/O node", kind: "canopen", node_id: 5}, {id: "body", name: "Body controller", kind: "frames"}]},
+        dbc: window.__DEMO_DBC__ || "",
+        tags: [{name: "engine-speed", address: {device: "engine", spn: 190}, data_type: "float", unit: "rpm"}, {name: "generator-power", address: {device: "engine", spn: 2452}, data_type: "float", unit: "W"},
+          {name: "active-faults", address: {device: "engine", dm1: "active_count"}, data_type: "int"}]},
+      {type: "nmea2000", name: "MV Opcare Pioneer NMEA 2000", description: `YDWG-02 RAW ${VMSIM.ydwg.host}:${VMSIM.ydwg.port} · twin engines, tanks, batteries, GNSS, depth, wind`,
+        connection: {adapter: "ydraw", transport: "tcp", host: VMSIM.ydwg.host, port: VMSIM.ydwg.port, allow_requests: true},
+        tags: [{name: "latitude", address: {pgn: 129025, field: "latitude"}, data_type: "float", unit: "°"}, {name: "port-engine-rpm", address: {pgn: 127488, field: "speed", instance: 0}, data_type: "float", unit: "rpm"}]},
+      {type: "ais", name: "Port Said AIS receiver", description: `AIS receiver ${VMSIM.ais.host}:${VMSIM.ais.port} · five vessels, a base station and a buoy`,
+        connection: {mode: "client", host: VMSIM.ais.host, port: VMSIM.ais.port, devices: [{id: "receiver", kind: "receiver"}, {id: "pioneer", name: "MT Opcare Pioneer", mmsi: 622123456}]},
+        tags: [{name: "vessels-in-range", address: {device: "receiver", field: "vessels"}, data_type: "int"}, {name: "pioneer-latitude", address: {device: "pioneer", field: "latitude"}, data_type: "float", unit: "°"}]},
+      {type: "teltonika", name: "Cairo delivery fleet", description: `trackers connect to TCP ${VMSIM.tel} · truck 07 (IMEI 356307042441013) and van 12 (356307042441021); one unknown tracker is refused`,
+        connection: {bind_port: VMSIM.tel, devices: [{id: "truck-07", name: "Truck 07", imei: "356307042441013"}, {id: "van-12", name: "Van 12", imei: "356307042441021"}]},
+        tags: [{name: "truck-07-speed", address: {device: "truck-07", field: "speed"}, data_type: "int", unit: "km/h"}, {name: "truck-07-volts", address: {device: "truck-07", io: 66}, data_type: "float", unit: "V"}]},
       {type: "udp", name: "GNSS and weather station", bind_port: STATION.port, senders: [{id: "station", host: "127.0.0.1", name: "GNSS + weather station"}]}]}};
   }
 
@@ -3074,7 +3404,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['amqp', 'astm', 'bacnet', 'camera', 'coap', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'udp', 'wits0', 'witsml', 'wmbus']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'nmea2000', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'teltonika', 'udp', 'wits0', 'witsml', 'wmbus']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -3433,7 +3763,7 @@
       return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
     if (OG_TYPES.includes(doc.type)) {
-      await sleep(doc.type === "wits0" ? 1600 : String(args.path || "").startsWith("scan:") ? 3000 : rnd(300, 700));
+      await sleep(doc.type === "ais" && !args.path ? Math.min(10, args.listen_s || 10) * 250 : VM_TYPES.includes(doc.type) && !args.path ? 1500 : doc.type === "wits0" ? 1600 : String(args.path || "").startsWith("scan:") ? 3000 : rnd(300, 700));
       const out = ogBrowse(doc, args);
       return out.error ? json({...res, ok: false, error: out.error}, 502) : json({...res, ok: true, result: out});
     }
