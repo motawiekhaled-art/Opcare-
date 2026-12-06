@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -784,6 +784,36 @@ protocol("opcda", "OPC Classic configuration (OPC DA 2.05a / 3.0 and OPC HDA 1.2
          ({"item_id": {"type": "string", "minLength": 1, "maxLength": 512}, "access_path": {"type": "string", "maxLength": 256},
            "source": enum(["da", "hda"], "da")}, ["item_id"]),
          conn_rules=[{"anyOf": [{"required": ["server_progid"]}, {"required": ["server_clsid"]}]}],
+         acq_extra={"default_scan_ms": integer(100, 86400000, 1000)})
+
+CAN_ADAPTER = {"adapter": enum(["socketcan", "slcan", "canet", "ydraw"], "socketcan"), "interface": {"type": "string", "pattern": r"^[A-Za-z0-9_.:-]{1,15}$"},
+               "transport": enum(["tcp", "udp", "serial"], "tcp"), "host": P("host"), "port": P("port"), "local_port": integer(1024, 65535),
+               "serial": SERIAL, "bitrate": enum([10000, 20000, 50000, 100000, 125000, 250000, 500000, 800000, 1000000], 250000)}
+CAN_ADAPTER_RULES = [{"if": {"properties": {"adapter": {"const": "socketcan"}}}, "then": {"required": ["interface"]},
+                      "else": {"if": {"properties": {"transport": {"const": "serial"}}, "required": ["transport"]}, "then": {"required": ["serial"]},
+                               "else": {"required": ["host", "port"]}}}]
+protocol("can", "CAN bus configuration (SAE J1939, DBC signals, CANopen; SocketCAN, SLCAN, CAN-to-Ethernet gateways)",
+         ({**CAN_ADAPTER, "listen_only": {"type": "boolean"}, "own_address": integer(0, 253, 249), "stale_s": integer(1, 3600, 10),
+           "sdo_timeout_ms": integer(100, 10000, 1000), "test_listen_s": integer(1, 30, 3),
+           "request_pgns": {"type": "array", "maxItems": 32, "items": obj({"pgn": integer(0, 262143), "device": DEVICE_ID,
+                                                                           "interval_s": integer(1, 86400, 60)}, ["pgn"])},
+           "devices": {"type": "array", "minItems": 1, "maxItems": 128, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "kind": enum(["j1939", "canopen", "frames"], "j1939"),
+                "source_address": integer(0, 253), "node_id": integer(1, 127), "silence_s": integer(1, 86400, 10)}, ["id"])}},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "spn": integer(0, 524287), "pgn": integer(0, 262143), "dm1": enum(
+             ["active_count", "dtcs", "lamp_mil", "lamp_red", "lamp_amber", "lamp_protect"]),
+           "can_id": integer(0, 536870911), "extended": {"type": "boolean", "default": False}, "start_bit": integer(0, 14279), "length": integer(1, 64),
+           "byte_order": enum(["little_endian", "big_endian"], "little_endian"), "signed": {"type": "boolean", "default": False},
+           "float": {"type": "boolean"}, "factor": {"type": "number", "default": 1}, "offset": {"type": "number", "default": 0},
+           "mux_start_bit": integer(0, 63), "mux_length": integer(1, 32), "mux_byte_order": enum(["little_endian", "big_endian"]), "mux_value": integer(0, 4294967295),
+           "pdo": integer(1, 4), "index": integer(0, 65535), "subindex": integer(0, 255),
+           "data_kind": enum(["u8", "i8", "u16", "i16", "u32", "i32", "u64", "i64", "f32", "f64", "string", "bytes"]), "field": enum(["state"])},
+          ["device"]),
+         conn_rules=CAN_ADAPTER_RULES,
+         addr_rules=[{"anyOf": [{"required": ["spn"]}, {"required": ["pgn", "start_bit", "length"]}, {"required": ["dm1"]},
+                                {"required": ["can_id", "start_bit", "length"]}, {"required": ["pdo", "start_bit", "length"]},
+                                {"required": ["index"]}, {"required": ["field"]}]}],
          acq_extra={"default_scan_ms": integer(100, 86400000, 1000)})
 
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
