@@ -164,6 +164,9 @@ class Store:
         except TimeoutError:
             self.stats["errors"] += 1
             raise ConnectorError("CONN_TIMEOUT", f"{self.host}: no answer") from None
+        except OSError as exc:                       # connection reset or closed mid-request (http.client.RemoteDisconnected …)
+            self.stats["errors"] += 1
+            raise ConnectorError("CONN_CLOSED", f"{self.host}: {exc.__class__.__name__}: {exc}") from None
         finally:
             self.stats["ms"] += (time.monotonic() - t0) * 1000
         self.stats["bytes"] += len(raw)

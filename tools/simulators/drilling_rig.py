@@ -153,13 +153,15 @@ class WitsmlStore:
 
             def do_POST(self):
                 auth = self.headers.get("Authorization", "")
+                n = int(self.headers.get("Content-Length", 0))
+                request = self.rfile.read(n)            # read the body first, or Windows and macOS clients see a reset
                 if auth != "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode():
                     self.send_response(401)
                     self.send_header("WWW-Authenticate", 'Basic realm="WITSML"')
+                    self.send_header("Content-Length", "0")
                     self.end_headers()
                     return
-                n = int(self.headers.get("Content-Length", 0))
-                body = store.soap(self.rfile.read(n))
+                body = store.soap(request)
                 self.send_response(200)
                 self.send_header("Content-Type", "text/xml; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
