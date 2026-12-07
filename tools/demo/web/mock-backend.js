@@ -823,7 +823,8 @@
     sql: {engine: "sqlserver", host: "127.0.0.1", port: 1433, database: "PlantHistory", user: "opcare_reader", password: "Reader@2026"},
     rest: {base: "http://127.0.0.1:18088", key: "opcare-demo-key"},
     files: {root: "/srv/exports", sftp: {host: "127.0.0.1", port: 2222, user: "opcare", password: "Sftp@2026", root: "/exports",
-      fingerprint: "SHA256:Zr0pW9cKq2m8nB1xT5vY7dE3fH6jL4aS0uG2iO9pQwM"}},
+      fingerprint: "SHA256:Zr0pW9cKq2m8nB1xT5vY7dE3fH6jL4aS0uG2iO9pQwM"},
+      s3: {endpoint: "https://minio.plant.local:9000", bucket: "plant-exports", region: "eu-central-1", key: "OPCAREKEY", secret: "opcare-secret"}},
   };
   const recT = (ms) => (ms - t0) / 1000;
   const cairo = (ms) => { const d = new Date(ms + 2 * 3600e3), p = (n) => String(n).padStart(2, "0");      // the LIMS writes Cairo time (UTC+2)
@@ -1031,6 +1032,11 @@
   function fileAccess(cfg) {
     const c = cfg.connection, kind = c.kind || "local";
     if (kind === "local") return String(c.root || "").replace(/\/+$/, "") === REC.files.root ? {} : {error: {code: "CONN_REFUSED", message: `folder ${c.root} does not exist or is not mounted (in this demo the exports are in ${REC.files.root}, or on SFTP ${REC.files.sftp.host}:${REC.files.sftp.port})`}};
+    if (kind === "s3") { const b = REC.files.s3;
+      if (String(c.endpoint || "").replace(/\/$/, "") !== b.endpoint) return {error: {code: "CONN_TIMEOUT", message: `${c.endpoint || `s3.${c.region || "us-east-1"}.amazonaws.com`}: no answer (in this demo the bucket is on ${b.endpoint})`}};
+      if (c.bucket !== b.bucket) return {error: {code: "POINT_NOT_FOUND", message: `S3 404 NoSuchBucket: ${c.bucket} (the bucket here is ${b.bucket})`}};
+      if (c.access_key_id !== b.key || secrets.get(c.secret_access_key_ref) !== b.secret) return {error: {code: "AUTH_FAILED", message: `S3 403 ${c.access_key_id !== b.key ? "InvalidAccessKeyId" : "SignatureDoesNotMatch"}: access denied`}, auth: true};
+      return {}; }
     const s = REC.files.sftp;
     if (kind !== "sftp" || c.host !== s.host || Number(c.port || 22) !== s.port) return {error: {code: "CONN_TIMEOUT", message: `no answer from ${c.host}:${c.port || (kind === "sftp" ? 22 : 21)} (in this demo the exports are on SFTP ${s.host}:${s.port})`}};
     if (c.host_key_fingerprint && c.host_key_fingerprint.replace(/=$/, "") !== s.fingerprint) return {error: {code: "TLS_FAILED", message: `SSH host key ${s.fingerprint} does not match the pinned ${c.host_key_fingerprint}`}};
@@ -1135,7 +1141,8 @@
     }
     if (cfg.type === "file") {
       if (!c.root) e.push("connection: 'root' is a required property");
-      if (c.kind && c.kind !== "local" && !c.host) e.push("connection: 'host' is a required property");
+      if (c.kind && !["local", "s3"].includes(c.kind) && !c.host) e.push("connection: 'host' is a required property");
+      if (c.kind === "s3") ["bucket", "access_key_id", "secret_access_key_ref"].forEach((k) => { if (!c[k]) e.push(`connection: '${k}' is a required property`); });
       if (c.kind === "sftp" && !(c.password_ref || c.private_key_ref)) e.push("connection: SFTP needs password_ref or private_key_ref");
       list.forEach((f) => {
         if (/[*?[]/.test(String(f.pattern || "").split("/").slice(0, -1).join("/"))) e.push(`acquisition/files/${f.id}: pattern '${f.pattern}': wildcards are allowed in the file name only`);
@@ -2402,7 +2409,7 @@
   }
 
   // ------------------------------------------------------------------ oil & gas / process: HART instruments, the rig (WITS0, WITSML, ETP), OPC Classic via the bridge
-  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"];
+  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"];
   const RIG = {user: "opcare", password: "rig-data", wits: {host: "10.50.1.15", port: 5001}, witsml: "https://witsml.rig7.example.com/witsml/store", etp: "wss://etp.rig7.example.com/etp",
     well: "w-zohr-7", wellbore: "wb-zohr-7-st0", timeLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a01)", depthLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a02)"};
   const RIG_CH = [["BITDEP", "m", "Bit depth", "0108"], ["HOLEDEP", "m", "Hole depth", "0110"], ["BLKPOS", "m", "Block position", "0112"], ["ROP", "m/h", "Rate of penetration", "0113"],
@@ -2478,6 +2485,7 @@
     : (c.auth || "basic") === "basic" && (c.username !== RIG.user || String(secrets.get(c.password_ref) || "") !== RIG.password) ? {error: {code: "AUTH_FAILED", message: `HTTP 401: user ${c.username || "?"} was refused (in this demo: ${RIG.user} / ${RIG.password})`}}
     : (c.auth === "bearer" || c.auth === "none") ? {error: {code: "AUTH_FAILED", message: "the store asks for a user name and password"}} : {};
   function ogAccess(cfg, d) {
+    if (IT_TYPES.includes(cfg.type)) return itAccess(cfg, d);
     if (VM_TYPES.includes(cfg.type)) return vmAccess(cfg, d);
     if (EN_TYPES.includes(cfg.type)) return enAccess(cfg, d);
     const c = cfg.connection || {};
@@ -2504,6 +2512,7 @@
     return opcAccess(cfg, d?.id);
   }
   function ogValue(cfg, p, ms) {
+    if (IT_TYPES.includes(cfg.type)) return itValue(cfg, p, ms);
     if (VM_TYPES.includes(cfg.type)) return vmValue(cfg, p, ms);
     if (EN_TYPES.includes(cfg.type)) return enValue(cfg, p, ms);
     const a = p.address || {}, c = cfg.connection;
@@ -2532,9 +2541,10 @@
     if (!x) return {v: null, q: 4, f: ["NOT_FOUND"]};
     return {v: typeof x[0] === "boolean" ? (p.data_type === "bool" ? x[0] : x[0] ? 1 : 0) : scale(p, x[0]), q: 192};
   }
-  const ogDevices = (cfg) => EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
-  const ogDevOf = (cfg, p) => EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
+  const ogDevices = (cfg) => IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
+  const ogDevOf = (cfg, p) => IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
   async function ogTest(cfg) {
+    if (IT_TYPES.includes(cfg.type)) return itTest(cfg);
     if (VM_TYPES.includes(cfg.type)) return vmTest(cfg);
     if (EN_TYPES.includes(cfg.type)) return enTest(cfg);
     const c = cfg.connection, ms = now();
@@ -2557,6 +2567,7 @@
     })};
   }
   function ogBrowse(cfg, args) {
+    if (IT_TYPES.includes(cfg.type)) return itBrowse(cfg, args);
     if (VM_TYPES.includes(cfg.type)) return vmBrowse(cfg, args);
     if (EN_TYPES.includes(cfg.type)) return enBrowse(cfg, args);
     const c = cfg.connection || {}, ds = c.devices || [], path = String(args.path || ""), ms = now();
@@ -2630,6 +2641,7 @@
           address: {item_id: id, ...(root === "hda" ? {source: "hda"} : {})}, info: x ? {sample: String(x[0]), quality: 192, ...(x[1] ? {unit: x[1]} : {})} : {access: "write only"}}; })]};
   }
   function validateOg(cfg, e) {
+    if (IT_TYPES.includes(cfg.type)) return validateIt(cfg, e);
     if (VM_TYPES.includes(cfg.type)) return validateVm(cfg, e);
     if (EN_TYPES.includes(cfg.type)) return validateEn(cfg, e);
     const c = cfg.connection || {}, ds = c.devices || [], ids = new Set(ds.map((d) => d.id));
@@ -2845,6 +2857,233 @@
       if (!ids.has(a.device)) e.push(`${p.tag_id}: unknown device '${a.device}'`);
       if (cfg.type === "ocpp" && ("field" in a) === ("measurand" in a)) e.push(`points/${i}/address: give either field or measurand`);
       if (cfg.type === "sunspec" && !(a.model && a.point)) e.push(`points/${i}/address: 'model' and 'point' are required`); });
+  }
+
+  // ------------------------------------------------------------------ IT, network & cloud: flow exporters, a WebSocket feed, a gNMI switch and a gRPC MES service (same as run_demo.py)
+  const IT_TYPES = ["flow", "websocket", "grpc"];
+  const FLOWSIM = {port: 2055, sflow: 6343, router: {host: "10.0.0.1", domain: 7}, switches: {host: "10.30.0.2", agent: "10.10.0.2"}, stranger: {host: "10.0.0.254", domain: 99}};
+  const WSSIM = {url: "wss://platform.example-plant.com/v1/stream", token: "feed-2026"};
+  const GNMISIM = {host: "10.0.10.11", port: 6030, user: "opcare-ro", password: "Gnmi@2026"};
+  const MESSIM = {host: "mes.plant.local", port: 50051, token: "mes-2026", svc: "opcare.plant.v1.PlantService"};
+  const CONV = [["10.20.1.15", "10.21.0.10", "tcp", 51520, 502, 180e3], ["10.20.1.22", "10.21.0.40", "tcp", 49152, 4840, 420e3], ["10.0.5.31", "172.16.4.8", "tcp", 55002, 443, 28e6],
+    ["10.0.5.44", "8.8.8.8", "udp", 53122, 53, 60e3], ["10.20.2.9", "10.0.0.50", "udp", 2055, 2055, 120e3], ["10.0.7.12", "172.16.4.9", "tcp", 61000, 445, 9e6]];
+  const flowT = (ms) => (ms - t0) / 1000;
+  function flowConvs(ms, dev) {
+    const t = flowT(ms), k = dev === "switches" ? 0.6 : 1;
+    return CONV.map(([src, dst, proto, sp, dp, bps], i) => ({src, dst, proto, sport: sp, dport: dp, bps: bps * k * (1 + 0.25 * Math.sin(t / 60 + i))}));
+  }
+  const inNet = (ip, net) => { if (!net) return true; if (!net.includes("/")) return ip === net; const [b, l] = net.split("/"), n = (x) => x.split(".").reduce((a, o) => a * 256 + Number(o), 0), m = 2 ** 32 - 2 ** (32 - Number(l));
+    return Math.floor(n(ip) / 2 ** (32 - Number(l))) === Math.floor(n(b) / 2 ** (32 - Number(l))) && m > 0; };
+  function flowPick(c, f) {
+    return c.filter((x) => (!f.protocol || f.protocol === x.proto || Number(f.protocol) === ({tcp: 6, udp: 17}[x.proto])) && (!f.port || f.port === x.sport || f.port === x.dport)
+      && (!f.src_port || f.src_port === x.sport) && (!f.dst_port || f.dst_port === x.dport) && inNet(x.src, f.src) && inNet(x.dst, f.dst) && (!f.host || inNet(x.src, f.host) || inNet(x.dst, f.host)));
+  }
+  const fmtRate = (b) => b >= 1e6 ? `${r(b / 1e6, 1)} Mbit/s` : `${r(b / 1e3, 1)} kbit/s`;
+  function flowDevice(cfg, d) {
+    if (!d) return null;
+    const host = String(d.host || ""), sid = d.source_id;
+    if (inNet(FLOWSIM.router.host, host) && (sid === undefined || Number(sid) === FLOWSIM.router.domain)) return "router";
+    if (inNet(FLOWSIM.switches.host, host) && (sid === undefined || sid === FLOWSIM.switches.agent)) return "switches";
+    return null;
+  }
+  const grpcTree = (ms) => { const t = flowT(ms);
+    return {interfaces: {interface: [1, 2, 3, 4].map((i) => ({name: `Ethernet${i}`, state: {"admin-status": "UP", "oper-status": i === 4 && Math.floor(t / 120) % 2 ? "DOWN" : "UP",
+      counters: {"in-octets": Math.round(1e6 * i + 1e6 * i * t), "out-octets": Math.round(5e5 * i * (1 + t)), "in-pkts": Math.round(1250 * i * (1 + t)), "in-errors": 3 * (i - 1), "in-discards": i - 1}}}))},
+      system: {state: {hostname: "opcare-leaf-1"}, cpus: {cpu: [{index: 0, state: {total: {instant: r(17 + 5 * Math.sin(t / 5), 1)}}}]}, memory: {state: {physical: 8589934592, used: 3221225472}}},
+      components: {component: [{name: "PSU1", state: {temperature: {instant: r(41.5 + Math.sin(t / 7), 1)}, "oper-status": "ACTIVE"}}, {name: "Chassis", state: {temperature: {instant: r(36 + Math.sin(t / 9), 1)}, "oper-status": "ACTIVE"}}]}}; };
+  function gnmiLeaves(doc, base = "") {
+    const out = [];
+    const walk = (x, p) => { if (Array.isArray(x)) x.forEach((e) => { const k = ["name", "index", "id"].find((h) => h in e); walk(Object.fromEntries(Object.entries(e)), `${p}[${k}=${e[k]}]`); });
+      else if (x && typeof x === "object") Object.entries(x).forEach(([k, v]) => walk(v, `${p}/${k}`)); else out.push([p, x]); };
+    walk(doc, base);
+    return out;
+  }
+  const canonPath = (p) => String(p || "").replace(/^[A-Za-z][A-Za-z0-9_-]*:(?=\/)/, "").replace(/\/+$/, "") || "/";
+  const tankAt = (id, ms) => { const i = Number(String(id).split("-")[1]), t = flowT(ms); if (!(i >= 1 && i <= 3)) return null; const level = r(4 + 2 * Math.sin(t / 20 + i), 3);
+    return {id, level_m: level, temperature_c: r(21 + i + Math.sin(t / 30), 2), status: ["FILLING", "DRAINING", "IDLE"][(i + Math.floor(t / 30)) % 3], updated: iso(ms), alarms: level > 5.8 ? ["HIGH_LEVEL"] : [],
+      pumps: [{name: `P-${i}01`, running: true, speed_rpm: 1450}, {name: `P-${i}02`, running: false, speed_rpm: 0}], analog: {ph: 7.2, turbidity_ntu: r(1.5 + 0.1 * i, 2)}, cycles: String(1000 * i + Math.floor(t))}; };
+  const MES_METHODS = [["GetTank", "unary", "TankRequest", "Tank"], ["ListTanks", "unary", "ListTanksRequest", "ListTanksResponse"], ["StreamReadings", "server-streaming", "StreamRequest", "Reading"],
+    ["SetSetpoint", "unary", "SetpointRequest", "SetpointReply"], ["UploadLog", "client-streaming", "LogChunk", "UploadReply"], ["WatchCommands", "bidirectional", "Reading", "Reading"]];
+  const READ_VERB = /^(Get|List|Read|Query|Search|Watch|Subscribe|Stream|Fetch|Describe|Lookup|Find|Count|Check|Monitor)([A-Z0-9_]|$)/;
+  function mesCall(method, req, ms) {
+    const [svc, name] = String(method || "").replace(/^\//, "").split("/");
+    if (svc !== MESSIM.svc) return {error: {code: "OP_UNSUPPORTED", message: `gRPC UNIMPLEMENTED: unknown service ${svc}`}};
+    const m = MES_METHODS.find(([n]) => n === name);
+    if (!m) return {error: {code: "POINT_NOT_FOUND", message: `${method}: the service has no such method`}};
+    if (!READ_VERB.test(name)) return {error: {code: "OP_FORBIDDEN", message: `${method}: not a read method (spec 12 rule 10)`}};
+    if (m[1] === "client-streaming" || m[1] === "bidirectional") return {error: {code: "OP_FORBIDDEN", message: `${method}: client-streaming and bidirectional methods are refused (spec 12 rule 10)`}};
+    if (name === "GetTank") { const tk = tankAt(req?.id, ms); return tk ? {doc: tk} : {error: {code: "POINT_NOT_FOUND", message: `gRPC NOT_FOUND: no tank ${req?.id || "''"}`}}; }
+    if (name === "ListTanks") return {doc: {tanks: ["TK-1", "TK-2", "TK-3"].map((x) => tankAt(x, ms))}};
+    const tk = tankAt(req?.tank_id || "TK-1", ms);
+    return tk ? {doc: {tank_id: tk.id, level_m: tk.level_m, time: iso(ms)}} : {error: {code: "POINT_NOT_FOUND", message: `gRPC NOT_FOUND: no tank ${req?.tank_id}`}};
+  }
+  const wsMessages = (ms) => { const t = flowT(ms);
+    return [{type: "telemetry", site: "plant-1", ts: iso(ms), values: {flow: r(412 + 6 * Math.sin(t / 9), 1), pressure: r(6.21 + 0.05 * Math.sin(t / 13), 2), pump_running: true, mode: "auto"}},
+      {type: "batch", items: [{tag: "TT-101", v: r(72.4 + Math.sin(t / 20), 1)}, {tag: "FT-102", v: r(18.9 + 0.4 * Math.sin(t / 15), 1)}]},
+      {type: "weather", station: "roof", time: Math.floor(ms / 1000), data: {temp_c: r(24.1 + 3 * Math.sin(t / 600), 1), wind_ms: r(3.2 + Math.abs(Math.sin(t / 200)), 1)}},
+      {type: "heartbeat"}]; };
+  function itAccess(cfg, d) {
+    const c = cfg.connection || {};
+    if (cfg.type === "flow") {
+      if (Number(c.bind_port ?? 2055) !== FLOWSIM.port) return {error: {code: "TIMEOUT", message: `nothing on UDP ${c.bind_port} (in this demo the exporters send to ${FLOWSIM.port}, sFlow to ${FLOWSIM.sflow})`}};
+      if (!d) return {};
+      const which = flowDevice(cfg, d);
+      if (!which) return {error: {code: "TIMEOUT", message: `nothing from ${d.host}${d.source_id !== undefined ? ` (source ${d.source_id})` : ""} (others that sent: ${FLOWSIM.router.host} (ipfix, source ${FLOWSIM.router.domain}), ${FLOWSIM.switches.host} (sflow5, source ${FLOWSIM.switches.agent}), ${FLOWSIM.stranger.host} (netflow9, source ${FLOWSIM.stranger.domain}))`}};
+      if (which === "switches" && c.sflow_port === undefined) return {error: {code: "TIMEOUT", message: `nothing from ${d.host}: it sends sFlow to UDP ${FLOWSIM.sflow} (turn on "Also receive sFlow")`}};
+      return {dev: which};
+    }
+    if (cfg.type === "websocket") {
+      if (String(c.url || "").replace(/\?.*$/, "") !== WSSIM.url) return {error: {code: "CONN_REFUSED", message: `${c.url || "?"}: connection refused (in this demo: ${WSSIM.url})`}};
+      const tok = c.auth === "bearer" ? secrets.get(c.token_ref) : c.auth === "api_key" ? secrets.get(c.api_key_ref) : null;
+      const inMsg = (c.subscribe || []).some((m) => m.includes(WSSIM.token) || (m.includes("${token}") && secrets.get(c.token_ref) === WSSIM.token));
+      if (tok !== WSSIM.token && !inMsg) return {error: {code: "AUTH_FAILED", message: "the server refused the WebSocket upgrade: HTTP 401"}};
+      if (!(c.subscribe || []).some((m) => /subscribe/.test(m))) return {error: {code: "TIMEOUT", message: "connected, but no message in 10 s (check the subscribe messages)"}, quiet: true};
+      return {};
+    }
+    const gnmi = (c.mode || "gnmi") === "gnmi", sim = gnmi ? GNMISIM : MESSIM;
+    if (c.host !== sim.host || Number(c.port) !== sim.port) return {error: {code: "CONN_REFUSED", message: `${c.host || "?"}:${c.port || "?"}: connection refused (in this demo: ${gnmi ? `gNMI ${GNMISIM.host}:${GNMISIM.port}` : `gRPC ${MESSIM.host}:${MESSIM.port}`})`}};
+    if (c.tls?.enabled) return {error: {code: "PROTOCOL_ERROR", message: `${c.host}:${c.port}: the server does not speak TLS (this demo's ${gnmi ? "target" : "service"} is cleartext HTTP/2: turn off TLS)`}};
+    if (gnmi && (c.auth !== "password" || c.username !== GNMISIM.user || secrets.get(c.password_ref) !== GNMISIM.password)) return {error: {code: "AUTH_FAILED", message: `gRPC UNAUTHENTICATED (in this demo: ${GNMISIM.user} / ${GNMISIM.password})`}};
+    if (!gnmi && (c.auth !== "bearer" || secrets.get(c.token_ref) !== MESSIM.token)) return {error: {code: "AUTH_FAILED", message: `gRPC UNAUTHENTICATED (in this demo: bearer token ${MESSIM.token})`}};
+    return {};
+  }
+  function itValue(cfg, p, ms) {
+    const a = p.address || {}, c = cfg.connection || {};
+    if (cfg.type === "flow") {
+      const d = (c.devices || []).find((x) => x.id === a.device), acc = itAccess(cfg, d);
+      if (acc.error) return {v: null, q: 24};
+      const convs = flowConvs(ms, acc.dev);
+      let x;
+      if (a.interface !== undefined) {
+        if (acc.dev !== "switches" || !(a.interface >= 1 && a.interface <= 4)) return {v: null, q: 64, f: ["NO_DATA"]};
+        const bps = convs.reduce((s, y) => s + y.bps, 0) / a.interface;
+        x = {in_bps: bps, out_bps: bps * 0.4, in_pps: bps / 6400, out_pps: bps / 16000, in_utilization: bps / 1e9 * 100, out_utilization: bps * 0.4 / 1e9 * 100, in_errors: 0, out_errors: 0,
+          in_discards: a.interface === 3 ? 0.2 : 0, out_discards: 0, status: "up", speed: 1e9}[a.counter];
+      } else {
+        const sel = flowPick(convs, a.filter || {}), tot = sel.reduce((s, y) => s + y.bps, 0), n = a.top_n || c.top_n || 5;
+        const top = (key) => Object.entries(sel.reduce((m, y) => ({...m, [key(y)]: (m[key(y)] || 0) + y.bps}), {})).sort((u, w) => w[1] - u[1]).slice(0, n).map(([k, v]) => `${k}=${fmtRate(v)}`).join("; ");
+        x = {bits_per_s: tot, bytes_per_s: tot / 8, packets_per_s: tot / 6400, flows_per_s: sel.length / 10, conversations: sel.length, top_sources: top((y) => y.src), top_destinations: top((y) => y.dst),
+          top_conversations: top((y) => `${y.src}:${y.sport}>${y.dst}:${y.dport}/${y.proto}`), top_ports: top((y) => `${y.proto}/${Math.min(y.sport, y.dport)}`)}[a.metric];
+      }
+      if (x === undefined) return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+      return p.data_type === "string" ? {v: String(x), q: 192} : typeof x === "string" ? {v: null, q: 4, f: ["TYPE_MISMATCH"]} : {v: scale(p, r(x, 3)), q: 192};
+    }
+    const acc = itAccess(cfg, null);
+    if (acc.error) return {v: null, q: 24};
+    let doc;
+    if (cfg.type === "websocket") {
+      doc = wsMessages(ms).find((m) => (a.match || []).every((cd) => String(pointerGet(m, cd.pointer)) === String(cd.equals)) && pointerGet(m, a.pointer) !== undefined);
+      if (!doc) return {v: null, q: 64, f: ["NOT_RECEIVED"]};
+    } else if ((c.mode || "gnmi") === "gnmi") {
+      const want = canonPath(a.path), leaves = new Map(gnmiLeaves(grpcTree(ms)));
+      if (!leaves.has(want)) return {v: null, q: 4, f: ["PATH_NOT_FOUND"]};
+      let x = leaves.get(want);
+      if (a.rate) { const dt = 5, x0 = new Map(gnmiLeaves(grpcTree(ms - dt * 1000))).get(want); x = (x - x0) / dt * (a.rate_factor || 1); }
+      return p.data_type === "string" ? {v: String(x), q: 192} : typeof x === "string" ? {v: null, q: 4, f: ["TYPE_MISMATCH"]} : {v: scale(p, r(x, 3)), q: 192};
+    } else {
+      const res = mesCall(a.method, a.request, ms);
+      if (res.error) return {v: null, q: 4, f: [res.error.code === "OP_FORBIDDEN" ? "METHOD_REFUSED" : res.error.code === "POINT_NOT_FOUND" ? "GRPC_NOT_FOUND" : "METHOD_NOT_FOUND"]};
+      doc = res.doc;
+    }
+    const x = a.pointer ? pointerGet(doc, a.pointer) : doc;
+    if (x === undefined) return {v: null, q: 4, f: ["POINTER_NOT_FOUND"]};
+    if (p.data_type === "string") return {v: typeof x === "object" ? JSON.stringify(x) : String(x), q: 192};
+    if (p.data_type === "bool") return {v: Boolean(x), q: 192};
+    if (Number.isNaN(Number(x)) || typeof x === "object") return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    return {v: scale(p, Number(x)), q: 192};
+  }
+  async function itTest(cfg) {
+    const c = cfg.connection || {}, ms = now();
+    await sleep(cfg.type === "flow" ? 1800 : cfg.type === "websocket" ? 1500 : rnd(200, 500));
+    if (cfg.type === "flow") return {devices: (c.devices || []).map((d) => { const acc = itAccess(cfg, d);
+      if (acc.error) return {id: d.id, ok: false, latency_ms: 10000, error: acc.error};
+      const cv = flowConvs(ms, acc.dev);
+      return {id: d.id, ok: true, latency_ms: r(rnd(900, 1800), 1), info: {formats: acc.dev === "router" ? "ipfix (12)" : "sflow5 (12)", datagrams: 12 + Math.floor((ms - t0) / 5000),
+        conversations: cv.length, bits_per_s: Math.round(cv.reduce((s, y) => s + y.bps, 0)), sampling: acc.dev === "router" ? 4 : 128, interfaces: acc.dev === "switches" ? [1, 2, 3, 4] : [],
+        top_conversations: cv.sort((u, w) => w.bps - u.bps).slice(0, 3).map((y) => `${y.src}:${y.sport}>${y.dst}:${y.dport}/${y.proto} ${fmtRate(y.bps)}`)}}; })};
+    const acc = itAccess(cfg, null);
+    if (acc.error) return {devices: [{id: "server", ok: false, latency_ms: acc.quiet ? 10000 : r(rnd(3, 30), 1), error: acc.error}]};
+    if (cfg.type === "websocket") {
+      const msgs = wsMessages(ms), found = (cfg.points || []).filter((p) => msgs.some((m) => (p.address?.match || []).every((cd) => String(pointerGet(m, cd.pointer)) === String(cd.equals)) && pointerGet(m, p.address?.pointer) !== undefined)).length;
+      return {devices: [{id: "server", ok: true, latency_ms: r(rnd(800, 1500), 1), info: {url: WSSIM.url, messages: 16, kinds: "type=telemetry, type=batch, type=weather, type=heartbeat", subscribe_messages: (c.subscribe || []).length,
+        points_found: `${found} of ${(cfg.points || []).length}`}}]};
+    }
+    if ((c.mode || "gnmi") === "gnmi") { const leaves = new Map(gnmiLeaves(grpcTree(ms))), paths = [...new Set((cfg.points || []).map((p) => canonPath(p.address?.path)))];
+      return {devices: [{id: "server", ok: true, latency_ms: r(rnd(20, 60), 1), info: {target: `${c.host}:${c.port}`, tls: false, gnmi_version: "0.10.0", encodings: "JSON, JSON_IETF, PROTO", models: 3,
+        ...(paths.length ? {paths_found: `${paths.filter((x) => leaves.has(x)).length} of ${paths.length}`} : {})}}]}; }
+    const methods = [...new Set((cfg.points || []).map((p) => p.address?.method).filter(Boolean))], bad = methods.map((m) => mesCall(m, {id: "TK-1"}, ms).error).filter((e) => e && e.code !== "POINT_NOT_FOUND" || e && /no such method/.test(e.message));
+    return {devices: [{id: "server", ok: true, latency_ms: r(rnd(20, 60), 1), info: {target: `${c.host}:${c.port}`, tls: false, reflection: "v1", services: MESSIM.svc, methods_ok: `${methods.length - bad.length} of ${methods.length}`,
+      ...(bad.length ? {refused: bad.map((e) => e.message).join("; ")} : {})}}]};
+  }
+  function itBrowse(cfg, args) {
+    const c = cfg.connection || {}, path = String(args.path || ""), ms = now();
+    if (cfg.type === "flow") {
+      const ds = c.devices || [], top = itAccess(cfg, null);
+      if (top.error) return {error: top.error};
+      if (!path) { const known = (h, sid) => ds.some((d) => inNet(h, d.host || "") && (d.source_id === undefined || String(d.source_id) === String(sid)));
+        return {items: [...ds.map((d) => { const acc = itAccess(cfg, d); return {path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {host: d.host, heard: !acc.error}}; }),
+          ...[[FLOWSIM.router, "ipfix", FLOWSIM.router.domain], [FLOWSIM.switches, "sflow5", FLOWSIM.switches.agent], [FLOWSIM.stranger, "netflow9", FLOWSIM.stranger.domain]].filter(([x, , sid]) => !known(x.host, sid))
+            .map(([x, kind, sid]) => ({path: `unknown:${x.host}|${sid}`, name: `Exporter ${x.host} · source ${sid} (not configured)`, kind: "folder", has_children: false,
+              info: {found: true, host: x.host, kind, source_id: sid, count: 3 + Math.floor((ms - t0) / 10000)}, device_entry: {id: `exporter-${x.host.replace(/\./g, "-")}-${String(sid).replace(/\./g, "-")}`, name: `Exporter ${x.host}`, host: x.host, source_id: sid}}))]}; }
+      const d = ds.find((x) => x.id === path), acc = itAccess(cfg, d);
+      if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+      if (acc.error) return {items: [], note: acc.error.message};
+      const metric = (m, n, unit, dt = "float") => { const v = itValue(cfg, {address: {device: path, metric: m}, data_type: dt}, ms).v;
+        return {path: `${path}/${m}`, name: n, kind: "variable", has_children: false, data_type: dt, address: {device: path, metric: m}, info: {...(unit ? {unit} : {}), sample: v}}; };
+      const items = [metric("bytes_per_s", "Traffic (bytes/s)", "B/s"), metric("bits_per_s", "Traffic (bits/s)", "bit/s"), metric("packets_per_s", "Packets per second", "1/s"), metric("flows_per_s", "Flows per second", "1/s"),
+        metric("conversations", "Conversations", ""), metric("top_sources", "Top sources", "", "string"), metric("top_destinations", "Top destinations", "", "string"), metric("top_ports", "Top ports", "", "string")];
+      flowConvs(ms, acc.dev).forEach((y) => { const port = Math.min(y.sport, y.dport); if (!items.some((i) => i.path === `${path}/service/${y.proto}/${port}`))
+        items.push({path: `${path}/service/${y.proto}/${port}`, name: `Traffic of ${y.proto}/${port}`, kind: "variable", has_children: false, data_type: "float", address: {device: path, metric: "bits_per_s", filter: {protocol: y.proto, port}}, info: {unit: "bit/s", sample: Math.round(y.bps)}}); });
+      if (acc.dev === "switches") [1, 2, 3, 4].forEach((ifx) => [["in_bps", "In bit/s", "bit/s"], ["out_bps", "Out bit/s", "bit/s"], ["in_utilization", "In utilisation", "%"], ["status", "Status", ""]].forEach(([cn, n, u]) =>
+        items.push({path: `${path}/if${ifx}/${cn}`, name: `Interface ${ifx} · ${n}`, kind: "variable", has_children: false, data_type: cn === "status" ? "string" : "float", address: {device: path, interface: ifx, counter: cn},
+          info: {...(u ? {unit: u} : {}), sample: itValue(cfg, {address: {device: path, interface: ifx, counter: cn}, data_type: cn === "status" ? "string" : "float"}, ms).v}})));
+      return {items};
+    }
+    const acc = itAccess(cfg, null);
+    if (acc.error) return {error: acc.error};
+    if (cfg.type === "websocket") {
+      const msgs = wsMessages(ms);
+      if (!path) return {items: msgs.map((m) => ({path: `kind:/type=${m.type}`, name: `Messages with type = ${m.type}`, kind: "folder", has_children: true, info: {keys: leavesOf(m).length}}))};
+      const kind = path.split("=")[1], m = msgs.find((x) => x.type === kind);
+      if (!m) return {error: {code: "ADDR_INVALID", message: `no message of kind '${path.slice(5)}' in the last few seconds`}};
+      return {items: leavesOf(m).filter(([ptr]) => ptr !== "/type").map(([ptr, v]) => ({path: `${path}${ptr}`, name: ptr, kind: "variable", has_children: false, data_type: typeof v === "boolean" ? "bool" : typeof v === "number" ? "float" : "string",
+        address: {pointer: ptr, match: [{pointer: "/type", equals: kind}]}, info: {sample: v}}))};
+    }
+    if ((c.mode || "gnmi") === "gnmi") {
+      const root = canonPath(path || "/") === "/" ? "" : canonPath(path), lv = gnmiLeaves(grpcTree(ms)).filter(([p]) => p === root || p.startsWith(root + "/") || p.startsWith(root + "["));
+      if (!lv.length) return {error: {code: "POINT_NOT_FOUND", message: `gRPC NOT_FOUND: path ${path} not found`}};
+      const kids = new Map();
+      for (const [p, v] of lv) {
+        const rest = p.slice(root.length), keyed = rest.startsWith("["), seg = keyed ? rest.slice(0, rest.indexOf("]") + 1) : rest.slice(1).split("/")[0], child = keyed ? root + seg : `${root}/${seg}`;
+        const leaf = child === p;
+        if (!kids.has(child)) kids.set(child, leaf ? {path: child, name: seg, kind: "variable", has_children: false, data_type: typeof v === "number" ? "float" : "string",
+          address: {path: child, ...(/(octets|pkts|errors|discards)$/.test(seg) ? {rate: true} : {})}, info: {sample: v}}
+          : {path: child, name: keyed ? root.split("/").pop() + seg : seg, kind: "folder", has_children: true});
+      }
+      return {items: [...kids.values()]};
+    }
+    if (!path) return {items: [{path: `svc:${MESSIM.svc}`, name: MESSIM.svc, kind: "folder", has_children: true}]};
+    if (path.startsWith("svc:")) return {items: MES_METHODS.map(([n, kind, i, o]) => { const ok = READ_VERB.test(n) && !/client|bidi/.test(kind);
+      return {path: `method:${MESSIM.svc}/${n}`, name: n, kind: ok ? "folder" : "object", has_children: ok, info: {call: kind, request: `opcare.plant.v1.${i}`, response: `opcare.plant.v1.${o}`, read_only: ok,
+        ...(ok ? {} : {refused: "not a read method (spec 12 rule 10)"})}}; })};
+    const method = path.slice(7), req = args.request || (method.endsWith("/GetTank") ? {id: "TK-1"} : method.endsWith("/StreamReadings") ? {tank_id: "TK-1"} : {}), res = mesCall(method, req, ms);
+    if (res.error) return {error: res.error};
+    return {items: leavesOf(res.doc).map(([ptr, v]) => ({path: `${path}${ptr}`, name: ptr, kind: "variable", has_children: false, data_type: typeof v === "boolean" ? "bool" : typeof v === "number" ? "float" : "string",
+      address: {method, ...(Object.keys(req).length ? {request: req} : {}), pointer: ptr}, info: {sample: v}}))};
+  }
+  function validateIt(cfg, e) {
+    const c = cfg.connection || {}, ids = new Set((c.devices || []).map((d) => d.id));
+    if (cfg.type === "flow") (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if (!ids.has(a.device)) e.push(`${p.tag_id}: unknown device '${a.device}'`);
+      if ((a.metric === undefined) === (a.interface === undefined)) e.push(`points/${i}/address: give a metric, or an interface and a counter`); });
+    if (cfg.type === "websocket") {
+      if (!/^wss?:\/\/[^\s/?#]+(\/\S*)?$/.test(c.url || "")) e.push(`connection/url: '${c.url || ""}' is not a ws:// or wss:// URL`);
+      (cfg.points || []).forEach((p, i) => { if (!/^(\/[^/]*)*$/.test(p.address?.pointer ?? "x")) e.push(`points/${i}/address/pointer: '${p.address?.pointer}' is not a JSON pointer`); });
+    }
+    if (cfg.type === "grpc") (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if ((c.mode || "gnmi") === "gnmi" && !/^([A-Za-z][A-Za-z0-9_-]*:)?\//.test(a.path || "")) e.push(`points/${i}/address: gnmi mode needs a path that starts with /`);
+      if (c.mode === "generic" && !/^\/?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\/(Get|List|Read|Query|Search|Watch|Subscribe|Stream|Fetch|Describe|Lookup|Find|Count|Check|Monitor)([A-Z0-9_][A-Za-z0-9_]*)?$/.test(a.method || ""))
+        e.push(`points/${i}/address/method: '${a.method || ""}' is not a read method (spec 12 rule 10)`); });
   }
 
   // ------------------------------------------------------------------ vehicles, marine & fleet: a genset CAN bus (J1939, CANopen, DBC signals), a supply vessel's NMEA 2000
@@ -3467,7 +3706,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -3479,10 +3718,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "hart", "hl7", "iec104", "iec61850", "iec62056", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "teltonika", "udp", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "flow", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "teltonika", "udp", "websocket", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -3522,6 +3761,11 @@
         files: [{id: "lab", pattern: "lims/results_*.csv", delimiter: ";", decimal: ",", skip_rows: 2, encoding: "utf-8-sig", key_column: "parameter", value_column: "result",
           time_column: "time", time_format: "%d.%m.%Y %H:%M:%S", scan_ms: 30000}],
         description: `password ${REC.files.sftp.password}; Test shows the server key to pin`},
+      {type: "file", kind: "s3", name: "Lab and logger exports (S3 bucket)", bucket: REC.files.s3.bucket, region: REC.files.s3.region, endpoint: REC.files.s3.endpoint, root: "/",
+        access_key_id: REC.files.s3.key, secret_access_key: REC.files.s3.secret, time_zone: "Africa/Cairo",
+        files: [{id: "lab", pattern: "lims/results_*.csv", delimiter: ";", decimal: ",", skip_rows: 2, encoding: "utf-8-sig", key_column: "parameter", value_column: "result",
+          time_column: "time", time_format: "%d.%m.%Y %H:%M:%S", scan_ms: 30000}, {id: "weather", pattern: "weather.json", format: "json", time_column: "/time", scan_ms: 30000}],
+        description: `MinIO, path style, Signature V4 · secret ${REC.files.s3.secret}`},
       {type: "hl7", name: "ICU monitor gateway (HL7 v2)", bind_host: "127.0.0.1", bind_port: MEDSIM.hl7.port, time_zone: "Africa/Cairo",
         senders: [{id: "icu-gateway", host: MEDSIM.hl7.host, name: "ICU monitor gateway"}],
         description: "ICU beds 1 and 2: heart rate, SpO2, NIBP, respiration every 5 s (ORU^R01), alarms (ORU^R40); save, then edit and Browse"},
@@ -3624,6 +3868,28 @@
         tags: [{name: "pv-power", address: {device: "inverter", model: 103, point: "W"}, data_type: "float", unit: "W"},
           {name: "pv-energy", address: {device: "inverter", model: 103, point: "WH"}, data_type: "float", unit: "Wh"},
           {name: "battery-soc", address: {device: "battery", model: 802, point: "SoC"}, data_type: "float", unit: "%"}]},
+      {type: "flow", name: "Core router and plant switches (flows)", description: `IPFIX from the core router ${FLOWSIM.router.host} (domain ${FLOWSIM.router.domain}) to UDP ${FLOWSIM.port}; sFlow from the plant switches (agent ${FLOWSIM.switches.agent}) to UDP ${FLOWSIM.sflow}; a NetFlow v9 router ${FLOWSIM.stranger.host} is not configured yet`,
+        connection: {bind_port: FLOWSIM.port, sflow_port: FLOWSIM.sflow, devices: [{id: "core-router", name: "Core router", host: FLOWSIM.router.host, source_id: FLOWSIM.router.domain},
+          {id: "plant-switches", name: "Plant switches", host: FLOWSIM.switches.host, source_id: FLOWSIM.switches.agent}]}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "wan-bps", address: {device: "core-router", metric: "bits_per_s"}, data_type: "float", unit: "bit/s"},
+          {name: "modbus-bps", address: {device: "core-router", metric: "bits_per_s", filter: {protocol: "tcp", port: 502}}, data_type: "float", unit: "bit/s"},
+          {name: "top-talkers", address: {device: "core-router", metric: "top_sources"}, data_type: "string"},
+          {name: "uplink-in", address: {device: "plant-switches", interface: 1, counter: "in_bps"}, data_type: "float", unit: "bit/s"}]},
+      {type: "websocket", name: "Plant data platform (WebSocket feed)", description: `${WSSIM.url} · bearer token ${WSSIM.token} · telemetry, batch and weather messages after a subscribe message`,
+        connection: {url: WSSIM.url, auth: "bearer", subscribe: ['{"action": "subscribe", "channels": ["plant", "weather"], "auth": "${token}"}']}, secrets: {token: WSSIM.token},
+        tags: [{name: "feed-flow", address: {pointer: "/values/flow", time_pointer: "/ts", match: [{pointer: "/type", equals: "telemetry"}]}, data_type: "float", unit: "m3/h"},
+          {name: "feed-pump", address: {pointer: "/values/pump_running", match: [{pointer: "/type", equals: "telemetry"}]}, data_type: "bool"},
+          {name: "roof-temp", address: {pointer: "/data/temp_c", time_pointer: "/time", match: [{pointer: "/type", equals: "weather"}]}, data_type: "float", unit: "°C"}]},
+      {type: "grpc", name: "Leaf switch (gNMI)", description: `gNMI ${GNMISIM.host}:${GNMISIM.port} (cleartext) · user ${GNMISIM.user} / ${GNMISIM.password} · OpenConfig interfaces, CPU, PSU`,
+        connection: {mode: "gnmi", host: GNMISIM.host, port: GNMISIM.port, auth: "password", username: GNMISIM.user}, secrets: {password: GNMISIM.password}, acquisition: {default_scan_ms: 5000},
+        tags: [{name: "eth1-in-bps", address: {path: "/interfaces/interface[name=Ethernet1]/state/counters/in-octets", rate: true, rate_factor: 8}, data_type: "float", unit: "bit/s"},
+          {name: "eth4-status", address: {path: "/interfaces/interface[name=Ethernet4]/state/oper-status", mode: "on_change"}, data_type: "string"},
+          {name: "switch-cpu", address: {path: "/system/cpus/cpu[index=0]/state/total/instant"}, data_type: "float", unit: "%"}]},
+      {type: "grpc", name: "MES tank service (gRPC)", description: `gRPC ${MESSIM.host}:${MESSIM.port} (cleartext, reflection) · bearer token ${MESSIM.token} · ${MESSIM.svc}`,
+        connection: {mode: "generic", host: MESSIM.host, port: MESSIM.port, auth: "bearer"}, secrets: {token: MESSIM.token}, acquisition: {default_scan_ms: 5000},
+        tags: [{name: "tk-1-level", address: {method: `${MESSIM.svc}/GetTank`, request: {id: "TK-1"}, pointer: "/level_m"}, data_type: "float", unit: "m"},
+          {name: "tk-1-status", address: {method: `${MESSIM.svc}/GetTank`, request: {id: "TK-1"}, pointer: "/status"}, data_type: "string"},
+          {name: "tk-3-live", address: {method: `${MESSIM.svc}/StreamReadings`, request: {tank_id: "TK-3", interval_ms: 2000}, pointer: "/level_m"}, data_type: "float", unit: "m"}]},
       {type: "iec61850", name: "Wind turbine WTG07 (IEC 61400-25)", host: WTG.host, port: WTG.port, ied_name: WTG.name, description: "3.6 MW turbine: WTUR, WROT, WGEN, WNAC, WMET, WALM; gusty wind; a fault for 30 s every 10 min; 2 reports",
         reports: [{rcb_ref: `${WTG.ld}/LLN0.BR.brcbOp`, buffered: true, trigger_options: ["dchg", "qchg", "gi"]}, {rcb_ref: `${WTG.ld}/LLN0.RP.urcbMX`, buffered: false, trigger_options: ["dchg", "qchg", "gi"]}],
         tags: [{name: "wtg07-power", address: {object_ref: `${WTG.ld}/WTUR1.W.mag.f`, fc: "MX"}, data_type: "float", unit: "kW"},
@@ -3658,7 +3924,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'teltonika', 'udp', 'wits0', 'witsml', 'wmbus']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'teltonika', 'udp', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);

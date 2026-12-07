@@ -306,6 +306,7 @@
     if (OG_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...ogConnection(), testPanel());
     if (VM_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...vmConnection(), testPanel());
     if (EN_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...(c.type === "ocpp" ? ocppConnection() : sunspecConnection()), testPanel());
+    if (IT_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...(c.type === "flow" ? flowConnection() : c.type === "websocket" ? websocketConnection() : grpcConnection()), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -363,6 +364,7 @@
     if (OG_TYPES.has(st.cfg.type)) return ogOkText(d);
     if (VM_TYPES.has(st.cfg.type)) return vmOkText(d);
     if (EN_TYPES.has(st.cfg.type)) return enOkText(d);
+    if (IT_TYPES.has(st.cfg.type)) return itOkText(d);
     if (st.cfg.type === "coap") return `Connected · ${d.latency_ms} ms · ${d.info?.security || ""} · ${d.info?.resources ?? "?"} resource(s), ${d.info?.observable ?? 0} observable`;
     if (st.cfg.type === "lwm2m") return d.info?.lwm2m ? `Registered from ${d.info.address} · LwM2M ${d.info.lwm2m} · binding ${d.info.binding || "U"} · lifetime ${d.info.lifetime_s} s · ${d.info.security} · ${(d.info.objects || []).length} object instance(s)`
       : `Not registered yet: ${d.info?.note || "the server ports are free"}`;
@@ -415,6 +417,7 @@
     if (OG_TYPES.has(st.cfg.type)) return step3og();
     if (VM_TYPES.has(st.cfg.type)) return step3vm();
     if (EN_TYPES.has(st.cfg.type)) return step3en();
+    if (IT_TYPES.has(st.cfg.type)) return step3it();
     if (st.cfg.type === "opcua") return step3opcua();
     if (st.cfg.type === "dnp3") return step3dnp3();
     if (st.cfg.type === "iec61850") return step3iec();
@@ -559,6 +562,7 @@
     if (cfg.type === "fhir") return `FHIR · ${String(c.base_url || "").replace(/^https?:\/\//, "")}`;
     if (cfg.type === "sql") return `${(SQL_ENGINES.find(([k]) => k === c.engine) || [0, "SQL"])[1]} · ${c.host || "?"} · ${c.database || "?"}`;
     if (cfg.type === "rest") return `REST · ${String(c.base_url || "").replace(/^https?:\/\//, "")}`;
+    if (cfg.type === "file" && c.kind === "s3") return `Files · S3 ${c.bucket || "?"}`;
     if (cfg.type === "file") return `Files · ${c.kind === "local" ? c.root : `${(c.kind || "").toUpperCase()} ${c.host || "?"}${c.root ? ":" + c.root : ""}`}`;
     if (cfg.type === "mqtt") return `MQTT · ${String(c.broker_url || "").replace(/^mqtts?:\/\//, "")}`;
     if (cfg.type === "coap") return `CoAP · ${(c.devices || []).map((d) => d.host || "?").join(", ")}`;
@@ -575,6 +579,9 @@
     if (cfg.type === "teltonika") return `Teltonika · ${(c.devices || []).length} tracker(s)`;
     if (cfg.type === "ocpp") return `OCPP proxy · ${(c.devices || []).length} charger(s)`;
     if (cfg.type === "sunspec") return `SunSpec · ${c.host || c.serial?.device || "?"} · ${(c.devices || []).length} device(s)`;
+    if (cfg.type === "flow") return `Flows · UDP ${c.bind_port ?? 2055} · ${(c.devices || []).length} exporter(s)`;
+    if (cfg.type === "websocket") return `WebSocket · ${String(c.url || "").replace(/^wss?:\/\//, "").split(/[/?]/)[0]}`;
+    if (cfg.type === "grpc") return `${(c.mode || "gnmi") === "gnmi" ? "gNMI" : "gRPC"} · ${c.host || "?"}:${c.port || "?"}`;
     if (cfg.type === "iec61850") return `IEC 61850 · ${c.ied_name || "?"} · ${c.host || "?"}`;
     if (cfg.type === "iec104") return `IEC 104 · ${c.hosts?.[0]?.host || "?"}:${c.hosts?.[0]?.port || 2404} · CA ${(c.common_addresses || []).join(", ")}`;
     if (cfg.type === "dnp3") return `DNP3 · ${c.host || "?"}:${c.port || 20000} · outstation ${c.outstation_address}`;
@@ -618,6 +625,9 @@
     if (p.connector === "teltonika") return {bind_port: 5027, devices: [{id: "tracker-1", imei: "", name: ""}]};
     if (p.connector === "ocpp") return {bind_port: 9000, upstream: {url: ""}, devices: [{id: "charger-1", charge_point_id: "", name: ""}]};
     if (p.connector === "sunspec") return {transport: "tcp", host: "", port: 502, devices: [{id: "inverter-1", unit_id: 1, name: ""}]};
+    if (p.connector === "flow") return {bind_port: 2055, ...(p.preset?.sflow_port ? {sflow_port: p.preset.sflow_port} : {}), devices: [{id: "router-1", host: "", name: ""}]};
+    if (p.connector === "websocket") return {url: "wss://", auth: "bearer", subscribe: []};
+    if (p.connector === "grpc") return {mode: p.preset?.mode || "gnmi", host: "", port: p.port || (p.preset?.mode === "generic" ? 50051 : 9339), ...(p.preset?.mode === "generic" ? {} : {auth: "password", username: ""}), tls: {enabled: true}};
     if (p.connector === "wmbus") return {receiver: "imst", transport: "serial", serial: {device: "", baud: 57600}, link_mode: "T1", devices: [{id: "meter-1", meter_id: "", name: ""}]};
     if (p.connector === "profinet") return {interface: "", identify_interval_s: 30, identify_timeout_s: 2, missed_identifies: 2, rpc_timeout_ms: 2000, diagnosis_events: true,
       devices: [{id: "device-1", name_of_station: "", name: ""}]};
@@ -627,6 +637,7 @@
     if (p.connector === "astm") return {transport: "tcp_listen", bind_host: "0.0.0.0", bind_port: p.port || 5001, senders: [{id: "analyzer-1", host: "", name: ""}], framing: "e1381", encoding: "latin-1", time_zone: "UTC", privacy: {mode: "pseudonymize"}};
     if (p.connector === "sdc") return {devices: [{id: "device-1", epr: "", name: ""}], discovery_timeout_s: 3};
     if (p.connector === "fhir") return {base_url: "https://", auth: "none", time_zone: "UTC", timeout_ms: 15000, privacy: {mode: "pseudonymize"}};
+    if (p.connector === "file" && p.preset?.kind === "s3") return {kind: "s3", root: "/", bucket: "", region: "us-east-1", access_key_id: "", time_zone: "UTC", timeout_ms: 15000};
     if (p.connector === "file") return {kind: p.preset?.kind || "local", root: "", ...(p.preset?.kind && p.preset.kind !== "local" ? {host: "", port: p.port, username: ""} : {}),
       ...(p.preset?.kind === "ftps" ? {tls: {enabled: true}} : {}), time_zone: "UTC", timeout_ms: 15000};
     if (p.connector === "iec104") return {hosts: [{host: "", port: p.port || 2404}], common_addresses: [1], originator_address: 0,
@@ -666,6 +677,8 @@
     if (VM_TYPES.has(type)) return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
     if (type === "ocpp") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
     if (type === "sunspec") return {...base, default_scan_ms: 5000, request_timeout_ms: 3000};
+    if (type === "flow" || type === "grpc") return {...base, default_scan_ms: 10000, request_timeout_ms: 10000};
+    if (type === "websocket") return {...base, default_scan_ms: 1000, request_timeout_ms: 10000};
     if (type === "profinet") return {...base, default_scan_ms: 10000, request_timeout_ms: 2000};
     if (type === "sdc") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
     if (type === "fhir") return {...base, default_scan_ms: 60000, request_timeout_ms: 15000, searches: [{id: "vitals", params: {category: "vital-signs"}, mode: "latest"}]};
@@ -742,6 +755,7 @@
     if (OG_TYPES.has(c.type)) return ogComplete(c);
     if (VM_TYPES.has(c.type)) return vmComplete(c);
     if (EN_TYPES.has(c.type)) return enComplete(c);
+    if (IT_TYPES.has(c.type)) return itComplete(c);
     if (c.type === "profinet") return /^[A-Za-z0-9_.:@-]+$/.test(conn.interface || "") && conn.devices?.length > 0 && conn.devices.every((d) => d.id && /^[a-z0-9][a-z0-9.-]*$/.test(d.name_of_station || ""));
     if (c.type === "lon") return conn.routers?.length > 0 && conn.routers.every((r) => r.host) && Number.isInteger(Number(conn.domain?.subnet)) && Number.isInteger(Number(conn.domain?.node))
       && /^([0-9a-f]{2}|[0-9a-f]{6}|[0-9a-f]{12})?$/i.test(conn.domain?.id || "") && conn.devices?.length > 0
@@ -762,6 +776,8 @@
     if (c.type === "file") {
       if (!conn.root) return false;
       if (conn.kind === "local") return true;
+      if (conn.kind === "s3") return /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(conn.bucket || "") && Boolean(conn.access_key_id) && hasSecret(conn.secret_access_key_ref, "s3-secret")
+        && (conn.endpoint === undefined || /^https?:\/\/[^\s/]+\/?$/.test(conn.endpoint));
       return Boolean(conn.host) && Boolean(conn.username) && (conn.kind !== "sftp" ? hasSecret(conn.password_ref, "password") || conn.username === "anonymous"
         : hasSecret(conn.password_ref, "password") || hasSecret(conn.private_key_ref, "private-key"));
     }
@@ -810,6 +826,7 @@
     if (OG_TYPES.has(c.type)) return ogSummary(c);
     if (VM_TYPES.has(c.type)) return vmSummary(c);
     if (EN_TYPES.has(c.type)) return enSummary(c);
+    if (IT_TYPES.has(c.type)) return itSummary(c);
     if (c.type === "camera") {
       const a = c.acquisition;
       return `${conn.onvif ? `ONVIF ${conn.tls?.enabled ? "https" : "http"}://${conn.host}:${conn.onvif_port ?? 80}` : "RTSP"}${conn.username ? ` · user ${conn.username}` : ""}`
@@ -827,6 +844,7 @@
     if (c.type === "fhir") return `FHIR R4 · ${conn.base_url} · sign-in ${(FHIR_AUTH.find(([k]) => k === (conn.auth || "none")) || [0, conn.auth])[1].toLowerCase()} · search only · patient IDs ${conn.privacy?.mode || "pseudonymize"}`;
     if (c.type === "sql") return `${(SQL_ENGINES.find(([k]) => k === conn.engine) || [0, conn.engine])[1]} at ${conn.host}:${conn.port || SQL_PORT[conn.engine]} · ${conn.engine === "oracle" ? "service" : "database"} ${conn.database} · user ${conn.username}${conn.tls?.enabled ? " · TLS" : ""} · times in ${conn.time_zone || "UTC"} · read-only queries`;
     if (c.type === "rest") return `${conn.base_url} · sign-in ${(REST_AUTH.find(([k]) => k === (conn.auth || "none")) || [0, conn.auth])[1].toLowerCase()} · GET only`;
+    if (c.type === "file" && conn.kind === "s3") return `S3 bucket ${conn.bucket}${conn.root && conn.root !== "/" ? `/${conn.root.replace(/^\//, "")}` : ""} at ${conn.endpoint || `AWS ${conn.region || "us-east-1"}`} · key ${conn.access_key_id} · signed GET only`;
     if (c.type === "file") return `${(FILE_KINDS.find(([k]) => k === conn.kind) || [0, conn.kind])[1]}${conn.host ? ` ${conn.host}${conn.port ? ":" + conn.port : ""}` : ""} · folder ${conn.root}${conn.host_key_fingerprint ? " · server key pinned" : ""} · read-only`;
     if (c.type === "bacnet") {
       const a = c.acquisition;
@@ -865,13 +883,16 @@
     if (OG_TYPES.has(c.type)) return ogDevicesSummary(c);
     if (VM_TYPES.has(c.type)) return vmDevicesSummary(c);
     if (EN_TYPES.has(c.type)) return enDevicesSummary(c);
+    if (IT_TYPES.has(c.type)) return itDevicesSummary(c);
     if (c.type === "amqp") return conn.sources.map((s) => s.address ? `${s.address}${s.selector ? ` [${s.selector}]` : ""}${s.browse ? " (copy)" : ""}` : s.queue ? `queue ${s.queue}` : `exchange ${s.exchange} (${(s.binding_keys || ["#"]).join(", ")})`).join(", ");
     return conn.devices.map((d) => `${d.id} (unit ${d.unit_id})`).join(", ");
   }
 
   // ---------------- simulated devices of the demo
   function demoBoxFor(type) {
-    const list = (catalog.demo?.devices || []).filter((d) => (d.type || "modbus") === type);
+    const conn = st.cfg.connection || {};
+    const list = (catalog.demo?.devices || []).filter((d) => (d.type || "modbus") === type
+      && (type !== "grpc" || (d.connection?.mode || "gnmi") === (conn.mode || "gnmi")) && (type !== "file" || (d.kind === "s3") === (conn.kind === "s3")));
     if (!list.length || st.mode === "edit") return null;
     const where = (d) => type === "udp" ? `sends to UDP port ${d.bind_port} from ${d.senders.map((x) => x.host).join(", ")}`
       : type === "snmp" ? `${d.devices.map((x) => `${x.host}:${x.port}`).join(", ")} · community "${d.community}"${d.v3 ? ` · v3 user ${d.v3.username}` : ""}`
@@ -880,7 +901,7 @@
       : type === "lwm2m" ? `server on UDP ${d.port} / DTLS ${d.dtls_port} · ${d.devices.map((x) => x.endpoint).join(", ")} · ${d.description}`
       : type === "amqp" ? `AMQP ${d.version} ${d.host}:${d.port} · ${d.description}`
       : METER_TYPES.has(type) ? meterDemoWhere(d)
-      : OG_TYPES.has(type) || VM_TYPES.has(type) || EN_TYPES.has(type) ? `${d.description}`
+      : OG_TYPES.has(type) || VM_TYPES.has(type) || EN_TYPES.has(type) || IT_TYPES.has(type) ? `${d.description}`
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
       : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
       : type === "knx" ? `${d.mode === "routing" ? `routing ${d.multicast_group}:${d.port}` : `tunnel ${d.host}:${d.port}`} · ${d.description}`
@@ -894,6 +915,7 @@
       : type === "fhir" ? `${d.base_url} · ${d.auth} · ${d.description}`
       : type === "sql" ? `${d.engine_label} ${d.host}:${d.port} · ${d.database}, user ${d.username} · ${d.description}`
       : type === "rest" ? `${d.base_url} · ${d.auth} · ${d.description}`
+      : type === "file" && d.kind === "s3" ? `S3 bucket ${d.bucket} at ${d.endpoint}, key ${d.access_key_id} · ${d.description}`
       : type === "file" ? `${d.kind === "local" ? `folder ${d.root}` : `${d.kind.toUpperCase()} ${d.host}:${d.port}, user ${d.username}`} · ${d.description}`
       : type === "bacnet" ? `${d.devices.map((x) => `${x.id} ${x.host}:${x.port}${x.network ? ` (network ${x.network}, MAC ${x.mac})` : ""}`).join(", ")} · ${d.description}`
       : type === "iec104" ? `${d.host}:${d.port} · common address ${d.common_addresses.join(", ")} · ${d.description}`
@@ -951,8 +973,13 @@
       Object.assign(conn, {base_url: d.base_url, auth: d.auth, ...(d.connection || {})});
       Object.assign(st.secrets, d.secrets || {});
       if (d.requests) c.acquisition.requests = d.requests.map((r) => ({...r}));
+    } else if (d.type === "file" && d.kind === "s3") {
+      for (const k of ["host", "port", "username", "password_ref", "private_key_ref", "host_key_fingerprint", "tls", ...S3_FIELDS]) delete conn[k];
+      Object.assign(conn, {kind: "s3", root: d.root, bucket: d.bucket, region: d.region, endpoint: d.endpoint, access_key_id: d.access_key_id, time_zone: d.time_zone || "UTC"});
+      st.secrets["s3-secret"] = d.secret_access_key;
+      if (d.files) c.acquisition.files = d.files.map((f) => ({...f}));
     } else if (d.type === "file") {
-      for (const k of ["host", "port", "username", "password_ref", "private_key_ref", "host_key_fingerprint", "tls"]) delete conn[k];
+      for (const k of ["host", "port", "username", "password_ref", "private_key_ref", "host_key_fingerprint", "tls", ...S3_FIELDS]) delete conn[k];
       Object.assign(conn, {kind: d.kind, root: d.root, time_zone: d.time_zone || "UTC", ...(d.kind !== "local" ? {host: d.host, port: d.port, username: d.username} : {}), ...(d.kind === "ftps" ? {tls: {enabled: true, insecure_skip_verify: true}} : {})});
       if (d.password) st.secrets.password = d.password;
       if (d.files) c.acquisition.files = d.files.map((f) => ({...f}));
@@ -984,6 +1011,8 @@
       vmUseDemo(d);
     } else if (EN_TYPES.has(d.type)) {
       enUseDemo(d);
+    } else if (IT_TYPES.has(d.type)) {
+      itUseDemo(d);
     } else if (d.type === "amqp") {
       for (const k of ["tls", "vhost"]) delete conn[k];
       Object.assign(conn, {version: d.version, host: d.host, port: d.port, auth: "plain", username: d.username, sources: d.sources.map((x) => ({...x}))});
@@ -1018,6 +1047,7 @@
     if (METER_TYPES.has(st.cfg.type)) return meterSecretTargets(conn, out);
     if (OG_TYPES.has(st.cfg.type)) return ogSecretTargets(conn, out);
     if (EN_TYPES.has(st.cfg.type)) return enSecretTargets(conn, out);
+    if (IT_TYPES.has(st.cfg.type)) return itSecretTargets(conn, out);
     if (st.cfg.type === "amqp") {
       if ((conn.auth || "plain") === "plain") out.push(["password", conn, "password_ref"]);
       if (conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"], ["client-cert", conn.tls, "client_cert_ref"], ["client-key", conn.tls, "client_key_ref"]);
@@ -1043,6 +1073,11 @@
       if (a === "bearer") out.push(["token", conn, "token_ref"]);
       if (a === "api_key") out.push(["api-key", conn, "api_key_ref"]);
       if (a === "oauth2") out.push(["client-secret", conn, "client_secret_ref"]);
+      if (conn.tls) out.push(["ca-cert", conn.tls, "ca_cert_ref"]);
+      return out;
+    }
+    if (st.cfg.type === "file" && conn.kind === "s3") {
+      out.push(["s3-secret", conn, "secret_access_key_ref"], ["s3-token", conn, "session_token_ref"]);
       if (conn.tls) out.push(["ca-cert", conn.tls, "ca_cert_ref"]);
       return out;
     }
@@ -1345,6 +1380,7 @@
     if (OG_TYPES.has(st.cfg.type)) addOgFromBrowse(item, p);
     if (VM_TYPES.has(st.cfg.type)) addVmFromBrowse(item, p);
     if (EN_TYPES.has(st.cfg.type)) addEnFromBrowse(item, p);
+    if (IT_TYPES.has(st.cfg.type)) addItFromBrowse(item, p);
     if (st.cfg.type === "amqp") {
       p.tag_id = uniqueTag(`${a.routing_key || a.source || "message"}${a.value_pointer ? "-" + a.value_pointer.replace(/^\//, "") : ""}`);
       p.data_type = item.data_type === "int" ? "float" : item.data_type || "float";
@@ -1357,7 +1393,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -1693,11 +1729,12 @@
       tagTable(["Tag ID", "Request", "Value pointer", "Time pointer", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [240, 110, 230, 150, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
   }
 
-  const FILE_KINDS = [["local", "Folder on the edge node (local or mounted share)"], ["sftp", "SFTP server"], ["ftps", "FTPS server (FTP with TLS)"], ["ftp", "FTP server (unencrypted)"]];
+  const FILE_KINDS = [["local", "Folder on the edge node (local or mounted share)"], ["sftp", "SFTP server"], ["ftps", "FTPS server (FTP with TLS)"], ["ftp", "FTP server (unencrypted)"], ["s3", "S3 object storage (AWS S3, MinIO, Ceph, Wasabi, R2 …)"]];
   function fileConnection() {
-    const conn = st.cfg.connection, kind = conn.kind || "local", remote = kind !== "local";
+    const conn = st.cfg.connection, kind = conn.kind || "local", remote = kind !== "local" && kind !== "s3";
+    if (kind === "s3") return s3Connection();
     const where = h("fieldset", {}, h("legend", {}, "Where the files are"), h("div", {class: "form-grid"},
-      field("Source", sel("f-kind", kind, FILE_KINDS, (v) => { conn.kind = v; if (v === "local") { for (const k of ["host", "port", "username", "password_ref", "private_key_ref", "host_key_fingerprint", "tls"]) delete conn[k]; }
+      field("Source", sel("f-kind", kind, FILE_KINDS, (v) => { conn.kind = v; if (v === "s3") { s3Reset(conn); render(); return; } if (v === "local") { for (const k of ["host", "port", "username", "password_ref", "private_key_ref", "host_key_fingerprint", "tls"]) delete conn[k]; }
         else if (!conn.port || [21, 22].includes(Number(conn.port))) conn.port = v === "sftp" ? 22 : 21;
         if (v === "ftps") conn.tls = {enabled: true, ...(conn.tls || {})}; else if (v !== "local") delete conn.tls; render(); })),
       field(remote ? "Folder on the server" : "Folder", inp("f-root", conn.root, (v) => { conn.root = v.trim(); }, {placeholder: remote ? "/exports" : "/exports (mounted read-only into the connector)", class: "mono"}),
@@ -1711,6 +1748,30 @@
         "Pin it so a different server is refused.") : null,
       field("Time zone of times without one", zoneSel("f-tz", conn.time_zone, (v) => { conn.time_zone = v; }))), kind === "ftps" ? tlsDetails(conn) : null,
       h("p", {class: "muted small"}, "Read-only: the connector lists and reads files. It never writes, renames, moves or deletes a file, so the exporting system keeps its folder as it is."));
+    return [where];
+  }
+  const S3_FIELDS = ["bucket", "region", "endpoint", "path_style", "access_key_id", "secret_access_key_ref", "session_token_ref"];
+  function s3Reset(conn) {
+    for (const k of ["host", "port", "username", "password_ref", "private_key_ref", "host_key_fingerprint", "tls"]) delete conn[k];
+    Object.assign(conn, {kind: "s3", bucket: conn.bucket || "", region: conn.region || "us-east-1", access_key_id: conn.access_key_id || "", root: conn.root || "/"});
+  }
+  function s3Connection() {
+    const conn = st.cfg.connection, custom = conn.endpoint !== undefined;
+    const where = h("fieldset", {}, h("legend", {}, "Where the files are — S3 object storage"), h("div", {class: "form-grid"},
+      field("Source", sel("f-kind", "s3", FILE_KINDS, (v) => { conn.kind = v; for (const k of S3_FIELDS) delete conn[k]; if (v !== "local") conn.port = v === "sftp" ? 22 : 21; if (v === "ftps") conn.tls = {enabled: true}; render(); })),
+      field("Service", sel("f-s3-svc", custom ? "custom" : "aws", [["aws", "Amazon S3"], ["custom", "S3-compatible (MinIO, Ceph, Wasabi, Cloudflare R2, GCS …)"]], (v) => {
+        if (v === "aws") { delete conn.endpoint; delete conn.path_style; } else conn.endpoint = conn.endpoint || "https://"; render(); })),
+      custom ? field("Endpoint URL", inp("f-s3-endpoint", conn.endpoint, (v) => { conn.endpoint = v.trim(); }, {class: /^https?:\/\/[^\s/]+\/?$/.test(conn.endpoint || "") ? "mono" : "mono invalid", placeholder: "https://minio.plant.local:9000"})) : null,
+      field("Bucket", inp("f-s3-bucket", conn.bucket, (v) => { conn.bucket = v.trim(); }, {class: /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(conn.bucket || "") ? "mono" : "mono invalid", placeholder: "plant-exports"})),
+      field("Region", inp("f-s3-region", conn.region, (v) => { conn.region = v.trim() || "us-east-1"; }, {class: "mono", placeholder: "eu-central-1"}), custom ? "Most S3-compatible services accept us-east-1." : null),
+      field("Key prefix (folder)", inp("f-root", conn.root, (v) => { conn.root = v.trim() || "/"; }, {class: "mono", placeholder: "lims/plant-1 (or / for the whole bucket)"}), "File patterns are relative to this prefix."),
+      custom ? field("Addressing", sel("f-s3-style", conn.path_style === false ? "virtual" : "path", [["path", "Path style (endpoint/bucket/key)"], ["virtual", "Virtual-hosted (bucket.endpoint/key)"]], (v) => { if (v === "path") delete conn.path_style; else conn.path_style = false; })) : null,
+      field("Access key ID", inp("f-s3-key", conn.access_key_id, (v) => { conn.access_key_id = v.trim(); }, {class: "mono", autocomplete: "off", placeholder: "AKIA…"})),
+      secretField("Secret access key", "s3-secret", conn, "secret_access_key_ref", "Stored on the edge node, never in the configuration. A key that may only list and read this prefix is enough."),
+      secretField("Session token (optional)", "s3-token", conn, "session_token_ref", "Only for temporary credentials (STS).", true),
+      field("Time zone of times without one", zoneSel("f-tz", conn.time_zone, (v) => { conn.time_zone = v; }))),
+      custom && /^https:/.test(conn.endpoint || "") ? secretArea("CA certificate (PEM, optional)", "ca-cert", conn.tls || (conn.tls = {}), "ca_cert_ref", "Only for a private CA. Empty = the system's trusted CAs.") : null,
+      h("p", {class: "muted small"}, "Read-only: requests are signed GETs only — list objects and read them (Signature Version 4). Nothing is uploaded, copied, tagged or deleted."));
     return [where];
   }
   function fileEditor() {
@@ -2737,10 +2798,10 @@
 
   function addPlcDeviceFromBrowse(item, p) {
     const conn = st.cfg.connection, ds = conn.devices || (conn.devices = []), e = item.device_entry;
-    const same = (d) => EN_TYPES.has(st.cfg.type) ? enDeviceKey(d) === enDeviceKey(e) : VM_TYPES.has(st.cfg.type) ? vmDeviceKey(d) === vmDeviceKey(e) : OG_TYPES.has(st.cfg.type) ? ogDeviceKey(d) === ogDeviceKey(e) : METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station;
+    const same = (d) => IT_TYPES.has(st.cfg.type) ? itDeviceKey(d) === itDeviceKey(e) : EN_TYPES.has(st.cfg.type) ? enDeviceKey(d) === enDeviceKey(e) : VM_TYPES.has(st.cfg.type) ? vmDeviceKey(d) === vmDeviceKey(e) : OG_TYPES.has(st.cfg.type) ? ogDeviceKey(d) === ogDeviceKey(e) : METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station;
     let d = ds.find(same);
     if (!d) {
-      const blankOnly = ds.length === 1 && (EN_TYPES.has(st.cfg.type) ? !st.cfg.points.length && st.cfg.type === "ocpp" && !ds[0].charge_point_id : VM_TYPES.has(st.cfg.type) ? !st.cfg.points.length && (st.cfg.type === "ais" ? !ds[0].mmsi && ds[0].kind !== "receiver" : st.cfg.type === "teltonika" ? !ds[0].imei : false) : OG_TYPES.has(st.cfg.type) ? !st.cfg.points.length && !(ds[0].host || ds[0].uid_log || ds[0].uri || ds[0].unique_id || ds[0].serial?.device) : METER_TYPES.has(st.cfg.type) ? st.cfg.type === "wmbus" ? !ds[0].meter_id : !st.cfg.points.length && ds[0].id === "meter-1" : !(ds[0].host || ds[0].name_of_station));
+      const blankOnly = ds.length === 1 && (IT_TYPES.has(st.cfg.type) ? !st.cfg.points.length && !ds[0].host : EN_TYPES.has(st.cfg.type) ? !st.cfg.points.length && st.cfg.type === "ocpp" && !ds[0].charge_point_id : VM_TYPES.has(st.cfg.type) ? !st.cfg.points.length && (st.cfg.type === "ais" ? !ds[0].mmsi && ds[0].kind !== "receiver" : st.cfg.type === "teltonika" ? !ds[0].imei : false) : OG_TYPES.has(st.cfg.type) ? !st.cfg.points.length && !(ds[0].host || ds[0].uid_log || ds[0].uri || ds[0].unique_id || ds[0].serial?.device) : METER_TYPES.has(st.cfg.type) ? st.cfg.type === "wmbus" ? !ds[0].meter_id : !st.cfg.points.length && ds[0].id === "meter-1" : !(ds[0].host || ds[0].name_of_station));
       d = {...e, id: ds.some((x) => x.id === e.id) && !blankOnly ? recordId(e.id, ds) : e.id};
       if (blankOnly) { renameDevice(ds[0].id, d.id); ds.splice(0, 1, d); } else ds.push(d);
     }
@@ -3165,6 +3226,223 @@
   }
   const enDeviceKey = (d) => st.cfg.type === "ocpp" ? d.charge_point_id : String(d.unit_id);
   const enFoundText = (inf) => ` · ${inf.vendor || inf.model ? `${[inf.vendor, inf.model].filter(Boolean).join(" ")} · ` : ""}from ${inf.peer || "?"} (${inf.count || 1}×) · not recorded until added`;
+
+  // ---------------- step 2 and 3: IT, network and cloud — flow collector, WebSocket APIs, gRPC / gNMI (spec 15.43–15.45)
+  const IT_TYPES = new Set(["flow", "websocket", "grpc"]);
+  const FLOW_METRICS = [["bits_per_s", "Traffic (bit/s)", "bit/s"], ["bytes_per_s", "Traffic (B/s)", "B/s"], ["packets_per_s", "Packets per second", "1/s"], ["flows_per_s", "Flows per second", "1/s"],
+    ["conversations", "Conversations", ""], ["top_sources", "Top sources (text)", ""], ["top_destinations", "Top destinations (text)", ""], ["top_conversations", "Top conversations (text)", ""], ["top_ports", "Top ports (text)", ""]];
+  const FLOW_COUNTERS = [["in_bps", "In (bit/s)", "bit/s"], ["out_bps", "Out (bit/s)", "bit/s"], ["in_utilization", "In utilisation (%)", "%"], ["out_utilization", "Out utilisation (%)", "%"],
+    ["in_pps", "In packets/s", "1/s"], ["out_pps", "Out packets/s", "1/s"], ["in_errors", "In errors/s", "1/s"], ["out_errors", "Out errors/s", "1/s"], ["in_discards", "In discards/s", "1/s"],
+    ["out_discards", "Out discards/s", "1/s"], ["status", "Status (up / down)", ""], ["speed", "Speed (bit/s)", "bit/s"]];
+  const WS_AUTH = [["none", "None"], ["bearer", "Bearer token"], ["api_key", "API key"], ["basic", "User name and password"]];
+  const GRPC_AUTH = [["none", "None"], ["password", "User name and password (gNMI metadata)"], ["bearer", "Bearer token"]];
+  const GRPC_READ_RE = /^\/?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\/(Get|List|Read|Query|Search|Watch|Subscribe|Stream|Fetch|Describe|Lookup|Find|Count|Check|Monitor)([A-Z0-9_][A-Za-z0-9_]*)?$/;
+  const GNMI_PATH_RE = /^([A-Za-z][A-Za-z0-9_-]*:)?\/\S*$/;
+  const PTR_RE = /^(\/[^/]*)*$/;
+  const metaText = (m) => Object.entries(m || {}).map(([k, v]) => `${k}: ${v}`).join("\n");
+  const metaParse = (t) => Object.fromEntries(t.split(/\n/).map((l) => l.split(/:(.*)/s).map((x) => x.trim())).filter(([k, v]) => k && v !== undefined));
+  function tlsBlock(conn, label) {
+    const tls = conn.tls || {};
+    return [field(label, h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-tls", checked: Boolean(tls.enabled),
+        onchange: (e) => { if (e.target.checked) conn.tls = {enabled: true}; else delete conn.tls; render(); }}), " TLS")),
+      tls.enabled ? h("div", {class: "form-grid"},
+        secretArea("CA certificate (PEM, optional)", "ca-cert", conn.tls, "ca_cert_ref", "Only for a private CA. Empty = the system's trusted CAs."),
+        secretArea("Client certificate (PEM, optional)", "client-cert", conn.tls, "client_cert_ref"),
+        secretArea("Client private key (PEM, optional)", "client-key", conn.tls, "client_key_ref"),
+        field("Certificate check", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-insecure", checked: Boolean(tls.insecure_skip_verify),
+          onchange: (e) => { if (e.target.checked) conn.tls.insecure_skip_verify = true; else delete conn.tls.insecure_skip_verify; render(); }}), " Skip (testing only — not safe)"))) : null];
+  }
+  function flowConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, ds = conn.devices || (conn.devices = [{id: "router-1", host: "", name: ""}]);
+    const listen = h("fieldset", {}, h("legend", {}, "Collector — exporters send to the edge node"), h("div", {class: "form-grid"},
+      field("NetFlow / IPFIX UDP port", optNum("f-bind-port", conn.bind_port ?? 2055, (v) => { setOpt(conn, "bind_port", v); }, {min: 1024, max: 65535}), "Point each exporter's flow destination at <edge node>:this port."),
+      field("sFlow", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-sflow", checked: conn.sflow_port !== undefined,
+        onchange: (e) => { if (e.target.checked) conn.sflow_port = 6343; else delete conn.sflow_port; render(); }}), " Also receive sFlow")),
+      conn.sflow_port !== undefined ? field("sFlow UDP port", optNum("f-sflow-port", conn.sflow_port, (v) => { setOpt(conn, "sflow_port", v ?? 6343); }, {min: 1024, max: 65535})) : null,
+      field("Average over (s)", optNum("f-window", conn.window_s ?? 60, (v) => { setOpt(conn, "window_s", v === 60 ? undefined : v); }, {min: 10, max: 3600})),
+      field("Publish every (ms)", optNum("f-scan", acq.default_scan_ms ?? 10000, (v) => { acq.default_scan_ms = v ?? 10000; }, {min: 1000}))),
+      h("p", {class: "muted small"}, "Read-only: the collector only receives. Datagrams from addresses that are not listed are dropped; they appear in Browse to be added."));
+    const rows = ds.map((d, i) => h("tr", {},
+      h("td", {}, inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; }, {"aria-label": `Exporter ${i + 1} ID`})),
+      h("td", {}, inp(`d-host-${i}`, d.host, (v) => { d.host = v.trim(); }, {"aria-label": "Address", placeholder: "10.0.0.1 or 10.30.0.0/24", class: d.host ? "mono" : "mono invalid"})),
+      h("td", {}, inp(`d-src-${i}`, d.source_id ?? "", (v) => { if (v.trim() === "") delete d.source_id; else d.source_id = /^\d+$/.test(v.trim()) ? Number(v) : v.trim(); }, {"aria-label": "Source ID", placeholder: "any", class: "mono"})),
+      h("td", {}, optNum(`d-samp-${i}`, d.sampling_rate, (v) => { setOpt(d, "sampling_rate", v); }, {min: 1, max: 1000000, placeholder: "announced", "aria-label": "Sampling 1:N"})),
+      h("td", {}, optNum(`d-sil-${i}`, d.silence_s, (v) => { setOpt(d, "silence_s", v); }, {min: 5, max: 86400, placeholder: "120", "aria-label": "Silent after"})),
+      h("td", {}, inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {"aria-label": `Exporter ${i + 1} name`, placeholder: "e.g. Core router"})),
+      h("td", {}, ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null)));
+    const exporters = h("fieldset", {}, h("legend", {}, "Exporters (routers, switches, firewalls)"),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Device ID", "Address or subnet", "Source ID / domain", "Sampling 1:N", "Silent after (s)", "Name", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { ds.push({id: `exporter-${ds.length + 1}`, host: "", name: ""}); render(); }}, "Add exporter"));
+    return [listen, exporters];
+  }
+  function websocketConnection() {
+    const conn = st.cfg.connection, a = conn.auth || "none", subs = conn.subscribe || [];
+    const server = h("fieldset", {}, h("legend", {}, "WebSocket API"), h("div", {class: "form-grid"},
+      field("URL", inp("f-url", conn.url, (v) => { conn.url = v.trim(); }, {class: /^wss?:\/\/[^\s/?#]+(\/\S*)?$/.test(conn.url || "") ? "mono" : "mono invalid", placeholder: "wss://platform.example.com/v1/stream"})),
+      field("Sign-in", sel("f-auth", a, WS_AUTH, (v) => { for (const k of ["username", "password_ref", "token_ref", "api_key_name", "api_key_ref", "api_key_in"]) delete conn[k]; if (v === "none") delete conn.auth; else conn.auth = v; if (v === "api_key") conn.api_key_name = "apikey"; render(); })),
+      a === "basic" ? field("User name", inp("f-user", conn.username, (v) => { conn.username = v.trim(); }, {autocomplete: "off"})) : null,
+      a === "basic" ? secretField("Password", "password", conn, "password_ref", "Stored on the edge node, never in the configuration.") : null,
+      a === "bearer" ? secretField("Token", "token", conn, "token_ref", "Sent as Authorization: Bearer …; ${token} in a subscribe message is replaced by it.") : null,
+      a === "api_key" ? field("Key name", inp("f-key-name", conn.api_key_name, (v) => { conn.api_key_name = v.trim(); }, {class: "mono"})) : null,
+      a === "api_key" ? field("Send the key in", sel("f-key-in", conn.api_key_in || "header", [["header", "A header"], ["query", "The URL query"]], (v) => { if (v === "header") delete conn.api_key_in; else conn.api_key_in = v; })) : null,
+      a === "api_key" ? secretField("API key", "api-key", conn, "api_key_ref", "${api_key} in a subscribe message is replaced by it.") : null,
+      field("Subprotocol (optional)", inp("f-subproto", conn.subprotocol, (v) => { setOpt(conn, "subprotocol", v.trim() || undefined); }, {class: "mono", placeholder: "e.g. graphql-transport-ws"})),
+      field("Extra headers (optional)", h("textarea", {id: "f-headers", rows: 2, class: "mono", placeholder: "X-Site: plant-1", oninput: (e) => { const m = metaParse(e.target.value); if (Object.keys(m).length) conn.headers = m; else delete conn.headers; }}, metaText(conn.headers))),
+      field("Ping every (s)", optNum("f-ping", conn.ping_s ?? 30, (v) => { setOpt(conn, "ping_s", v === 30 ? undefined : v); }, {min: 0, max: 3600})),
+      field("Silent after (s)", optNum("f-silence", conn.silence_s ?? 60, (v) => { setOpt(conn, "silence_s", v === 60 ? undefined : v); }, {min: 5, max: 86400})),
+      field("Arrays", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-split", checked: conn.split_arrays !== false,
+        onchange: (e) => { if (e.target.checked) delete conn.split_arrays; else conn.split_arrays = false; }}), " A message that is a JSON array holds several messages")),
+      field("Time zone of times without one", zoneSel("f-tz", conn.time_zone, (v) => { conn.time_zone = v; }))),
+      /^wss:/.test(conn.url || "") ? secretArea("CA certificate (PEM, optional)", "ca-cert", conn.tls || (conn.tls = {}), "ca_cert_ref", "Only for a private CA. Empty = the system's trusted CAs.") : null);
+    const sub = h("fieldset", {}, h("legend", {}, "Subscribe messages (sent once after each connection)"),
+      ...subs.map((m, i) => h("div", {class: "row"}, h("textarea", {id: `f-sub-${i}`, rows: 2, class: "mono", style: "flex:1", oninput: (e) => { subs[i] = e.target.value; }}, m),
+        h("button", {type: "button", class: "btn ghost", onclick: () => { subs.splice(i, 1); if (!subs.length) delete conn.subscribe; render(); }}, "Remove"))),
+      subs.length < 10 ? h("button", {type: "button", class: "btn", id: "add-sub", onclick: () => { (conn.subscribe = subs).push('{"action": "subscribe", "channels": ["plant"]}'); render(); }}, "Add subscribe message") : null,
+      h("p", {class: "muted small"}, "Fixed text: only ${token}, ${api_key} and ${password} are filled in from the stored secrets. Read-only: nothing else is ever sent, and received messages are never answered."));
+    return [server, sub];
+  }
+  function grpcConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, gnmi = (conn.mode || "gnmi") === "gnmi", a = conn.auth || "none";
+    const server = h("fieldset", {}, h("legend", {}, gnmi ? "gNMI target (switch, router, firewall …)" : "gRPC service (with server reflection)"), h("div", {class: "form-grid"},
+      field("Mode", sel("f-mode", gnmi ? "gnmi" : "generic", [["gnmi", "gNMI streaming telemetry"], ["generic", "Any gRPC service with server reflection"]], (v) => { conn.mode = v; for (const k of ["encoding", "gnmi_method", "target", "updates_only", "data_type"]) delete conn[k]; render(); })),
+      field("Host / IP address", inp("f-host", conn.host, (v) => { conn.host = v.trim(); }, {placeholder: gnmi ? "10.0.10.11" : "mes.plant.local"})),
+      field("Port", optNum("f-port", conn.port, (v) => { setOpt(conn, "port", v); }, {min: 1, max: 65535}), gnmi ? "gNMI: 9339 (IANA), 6030 (Arista), 57400 (Nokia, Cisco), 32767 (Juniper)." : null),
+      ...tlsBlock(conn, "Encryption"),
+      field("Sign-in", sel("f-auth", a, GRPC_AUTH, (v) => { for (const k of ["username", "password_ref", "token_ref"]) delete conn[k]; if (v === "none") delete conn.auth; else conn.auth = v; render(); })),
+      a === "password" ? field("User name", inp("f-user", conn.username, (v) => { conn.username = v.trim(); }, {autocomplete: "off"})) : null,
+      a === "password" ? secretField("Password", "password", conn, "password_ref", "Stored on the edge node; give a read-only account.") : null,
+      a === "bearer" ? secretField("Token", "token", conn, "token_ref", "Sent as authorization: Bearer ….") : null,
+      field("Extra metadata (optional)", h("textarea", {id: "f-meta", rows: 2, class: "mono", placeholder: "x-tenant: plant-1", oninput: (e) => { const m = metaParse(e.target.value); if (Object.keys(m).length) conn.metadata = m; else delete conn.metadata; }}, metaText(conn.metadata))),
+      gnmi ? field("Encoding", sel("f-enc", conn.encoding || "JSON_IETF", [["JSON_IETF", "JSON_IETF"], ["JSON", "JSON"], ["PROTO", "PROTO (typed values)"], ["ASCII", "ASCII"]], (v) => { if (v === "JSON_IETF") delete conn.encoding; else conn.encoding = v; })) : null,
+      gnmi ? field("Read with", sel("f-gmethod", conn.gnmi_method || "subscribe", [["subscribe", "Subscribe (streaming telemetry)"], ["get", "Get, every scan (targets without streaming)"]], (v) => { if (v === "subscribe") delete conn.gnmi_method; else conn.gnmi_method = v; render(); })) : null,
+      gnmi ? field("Target name (optional)", inp("f-target", conn.target, (v) => { setOpt(conn, "target", v.trim() || undefined); }, {class: "mono", placeholder: "for gNMI proxies / collectors"})) : null,
+      field(gnmi ? "Default sample interval (ms)" : "Call unary methods every (ms)", optNum("f-scan", acq.default_scan_ms ?? 10000, (v) => { acq.default_scan_ms = v ?? 10000; }, {min: 100})),
+      field("Silent after (s)", optNum("f-silence", conn.silence_s ?? 0, (v) => { setOpt(conn, "silence_s", v ? v : undefined); }, {min: 0, max: 86400}), "0 = never (ON_CHANGE paths may stay quiet for long)."),
+      field("Call timeout (ms)", optNum("f-timeout", conn.call_timeout_ms ?? 10000, (v) => { setOpt(conn, "call_timeout_ms", v === 10000 ? undefined : v); }, {min: 500, max: 120000}))),
+      h("p", {class: "muted small"}, gnmi ? "Read-only: only Capabilities, Get and Subscribe are called; gNMI Set does not exist in the connector."
+        : "Read-only: a method is called only when its name starts with a read verb (Get, List, Read, Query, Search, Watch, Stream …) and the server describes it as unary or server-streaming. Writes, client-streaming and bidirectional methods are refused."));
+    return [server];
+  }
+  function itComplete(c) {
+    const conn = c.connection, sec = (o, k, n) => hasSecret(o[k], n);
+    if (c.type === "flow") return (conn.devices || []).length > 0 && conn.devices.every((d) => d.id && d.host);
+    if (c.type === "websocket") { const a = conn.auth || "none";
+      return /^wss?:\/\/[^\s/?#]+(\/\S*)?$/.test(conn.url || "") && (a !== "basic" || (conn.username && sec(conn, "password_ref", "password"))) && (a !== "bearer" || sec(conn, "token_ref", "token"))
+        && (a !== "api_key" || (conn.api_key_name && sec(conn, "api_key_ref", "api-key"))); }
+    const a = conn.auth || "none";
+    return Boolean(conn.host) && Boolean(conn.port) && (a !== "password" || (conn.username && sec(conn, "password_ref", "password"))) && (a !== "bearer" || sec(conn, "token_ref", "token"));
+  }
+  function itSecretTargets(conn, out) {
+    const a = conn.auth || "none";
+    if (a === "basic" || a === "password") out.push(["password", conn, "password_ref"]);
+    if (a === "bearer") out.push(["token", conn, "token_ref"]);
+    if (a === "api_key") out.push(["api-key", conn, "api_key_ref"]);
+    if (conn.tls) out.push(["ca-cert", conn.tls, "ca_cert_ref"], ["client-cert", conn.tls, "client_cert_ref"], ["client-key", conn.tls, "client_key_ref"]);
+    return out;
+  }
+  function itSummary(c) {
+    const conn = c.connection;
+    if (c.type === "flow") return `Flow collector · NetFlow / IPFIX on UDP ${conn.bind_port ?? 2055}${conn.sflow_port !== undefined ? `, sFlow on UDP ${conn.sflow_port}` : ""} · averages over ${conn.window_s ?? 60} s, published every ${(c.acquisition.default_scan_ms || 10000) / 1000} s · receives only`;
+    if (c.type === "websocket") return `WebSocket · ${String(conn.url || "").replace(/\?.*$/, "")} · sign-in ${(WS_AUTH.find(([k]) => k === (conn.auth || "none")) || [0, ""])[1].toLowerCase()} · ${(conn.subscribe || []).length} subscribe message(s), then receives only`;
+    const gnmi = (conn.mode || "gnmi") === "gnmi";
+    return `${gnmi ? "gNMI" : "gRPC (reflection)"} · ${conn.host}:${conn.port}${conn.tls?.enabled ? " · TLS" : " · cleartext HTTP/2"} · sign-in ${(GRPC_AUTH.find(([k]) => k === (conn.auth || "none")) || [0, ""])[1].toLowerCase()}`
+      + (gnmi ? ` · ${conn.gnmi_method === "get" ? `Get every ${(c.acquisition.default_scan_ms || 10000) / 1000} s` : "Subscribe"} · ${conn.encoding || "JSON_IETF"} · never Set` : " · read methods only");
+  }
+  function itDevicesSummary(c) {
+    if (c.type === "flow") return (c.connection.devices || []).map((d) => `${d.id} (${d.host}${d.source_id !== undefined ? `, source ${d.source_id}` : ""})`).join(", ");
+    if (c.type === "grpc" && c.connection.mode === "generic") return [...new Set(c.points.map((p) => p.address.method))].join(", ") || "server";
+    return "server";
+  }
+  function itOkText(d) {
+    const i = d.info || {};
+    if (st.cfg.type === "flow") return `Heard · ${i.formats} · ${i.datagrams} datagram(s) · ${i.conversations} conversation(s) · ${Math.round((i.bits_per_s || 0) / 1000)} kbit/s${(i.interfaces || []).length ? ` · sFlow interfaces ${i.interfaces.join(", ")}` : ""}`;
+    if (st.cfg.type === "websocket") return `Connected · ${d.latency_ms} ms · ${i.messages} message(s)${i.subprotocol ? ` · subprotocol ${i.subprotocol}` : ""} · kinds: ${i.kinds || "—"} · ${i.points_found} tag(s) found`;
+    if (i.gnmi_version !== undefined) return `Connected · ${d.latency_ms} ms · gNMI ${i.gnmi_version || "?"} · ${i.models} model(s) · encodings ${i.encodings}${i.paths_found ? ` · paths found ${i.paths_found}` : ""}${i.tls ? " · TLS" : ""}`;
+    return `Connected · ${d.latency_ms} ms · reflection ${i.reflection} · services: ${i.services}${i.methods_ok ? ` · methods ${i.methods_ok}` : ""}${i.refused ? ` · refused: ${i.refused}` : ""}`;
+  }
+  function itUseDemo(d) { enUseDemo(d); }
+  function itWhereCell(p, i, devs) {
+    const a = p.address, t = st.cfg.type;
+    if (t === "flow") {
+      const iface = a.interface !== undefined, f = a.filter || {};
+      const setF = (k, v) => { const nf = {...(a.filter || {})}; if (v === undefined || v === "") delete nf[k]; else nf[k] = v; if (Object.keys(nf).length) a.filter = nf; else delete a.filter; };
+      return [h("td", {}, sel(`p-dev-${i}`, a.device, devs, (v) => { a.device = v; })), h("td", {class: "where"}, h("div", {class: "inline"},
+        sel(`p-kind-${i}`, iface ? "if" : "m", [["m", "Traffic"], ["if", "sFlow interface"]], (v) => { for (const k of ["metric", "filter", "top_n", "interface", "counter"]) delete a[k];
+          if (v === "if") { a.interface = 1; a.counter = "in_bps"; p.unit = "bit/s"; } else { a.metric = "bits_per_s"; p.unit = "bit/s"; } p.data_type = "float"; render(); }),
+        ...(iface ? [optNum(`p-if-${i}`, a.interface, (v) => { a.interface = v ?? 1; }, {min: 0, "aria-label": "ifIndex", style: "width:70px;flex:none", title: "Interface index (ifIndex)"}),
+            sel(`p-ctr-${i}`, a.counter, FLOW_COUNTERS.map(([k, l]) => [k, l]), (v) => { a.counter = v; const u = FLOW_COUNTERS.find(([k]) => k === v)[2]; if (u) p.unit = u; else delete p.unit; p.data_type = v === "status" ? "string" : "float"; render(); })]
+          : [sel(`p-metric-${i}`, a.metric, FLOW_METRICS.map(([k, l]) => [k, l]), (v) => { a.metric = v; const u = FLOW_METRICS.find(([k]) => k === v)[2]; if (u) p.unit = u; else delete p.unit; p.data_type = v.startsWith("top_") ? "string" : "float"; render(); }),
+            inp(`p-proto-${i}`, f.protocol ?? "", (v) => { setF("protocol", /^\d+$/.test(v.trim()) ? Number(v) : v.trim().toLowerCase()); }, {placeholder: "protocol", style: "width:80px;flex:none", "aria-label": "Protocol"}),
+            inp(`p-fhost-${i}`, f.host ?? "", (v) => { setF("host", v.trim()); }, {placeholder: "host / subnet", style: "width:130px;flex:none", class: "mono", "aria-label": "Host or subnet"}),
+            optNum(`p-fport-${i}`, f.port, (v) => { setF("port", v); }, {min: 0, max: 65535, placeholder: "port", style: "width:70px;flex:none", "aria-label": "Port"})])))];
+    }
+    if (t === "websocket") {
+      const m = (a.match || [])[0];
+      return [h("td", {class: "where"}, h("div", {class: "inline"},
+        inp(`p-match-${i}`, m ? `${m.pointer} = ${m.equals}` : "", (v) => { const x = v.split("="); if (x.length > 1 && x[0].trim()) a.match = [{pointer: x[0].trim(), equals: x.slice(1).join("=").trim()}]; else delete a.match; },
+          {placeholder: "/type = telemetry", class: "mono", style: "width:170px;flex:none", "aria-label": "Message filter"}),
+        inp(`p-ptr-${i}`, a.pointer, (v) => { a.pointer = v.trim(); }, {placeholder: "/values/flow", class: PTR_RE.test(a.pointer || "") ? "mono" : "mono invalid", "aria-label": "Value pointer"}),
+        inp(`p-tptr-${i}`, a.time_pointer, (v) => { setOpt(a, "time_pointer", v.trim() || undefined); }, {placeholder: "time pointer", class: "mono", style: "width:110px;flex:none", "aria-label": "Time pointer"})))];
+    }
+    if ((st.cfg.connection.mode || "gnmi") === "gnmi") {
+      return [h("td", {class: "where"}, h("div", {class: "inline"},
+        inp(`p-path-${i}`, a.path, (v) => { a.path = v.trim(); }, {placeholder: "/interfaces/interface[name=Ethernet1]/state/counters/in-octets", class: GNMI_PATH_RE.test(a.path || "") ? "mono" : "mono invalid", "aria-label": "gNMI path"}),
+        sel(`p-gmode-${i}`, a.mode || "sample", [["sample", "sample"], ["on_change", "on change"], ["target_defined", "target defined"]], (v) => { if (v === "sample") delete a.mode; else { a.mode = v; delete a.sample_interval_ms; } render(); }),
+        (a.mode || "sample") === "sample" ? optNum(`p-int-${i}`, a.sample_interval_ms, (v) => { setOpt(a, "sample_interval_ms", v); }, {min: 100, placeholder: "ms", style: "width:80px;flex:none", "aria-label": "Sample interval (ms)"}) : null,
+        h("label", {class: "check small", title: "Publish the per-second change of a counter"}, h("input", {type: "checkbox", id: `p-rate-${i}`, checked: Boolean(a.rate),
+          onchange: (e) => { if (e.target.checked) { a.rate = true; p.data_type = "float"; } else { delete a.rate; delete a.rate_factor; } render(); }}), " rate"),
+        a.rate ? sel(`p-rf-${i}`, a.rate_factor ?? 1, [[1, "/s"], [8, "×8 (octets → bit/s)"]], (v) => { if (Number(v) === 1) delete a.rate_factor; else a.rate_factor = Number(v); p.unit = Number(v) === 8 ? "bit/s" : p.unit; }) : null))];
+    }
+    let req = "";
+    try { req = a.request ? JSON.stringify(a.request) : ""; } catch (e) { req = ""; }
+    return [h("td", {class: "where"}, h("div", {class: "inline"},
+      inp(`p-method-${i}`, a.method, (v) => { a.method = v.trim(); }, {placeholder: "package.Service/GetThing", class: GRPC_READ_RE.test(a.method || "") ? "mono" : "mono invalid", "aria-label": "Method",
+        title: "A read method: its name starts with Get, List, Read, Query, Search, Watch, Stream …"}),
+      inp(`p-req-${i}`, req, (v) => { const t = v.trim(); if (!t) { delete a.request; return; } try { const o = JSON.parse(t); if (o && typeof o === "object" && !Array.isArray(o)) a.request = o; } catch (e) { /* keep typing */ } },
+        {placeholder: '{"id": "TK-1"}', class: "mono", style: "width:150px;flex:none", "aria-label": "Request (JSON)"}),
+      inp(`p-ptr-${i}`, a.pointer, (v) => { a.pointer = v.trim(); }, {placeholder: "/level_m", class: PTR_RE.test(a.pointer || "") ? "mono" : "mono invalid", style: "width:170px;flex:none", "aria-label": "Value pointer"})))];
+  }
+  function itBlankPoint() {
+    const c = st.cfg, last = c.points.at(-1)?.address;
+    if (c.type === "flow") { const ds = c.connection.devices || []; return {address: {device: last?.device || ds[0]?.id, metric: "bits_per_s"}, data_type: "float", unit: "bit/s"}; }
+    if (c.type === "websocket") return {address: {pointer: "/", ...(last?.match ? {match: last.match.map((m) => ({...m}))} : {})}, data_type: "float"};
+    if ((c.connection.mode || "gnmi") === "gnmi") return {address: {path: "/"}, data_type: "float"};
+    return {address: {method: last?.method || "", ...(last?.request ? {request: {...last.request}} : {}), pointer: "/"}, data_type: "float"};
+  }
+  function step3it() {
+    const c = st.cfg, t = c.type, gnmi = t === "grpc" && (c.connection.mode || "gnmi") === "gnmi", devs = (c.connection.devices || []).map((d) => [d.id, d.name ? `${d.id} · ${d.name}` : d.id]);
+    const canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      ...itWhereCell(p, i, devs), typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const help = t === "flow" ? "Browse lists the exporters that sent (and unknown ones to add), then per exporter its traffic metrics, the busiest services and the sFlow interfaces, with samples."
+      : t === "websocket" ? "Browse listens a few seconds and groups the messages by kind (type, event, channel …); open a kind to add its values with the filter that selects it."
+      : gnmi ? "Browse walks the target's tree with gNMI Get (containers, list entries, leaves with samples); counters are suggested as rates."
+      : "Browse lists the services the server describes, their methods (read methods only can be opened) and, for a method, the values of its answer.";
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => { c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), ...itBlankPoint()}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover(t === "websocket" ? {listen_s: 5} : {}); }}, st.browse?.busy ? "Reading…" : t === "flow" ? "Browse exporters" : t === "websocket" ? "Listen and browse" : gnmi ? "Browse paths" : "Browse services"),
+      h("span", {class: "muted small"}, help));
+    const where = t === "flow" ? "Measure" : t === "websocket" ? "Message filter · value pointer · time pointer" : gnmi ? "Path · mode · interval · rate" : "Method · request · value pointer";
+    const head = t === "flow" ? ["Tag ID", "Exporter", where] : ["Tag ID", where];
+    return h("div", {class: "step3"}, tools, browsePanel(), errorList(),
+      tagTable([...head, "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows,
+        [...(t === "flow" ? [200, 140, 520] : [210, 620]), 110, 70, 70, 70, 70, canRead ? 90 : 10, 44]));
+  }
+  function addItFromBrowse(item, p) {
+    const a = p.address, t = st.cfg.type;
+    const base = t === "flow" ? `${a.device}-${a.metric || `if${a.interface}-${a.counter}`}${a.filter ? "-" + Object.values(a.filter).join("-") : ""}`
+      : t === "websocket" ? `${(a.match || [])[0]?.equals || "msg"}-${a.pointer}`
+      : a.path ? a.path.split("/").slice(-3).join("-") : `${(a.method || "").split("/").pop()}-${a.pointer}`;
+    p.tag_id = uniqueTag(base.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "value");
+    p.data_type = item.data_type || "float";
+    if (a.rate && a.path && /octets$/.test(a.path)) { a.rate_factor = 8; p.unit = "bit/s"; }
+    if (item.info?.unit && numeric(p)) p.unit = item.info.unit;
+  }
+  const itDeviceKey = (d) => `${d.host}|${d.source_id ?? ""}`;
+  const itFoundText = (inf) => ` · ${inf.kind || "?"}${inf.source_id !== undefined ? ` · source ${inf.source_id}` : ""} · ${inf.count || 1} datagram(s) · not recorded until added`;
 
   // ---------------- step 2 and 3: vehicles, marine and fleet — CAN (J1939, DBC, CANopen), NMEA 2000, AIS, Teltonika (spec 15.37–15.40)
   const VM_TYPES = new Set(["can", "nmea2000", "ais", "teltonika"]);
@@ -3821,6 +4099,8 @@
     const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
       h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
       h("td", {}, inp(`p-node-${i}`, p.address.node_id, (v) => { p.address.node_id = v.trim(); }, {"aria-label": "Node ID", placeholder: "ns=2;s=Line1.Temp", class: NODE_RE.test(p.address.node_id || "") ? "mono" : "mono invalid"})),
+      h("td", {class: "center"}, h("input", {type: "checkbox", id: `p-hist-${i}`, checked: Boolean(p.address.history), "aria-label": "Back-fill from history",
+        title: "After every connection, read the values the server historized while the connector was away (HistoryRead)", onchange: (e) => { if (e.target.checked) p.address.history = true; else delete p.address.history; render(); }})),
       typeCell(p, i), ...scaleCells(p, i),
       h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
       removeCell(c, p, i)));
@@ -3833,8 +4113,13 @@
       h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : "Browse server"),
       h("button", {type: "button", class: "btn", onclick: () => { st.paste = true; render(); }}, "Paste from Excel / CSV"),
       h("span", {class: "muted small"}, "Browse walks the server's address space: open folders and click Add next to a value. Node IDs are saved with the namespace URI (nsu=), which survives server restarts."));
-    return h("div", {class: "step3"}, tools, pasteBox, browsePanel(), errorList(),
-      tagTable(["Tag ID", "Node ID", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [280, 380, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
+    const acq = c.acquisition, hist = c.points.some((p) => p.address.history);
+    const history = hist ? h("div", {class: "toolbar"}, h("span", {class: "muted small"}, "History back-fill (OPC UA Historical Access, raw values):"),
+      field("First time, go back (hours)", optNum("f-hist-back", Math.round((acq.history_backfill_s ?? 3600) / 3600), (v) => { if (!v || v === 1) delete acq.history_backfill_s; else acq.history_backfill_s = Math.min(v, 720) * 3600; }, {min: 1, max: 720})),
+      field("At most, values per tag", optNum("f-hist-max", acq.history_max_values ?? 1000, (v) => { if (!v || v === 1000) delete acq.history_max_values; else acq.history_max_values = Math.max(10, v); }, {min: 10, max: 100000})),
+      h("span", {class: "muted small"}, "After a connection loss only the gap is read. Values keep the server's time stamps.")) : null;
+    return h("div", {class: "step3"}, tools, pasteBox, history, browsePanel(), errorList(),
+      tagTable(["Tag ID", "Node ID", "History", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [260, 360, 64, 120, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
   }
   function importUaPaste() {
     const text = $("paste-text").value.trim(); if (!text) return;
@@ -3970,9 +4255,9 @@
       }
       if (it.device_entry && it.kind === "folder") {                                          // enip / profinet: a device found on the network
         const ds = st.cfg.connection.devices || [], e = it.device_entry, inf = it.info || {};
-        const known = ds.some((d) => EN_TYPES.has(st.cfg.type) ? enDeviceKey(d) === enDeviceKey(e) : VM_TYPES.has(st.cfg.type) ? vmDeviceKey(d) === vmDeviceKey(e) : OG_TYPES.has(st.cfg.type) ? ogDeviceKey(d) === ogDeviceKey(e) : METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station);
+        const known = ds.some((d) => IT_TYPES.has(st.cfg.type) ? itDeviceKey(d) === itDeviceKey(e) : EN_TYPES.has(st.cfg.type) ? enDeviceKey(d) === enDeviceKey(e) : VM_TYPES.has(st.cfg.type) ? vmDeviceKey(d) === vmDeviceKey(e) : OG_TYPES.has(st.cfg.type) ? ogDeviceKey(d) === ogDeviceKey(e) : METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station);
         return h("tr", {class: "group"}, h("td", {colspan: 3}, it.has_children ? h("button", {type: "button", class: "linkish", onclick: () => browseInto(it)}, h("b", {}, `📁 ${it.name}`)) : h("b", {}, it.name),
-          h("span", {class: "muted small"}, EN_TYPES.has(st.cfg.type) ? enFoundText(inf) : VM_TYPES.has(st.cfg.type) ? vmFoundText(inf) : OG_TYPES.has(st.cfg.type) ? ogFoundText(inf) : METER_TYPES.has(st.cfg.type) ? ` · ${st.cfg.type === "wmbus" ? `heard ${inf.count ?? 1}×${inf.rssi_dbm != null ? `, ${inf.rssi_dbm} dBm` : ""} · ${inf.encrypted ? `encrypted (mode ${inf.security_mode}): needs its key` : "not encrypted"}` : `found${inf.primary_address !== undefined ? ` at address ${inf.primary_address}` : ""}${inf.secondary_address ? ` as ${inf.secondary_address}` : ""}`}`
+          h("span", {class: "muted small"}, IT_TYPES.has(st.cfg.type) ? itFoundText(inf) : EN_TYPES.has(st.cfg.type) ? enFoundText(inf) : VM_TYPES.has(st.cfg.type) ? vmFoundText(inf) : OG_TYPES.has(st.cfg.type) ? ogFoundText(inf) : METER_TYPES.has(st.cfg.type) ? ` · ${st.cfg.type === "wmbus" ? `heard ${inf.count ?? 1}×${inf.rssi_dbm != null ? `, ${inf.rssi_dbm} dBm` : ""} · ${inf.encrypted ? `encrypted (mode ${inf.security_mode}): needs its key` : "not encrypted"}` : `found${inf.primary_address !== undefined ? ` at address ${inf.primary_address}` : ""}${inf.secondary_address ? ` as ${inf.secondary_address}` : ""}`}`
             : st.cfg.type === "lwm2m" ? ` · tried to register from ${inf.peer} · LwM2M ${inf.version}, binding ${inf.binding} · refused until added` : ` · found · ${[inf.host || inf.ip, inf.vendor, inf.device_type || inf.type_of_station, inf.revision ? `rev ${inf.revision}` : "", inf.mac].filter(Boolean).join(" · ")}`)),
           h("td", {}, h("button", {type: "button", class: "btn", disabled: known, "data-add-device": e.id, onclick: () => { addPlcDeviceFromBrowse(it); render(); }}, known ? "Added" : "Add device")));
       }
@@ -4023,7 +4308,8 @@
     });
     const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found"
       : st.cfg.type === "knx" ? "Group addresses heard" : st.cfg.type === "lon" || st.cfg.type === "enip" || st.cfg.type === "profinet" || st.cfg.type === "coap" || st.cfg.type === "lwm2m" || AREA_TYPES.has(st.cfg.type) ? "Devices" : METER_TYPES.has(st.cfg.type) ? "Meters"
-      : st.cfg.type === "ocpp" ? "Chargers" : st.cfg.type === "sunspec" ? "SunSpec devices" : st.cfg.type === "can" ? "CAN bus" : st.cfg.type === "nmea2000" ? "Network" : st.cfg.type === "ais" ? "Vessels" : st.cfg.type === "teltonika" ? "Trackers"
+      : st.cfg.type === "ocpp" ? "Chargers" : st.cfg.type === "sunspec" ? "SunSpec devices" : st.cfg.type === "flow" ? "Exporters" : st.cfg.type === "websocket" ? "Message kinds"
+      : st.cfg.type === "grpc" ? ((st.cfg.connection.mode || "gnmi") === "gnmi" ? "Target" : "Services") : st.cfg.type === "can" ? "CAN bus" : st.cfg.type === "nmea2000" ? "Network" : st.cfg.type === "ais" ? "Vessels" : st.cfg.type === "teltonika" ? "Trackers"
       : st.cfg.type === "hart" ? "Instruments" : st.cfg.type === "witsml" || st.cfg.type === "etp" ? "Store" : st.cfg.type === "opcda" ? "OPC servers" : st.cfg.type === "wits0" ? "Items heard"
       : st.cfg.type === "hl7" ? "Senders and locations" : st.cfg.type === "astm" ? "Analyzers" : st.cfg.type === "sdc" ? "Devices" : st.cfg.type === "fhir" ? "Searches"
       : st.cfg.type === "sql" ? "Database" : st.cfg.type === "rest" ? "Requests" : st.cfg.type === "file" ? "File entries" : "Objects";
@@ -4035,7 +4321,7 @@
     return h("div", {class: "browse"}, crumbs, b.note ? h("p", {class: "muted small browse-note"}, b.note) : null, h("div", {class: "row"}, h("b", {}, b.busy ? "Reading…" : NAV_TYPES.has(st.cfg.type) && !items.some((i) => i.kind === "variable") ? `${items.length} item(s)` : `${items.filter((i) => i.kind === "variable").length} value(s) found`),
       b.next ? h("button", {type: "button", class: "btn", onclick: () => discover({path: b.next, max_items: 200, append: true})}, "More") : null, close),
       items.length ? h("div", {class: "table-wrap plain browse-list"}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Value", "Type", "Sample", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
-        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "knx" ? "No group telegram in 10 s. Most devices send on change: switch something, or import the ETS group addresses." : st.cfg.type === "lon" ? "This device answers no network variable fetch (check the domain, subnet and node)." : AREA_TYPES.has(st.cfg.type) ? "Nothing readable here." : st.cfg.type === "ocpp" ? "Nothing yet: chargers appear once they connect through the proxy (they reconnect every few minutes after their URL is changed)." : st.cfg.type === "sunspec" ? "No SunSpec model here." : st.cfg.type === "can" ? "Nothing heard here. Check the bit rate (250 kbit/s for J1939) and the bus termination." : st.cfg.type === "nmea2000" ? "No message on the network. Check the gateway's network connection and its power from the backbone." : st.cfg.type === "ais" ? "No vessel heard in 10 s." : st.cfg.type === "teltonika" ? "No record from this tracker yet." : st.cfg.type === "wits0" ? "No WITS block in 8 s. Check that the EDR sends (and to this edge node's port in listen mode)." : st.cfg.type === "hart" ? "No instrument answered here." : st.cfg.type === "witsml" || st.cfg.type === "etp" ? "Nothing here (check the account's rights)." : st.cfg.type === "opcda" ? "This branch has no items." : st.cfg.type === "wmbus" ? "No meter heard. Check the link mode (T1 or C1) and that meters transmit near the receiver; many send only every few minutes." : METER_TYPES.has(st.cfg.type) ? "The meter returned nothing readable here." : st.cfg.type === "enip" ? "Nothing here. A device found by List Identity is added with its button; tags can also be typed by name." : st.cfg.type === "profinet" ? "No PROFINET device answered on this interface. Check the cable or switch port, and that the edge node is on the PROFINET segment." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
+        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "knx" ? "No group telegram in 10 s. Most devices send on change: switch something, or import the ETS group addresses." : st.cfg.type === "lon" ? "This device answers no network variable fetch (check the domain, subnet and node)." : AREA_TYPES.has(st.cfg.type) ? "Nothing readable here." : st.cfg.type === "ocpp" ? "Nothing yet: chargers appear once they connect through the proxy (they reconnect every few minutes after their URL is changed)." : st.cfg.type === "sunspec" ? "No SunSpec model here." : st.cfg.type === "flow" ? "No datagram from this exporter yet. Check its flow export destination (this edge node and port) and the firewall." : st.cfg.type === "websocket" ? "No message in 5 s. Check the subscribe messages: many APIs send nothing until they are right." : st.cfg.type === "grpc" ? "Nothing here." : st.cfg.type === "can" ? "Nothing heard here. Check the bit rate (250 kbit/s for J1939) and the bus termination." : st.cfg.type === "nmea2000" ? "No message on the network. Check the gateway's network connection and its power from the backbone." : st.cfg.type === "ais" ? "No vessel heard in 10 s." : st.cfg.type === "teltonika" ? "No record from this tracker yet." : st.cfg.type === "wits0" ? "No WITS block in 8 s. Check that the EDR sends (and to this edge node's port in listen mode)." : st.cfg.type === "hart" ? "No instrument answered here." : st.cfg.type === "witsml" || st.cfg.type === "etp" ? "Nothing here (check the account's rights)." : st.cfg.type === "opcda" ? "This branch has no items." : st.cfg.type === "wmbus" ? "No meter heard. Check the link mode (T1 or C1) and that meters transmit near the receiver; many send only every few minutes." : METER_TYPES.has(st.cfg.type) ? "The meter returned nothing readable here." : st.cfg.type === "enip" ? "Nothing here. A device found by List Identity is added with its button; tags can also be typed by name." : st.cfg.type === "profinet" ? "No PROFINET device answered on this interface. Check the cable or switch port, and that the edge node is on the PROFINET segment." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
   }
 
   // ------------------------------------------------------------------ step 4: review and save
@@ -4074,7 +4360,7 @@
       h("dt", {}, "Source"), h("dd", {}, `${c.name} (${c.source_id}) at site ${c.site}`),
       h("dt", {}, "Protocol"), h("dd", {}, p ? `${p.name} · ${p.standard}` : c.type),
       h("dt", {}, "Connection"), h("dd", {}, connectionSummary(c)),
-      h("dt", {}, c.type === "udp" ? "Senders" : c.type === "sql" ? "Queries" : c.type === "rest" ? "Requests" : c.type === "file" ? "Files" : "Devices"), h("dd", {}, devicesSummary(c)),
+      h("dt", {}, c.type === "udp" ? "Senders" : c.type === "flow" ? "Exporters" : c.type === "grpc" && c.connection.mode === "generic" ? "Methods" : c.type === "sql" ? "Queries" : c.type === "rest" ? "Requests" : c.type === "file" ? "Files" : "Devices"), h("dd", {}, devicesSummary(c)),
       h("dt", {}, "Tags"), h("dd", {}, c.type === "udp" ? `${c.points.length} tag(s), updated whenever a datagram arrives`
         : c.type === "iec61850" ? `${c.points.length} tag(s): ${(c.acquisition.reports || []).length ? "values in the reports' datasets are sent by the IED on change (general interrogation on connect)" : "no reports"}${c.acquisition.poll_unreported === false ? "" : `, the others read every ${c.acquisition.default_scan_ms} ms`}`
         : c.type === "camera" ? `${c.points.length} tag(s): stream checked every ${c.acquisition.default_scan_ms / 1000} s (played ${c.acquisition.stream_sample_s ?? 5} s, then closed)${c.points.some((p) => p.address.metric === "onvif_event") ? "; ONVIF events as they happen, with the camera's time" : ""}`

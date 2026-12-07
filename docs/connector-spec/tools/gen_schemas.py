@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -332,8 +332,9 @@ protocol("opcua", "OPC UA client configuration",
            "insecure_skip_verify": {"type": "boolean", "default": False},
            "session_timeout_ms": integer(10000, 3600000, 60000)},
           ["endpoint_url"]),
-         ({"node_id": {"type": "string", "pattern": r"^(ns=\d+|nsu=[^;]+);[isgb]=.+$|^i=\d+$"}}, ["node_id"]),
+         ({"node_id": {"type": "string", "pattern": r"^(ns=\d+|nsu=[^;]+);[isgb]=.+$|^i=\d+$"}, "history": {"type": "boolean", "default": False}}, ["node_id"]),
          acq_extra={"mode": enum(["subscribe", "poll"], "subscribe"),
+                    "history_backfill_s": integer(60, 2592000, 3600), "history_max_values": integer(10, 100000, 1000),
                     "publishing_interval_ms": integer(50, 3600000, 1000),
                     "sampling_interval_ms": integer(-1, 3600000, -1), "queue_size": integer(1, 1000, 10),
                     "max_items_per_subscription": integer(1, 10000, 1000)},
@@ -909,6 +910,74 @@ protocol("sunspec", "SunSpec Modbus configuration (solar inverters, batteries, m
              {"if": {"not": {"properties": {"transport": {"const": "rtu"}}, "required": ["transport"]}}, "then": {"required": ["host"]}},
              {"if": {"properties": {"transport": {"const": "rtu"}}, "required": ["transport"]}, "then": {"required": ["serial"]}}])
 
+FLOW_FILTER = obj({"protocol": {"anyOf": [{"type": "string", "pattern": r"^[a-z0-9-]{1,16}$"}, integer(0, 255)]},
+                   "src": {"type": "string", "maxLength": 64}, "dst": {"type": "string", "maxLength": 64}, "host": {"type": "string", "maxLength": 64},
+                   "port": integer(0, 65535), "src_port": integer(0, 65535), "dst_port": integer(0, 65535),
+                   "in_interface": integer(0, 4294967295), "out_interface": integer(0, 4294967295), "interface": integer(0, 4294967295)})
+protocol("flow", "Flow collector configuration (NetFlow v5 / v9, IPFIX, sFlow v5 exported to the edge node)",
+         ({"bind_address": {"type": "string", "maxLength": 64}, "bind_port": integer(1024, 65535, 2055), "sflow_port": integer(1024, 65535),
+           "window_s": integer(10, 3600, 60), "top_n": integer(1, 50, 5), "test_listen_s": integer(1, 300, 10),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "host": {"type": "string", "minLength": 2, "maxLength": 64},
+                "source_id": {"anyOf": [integer(0, 4294967295), {"type": "string", "maxLength": 64}]},
+                "sampling_rate": integer(1, 1000000), "silence_s": integer(5, 86400, 120)}, ["id", "host"])}},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1},
+           "metric": enum(["bytes_per_s", "bits_per_s", "packets_per_s", "flows_per_s", "conversations", "top_sources", "top_destinations",
+                           "top_conversations", "top_ports"]),
+           "filter": FLOW_FILTER, "top_n": integer(1, 50),
+           "interface": integer(0, 4294967295),
+           "counter": enum(["in_bps", "out_bps", "in_pps", "out_pps", "in_utilization", "out_utilization", "in_errors", "out_errors",
+                            "in_discards", "out_discards", "status", "speed"])},
+          ["device"]),
+         addr_rules=[{"oneOf": [{"required": ["metric"]}, {"required": ["interface", "counter"]}]}])
+
+JSON_POINTER = {"type": "string", "pattern": r"^(/[^/]*)*$", "maxLength": 512}
+protocol("websocket", "WebSocket API configuration (JSON messages pushed over ws:// or wss://; fixed subscribe messages)",
+         ({"url": {"type": "string", "pattern": r"^wss?://[^\s/?#]+(/[^\s]*)?$", "maxLength": 1024},
+           "headers": {"type": "object", "maxProperties": 20, "additionalProperties": {"type": "string", "maxLength": 1024},
+                       "propertyNames": {"pattern": r"^[A-Za-z0-9-]{1,64}$", "not": {"enum": ["Authorization", "authorization"]}}},
+           "subprotocol": {"type": "string", "maxLength": 128},
+           "auth": enum(["none", "basic", "bearer", "api_key"], "none"), "username": {"type": "string", "maxLength": 256},
+           "password_ref": SECRET, "token_ref": SECRET, "api_key_name": {"type": "string", "pattern": r"^[A-Za-z0-9_-]{1,64}$"},
+           "api_key_ref": SECRET, "api_key_in": enum(["header", "query"], "header"), "tls": TLS,
+           "subscribe": {"type": "array", "maxItems": 10, "items": {"type": "string", "minLength": 1, "maxLength": 65536}},
+           "split_arrays": {"type": "boolean", "default": True}, "ping_s": integer(0, 3600, 30), "silence_s": integer(5, 86400, 60),
+           "connect_timeout_ms": integer(500, 60000, 10000), "test_listen_s": integer(1, 120, 10), "time_zone": {"type": "string", "default": "UTC", "maxLength": 64}},
+          ["url"]),
+         ({"pointer": JSON_POINTER, "time_pointer": JSON_POINTER,
+           "match": {"type": "array", "maxItems": 5, "items": obj({"pointer": JSON_POINTER, "equals": {"type": ["string", "number", "boolean"]}}, ["pointer"])}},
+          ["pointer"]),
+         conn_rules=[{"if": {"properties": {"auth": {"const": "basic"}}, "required": ["auth"]}, "then": {"required": ["username", "password_ref"]}},
+                     {"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]}},
+                     {"if": {"properties": {"auth": {"const": "api_key"}}, "required": ["auth"]}, "then": {"required": ["api_key_name", "api_key_ref"]}}])
+
+GNMI_PATH = {"type": "string", "minLength": 2, "maxLength": 1024, "pattern": r"^([A-Za-z][A-Za-z0-9_-]*:)?/"}
+GRPC_READ_VERBS = "Get|List|Read|Query|Search|Watch|Subscribe|Stream|Fetch|Describe|Lookup|Find|Count|Check|Monitor"   # spec 12 rule 10
+GRPC_METHOD = {"type": "string", "maxLength": 256,
+               "pattern": r"^/?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*/(" + GRPC_READ_VERBS + r")([A-Z0-9_][A-Za-z0-9_]*)?$"}
+protocol("grpc", "gRPC configuration (gNMI streaming telemetry, or generic gRPC services read through server reflection)",
+         ({"mode": enum(["gnmi", "generic"], "gnmi"), "host": P("host"), "port": P("port"),
+           "tls": TLS, "authority": {"type": "string", "maxLength": 260},
+           "auth": enum(["none", "password", "bearer"], "none"), "username": {"type": "string", "maxLength": 256},
+           "password_ref": SECRET, "token_ref": SECRET,
+           "metadata": {"type": "object", "maxProperties": 20, "additionalProperties": {"type": "string", "maxLength": 1024},
+                        "propertyNames": {"pattern": r"^[a-z0-9][a-z0-9_.-]{0,63}$",
+                                          "not": {"enum": ["authorization", "username", "password", "te", "content-type"]}}},
+           "encoding": enum(["JSON_IETF", "JSON", "PROTO", "ASCII"], "JSON_IETF"),
+           "gnmi_method": enum(["subscribe", "get"], "subscribe"), "data_type": enum(["ALL", "CONFIG", "STATE", "OPERATIONAL"], "ALL"),
+           "target": {"type": "string", "maxLength": 256}, "updates_only": {"type": "boolean", "default": False},
+           "silence_s": integer(0, 86400, 0), "call_timeout_ms": integer(500, 120000, 10000)},
+          ["host", "port"]),
+         ({"path": GNMI_PATH, "mode": enum(["sample", "on_change", "target_defined"], "sample"), "sample_interval_ms": integer(100, 86400000),
+           "rate": {"type": "boolean", "default": False}, "rate_factor": {"type": "number", "exclusiveMinimum": 0, "default": 1},
+           "method": GRPC_METHOD, "request": {"type": "object", "maxProperties": 50}, "pointer": JSON_POINTER},
+          []),
+         conn_rules=[{"if": {"properties": {"auth": {"const": "password"}}, "required": ["auth"]}, "then": {"required": ["username", "password_ref"]}},
+                     {"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]}}],
+         addr_rules=[{"oneOf": [{"required": ["path"], "not": {"anyOf": [{"required": ["method"]}, {"required": ["pointer"]}]}},
+                                {"required": ["method", "pointer"], "not": {"anyOf": [{"required": ["path"]}, {"required": ["mode"]}, {"required": ["rate"]}]}}]}])
+
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
          ({"mode": enum(["tunnel", "routing"], "tunnel"),
@@ -988,11 +1057,14 @@ protocol("rest", "REST / HTTP JSON API client configuration (GET only)",
               "format": enum(["json", "csv"], "json"), "decimal": enum([".", ","], "."), "scan_ms": SCAN},
              ["id", "path"])}})
 
-protocol("file", "File reader configuration (CSV / JSON from folders, FTP, FTPS, SFTP; read-only)",
-         ({"kind": enum(["local", "ftp", "ftps", "sftp"], "local"), "root": {"type": "string", "minLength": 1, "maxLength": 1024},
+protocol("file", "File reader configuration (CSV / JSON from folders, FTP, FTPS, SFTP, S3 object storage; read-only)",
+         ({"kind": enum(["local", "ftp", "ftps", "sftp", "s3"], "local"), "root": {"type": "string", "minLength": 1, "maxLength": 1024},
            "host": P("host"), "port": P("port"), "username": {"type": "string"}, "password_ref": SECRET,
            "private_key_ref": SECRET, "host_key_fingerprint": {"type": "string", "pattern": r"^SHA256:[A-Za-z0-9+/]{43}=?$"},
-           "tls": TLS, "time_zone": TIME_ZONE, "timeout_ms": integer(100, 120000, 15000)},
+           "tls": TLS, "time_zone": TIME_ZONE, "timeout_ms": integer(100, 120000, 15000),
+           "bucket": {"type": "string", "pattern": r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"}, "region": {"type": "string", "pattern": r"^[a-z0-9-]{2,32}$", "default": "us-east-1"},
+           "endpoint": {"type": "string", "pattern": r"^https?://[^\s/]+/?$", "maxLength": 512}, "path_style": {"type": "boolean"},
+           "access_key_id": {"type": "string", "pattern": r"^[A-Za-z0-9+/=_-]{3,128}$"}, "secret_access_key_ref": SECRET, "session_token_ref": SECRET},
           ["kind", "root"]),
          ({"file": RECORD_ID, "column": COLUMN, "key": {"type": "string", "maxLength": 256},
            "pointer": {"type": "string", "pattern": r"^(/.*)?$", "maxLength": 512}},
@@ -1007,7 +1079,8 @@ protocol("file", "File reader configuration (CSV / JSON from folders, FTP, FTPS,
               "skip_rows": integer(0, 100, 0), "key_column": COLUMN, "value_column": COLUMN, "time_column": COLUMN,
               "time_format": {"type": "string", "maxLength": 64}, "scan_ms": SCAN, "max_file_mb": integer(1, 1024, 64)},
              ["id", "pattern"])}},
-         conn_rules=[{"if": {"properties": {"kind": {"enum": ["ftp", "ftps", "sftp"]}}}, "then": {"required": ["host"]}}])
+         conn_rules=[{"if": {"properties": {"kind": {"enum": ["ftp", "ftps", "sftp"]}}}, "then": {"required": ["host"]}},
+                     {"if": {"properties": {"kind": {"const": "s3"}}}, "then": {"required": ["bucket", "access_key_id", "secret_access_key_ref"]}}])
 
 # ---- clinical profiles (draft.8, sections 14a and 15.14-15.17)
 PRIVACY = obj({"mode": enum(["pseudonymize", "drop", "keep"], "pseudonymize"), "key_ref": SECRET})

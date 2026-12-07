@@ -303,7 +303,7 @@ ALLOW = {
                         "ActivateSession", "CloseSession", "Browse", "BrowseNext", "TranslateBrowsePathsToNodeIds",
                         "Read", "RegisterNodes", "UnregisterNodes", "CreateSubscription", "ModifySubscription",
                         "DeleteSubscriptions", "SetPublishingMode", "CreateMonitoredItems", "ModifyMonitoredItems",
-                        "DeleteMonitoredItems", "Publish", "Republish"}),
+                        "DeleteMonitoredItems", "Publish", "Republish", "HistoryRead"}),
     "mqtt": frozenset({"CONNECT", "SUBSCRIBE", "UNSUBSCRIBE", "PINGREQ", "PUBACK", "PUBREC", "PUBREL", "PUBCOMP",
                        "DISCONNECT"}),
     "camera": frozenset({"GetSystemDateAndTime", "GetCapabilities", "GetServices", "GetDeviceInformation",
@@ -361,6 +361,13 @@ ALLOW = {
     "ocpp": frozenset({"UPSTREAM_CONNECT", "FORWARD"}),
     # SunSpec (15.42): Modbus holding-register reads only, as the SunSpec specification defines its maps
     "sunspec": frozenset({"FC3"}),
+    # flow collector (15.43): receives NetFlow / IPFIX / sFlow datagrams; sends nothing
+    "flow": frozenset({"RECEIVE"}),
+    # WebSocket APIs (15.44, 12 rule 9): the handshake, the configured subscribe messages once per connection, pings
+    "websocket": frozenset({"CONNECT", "SUBSCRIBE", "PING"}),
+    # gRPC (15.45, 12 rule 10): reflection, gNMI Capabilities / Get / Subscribe, and generic methods that pass the read
+    # check (a read verb and no client streaming) — READ_METHOD is asked only after that check
+    "grpc": frozenset({"REFLECTION", "GNMI_CAPABILITIES", "GNMI_GET", "GNMI_SUBSCRIBE", "READ_METHOD"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),

@@ -42,7 +42,7 @@ GUARD_NAMES = {"GetEndpointsRequest": "GetEndpoints", "OpenSecureChannelRequest"
                "ActivateSessionRequest": "ActivateSession", "CloseSessionRequest": "CloseSession",
                "ReadRequest": "Read", "BrowseRequest": "Browse", "BrowseNextRequest": "BrowseNext",
                "CreateSubscriptionRequest": "CreateSubscription", "CreateMonitoredItemsRequest": "CreateMonitoredItems",
-               "DeleteSubscriptionsRequest": "DeleteSubscriptions", "PublishRequest": "Publish"}
+               "DeleteSubscriptionsRequest": "DeleteSubscriptions", "PublishRequest": "Publish", "HistoryReadRequest": "HistoryRead"}
 
 
 def status_name(code: int) -> str:
@@ -363,6 +363,30 @@ class UaClient:
                                                                        for n in nodes[i:i + 500]]})
             out += res["results"] or []
         return out
+
+    async def history_raw(self, node: NodeId, start: datetime, end: datetime, max_values: int = 1000, max_pages: int = 100) -> tuple[int, list[U.DataValue]]:
+        """HistoryRead of raw values (ReadRawModifiedDetails, never modified values) between start and end, following
+        continuation points; the last one is released. Returns (status of the node, values in server order)."""
+        details = U.extension("ReadRawModifiedDetails", {"is_read_modified": False, "start_time": start, "end_time": end,
+                                                          "num_values_per_node": max_values, "return_bounds": False})
+        values: list[U.DataValue] = []
+        cp = None
+        for _ in range(max_pages):
+            res = await self.request("HistoryReadRequest", {"history_read_details": details, "timestamps_to_return": 0,
+                                                            "release_continuation_points": False,
+                                                            "nodes_to_read": [{"node_id": self.resolve(node), "continuation_point": cp}]})
+            r = (res["results"] or [{}])[0]
+            status = r.get("status_code", 0)
+            if status & 0x80000000:
+                return status, values
+            _, hd = U.from_extension(r.get("history_data"))
+            values += (hd or {}).get("data_values") or []
+            cp = r.get("continuation_point")
+            if not cp:
+                return status, values
+        await self.request("HistoryReadRequest", {"history_read_details": details, "timestamps_to_return": 0, "release_continuation_points": True,
+                                                  "nodes_to_read": [{"node_id": self.resolve(node), "continuation_point": cp}]})
+        return 0, values
 
     async def read_namespaces(self) -> list[str]:
         dv = (await self.read([NodeId(2255)]))[0]

@@ -155,6 +155,27 @@ LON_DEVICES = ["LonWorks / IP routers and servers: Echelon / Dialog i.LON and Sm
                "HVAC, VAV and fan-coil controllers (Honeywell, Siemens, Distech, Johnson Controls, Trane), lighting and blind controllers",
                "Electricity, heat and water meters; fire, access and elevator panels with LonWorks interfaces",
                "Network variables read by index (NV fetch), SNVT scaling; nothing is written, bound or commissioned"]
+FLOW_DEVICES = ["Routers and layer-3 switches (Cisco IOS / IOS XE / NX-OS NetFlow v9 and Flexible NetFlow, Juniper J-Flow / IPFIX, MikroTik Traffic Flow)",
+                "Firewalls and SD-WAN (Fortinet, Palo Alto, Check Point, pfSense / OPNsense softflowd, Cisco ASA NSEL)",
+                "Switches with sFlow (Arista, HPE Aruba, Juniper EX, Dell, Extreme, Brocade, Cumulus), including interface counters",
+                "Industrial switches and OT firewalls on plant networks (Hirschmann, Moxa, Siemens SCALANCE) — e.g. Modbus or OPC UA traffic per subnet"]
+GNMI_DEVICES = ["Arista EOS, Cisco IOS XR / NX-OS / IOS XE, Juniper Junos, Nokia SR Linux / SR OS switches and routers (OpenConfig and vendor paths)",
+                "Data-centre fabrics and 5G / optical transport (Ciena, Infinera, Ericsson), Wi-Fi controllers and SONiC switches",
+                "Interface counters and status, CPU, memory, temperatures, PSUs and optics as streaming telemetry (SAMPLE or ON_CHANGE)",
+                "gNMI gateways and collectors (gNMIc, Cisco Crosswork, Arista CloudVision) with a target name"]
+GRPC_DEVICES = ["MES, quality and production services that publish a gRPC API with server reflection",
+                "Robot, vision and machine controllers with gRPC interfaces (e.g. ABB, Universal Robots add-ons, Cognex, NVIDIA Triton / AI inference servers)",
+                "Cloud and vendor platforms with gRPC streaming (server-streaming read methods kept open)",
+                "Read methods only: names starting with Get, List, Read, Query, Search, Watch, Stream …; writes are refused"]
+WEBSOCKET_DEVICES = ["Cloud and vendor IoT platforms that push JSON over WebSocket (Losant, ThingsBoard, Particle, Azure Web PubSub, AWS API Gateway WebSocket)",
+                     "Energy-market, weather and price feeds; building and fleet platforms; SCADA web gateways (Ignition Perspective, WebSocket APIs of HMIs)",
+                     "Exchanges and data services with a subscribe message (channels, topics, symbols)",
+                     "Any ws:// or wss:// JSON stream: bearer, API-key or Basic sign-in"]
+S3_DEVICES = ["Amazon S3 buckets that systems export to (historian and SCADA reports, LIMS and quality exports, data-logger files)",
+              "MinIO, Ceph RGW, NetApp StorageGRID and Dell ECS on premises; Wasabi, Cloudflare R2, Backblaze B2, Google Cloud Storage (interoperability)",
+              "CSV, JSON and JSON Lines objects: the newest file or new rows of growing logs"]
+OPCUA_HA_DEVICES = ["OPC UA servers with history (Kepware, Ignition, Prosys, Unified Automation, Siemens WinCC OA / WinCC Unified, Inductive Automation, AVEVA, Honeywell)",
+                    "Values the server historized while the connector or network was down are filled in after reconnecting (HistoryRead, raw values)"]
 SQL = lambda name, std, engine, port: P(name, std, "sql", {"engine": engine}, port, SQL_DEVICES)  # noqa: E731
 FILES = lambda name, std, kind, port=None: P(name, std, "file", {"kind": kind}, port, FILE_DEVICES)  # noqa: E731
 BACNET = P("BACnet/IP", "ASHRAE 135 / ISO 16484-5 (BACnet/IP, MS/TP via router)", "bacnet", {}, 47808, BACNET_DEVICES)
@@ -308,14 +329,17 @@ CATALOG = [
                    P("LwM2M server", "OMA LwM2M 1.0 / 1.1 / 1.2 (registration, Read, Observe; DTLS PSK)", "lwm2m", {}, 5683, LWM2M_DEVICES),
                    P("AMQP 0-9-1 (RabbitMQ)", "AMQP 0-9-1", "amqp", {"version": "0-9-1"}, 5672, AMQP_DEVICES),
                    P("AMQP 1.0 (Event Hubs, Service Bus)", "ISO/IEC 19464 (OASIS AMQP 1.0)", "amqp", {"version": "1.0"}, 5671, AMQP_DEVICES)]},
-    {"id": "it", "name": "IT & Network", "short": "Switches, servers, UPS, firewalls",
+    {"id": "it", "name": "IT & Network", "short": "Switches, routers, servers, UPS, firewalls",
      "description": "IT and network infrastructure that the operation depends on: switches, routers, firewalls, servers, "
-                    "UPSs, PDUs and industrial Ethernet. Health, traffic and alarms through SNMP polling, traps and syslog.",
+                    "UPSs, PDUs and industrial Ethernet. Health, traffic and alarms through SNMP polling, traps and syslog; "
+                    "traffic and top talkers from NetFlow, IPFIX and sFlow; streaming telemetry over gNMI.",
      "standards": ["RFC 3411-3418 (SNMP)", "RFC 3414 (USM)", "RFC 2863 (IF-MIB)", "RFC 1628 (UPS-MIB)",
-                   "RFC 5424 (Syslog)", "RFC 7011 (IPFIX)"],
+                   "RFC 5424 (Syslog)", "RFC 3954 (NetFlow v9)", "RFC 7011 (IPFIX)", "sFlow v5", "gNMI 0.10 (OpenConfig)"],
      "protocols": [SNMP_V2C, SNMP_V3,
                    P("Syslog over UDP", "RFC 5424, RFC 3164, RFC 5426", "udp", {}, 5514, SYSLOG),
-                   P("NetFlow / IPFIX", "RFC 3954, RFC 7011"), P("sFlow", "sFlow v5")]},
+                   P("NetFlow / IPFIX", "NetFlow v5, RFC 3954 (v9), RFC 7011 (IPFIX)", "flow", {}, 2055, FLOW_DEVICES),
+                   P("sFlow", "sFlow v5 (flow samples and interface counters)", "flow", {"sflow_port": 6343}, 6343, FLOW_DEVICES),
+                   P("gNMI streaming telemetry", "OpenConfig gNMI 0.10 over gRPC (Subscribe, Get, Capabilities)", "grpc", {"mode": "gnmi"}, 9339, GNMI_DEVICES)]},
     {"id": "bms", "name": "Building Automation", "short": "HVAC, lighting, access",
      "description": "Building management systems, HVAC and lighting controllers, sub-meters.",
      "standards": ["ISO 16484-5", "ASHRAE 135", "ISO/IEC 14543-3 (KNX)", "ISO/IEC 14908 (LonWorks)"],
@@ -333,20 +357,22 @@ CATALOG = [
                    SQL("PostgreSQL / TimescaleDB", "ISO/IEC 9075, PostgreSQL protocol 3.0", "postgresql", 5432),
                    SQL("MySQL / MariaDB", "ISO/IEC 9075, MySQL client/server protocol", "mysql", 3306),
                    SQL("Oracle Database", "ISO/IEC 9075 over Oracle Net (TNS)", "oracle", 1521),
-                   P("OPC UA Historical Access", "IEC 62541-11")]},
+                   P("OPC UA Historical Access (back-fill)", "IEC 62541-11 (HistoryRead, raw values)", "opcua", {}, 4840, OPCUA_HA_DEVICES)]},
     {"id": "api", "name": "Web & Cloud APIs", "short": "REST, streaming, SaaS",
-     "description": "Business applications and cloud services exposing data over web APIs.",
-     "standards": ["RFC 9110 (HTTP)", "RFC 6455", "OpenAPI 3"],
+     "description": "Business applications and cloud services exposing data over web APIs: REST requests, WebSocket "
+                    "streams and gRPC services.",
+     "standards": ["RFC 9110 (HTTP)", "RFC 6455 (WebSocket)", "RFC 9113 (HTTP/2)", "gRPC, server reflection", "OpenAPI 3"],
      "protocols": [P("REST / HTTPS (JSON, CSV)", "RFC 9110, RFC 8259, RFC 6901 pointers, OAuth 2.0 (RFC 6749)", "rest", {}, 443, REST_DEVICES),
-                   P("WebSocket", "RFC 6455"), P("gRPC", "gRPC")]},
+                   P("WebSocket (JSON streams)", "RFC 6455, RFC 6901 pointers", "websocket", {}, 443, WEBSOCKET_DEVICES),
+                   P("gRPC (server reflection)", "gRPC over HTTP/2 (RFC 9113), protobuf, grpc.reflection v1", "grpc", {"mode": "generic"}, 50051, GRPC_DEVICES)]},
     {"id": "file", "name": "Files & Transfers", "short": "CSV, logs, batch exports",
-     "description": "Files that instruments, legacy systems or partners export: CSV, JSON and JSON Lines, read from a folder or a file server.",
-     "standards": ["RFC 4180 (CSV)", "RFC 8259 (JSON)", "RFC 959 / 4217 (FTP, FTPS)", "SSH (RFC 4253)"],
+     "description": "Files that instruments, legacy systems or partners export: CSV, JSON and JSON Lines, read from a folder, a file server or object storage.",
+     "standards": ["RFC 4180 (CSV)", "RFC 8259 (JSON)", "RFC 959 / 4217 (FTP, FTPS)", "SSH (RFC 4253)", "Amazon S3 API"],
      "protocols": [FILES("Folder (local or mounted share)", "RFC 4180 CSV, RFC 8259 JSON, JSON Lines", "local"),
                    FILES("SFTP", "SSH File Transfer (RFC 4251-4254)", "sftp", 22),
                    FILES("FTPS", "RFC 959 + RFC 4217 (explicit TLS)", "ftps", 21),
                    FILES("FTP", "RFC 959", "ftp", 21),
-                   P("S3 object storage", "S3 API")]},
+                   P("S3 object storage", "Amazon S3 API (ListObjectsV2, GetObject), AWS Signature Version 4", "file", {"kind": "s3"}, 443, S3_DEVICES)]},
     {"id": "med", "name": "Medical & Clinical Devices", "short": "Monitors, LIS, imaging",
      "description": "Patient monitors, ventilators, laboratory analyzers and clinical systems. Patient identifiers are "
                     "pseudonymised in the connector; names and birth dates never reach the platform.",

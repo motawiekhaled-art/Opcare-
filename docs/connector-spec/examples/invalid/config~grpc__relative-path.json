@@ -1,0 +1,75 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "dc-leaf-1",
+  "type": "grpc",
+  "name": "Data-centre leaf switch (gNMI)",
+  "enabled": true,
+  "connection": {
+    "mode": "gnmi",
+    "host": "10.0.10.11",
+    "port": 6030,
+    "tls": {
+      "enabled": true,
+      "ca_cert_ref": "dc-ca"
+    },
+    "auth": "password",
+    "username": "opcare-ro",
+    "password_ref": "leaf-pass",
+    "encoding": "JSON_IETF",
+    "gnmi_method": "subscribe",
+    "silence_s": 300
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 10000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.dc.leaf1-eth1-in-bps",
+      "address": {
+        "path": "openconfig:/interfaces/interface[name=Ethernet1]/state/counters/in-octets",
+        "rate": true,
+        "rate_factor": 8,
+        "sample_interval_ms": 10000
+      },
+      "data_type": "float",
+      "unit": "bit/s"
+    },
+    {
+      "tag_id": "hq-cairo.dc.leaf1-eth1-in-errors",
+      "address": {
+        "path": "interfaces/interface"
+      },
+      "data_type": "float"
+    },
+    {
+      "tag_id": "hq-cairo.dc.leaf1-eth1-status",
+      "address": {
+        "path": "/interfaces/interface[name=Ethernet1]/state/oper-status",
+        "mode": "on_change"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.dc.leaf1-cpu",
+      "address": {
+        "path": "/system/cpus/cpu[index=0]/state/total/instant"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "hq-cairo.dc.leaf1-psu-temp",
+      "address": {
+        "path": "/components/component[name=PSU1]/state/temperature/instant",
+        "sample_interval_ms": 60000
+      },
+      "data_type": "float",
+      "unit": "degC"
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+// The plant service of tools/simulators/grpc_service.py, for the interoperability test: the test compiles this file
+// with grpcio-tools and serves it with grpcio + grpcio-reflection, an independent implementation of gRPC, protobuf
+// and reflection.
+syntax = "proto3";
+
+package opcare.plant.v1;
+
+import "google/protobuf/timestamp.proto";
+
+enum Status {
+  STATUS_UNKNOWN = 0;
+  FILLING = 1;
+  DRAINING = 2;
+  IDLE = 3;
+}
+
+message TankRequest { string id = 1; }
+message ListTanksRequest { string site = 1; }
+message Pump { string name = 1; bool running = 2; double speed_rpm = 3; }
+message Tank {
+  string id = 1;
+  double level_m = 2;
+  double temperature_c = 3;
+  Status status = 4;
+  google.protobuf.Timestamp updated = 5;
+  repeated string alarms = 6;
+  repeated Pump pumps = 7;
+  map<string, double> analog = 8;
+  int64 cycles = 9;
+}
+message ListTanksResponse { repeated Tank tanks = 1; }
+message StreamRequest { string tank_id = 1; uint32 interval_ms = 2; }
+message Reading { string tank_id = 1; double level_m = 2; google.protobuf.Timestamp time = 3; }
+message SetpointRequest { string tank_id = 1; double level_m = 2; }
+message SetpointReply { bool accepted = 1; }
+message LogChunk { bytes data = 1; }
+message UploadReply { uint32 bytes = 1; }
+
+service PlantService {
+  rpc GetTank(TankRequest) returns (Tank);
+  rpc ListTanks(ListTanksRequest) returns (ListTanksResponse);
+  rpc StreamReadings(StreamRequest) returns (stream Reading);
+  rpc SetSetpoint(SetpointRequest) returns (SetpointReply);
+  rpc UploadLog(stream LogChunk) returns (UploadReply);
+  rpc WatchCommands(stream Reading) returns (stream Reading);
+}

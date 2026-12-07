@@ -109,6 +109,8 @@ class OpcUaServer:
         self.renewals = 0
         self.browse_page = 0                              # >0: force continuation points of that size
         self._continuations: dict[bytes, list] = {}
+        self.history: dict[NodeId, list[DataValue]] = {}       # historized variables (HistoryRead of raw values)
+        self.max_history_page = 0                              # >0: force continuation points of that size
         self._build_base()
 
     # ------------------------------------------------------------ address space
@@ -157,10 +159,21 @@ class OpcUaServer:
             n.value = Variant(n.value.type if n.value and n.value.type else TYPE_OF.get(type(value), U.DOUBLE), value,
                               isinstance(value, list))
         n.status, n.source_ts = status, ts or datetime.now(timezone.utc)
+        if nid in self.history:
+            self.history[nid].append(DataValue(n.value, n.status, n.source_ts, datetime.now(timezone.utc)))
         for s in self.sessions.values():
             for sub in s.subs.values():
                 if any(i.node == nid for i in sub.items.values()):
                     sub.changed.set()
+
+    def historize(self, ident, past: list[tuple[datetime, object]] | None = None) -> None:
+        """Keep the history of a variable (and seed it with (time, value) pairs) for HistoryRead."""
+        nid = ident if isinstance(ident, NodeId) else NodeId(ident, 1)
+        n = self.nodes[nid]
+        h = self.history.setdefault(nid, [])
+        for t, v in past or []:
+            h.append(DataValue(Variant(n.value.type, v), GOOD, t, t))
+        h.sort(key=lambda d: d.source_ts)
 
     # ------------------------------------------------------------ network
     @property
@@ -436,6 +449,37 @@ class OpcUaServer:
 
     async def _svc_Read(self, ch, obj, session):
         return "ReadResponse", {"results": [self._attr(rv) for rv in obj["nodes_to_read"] or []]}
+
+    async def _svc_HistoryRead(self, ch, obj, session):
+        name, det = U.from_extension(obj["history_read_details"])
+        if name != "ReadRawModifiedDetails" or det["is_read_modified"]:
+            raise _Fault(0x80710000)                              # Bad_HistoryOperationUnsupported
+        results = []
+        for rv in obj["nodes_to_read"] or []:
+            cp = rv.get("continuation_point")
+            if cp:
+                rest = self._continuations.pop(cp, None)
+                if obj["release_continuation_points"]:
+                    results.append({"status_code": GOOD})
+                    continue
+                if rest is None:
+                    results.append({"status_code": 0x804A0000})        # Bad_ContinuationPointInvalid
+                    continue
+                vals = rest
+            elif rv["node_id"] not in self.history:
+                results.append({"status_code": 0x80710000 if rv["node_id"] in self.nodes else BAD_NODE_UNKNOWN})
+                continue
+            else:
+                lo, hi = det["start_time"], det["end_time"]
+                vals = [d for d in self.history[rv["node_id"]] if lo <= d.source_ts <= hi]
+            size = min(x for x in (det["num_values_per_node"], self.max_history_page, 1 << 30) if x)
+            page, rest = vals[:size], vals[size:]
+            ncp = None
+            if rest:
+                ncp = os.urandom(8)
+                self._continuations[ncp] = rest
+            results.append({"status_code": GOOD, "continuation_point": ncp, "history_data": U.extension("HistoryData", {"data_values": page})})
+        return "HistoryReadResponse", {"results": results}
 
     def _refs(self, n: Node) -> list[dict]:
         out = []

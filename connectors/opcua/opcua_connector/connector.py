@@ -15,7 +15,7 @@ import asyncio
 import json
 import random
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from opcare_connector_sdk import ALLOW, Connector, ConnectorError, PointTable, Q, ReadOnlyGuard
 
@@ -126,8 +126,11 @@ class OpcUaConnector(Connector):
         self.handles: dict[int, object] = {}            # client handle -> Point
         self.subs: list[int] = []
         self.stats = {"notifications": 0, "publish": 0, "keepalives": 0, "reads": 0, "reconnects": 0,
-                      "bad_items": 0, "type_errors": 0}
+                      "bad_items": 0, "type_errors": 0, "history_values": 0}
         self.bad_items: dict[str, str] = {}
+        self._hist_marks: dict | None = None
+        self._hist_saved = 0.0
+        self.history_failed: dict[str, str] = {}
 
     # ---------------------------------------------------------------- configuration
     def device_of(self, address: dict) -> str:
@@ -202,6 +205,7 @@ class OpcUaConnector(Connector):
                 await self.client.connect(self._user(self.config))
                 connected_at = time.monotonic()
                 self._set_state("connected")
+                await self._backfill()
                 if self._acq().get("mode", "subscribe") == "poll":
                     await self._poll()
                 else:
@@ -227,11 +231,13 @@ class OpcUaConnector(Connector):
             self.sink.device_state(DEVICE, state, exc)
 
     # ---------------------------------------------------------------- values
-    def _report(self, p, dv: U.DataValue) -> None:
+    def _report(self, p, dv: U.DataValue, record: bool = False) -> None:
         q = quality(dv.status)
         ts = iso(dv.source_ts) or iso(dv.server_ts)
+        if p.address.get("history") and ts and (dv.source_ts or dv.server_ts):
+            self._mark(p.tag_id, dv.source_ts or dv.server_ts)
         if Q.is_bad(q):
-            self.sink.value(p.tag_id, None, q, ts=ts, flags=[status_name(dv.status)])
+            self.sink.value(p.tag_id, None, q, ts=ts, flags=[status_name(dv.status)], record=record)
             return
         try:
             v, flags = coerce(dv.value, p.data_type)
@@ -240,7 +246,69 @@ class OpcUaConnector(Connector):
             self.sink.value(p.tag_id, None, Q.BAD_CONFIG_ERROR, ts=ts, flags=["TYPE_MISMATCH"])
             self.bad_items[p.tag_id] = f"TYPE_MISMATCH: {exc}"
             return
-        self.sink.value(p.tag_id, v, Q.BAD if v is None else q, ts=ts, flags=flags)
+        self.sink.value(p.tag_id, v, Q.BAD if v is None else q, ts=ts, flags=flags, record=record)
+
+    # ---------------------------------------------------------------- history back-fill (draft.17)
+    def _marks(self) -> dict:
+        if self._hist_marks is None:
+            try:
+                self._hist_marks = json.loads(self.state_file("opcua-history.json").read_text())
+            except (OSError, ValueError):
+                self._hist_marks = {}
+        return self._hist_marks
+
+    def _mark(self, tag: str, t: datetime, force: bool = False) -> None:
+        m = self._marks()
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=timezone.utc)
+        if tag not in m or t.isoformat() > m[tag]:
+            m[tag] = t.astimezone(timezone.utc).isoformat()
+        if force or time.monotonic() - self._hist_saved > 10:
+            self._hist_saved = time.monotonic()
+            try:
+                f = self.state_file("opcua-history.json")
+                f.write_text(json.dumps(m))
+            except OSError:
+                pass
+
+    async def _backfill(self) -> None:
+        """After each connection: read the raw history of every point with `history: true` from its last value (or
+        history_backfill_s ago) until now, and publish it as records with the server's time stamps (spec 15.2)."""
+        pts = [p for p in self.table.points.values() if p.enabled and p.address.get("history")] if self.table else []
+        if not pts:
+            return
+        acq = self._acq()
+        now = datetime.now(timezone.utc)
+        horizon = now - timedelta(seconds=acq.get("history_backfill_s", 3600))
+        for p in pts:
+            mark = self._marks().get(p.tag_id)
+            start = max(datetime.fromisoformat(mark), horizon) if mark else horizon
+            node = NodeId.parse(p.address["node_id"])
+            if node.nsu is not None and node.nsu not in self.client.namespaces:
+                continue
+            try:
+                status, values = await self.client.history_raw(node, start, now, acq.get("history_max_values", 1000))
+            except UaServiceError as exc:
+                status, values = exc.status, []
+            if status & 0x80000000:
+                if p.tag_id not in self.history_failed:
+                    self.history_failed[p.tag_id] = status_name(status)
+                    self.sink.event("opcua.history_unavailable", "low", f"{p.tag_id}: no history from the server ({status_name(status)})",
+                                    attrs={"node_id": p.address["node_id"], "status": status_name(status)})
+                continue
+            self.history_failed.pop(p.tag_id, None)
+            n = 0
+            for dv in sorted(values, key=lambda d: d.source_ts or d.server_ts or now):
+                t = dv.source_ts or dv.server_ts
+                if t is None or (mark and t.replace(tzinfo=t.tzinfo or timezone.utc) <= datetime.fromisoformat(mark)):
+                    continue
+                self._report(p, dv, record=True)
+                n += 1
+            self.stats["history_values"] += n
+            if n:
+                self.sink.event("opcua.history_backfilled", "info", f"{p.tag_id}: {n} value(s) back-filled from the server's history",
+                                attrs={"node_id": p.address["node_id"], "values": n, "from": start.isoformat()})
+        self._mark(pts[0].tag_id, datetime.fromisoformat(self._marks()[pts[0].tag_id]) if pts[0].tag_id in self._marks() else horizon, force=True)
 
     async def _poll(self) -> None:
         classes = self.table.scan_classes()

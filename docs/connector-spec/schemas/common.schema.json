@@ -103,7 +103,10 @@
         "ais",
         "teltonika",
         "ocpp",
-        "sunspec"
+        "sunspec",
+        "flow",
+        "websocket",
+        "grpc"
       ]
     },
     "errorCode": {

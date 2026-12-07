@@ -32,7 +32,7 @@ import webbrowser
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -44,7 +44,7 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/dlms", "connectors/iec62056", "connectors/mbus", "connectors/wmbus",
           "connectors/hart", "connectors/wits0", "connectors/witsml", "connectors/etp", "connectors/opcda",
           "connectors/can", "connectors/nmea2000", "connectors/ais", "connectors/teltonika", "connectors/ocpp", "connectors/sunspec",
-          "tools/simulators"):
+          "connectors/flow", "connectors/websocket", "connectors/grpc", "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
 import uvicorn  # noqa: E402
@@ -136,6 +136,14 @@ from sunspec_connector import SunSpecConnector  # noqa: E402
 from ocpp_sim import Charger, Csms  # noqa: E402
 from sunspec_sim import SunSpecDevices  # noqa: E402
 from wind_turbine import LD as WTG_LD, WindTurbine  # noqa: E402
+from flow_connector import FlowConnector  # noqa: E402
+from websocket_connector import WebSocketConnector  # noqa: E402
+from grpc_connector import GrpcConnector  # noqa: E402
+from flow_exporter import FlowExporter  # noqa: E402
+from ws_feed import WsFeed  # noqa: E402
+from gnmi_target import GnmiTarget  # noqa: E402
+from grpc_service import PlantService  # noqa: E402
+from file_servers import S3Server  # noqa: E402
 
 OPC_BRIDGE_EDGE = "opc-host-01"
 
@@ -368,6 +376,7 @@ def free_udp(host: str, wanted: int) -> int:
 
 
 OPCUA_DEMO = {"username": "operator", "password": "OpcUa@2026"}
+WS_DEMO_TOKEN, GNMI_DEMO_PASSWORD, GRPC_DEMO_TOKEN = "feed-2026", "Gnmi@2026", "mes-2026"
 FEEDER_RTU = {"analog_input": [("Ia", 182.0), ("Ib", 179.5), ("Ic", 184.2), ("Vab", 11.02), ("Vbc", 11.05), ("Vca", 10.98),
                                ("P", 3.21), ("Q", 0.94), ("PF", 0.96), ("Freq", 50.0)],
               "binary_input": ["Trip", "EarthFault", "SF6Low", "LocalMode"],
@@ -682,6 +691,10 @@ def bottling_line_server(port: int) -> OpcUaServer:
             ("Line1.Energy.ActivePower", 96.4, "Line1/Energy", "ActivePower"),
             ("Line1.Energy.TotalEnergy", 412_903.6, "Line1/Energy", "TotalEnergy")):
         srv.add_variable(ident, value, folder=folder, name=name)
+    # the oven and the line's power are historized (OPC UA Historical Access): six hours of one-minute values
+    now = datetime.now(timezone.utc)
+    srv.historize("Line1.Oven.Temperature", [(now - timedelta(minutes=m), round(182 + 2.5 * math.sin(m / 17), 2)) for m in range(360, 0, -1)])
+    srv.historize("Line1.Energy.ActivePower", [(now - timedelta(minutes=m), round(96 + 8 * math.sin(m / 23), 2)) for m in range(360, 0, -1)])
     return srv
 
 
@@ -963,6 +976,16 @@ async def main() -> int:
                         session_every=18, session_len=10).start(f"ws://127.0.0.1:{ocpp_port}/ocpp")]
     solar = await SunSpecDevices(day_s=1800, period_s=2).start("127.0.0.1", pick_port("127.0.0.1", 15502))
     turbine = await WindTurbine(period_s=1, port=pick_port("127.0.0.1", 10102)).start()
+    # IT, network and cloud: flow exporters (IPFIX, sFlow, and a NetFlow v9 router that is not configured) sending to the
+    # collector's ports, a WebSocket feed, a gNMI switch, a plant gRPC service with reflection, and S3 storage over the exports
+    flow_port, sflow_port = pick_udp_port("127.0.0.1", 12055), pick_udp_port("127.0.0.1", 16343)
+    exporters = [FlowExporter("ipfix", ("127.0.0.1", flow_port), period_s=5, domain=7, sampling=4).start(),
+                 FlowExporter("sflow5", ("127.0.0.1", sflow_port), period_s=5, agent="10.10.0.2", sampling=128).start(),
+                 FlowExporter("netflow9", ("127.0.0.1", flow_port), period_s=10, domain=99).start()]
+    feed = await WsFeed(token=WS_DEMO_TOKEN, period_s=2).start("127.0.0.1", pick_port("127.0.0.1", 18765))
+    switch = await GnmiTarget(username="opcare-ro", password=GNMI_DEMO_PASSWORD).start("127.0.0.1", pick_port("127.0.0.1", 19339))
+    mes = await PlantService(token=GRPC_DEMO_TOKEN).start("127.0.0.1", pick_port("127.0.0.1", 15051))
+    s3 = S3Server(str(exports), bucket="plant-exports", port=pick_port("127.0.0.1", 19000 + 9)).start()
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -1142,6 +1165,39 @@ async def main() -> int:
          "tags": [{"name": "pv-power", "address": {"device": "inverter", "model": 103, "point": "W"}, "data_type": "float", "unit": "W"},
                   {"name": "pv-energy", "address": {"device": "inverter", "model": 103, "point": "WH"}, "data_type": "float", "unit": "Wh"},
                   {"name": "battery-soc", "address": {"device": "battery", "model": 802, "point": "SoC"}, "data_type": "float", "unit": "%"}]},
+        {"type": "flow", "name": "Core router and plant switches (flows)", "description": f"IPFIX from the core router (domain 7, 1:4 sampling) to UDP {flow_port}; sFlow from the plant switches (agent 10.10.0.2) to UDP {sflow_port}; a NetFlow v9 router (domain 99) is not configured yet",
+         "connection": {"bind_address": "127.0.0.1", "bind_port": flow_port, "sflow_port": sflow_port, "window_s": 60,
+                        "devices": [{"id": "core-router", "name": "Core router", "host": "127.0.0.1", "source_id": 7},
+                                    {"id": "plant-switches", "name": "Plant switches", "host": "127.0.0.1", "source_id": "10.10.0.2"}]},
+         "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "wan-bps", "address": {"device": "core-router", "metric": "bits_per_s"}, "data_type": "float", "unit": "bit/s"},
+                  {"name": "enip-bps", "address": {"device": "core-router", "metric": "bits_per_s", "filter": {"protocol": "tcp", "port": 44818}}, "data_type": "float", "unit": "bit/s"},
+                  {"name": "top-talkers", "address": {"device": "core-router", "metric": "top_sources"}, "data_type": "string"},
+                  {"name": "switch-port5-in", "address": {"device": "plant-switches", "interface": 5, "counter": "in_bps"}, "data_type": "float", "unit": "bit/s"}]},
+        {"type": "websocket", "name": "Plant data platform (WebSocket feed)", "description": f"{feed.url} · bearer token {WS_DEMO_TOKEN} · telemetry, batch and weather messages after a subscribe message",
+         "connection": {"url": feed.url, "auth": "bearer", "subscribe": ['{"action": "subscribe", "channels": ["plant", "weather"], "auth": "${token}"}']},
+         "secrets": {"token": WS_DEMO_TOKEN},
+         "tags": [{"name": "feed-flow", "address": {"pointer": "/values/flow", "time_pointer": "/ts", "match": [{"pointer": "/type", "equals": "telemetry"}]}, "data_type": "float", "unit": "m3/h"},
+                  {"name": "feed-pump", "address": {"pointer": "/values/pump_running", "match": [{"pointer": "/type", "equals": "telemetry"}]}, "data_type": "bool"},
+                  {"name": "roof-temp", "address": {"pointer": "/data/temp_c", "time_pointer": "/time", "match": [{"pointer": "/type", "equals": "weather"}]}, "data_type": "float", "unit": "°C"}]},
+        {"type": "grpc", "name": "Leaf switch (gNMI)", "description": f"gNMI 127.0.0.1:{switch.port} (cleartext) · user opcare-ro / {GNMI_DEMO_PASSWORD} · OpenConfig interfaces, CPU, PSU",
+         "connection": {"mode": "gnmi", "host": "127.0.0.1", "port": switch.port, "auth": "password", "username": "opcare-ro"},
+         "secrets": {"password": GNMI_DEMO_PASSWORD}, "acquisition": {"default_scan_ms": 5000},
+         "tags": [{"name": "eth1-in-bps", "address": {"path": "/interfaces/interface[name=Ethernet1]/state/counters/in-octets", "rate": True, "rate_factor": 8}, "data_type": "float", "unit": "bit/s"},
+                  {"name": "eth4-status", "address": {"path": "/interfaces/interface[name=Ethernet4]/state/oper-status", "mode": "on_change"}, "data_type": "string"},
+                  {"name": "switch-cpu", "address": {"path": "/system/cpus/cpu[index=0]/state/total/instant"}, "data_type": "float", "unit": "%"}]},
+        {"type": "grpc", "name": "MES tank service (gRPC)", "description": f"gRPC 127.0.0.1:{mes.port} (cleartext, reflection) · bearer token {GRPC_DEMO_TOKEN} · opcare.plant.v1.PlantService",
+         "connection": {"mode": "generic", "host": "127.0.0.1", "port": mes.port, "auth": "bearer"},
+         "secrets": {"token": GRPC_DEMO_TOKEN}, "acquisition": {"default_scan_ms": 5000},
+         "tags": [{"name": "tk-1-level", "address": {"method": "opcare.plant.v1.PlantService/GetTank", "request": {"id": "TK-1"}, "pointer": "/level_m"}, "data_type": "float", "unit": "m"},
+                  {"name": "tk-1-status", "address": {"method": "opcare.plant.v1.PlantService/GetTank", "request": {"id": "TK-1"}, "pointer": "/status"}, "data_type": "string"},
+                  {"name": "tk-3-live", "address": {"method": "opcare.plant.v1.PlantService/StreamReadings", "request": {"tank_id": "TK-3", "interval_ms": 2000}, "pointer": "/level_m"}, "data_type": "float", "unit": "m"}]},
+        {"type": "file", "kind": "s3", "name": "Lab and logger exports (S3 bucket)", "bucket": "plant-exports", "region": "eu-central-1", "endpoint": s3.endpoint, "root": "/",
+         "access_key_id": "OPCAREKEY", "secret_access_key": "opcare-secret", "time_zone": "Africa/Cairo",
+         "files": [{"id": "lab", "pattern": "lims/results_*.csv", "delimiter": ";", "decimal": ",", "skip_rows": 2, "encoding": "utf-8-sig",
+                    "key_column": "parameter", "value_column": "result", "time_column": "time", "time_format": "%d.%m.%Y %H:%M:%S", "scan_ms": 30000},
+                   {"id": "weather", "pattern": "weather.json", "format": "json", "time_column": "/time", "scan_ms": 30000}],
+         "description": "the same exports in an S3-compatible bucket (path style, Signature V4)"},
         {"type": "iec61850", "name": "Wind turbine WTG07 (IEC 61400-25)", "host": "127.0.0.1", "port": turbine.port, "ied_name": "WTG07",
          "description": "3.6 MW turbine: WTUR, WROT, WGEN, WNAC, WMET, WALM; gusty wind, 2 reports",
          "reports": [{"rcb_ref": f"{WTG_LD}/LLN0.BR.brcbOp", "buffered": True, "trigger_options": ["dchg", "qchg", "gi"]},
@@ -1156,7 +1212,7 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
@@ -1169,7 +1225,8 @@ async def main() -> int:
                              "dlms": DlmsConnector, "iec62056": Iec62056Connector, "mbus": MbusConnector, "wmbus": WmbusConnector,
                              "hart": HartConnector, "wits0": Wits0Connector, "witsml": WitsmlConnector, "etp": EtpConnector,
                              "can": CanConnector, "nmea2000": Nmea2000Connector, "ais": AisConnector, "teltonika": TeltonikaConnector,
-                             "ocpp": OcppConnector, "sunspec": SunSpecConnector}, validator,
+                             "ocpp": OcppConnector, "sunspec": SunSpecConnector,
+                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
     # the OPC Classic bridge: a second edge node (spec 6 rule 9) that runs only the sources placed on it
@@ -1216,6 +1273,9 @@ async def main() -> int:
             og_sim.stop()
         await solar.stop()
         await turbine.stop()
+        for it_sim in (*exporters, feed, switch, mes):
+            it_sim.stop()
+        s3.stop()
         sim_task.cancel()
         pump_task.cancel()
         trap_task.cancel()

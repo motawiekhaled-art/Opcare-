@@ -1,0 +1,90 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "alex-plant",
+  "source_id": "mes-tanks",
+  "type": "grpc",
+  "name": "MES tank service (gRPC)",
+  "enabled": true,
+  "connection": {
+    "mode": "generic",
+    "host": "mes.plant.local",
+    "port": 50051,
+    "tls": {
+      "enabled": true,
+      "ca_cert_ref": "plant-ca"
+    },
+    "auth": "bearer",
+    "token_ref": "mes-token",
+    "metadata": {
+      "authorization": "Bearer x"
+    },
+    "call_timeout_ms": 5000
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "alex-plant.tanks.tk-1-level",
+      "address": {
+        "method": "opcare.plant.v1.PlantService/GetTank",
+        "request": {
+          "id": "TK-1"
+        },
+        "pointer": "/level_m"
+      },
+      "data_type": "float",
+      "unit": "m"
+    },
+    {
+      "tag_id": "alex-plant.tanks.tk-1-status",
+      "address": {
+        "method": "opcare.plant.v1.PlantService/GetTank",
+        "request": {
+          "id": "TK-1"
+        },
+        "pointer": "/status"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "alex-plant.tanks.tk-1-pump-speed",
+      "address": {
+        "method": "opcare.plant.v1.PlantService/GetTank",
+        "request": {
+          "id": "TK-1"
+        },
+        "pointer": "/pumps/[name=P-101]/speed_rpm"
+      },
+      "data_type": "float",
+      "unit": "rpm"
+    },
+    {
+      "tag_id": "alex-plant.tanks.tk-2-temp",
+      "address": {
+        "method": "opcare.plant.v1.PlantService/ListTanks",
+        "pointer": "/tanks/[id=TK-2]/temperature_c"
+      },
+      "data_type": "float",
+      "unit": "degC",
+      "scan_ms": 30000
+    },
+    {
+      "tag_id": "alex-plant.tanks.tk-3-level-live",
+      "address": {
+        "method": "opcare.plant.v1.PlantService/StreamReadings",
+        "request": {
+          "tank_id": "TK-3",
+          "interval_ms": 1000
+        },
+        "pointer": "/level_m"
+      },
+      "data_type": "float",
+      "unit": "m"
+    }
+  ]
+}

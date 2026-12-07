@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "websocket",
+  "name": "WebSocket API client: JSON feeds pushed over ws:// or wss:// with fixed subscribe messages",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "report"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": true,
+    "tls": true
+  },
+  "limits": {
+    "max_points": 20000,
+    "min_scan_ms": 100
+  }
+}

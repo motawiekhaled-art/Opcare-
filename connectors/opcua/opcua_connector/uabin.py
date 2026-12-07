@@ -526,6 +526,17 @@ STRUCTS: dict[str, list[tuple[str, str]]] = {
     "DataChangeNotification": [("monitored_items", "[MonitoredItemNotification]"),
                                ("diagnostic_infos", "[DiagnosticInfo]")],
     "StatusChangeNotification": [("status", "StatusCode"), ("diagnostic_info", "DiagnosticInfo")],
+    # HistoryRead, raw values only (Part 11 / Part 4 5.10.3, draft.17): no HistoryUpdate structures exist here
+    "ReadRawModifiedDetails": [("is_read_modified", "Boolean"), ("start_time", "DateTime"), ("end_time", "DateTime"),
+                               ("num_values_per_node", "UInt32"), ("return_bounds", "Boolean")],
+    "HistoryReadValueId": [("node_id", "NodeId"), ("index_range", "String"), ("data_encoding", "QualifiedName"),
+                           ("continuation_point", "ByteString")],
+    "HistoryReadRequest": [("header", "RequestHeader"), ("history_read_details", "ExtensionObject"),
+                           ("timestamps_to_return", "Enum"), ("release_continuation_points", "Boolean"),
+                           ("nodes_to_read", "[HistoryReadValueId]")],
+    "HistoryReadResult": [("status_code", "StatusCode"), ("continuation_point", "ByteString"), ("history_data", "ExtensionObject")],
+    "HistoryReadResponse": [("header", "ResponseHeader"), ("results", "[HistoryReadResult]"), ("diagnostic_infos", "[DiagnosticInfo]")],
+    "HistoryData": [("data_values", "[DataValue]")],
 }
 
 # binary encoding NodeIds (namespace 0) of the messages and extension objects used
@@ -542,6 +553,7 @@ ENCODING_IDS = {
     "DeleteSubscriptionsRequest": 847, "DeleteSubscriptionsResponse": 850,
     "AnonymousIdentityToken": 321, "UserNameIdentityToken": 324, "X509IdentityToken": 327,
     "DataChangeNotification": 811, "StatusChangeNotification": 820,
+    "HistoryReadRequest": 664, "HistoryReadResponse": 667, "ReadRawModifiedDetails": 649, "HistoryData": 658,
 }
 BY_ENCODING_ID = {v: k for k, v in ENCODING_IDS.items()}
 _SIMPLE = {"Boolean": BOOLEAN, "Byte": BYTE, "UInt16": UINT16, "UInt32": UINT32, "Int32": INT32, "Double": DOUBLE,
