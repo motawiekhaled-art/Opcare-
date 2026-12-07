@@ -43,8 +43,20 @@ class FinsPlc:
         return {"W": {10: 55}, "H": {20: 0x8001}, "A": {262: 35, 264: 12}, "E0": {0: 2468}}.get(area, {})
 
     async def start(self) -> "FinsPlc":
-        self.server = await asyncio.start_server(self._serve_tcp, self.host, self.port)
-        self.port = self.server.sockets[0].getsockname()[1]
+        wanted = self.port
+        for _ in range(20):                       # TCP and UDP on the same port; with port 0 the TCP port the system picks may
+            self.server = await asyncio.start_server(self._serve_tcp, self.host, wanted)   # be one Windows reserves for UDP: try another
+            self.port = self.server.sockets[0].getsockname()[1]
+            try:
+                await self._start_udp()
+                return self
+            except OSError:
+                self.server.close()
+                if wanted:
+                    raise
+        raise OSError("no port free for both TCP and UDP")
+
+    async def _start_udp(self) -> None:
         sim = self
 
         class U(asyncio.DatagramProtocol):
@@ -56,7 +68,6 @@ class FinsPlc:
                 if out:
                     self.tr.sendto(out, addr)
         self.udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(U, local_addr=(self.host, self.port))
-        return self
 
     def drop(self) -> None:
         """Close every client connection, as a PLC does when it restarts (the listener stays open)."""
