@@ -155,14 +155,14 @@ def test_proxy_end_to_end_both_versions_auth_outage_and_read_only():
                 for link in list(csms.links.values()):
                     link.w.close()
                 await h.wait_for(lambda: h.mq.latest()[f"{SITE}.chargers.ac-online"]["q"] == 24, 8, "offline")   # disconnected: unreachable
-                await asyncio.sleep(1.5)
+                await h.wait_for(lambda: "PROTOCOL_ERROR" in ac.refusals, 10, "502 to the charger")
                 assert "PROTOCOL_ERROR" in ac.refusals                              # HTTP 502 from the proxy
                 assert any(e["type"] == "ocpp.upstream_failed" for e in h.mq.msgs("event"))
                 csms2 = await Csms(passwords={"CP DC 1": "dc-secret"}).start(port=csms.port)
                 await h.wait_for(lambda: h.mq.latest()[f"{SITE}.chargers.ac-online"]["v"] is True, 10, "back online")
                 # wrong password: the CSMS's 401 reaches the charger
                 bad = Charger("CP DC 1", "2.0.1", connectors=1, password="wrong").start(proxy)
-                await asyncio.sleep(1.5)
+                await h.wait_for(lambda: "AUTH_FAILED" in bad.refusals, 10, "credentials refused")
                 bad.stop()
                 assert "AUTH_FAILED" in bad.refusals and ("CP DC 1", "auth") in csms2.refused
                 csms2.stop()
@@ -185,7 +185,7 @@ def test_refusing_unknown_chargers_allowed_networks_and_validation():
                 h.config(cfg(port, csms.url, POINTS[:1], unknown_chargers="refuse"))
                 await asyncio.sleep(0.3)
                 stranger = Charger("CP-UNKNOWN", "1.6", connectors=1).start(f"ws://127.0.0.1:{port}/ocpp")
-                await asyncio.sleep(1.5)
+                await h.wait_for(lambda: stranger.refusals, 10, "refused")
                 assert "PROTOCOL_ERROR" in stranger.refusals and not any(c[0] == "CP-UNKNOWN" for c in csms.calls)
                 errs = await OcppConnector().validate(cfg(port, csms.url, [("x", {"device": "nope", "field": "status"}, "string"),
                                                                            ("y", {"device": "ac-1", "connector": 2, "field": "model"}, "string"),
