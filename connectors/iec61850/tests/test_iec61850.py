@@ -321,3 +321,89 @@ def test_interop_with_iec61850bean_server():
         writes = {ln.split()[1].rsplit(".", 1)[-1] for ln in lines + rest.splitlines() if ln.startswith("WRITE")}
         assert writes <= {"Resv", "ResvTms", "RptEna", "GI", "TrgOps", "IntgPd", "BufTm", "OptFlds", "EntryID"}, writes
     asyncio.run(run())
+
+
+def test_wind_turbine_profile_iec_61400_25():
+    """IEC 61400-25-4 (MMS mapping) through this connector: a simulated turbine with the 61400-25-2 logical nodes; MV,
+    STV (actSt) and CTE (actCtVal) values by report and by polling; browse names the wind classes."""
+    from wind_turbine import LD as WLD, WindTurbine
+
+    wpts = [pt("power", "WTUR1.W.mag.f", "MX", "float"), pt("wind", "WNAC1.WdSpd.mag.f", "MX", "float"),
+            pt("rotor", "WROT1.RotSpd.mag.f", "MX", "float"), pt("energy", "WTUR1.TotWh.actCtVal", "ST", "int"),
+            pt("state", "WTUR1.TurSt.actSt", "ST", "int"), pt("alarm", "WALM1.AlmSt.actSt", "ST", "int"),
+            pt("pitch1", "WROT1.PtAngValBl1.mag.f", "MX", "float"), pt("gbx-oil", "WTRM1.GbxOilTmp.mag.f", "MX", "float")]
+    for p in wpts:
+        p["address"]["object_ref"] = p["address"]["object_ref"].replace(LD, WLD)
+        p["tag_id"] = p["tag_id"].replace(".fdr21.", ".wtg07.")
+
+    async def run():
+        wt = await WindTurbine(period_s=0.3).start()
+        try:
+            c = {**cfg(wt.port, conn={"ied_name": "WTG07"}, points=wpts), "name": "WTG07"}
+            c["acquisition"]["reports"] = [{"rcb_ref": f"{WLD}/LLN0.BR.brcbOp", "buffered": True, "trigger_options": ["dchg", "qchg", "gi"]},
+                                           {"rcb_ref": f"{WLD}/LLN0.RP.urcbMX", "buffered": False, "trigger_options": ["dchg", "qchg", "gi"]}]
+            async with Harness(Iec61850Connector(), site=SITE) as h:
+                h.config(c)
+                await h.wait_for(lambda: len(h.mq.latest()) == len(wpts) and all(x["q"] == 192 for x in h.mq.latest().values()), 10, "wind values")
+                v = {k.split(".")[-1]: x["v"] for k, x in h.mq.latest().items()}
+                assert 0 < v["wind"] < 20 and v["state"] == 4 and v["alarm"] == 0 and v["energy"] > 18_204_331_000 and 40 < v["gbx-oil"] < 70
+                e0 = v["energy"]
+                await h.wait_for(lambda: h.mq.latest()[f"{SITE}.wtg07.energy"]["v"] > e0, 5, "energy counter grows")
+                wt.fault()
+                await h.wait_for(lambda: h.mq.latest()[f"{SITE}.wtg07.state"]["v"] == 7 and h.mq.latest()[f"{SITE}.wtg07.alarm"]["v"] == 1, 5, "fault state")
+                await h.wait_for(lambda: h.mq.latest()[f"{SITE}.wtg07.power"]["v"] == 0, 5, "no power in fault")
+                lns = {i["info"]["class"]: i for i in (await h.admin("browse", {"path": WLD}))["result"]["items"] if i["info"].get("class")}
+                assert lns["WTUR"]["name"] == "WTUR1" and lns["WTUR"]["info"]["description"] == "Wind turbine general information" and lns["WMET"]["info"]["standard"] == "IEC 61400-25-2"
+                dos = {i["path"].split(".")[-1]: i for i in (await h.admin("browse", {"path": f"{WLD}/WTUR1"}))["result"]["items"] if i["kind"] == "object"}
+                assert dos["TotWh"]["info"]["description"].startswith("Total active energy") and dos["TurSt"]["info"]["fc"] == "ST/DC"
+                leaves = {i["name"]: i for i in (await h.admin("browse", {"path": f"{WLD}/WTUR1.TotWh"}))["result"]["items"]}
+                assert leaves["actCtVal"]["info"]["meaning"] == "counter value (CTE)" and leaves["actCtVal"]["data_type"] == "int"
+                assert set(wt.server.requests) <= ALLOWED_SEEN
+                assert h.schema_errors() == []
+        finally:
+            await wt.stop()
+    asyncio.run(run())
+
+
+def test_interop_wind_turbine_model_on_iec61850bean():
+    """The wind turbine model (scl/wind_turbine.icd) served by IEC61850bean: MV, STV and CTE values reach the connector."""
+    cp = os.environ.get("OPCARE_IEC61850_INTEROP_CP")
+    if not cp:
+        pytest.skip("OPCARE_IEC61850_INTEROP_CP not set (the CI interop job builds IEC61850bean and sets it)")
+    wld = "WTG07WTG"
+    pts = [{"tag_id": f"{SITE}.wtg07.{n}", "address": {"object_ref": f"{wld}/{r}", "fc": fc}, "data_type": dt} for n, r, fc, dt in (
+        ("power", "WTUR1.W.mag.f", "MX", "float"), ("energy", "WTUR1.TotWh.actCtVal", "ST", "int"), ("state", "WTUR1.TurSt.actSt", "ST", "int"),
+        ("wind", "WNAC1.WdSpd.mag.f", "MX", "float"))]
+
+    async def run():
+        port = free_port()
+        proc = subprocess.Popen(["java", "-cp", cp, "Iec61850BeanServer", str(ROOT / "tools/simulators/scl/wind_turbine.icd"), str(port)],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
+        def cmd(line: str) -> None:
+            proc.stdin.write(line + "\n")
+            proc.stdin.flush()
+            out = proc.stdout.readline().strip()
+            assert out == "OK", out
+        try:
+            while "READY" not in proc.stdout.readline():
+                pass
+            for line in (f"float {wld}/WTUR1.W.mag.f MX 2875.5", f"long {wld}/WTUR1.TotWh.actCtVal ST 18204331000",
+                         f"int {wld}/WTUR1.TurSt.actSt ST 4", f"float {wld}/WNAC1.WdSpd.mag.f MX 10.25"):
+                await asyncio.to_thread(cmd, line)
+            c = cfg(port, conn={"ied_name": "WTG07"}, points=pts)
+            c["acquisition"]["reports"] = [{"rcb_ref": f"{wld}/LLN0.RP.urcbMX", "buffered": False, "trigger_options": ["dchg", "qchg", "gi"]}]
+            async with Harness(Iec61850Connector(), site=SITE) as h:
+                h.config(c)
+                await h.wait_for(lambda: len(h.mq.latest()) == 4, timeout=10, what="wind values")
+                v = {k.split(".")[-1]: x["v"] for k, x in h.mq.latest().items()}
+                assert v == {"power": pytest.approx(2875.5), "energy": 18204331000, "state": 4, "wind": pytest.approx(10.25)}
+                await asyncio.to_thread(cmd, f"float {wld}/WTUR1.W.mag.f MX 3100.0")
+                await h.wait_for(lambda: h.mq.latest()[f"{SITE}.wtg07.power"]["v"] == pytest.approx(3100.0), timeout=10, what="report")
+                lns = {i["info"].get("class") for i in (await h.admin("browse", {"path": wld}))["result"]["items"]}
+                assert {"WTUR", "WROT", "WGEN", "WNAC", "WMET", "WALM"} <= lns
+        finally:
+            proc.stdin.write("quit\n")
+            proc.stdin.flush()
+            proc.communicate(timeout=10)
+    asyncio.run(run())

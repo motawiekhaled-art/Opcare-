@@ -1,0 +1,84 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "benban-solar",
+  "source_id": "block-4-inverters",
+  "type": "sunspec",
+  "name": "Block 4 inverters and battery",
+  "enabled": true,
+  "connection": {
+    "transport": "tcp",
+    "host": "10.40.4.10",
+    "port": 502,
+    "devices": [
+      {
+        "id": "inv-41",
+        "name": "Inverter 4.1",
+        "unit_id": 1
+      },
+      {
+        "id": "bess",
+        "name": "Battery system",
+        "unit_id": 2,
+        "base_address": 40000
+      }
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 5000
+  },
+  "points": [
+    {
+      "tag_id": "benban-solar.b4.inv-41-ac-power",
+      "address": {
+        "device": "inv-41",
+        "model": 103,
+        "point": "W"
+      },
+      "data_type": "float",
+      "unit": "W"
+    },
+    {
+      "tag_id": "benban-solar.b4.inv-41-energy",
+      "address": {
+        "device": "inv-41",
+        "model": 103,
+        "point": "WH"
+      },
+      "data_type": "float",
+      "unit": "Wh"
+    },
+    {
+      "tag_id": "benban-solar.b4.inv-41-state",
+      "address": {
+        "device": "inv-41",
+        "model": 103,
+        "point": "St"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "benban-solar.b4.inv-41-string-2",
+      "address": {
+        "device": "inv-41",
+        "model": 160,
+        "point": "module[2].DCW"
+      },
+      "data_type": "float",
+      "unit": "W"
+    },
+    {
+      "tag_id": "benban-solar.b4.bess-soc",
+      "address": {
+        "device": "bess",
+        "model": 802,
+        "point": "SoC"
+      },
+      "data_type": "float",
+      "unit": "%"
+    }
+  ]
+}

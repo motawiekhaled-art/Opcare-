@@ -13,8 +13,13 @@ Easergy MiCOM, NR Electric ...) over MMS (IEC 61850-8-1), with TLS (IEC 62351-4)
 | `mms.py` | MMS PDUs (ISO 9506-2): Initiate, Conclude, GetNameList, GetVariableAccessAttributes, GetNamedVariableListAttributes, Read, Write (RCB attributes only), InformationReport; MMS Data and TypeSpecification |
 | `client.py` | Asyncio MMS client: association, invoke ids, report callback; the guard checks every request |
 | `model.py` | IEC 61850 mapping: references `LD/LN.DO.DA` + FC ↔ MMS `LN$FC$DO$DA`, Quality and TimeStamp → quality / time (spec 15.4), naming structured values by type, report decoding (8-1 §17.2.3) |
+| `names.py` | Plain names for logical-node classes (IEC 61850-7-4 and the IEC 61400-25-2 wind classes) and data objects, shown by browse |
 | `connector.py` | The connector: reports (buffered with EntryID resynchronisation, unbuffered, GI), polling of values no report carries, browse, read_now, test_connection |
 
+- **Wind turbines (IEC 61400-25, draft.16):** the 61400-25-4 MMS mapping is read unchanged — `WTUR`, `WROT`,
+  `WGEN`, `WNAC`, `WMET`, `WALM` … with their STV (`actSt`) and CTE (`actCtVal`) attributes; browse names the wind
+  classes. Simulated turbine: `tools/simulators/wind_turbine.py` (`scl/wind_turbine.icd`), also served by
+  IEC61850bean in the CI interop job.
 - **Read-only (spec 12 and 15.4):** the only writes are to report-control-block attributes (`Resv`, `ResvTms`,
   `RptEna`, `GI`, `TrgOps`, `IntgPd`, `BufTm`, `OptFlds`, `EntryID`). There is no code for controls, setting groups,
   datasets, files or logs; `PurgeBuf` and `DatSet` writes are blocked by the guard. Tests check servers receive nothing else.

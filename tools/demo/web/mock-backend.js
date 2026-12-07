@@ -242,20 +242,65 @@
     {name: "brcbEV", fc: "BR", buffered: true, dataset: "Events", members: ["XCBR1.ST.Pos", "PTOC1.ST.Op", "PTOC1.ST.Str"]},
     {name: "urcbMX", fc: "RP", buffered: false, dataset: "Measurands", members: ["MMXU1.MX.TotW", "MMXU1.MX.TotVAr", "MMXU1.MX.Hz"]}];
   const IEC_KIND = {float: "floating-point(32)", int: "integer(32)", bool: "boolean", string: "visible-string(255)", enum: "bit-string(2)"};
+  // ---- IEC 61400-25 wind turbine WTG07 (as run_demo.py WindTurbine, model tools/simulators/scl/wind_turbine.icd)
+  const WTG = {host: "127.0.0.1", port: 10103, name: "WTG07", ld: "WTG07WTG"};
+  const wtgWind = (ms) => { const t = (ms - t0) / 1000; return Math.max(0, 9.5 + 2.2 * Math.sin(t / 40) + 1.1 * Math.sin(t / 7.3) + rnd(-0.4, 0.4)); };
+  const wtgFault = (ms) => ((ms - t0) / 1000) % 600 >= 480 && ((ms - t0) / 1000) % 600 < 510;            // a fault for 30 s every 10 min
+  const wtgPower = (ms) => { const v = wtgWind(ms); return wtgFault(ms) || v < 3 || v >= 25 ? 0 : v >= 12.5 ? 3600 : 3600 * ((v - 3) / 9.5) ** 3; };
+  const MV = (fn, d = "") => [["mag.f", "MX", "float", fn], ["d", "DC", "string", () => d]];
+  const STV = (fn) => [["actSt", "ST", "int", fn], ["oldSt", "ST", "int", () => 4]];
+  const CTE = (fn) => [["actCtVal", "ST", "int", fn], ["oldCtVal", "ST", "int", fn]];
+  const WTG_TREE = {
+    LLN0: {Beh: [["stVal", "ST", "int", () => 1]], Health: [["stVal", "ST", "int", () => 1]],
+      NamPlt: [["vendor", "DC", "string", () => "Opcare"], ["swRev", "DC", "string", () => "2.4"], ["d", "DC", "string", () => "Wind turbine WTG07, 3.6 MW"]]},
+    LPHD1: {PhyHealth: [["stVal", "ST", "int", () => 1]]},
+    WTUR1: {TotWh: CTE((ms) => 18204331000 + Math.floor((ms - t0) / 1000) * 45000), OpTmh: CTE((ms) => 61204 + Math.floor((ms - t0) / 60000)),
+      StrCnt: CTE((ms) => 3412 + Math.floor((ms - t0) / 600000)), TurSt: STV((ms) => wtgFault(ms) ? 7 : wtgWind(ms) >= 3 ? 4 : 2),
+      W: MV((ms) => r(wtgPower(ms), 1), "Active power (kW)"), VAr: MV((ms) => r(wtgPower(ms) * 0.05, 1)), DmdW: MV(() => 3600)},
+    WROT1: {RotSt: STV((ms) => wtgFault(ms) ? 1 : 4), RotSpd: MV((ms) => r(wtgFault(ms) ? 0 : Math.min(14, 5 + 0.8 * wtgWind(ms)), 2), "Rotor speed (rpm)"),
+      PtAngValBl1: MV((ms) => r(wtgFault(ms) ? 90 : Math.max(0, 2.2 * (wtgWind(ms) - 12.5)), 2)), PtAngValBl2: MV((ms) => r(wtgFault(ms) ? 90 : Math.max(0, 2.2 * (wtgWind(ms) - 12.5)) + 0.1, 2)),
+      PtAngValBl3: MV((ms) => r(wtgFault(ms) ? 90 : Math.max(0, 2.2 * (wtgWind(ms) - 12.5)) + 0.15, 2))},
+    WTRM1: {TrmTmpShfBrg1: MV((ms) => r(41 + wtgPower(ms) / 300, 1)), GbxOilTmp: MV((ms) => r(52 + wtgPower(ms) / 250, 1)), GbxOilLev: MV(() => 87)},
+    WGEN1: {GnSt: STV((ms) => wtgFault(ms) ? 1 : 4), GnSpd: MV((ms) => r(wtgFault(ms) ? 0 : Math.min(14, 5 + 0.8 * wtgWind(ms)) * 107.5, 1)), W: MV((ms) => r(wtgPower(ms) * 1.02, 1)),
+      GnTmpSta: MV((ms) => r(62 + wtgPower(ms) / 120, 1)), GnTmpRtr: MV((ms) => r(55 + wtgPower(ms) / 150, 1))},
+    WCNV1: {CnvSt: STV((ms) => wtgFault(ms) ? 1 : 4), CnvTmp: MV((ms) => r(38 + wtgPower(ms) / 200, 1)), Hz: MV(() => r(50 + rnd(-0.02, 0.02), 3))},
+    WNAC1: {WdSpd: MV((ms) => r(wtgWind(ms), 2), "Wind speed (m/s)"), WdDir: MV(() => r(rnd(-4, 4), 1)), Dir: MV(() => r(312 + rnd(-3, 3), 1)), ExTmp: MV(() => 18.5),
+      IntlTmp: MV((ms) => r(27 + wtgPower(ms) / 400, 1))},
+    WYAW1: {YwSt: STV(() => 1), YwAng: MV(() => r(312 + rnd(-3, 3), 1)), CabTwstCnt: CTE(() => 2)},
+    WMET1: {MetAlt1Hor: MV((ms) => r(wtgWind(ms) * 1.04, 2)), HorWdDir: MV(() => r(310 + rnd(-3, 3), 1)), EnvTmp: MV(() => 18.2), EnvPres: MV(() => 1011.6), EnvHum: MV(() => 64)},
+    WALM1: {AlmSt: STV((ms) => wtgFault(ms) ? 1 : 0), AlmCnt: CTE((ms) => 57 + Math.floor((ms - t0) / 600000))},
+  };
+  const WTG_REPORTS = [
+    {name: "brcbOp", fc: "BR", buffered: true, dataset: "Operation", members: ["WTUR1.ST.TurSt", "WTUR1.ST.TotWh", "WGEN1.ST.GnSt", "WALM1.ST.AlmSt"]},
+    {name: "urcbMX", fc: "RP", buffered: false, dataset: "Measurements", members: ["WTUR1.MX.W", "WNAC1.MX.WdSpd", "WROT1.MX.RotSpd", "WGEN1.MX.GnSpd"]}];
+  const IEDS = [{...IED, tree: IEC_TREE, reports: IEC_REPORTS, what: "relay"}, {...WTG, tree: WTG_TREE, reports: WTG_REPORTS, what: "wind turbine"}];
+  const LN_DESC = {WTUR: "Wind turbine general information", WROT: "Wind turbine rotor", WTRM: "Wind turbine transmission (drive train)", WGEN: "Wind turbine generator",
+    WCNV: "Wind turbine converter", WNAC: "Wind turbine nacelle", WYAW: "Wind turbine yawing", WMET: "Wind power plant meteorological information",
+    WALM: "Wind turbine alarm information", MMXU: "Measurement (three-phase)", XCBR: "Circuit breaker", PTOC: "Time overcurrent protection",
+    LLN0: "Logical node zero", LPHD: "Physical device information"};
+  const DO_DESC = {TotWh: "Total active energy production (counter)", OpTmh: "Operating time (hours counter)", StrCnt: "Number of starts (counter)",
+    TurSt: "Turbine operating state", W: "Active power", VAr: "Reactive power", DmdW: "Demanded active power", RotSt: "Rotor state", RotSpd: "Rotor speed",
+    PtAngValBl1: "Pitch angle, blade 1", PtAngValBl2: "Pitch angle, blade 2", PtAngValBl3: "Pitch angle, blade 3", GbxOilTmp: "Gearbox oil temperature",
+    GnSpd: "Generator speed", GnSt: "Generator state", WdSpd: "Wind speed at the nacelle", WdDir: "Wind direction relative to the nacelle", AlmSt: "Alarm state",
+    AlmCnt: "Number of alarms (counter)", MetAlt1Hor: "Horizontal wind speed (met mast)", EnvTmp: "Ambient temperature", TotW: "Total active power", Pos: "Position"};
+  const CDC_MEANING = {actSt: "state (STV)", oldSt: "previous state (STV)", actCtVal: "counter value (CTE)", oldCtVal: "previous counter value (CTE)"};
+  const lnInfo = (ln) => { const m = /^(.*?)([A-Z]{4})([0-9]*)$/.exec(ln); const c = m?.[2];
+    return c ? {class: c, ...(LN_DESC[c] ? {description: LN_DESC[c], standard: c.startsWith("W") ? "IEC 61400-25-2" : "IEC 61850-7-4"} : {})} : {}; };
+  const iedOf = (cfg) => IEDS.find((x) => x.host === cfg.connection.host && Number(cfg.connection.port ?? 102) === x.port);
   function iecAccess(cfg) {
-    const c = cfg.connection;
-    if (c.host !== IED.host || Number(c.port ?? 102) !== IED.port) return {error: {code: "CONN_TIMEOUT", message: `no answer from ${c.host}:${c.port ?? 102} (in this demo the relay is ${IED.host}:${IED.port})`}};
-    if (c.tls?.enabled) return {error: {code: "TLS_FAILED", message: `TLS handshake with ${c.host}:${c.port} failed: the demo relay does not use TLS`}};
-    if (c.ied_name && !IED.ld.startsWith(c.ied_name)) return {error: {code: "ADDR_INVALID", message: `this server is not IED '${c.ied_name}': its logical devices are ${IED.ld}`}};
-    return {};
+    const c = cfg.connection, ied = iedOf(cfg);
+    if (!ied) return {error: {code: "CONN_TIMEOUT", message: `no answer from ${c.host}:${c.port ?? 102} (in this demo: the relay ${IED.host}:${IED.port}, the wind turbine ${WTG.host}:${WTG.port})`}};
+    if (c.tls?.enabled) return {error: {code: "TLS_FAILED", message: `TLS handshake with ${c.host}:${c.port} failed: the demo ${ied.what} does not use TLS`}};
+    if (c.ied_name && !ied.ld.startsWith(c.ied_name)) return {error: {code: "ADDR_INVALID", message: `this server is not IED '${c.ied_name}': its logical devices are ${ied.ld}`}};
+    return {ied};
   }
-  function iecLeaf(objectRef, fc) {
+  function iecLeaf(objectRef, fc, ied) {
     const m = String(objectRef || "").match(/^([A-Za-z0-9_]+)\/([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)\.(.+)$/);
-    if (!m || m[1] !== IED.ld) return null;
-    return (IEC_TREE[m[2]]?.[m[3]] || []).find(([path, f]) => path === m[4] && f === fc) || null;
+    if (!m || !ied || m[1] !== ied.ld) return null;
+    return (ied.tree[m[2]]?.[m[3]] || []).find(([path, f]) => path === m[4] && f === fc) || null;
   }
   function iecValue(cfg, p, ms) {
-    const leaf = iecLeaf(p.address.object_ref, p.address.fc);
+    const leaf = iecLeaf(p.address.object_ref, p.address.fc, iedOf(cfg));
     if (!leaf) return {v: null, q: 4, f: ["NOT_IN_IED"]};
     let v = leaf[3](ms);
     if (v && typeof v === "object" && "db" in v) v = p.data_type === "string" ? ["intermediate", "off", "on", "bad-state"][v.db] : v.db;
@@ -266,23 +311,23 @@
     if (dt === "int" || dt === "enum") return {v: Math.round(Number(v)), q: 192};
     return {v: scale(p, Number(v)), q: 192};
   }
-  function iecBrowse(path) {
-    const ms = now();
-    if (!path) return {items: [{path: IED.ld, name: IED.ld, kind: "folder", has_children: true, info: {node: "logical device"}}]};
-    if (path === IED.ld) return {items: Object.keys(IEC_TREE).map((ln) => ({path: `${IED.ld}/${ln}`, name: ln, kind: "object", has_children: true, info: {node: "logical node"}}))};
+  function iecBrowse(path, cfg) {
+    const ms = now(), ied = iedOf(cfg) || IEDS[0], LD = ied.ld, TREE = ied.tree;
+    if (!path) return {items: [{path: LD, name: LD, kind: "folder", has_children: true, info: {node: "logical device"}}]};
+    if (path === LD) return {items: Object.keys(TREE).map((ln) => ({path: `${LD}/${ln}`, name: ln, kind: "object", has_children: true, info: {node: "logical node", ...lnInfo(ln)}}))};
     const [, rest] = path.split("/"), [ln, d0] = rest.split(".");
     if (!d0) {
-      const items = Object.entries(IEC_TREE[ln] || {}).map(([d, leaves]) => ({path: `${IED.ld}/${ln}.${d}`, name: d, kind: "object", has_children: true,
-        info: {node: "data object", fc: [...new Set(leaves.map((x) => x[1]))].join("/")}}));
-      if (ln === "LLN0") IEC_REPORTS.forEach((rp) => items.push({path: `${IED.ld}/LLN0.${rp.fc}.${rp.name}`, name: rp.name, kind: "report", has_children: false,
-        info: {node: "report control block", buffered: rp.buffered, dataset: `${IED.ld}/LLN0$${rp.dataset}`, enabled: false, rpt_id: `${IED.ld}/LLN0.${rp.name}`,
-          members: rp.members.map((m) => `${IED.ld}/${m}`)}, report: {rcb_ref: `${IED.ld}/LLN0.${rp.fc}.${rp.name}`, buffered: rp.buffered}}));
+      const items = Object.entries(TREE[ln] || {}).map(([d, leaves]) => ({path: `${LD}/${ln}.${d}`, name: d, kind: "object", has_children: true,
+        info: {node: "data object", fc: [...new Set(leaves.map((x) => x[1]))].join("/"), ...(DO_DESC[d] ? {description: DO_DESC[d]} : {})}}));
+      if (ln === "LLN0") ied.reports.forEach((rp) => items.push({path: `${LD}/LLN0.${rp.fc}.${rp.name}`, name: rp.name, kind: "report", has_children: false,
+        info: {node: "report control block", buffered: rp.buffered, dataset: `${LD}/LLN0$${rp.dataset}`, enabled: false, rpt_id: `${LD}/LLN0.${rp.name}`,
+          members: rp.members.map((m) => `${LD}/${m}`)}, report: {rcb_ref: `${LD}/LLN0.${rp.fc}.${rp.name}`, buffered: rp.buffered}}));
       return {items};
     }
-    return {items: (IEC_TREE[ln]?.[d0] || []).map(([apath, fc, kind, fn]) => { let v = fn(ms); if (v && typeof v === "object") v = ["intermediate", "off", "on", "bad-state"][v.db];
-      const ref = `${IED.ld}/${ln}.${d0}.${apath}`;
+    return {items: (TREE[ln]?.[d0] || []).map(([apath, fc, kind, fn]) => { let v = fn(ms); if (v && typeof v === "object") v = ["intermediate", "off", "on", "bad-state"][v.db];
+      const ref = `${LD}/${ln}.${d0}.${apath}`;
       return {path: `${ref}#${fc}`, name: apath, kind: "variable", has_children: false, address: {object_ref: ref, fc}, data_type: kind,
-        info: {fc, type: IEC_KIND[kind], sample: String(v), quality: 192}}; })};
+        info: {fc, type: IEC_KIND[kind], sample: String(v), quality: 192, ...(CDC_MEANING[apath] ? {meaning: CDC_MEANING[apath]} : {})}}; })};
   }
 
   // ---- DNP3 feeder RTU, outstation 10 (as run_demo.py feeder_rtu)
@@ -2357,7 +2402,7 @@
   }
 
   // ------------------------------------------------------------------ oil & gas / process: HART instruments, the rig (WITS0, WITSML, ETP), OPC Classic via the bridge
-  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"];
+  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"];
   const RIG = {user: "opcare", password: "rig-data", wits: {host: "10.50.1.15", port: 5001}, witsml: "https://witsml.rig7.example.com/witsml/store", etp: "wss://etp.rig7.example.com/etp",
     well: "w-zohr-7", wellbore: "wb-zohr-7-st0", timeLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a01)", depthLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a02)"};
   const RIG_CH = [["BITDEP", "m", "Bit depth", "0108"], ["HOLEDEP", "m", "Hole depth", "0110"], ["BLKPOS", "m", "Block position", "0112"], ["ROP", "m/h", "Rate of penetration", "0113"],
@@ -2434,6 +2479,7 @@
     : (c.auth === "bearer" || c.auth === "none") ? {error: {code: "AUTH_FAILED", message: "the store asks for a user name and password"}} : {};
   function ogAccess(cfg, d) {
     if (VM_TYPES.includes(cfg.type)) return vmAccess(cfg, d);
+    if (EN_TYPES.includes(cfg.type)) return enAccess(cfg, d);
     const c = cfg.connection || {};
     if (cfg.type === "hart") return hartInstrument(cfg, d);
     if (cfg.type === "wits0") {
@@ -2459,6 +2505,7 @@
   }
   function ogValue(cfg, p, ms) {
     if (VM_TYPES.includes(cfg.type)) return vmValue(cfg, p, ms);
+    if (EN_TYPES.includes(cfg.type)) return enValue(cfg, p, ms);
     const a = p.address || {}, c = cfg.connection;
     if (cfg.type === "hart") {
       const d = (c.devices || []).find((x) => x.id === a.device), acc = hartInstrument(cfg, d);
@@ -2485,10 +2532,11 @@
     if (!x) return {v: null, q: 4, f: ["NOT_FOUND"]};
     return {v: typeof x[0] === "boolean" ? (p.data_type === "bool" ? x[0] : x[0] ? 1 : 0) : scale(p, x[0]), q: 192};
   }
-  const ogDevices = (cfg) => VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
-  const ogDevOf = (cfg, p) => VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
+  const ogDevices = (cfg) => EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
+  const ogDevOf = (cfg, p) => EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
   async function ogTest(cfg) {
     if (VM_TYPES.includes(cfg.type)) return vmTest(cfg);
+    if (EN_TYPES.includes(cfg.type)) return enTest(cfg);
     const c = cfg.connection, ms = now();
     await sleep(cfg.type === "wits0" ? 2600 : cfg.type === "opcda" ? rnd(500, 900) : rnd(250, 700));
     return {devices: ogDevices(cfg).map((d) => {
@@ -2510,6 +2558,7 @@
   }
   function ogBrowse(cfg, args) {
     if (VM_TYPES.includes(cfg.type)) return vmBrowse(cfg, args);
+    if (EN_TYPES.includes(cfg.type)) return enBrowse(cfg, args);
     const c = cfg.connection || {}, ds = c.devices || [], path = String(args.path || ""), ms = now();
     if (cfg.type === "hart") {
       if (!path) return {items: [...ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {}})),
@@ -2582,6 +2631,7 @@
   }
   function validateOg(cfg, e) {
     if (VM_TYPES.includes(cfg.type)) return validateVm(cfg, e);
+    if (EN_TYPES.includes(cfg.type)) return validateEn(cfg, e);
     const c = cfg.connection || {}, ds = c.devices || [], ids = new Set(ds.map((d) => d.id));
     if (cfg.type === "hart") ds.forEach((d, i) => {
       if (d.via && !/^[0-9A-Fa-f]{10}$/.test(d.unique_id || "")) e.push(`connection/devices/${i}: 'unique_id' is a required property (10 hex digits)`);
@@ -2607,6 +2657,194 @@
       if ((cfg.type === "witsml" || cfg.type === "etp") && !a.mnemonic) e.push(`points/${i}/address: 'mnemonic' is a required property`);
       if (cfg.type === "opcda" && !a.item_id) e.push(`points/${i}/address: 'item_id' is a required property`);
       if (cfg.type === "opcda" && a.source === "hda" && !c.hda_progid) e.push(`${p.tag_id}: a history point needs the HDA server (hda_progid)`); });
+  }
+
+  // ------------------------------------------------------------------ energy transition: EV chargers behind the OCPP proxy, SunSpec solar + battery
+  // (same devices as run_demo.py; the wind turbine is the IEC 61850 demo WTG07 above)
+  const EN_TYPES = ["ocpp", "sunspec"];
+  const CSMS = {url: "wss://csms.example-emobility.com/ocpp", port: 9000, prefix: "/ocpp"};
+  const CHARGERS = {"CP-AC-1": {v: "1.6", vendor: "Opcare", model: "AC22-Sim", serial: "SN-CP-AC-1", firmware: "1.4.2", conns: 2, kw: 11, cycle: 600, on: [60, 420], peer: "10.20.3.11"},
+    "CP-DC-1": {v: "2.0.1", vendor: "Opcare", model: "DC50-Sim", serial: "SN-CP-DC-1", firmware: "2.0.7", conns: 1, kw: 50, cycle: 450, on: [30, 330], peer: "10.20.3.12"}};
+  const CP_VISITOR = {"CP-VISITOR-9": {vendor: "OtherBrand", model: "AC7", peer: "10.20.3.40"}};
+  function chargerAt(cp, conn, ms) {
+    const c = CHARGERS[cp], t = (ms - t0) / 1000, ph = t % c.cycle, n = Math.floor(t / c.cycle), act = conn === 1 && ph >= c.on[0] && ph < c.on[1];
+    const done = Math.min(Math.max(ph - c.on[0], 0), c.on[1] - c.on[0]);
+    const base = 152340 + 1000 * conn + n * c.kw * 1000 * (c.on[1] - c.on[0]) / 3600 * 20;
+    const sess = conn === 1 ? c.kw * 1000 * done / 3600 * 20 : 0;
+    const p = act ? c.kw * 1000 * (0.97 + 0.03 * Math.sin(t / 7)) : 0;
+    const status = c.v === "1.6" ? (act ? "Charging" : conn === 1 && ph >= c.on[1] && ph < c.on[1] + 15 ? "Finishing" : "Available") : (act ? "Occupied" : "Available");
+    return {act, status, energy: r(base + sess, 1), power: r(p, 1), amps: r(p / 690, 2), volts: (k) => r(229.8 + 1.2 * Math.sin(t / 11 + k), 1),
+      soc: act ? Math.min(100, 40 + Math.floor(done / 6)) : null, temp: 34.5, session: conn === 1 && (act || n > 0 || ph >= c.on[1]) ? r(sess || c.kw * 1000 * (c.on[1] - c.on[0]) / 3600 * 20, 1) : null,
+      dur: conn === 1 && (act || n > 0 || ph >= c.on[1]) ? Math.round(act ? done : c.on[1] - c.on[0]) : null, tx: conn === 1 && (act || n > 0 || ph >= c.on[1]) ? (c.v === "1.6" ? String(1001 + 2 * n + (act || ph >= c.on[1] ? 0 : -2)) : `TX-${cp}-${n}`) : null};
+  }
+  function ocppMeas(cp, conn, ms) {
+    const s = chargerAt(cp, conn, ms), out = [["Energy.Active.Import.Register", null, "Outlet", s.energy, "Wh"], ["Power.Active.Import", null, "Outlet", s.power, "W"]];
+    ["L1", "L2", "L3"].forEach((ph) => out.push(["Current.Import", ph, "Outlet", s.amps, "A"]));
+    ["L1-N", "L2-N", "L3-N"].forEach((ph, k) => out.push(["Voltage", ph, "Outlet", s.volts(k), "V"]));
+    if (CHARGERS[cp].v === "1.6") out.push(["Temperature", null, "Body", s.temp, "°C"]);
+    if (s.soc !== null) out.push(["SoC", null, "EV", s.soc, "%"]);
+    return out;
+  }
+  function ocppField(cp, conn, f, ms) {
+    const c = CHARGERS[cp];
+    if (["vendor", "model", "serial", "firmware"].includes(f)) return c[f];
+    if (f === "boot_reason") return c.v === "1.6" ? null : "PowerUp";
+    if (f === "online") return true;
+    const s = chargerAt(cp, conn, ms);
+    return {status: s.status, error_code: c.v === "1.6" ? "NoError" : null, charging: s.act, transaction_id: s.tx, session_energy: s.session, session_duration: s.dur}[f];
+  }
+  const SUNSIM = {host: "10.40.4.10", port: 502};
+  const sunNow = (ms) => Math.max(0, Math.sin(Math.PI * ((((ms - t0) / 1000 + 900) % 1800) / 1800 * 1.4 - 0.2)));
+  const SUN_UNITS = {
+    1: {models: [1, 103, 120, 160], ident: ["Opcare Solar", "SPV-50K", "INV-0001", "3.2.1"]},
+    2: {models: [1, 802, 124, 203], ident: ["Opcare Solar", "SBS-20", "BAT-0042", "3.2.1"]},
+    3: {models: [1, 103], base: 0, ident: ["Opcare Solar", "SPV-10K", "INV-0003", "3.2.1"]}};
+  const SUN_NAMES = {1: "Common", 103: "Inverter (Three Phase)", 120: "Nameplate", 160: "Multiple MPPT Inverter Extension Model", 802: "Battery Base Model", 124: "Basic Storage Controls", 203: "WYE Connect Three Phase (abcn) Meter"};
+  const pvW = (ms, unit) => Math.round((unit === 3 ? 9600 : 48000) * sunNow(ms) * (0.98 + 0.02 * Math.sin(ms / 5000)));
+  const battW = (ms) => Math.round(Math.max(-15000, Math.min(15000, (pvW(ms, 1) - 22000 - 3000 * Math.sin(ms / 30000)) * 0.5)));
+  const battSoc = (ms) => r(Math.max(5, Math.min(98, 62 + 18 * Math.sin((ms - t0) / 900000))), 1);
+  // model -> [point, label, unit, data type, value(ms, unit)]
+  const SUN_POINTS = {
+    1: [["Mn", "Manufacturer", "", "string", (ms, u) => SUN_UNITS[u].ident[0]], ["Md", "Model", "", "string", (ms, u) => SUN_UNITS[u].ident[1]],
+      ["SN", "Serial Number", "", "string", (ms, u) => SUN_UNITS[u].ident[2]], ["Vr", "Version", "", "string", (ms, u) => SUN_UNITS[u].ident[3]], ["DA", "Device Address", "", "int", () => 1]],
+    103: [["A", "Amps", "A", "float", (ms, u) => r(pvW(ms, u) / 693, 2)], ["AphA", "Amps PhaseA", "A", "float", (ms, u) => r(pvW(ms, u) / 693 / 3, 2)],
+      ["AphB", "Amps PhaseB", "A", "float", (ms, u) => r(pvW(ms, u) / 693 / 3, 2)], ["AphC", "Amps PhaseC", "A", "float", (ms, u) => r(pvW(ms, u) / 693 / 3, 2)],
+      ["PhVphA", "Phase Voltage AN", "V", "float", () => 231.1], ["PhVphB", "Phase Voltage BN", "V", "float", () => 230.8], ["PhVphC", "Phase Voltage CN", "V", "float", () => 231.2],
+      ["W", "Watts", "W", "float", (ms, u) => Math.round(pvW(ms, u) / 10) * 10], ["Hz", "Hz", "Hz", "float", () => 50.01], ["VA", "VA", "VA", "float", (ms, u) => Math.round(pvW(ms, u) / 10) * 10],
+      ["VAr", "VAr", "var", "float", () => 0], ["PF", "PF", "%", "float", (ms, u) => pvW(ms, u) ? 100 : 0],
+      ["WH", "WattHours", "Wh", "float", (ms, u) => Math.round(48210500 + (ms - t0) / 1000 * 48000 * 0.6 * 60 / 3600 / (u === 3 ? 5 : 1))],
+      ["DCA", "DC Amps", "A", "float", (ms, u) => r(pvW(ms, u) / 650, 1)], ["DCV", "DC Voltage", "V", "float", () => 650], ["DCW", "DC Watts", "W", "float", (ms, u) => Math.round(pvW(ms, u) / 10) * 10 + 60],
+      ["TmpCab", "Cabinet Temperature", "°C", "float", (ms) => r(28.5 + 15 * sunNow(ms), 1)], ["TmpSnk", "Heat Sink Temperature", "°C", "float", () => null],
+      ["St", "Operating State", "", "string", (ms, u) => pvW(ms, u) ? "MPPT" : "SLEEPING"], ["Evt1", "Event1", "", "int", () => 0]],
+    120: [["DERTyp", "DER Type", "", "string", () => "PV"], ["WRtg", "WRtg", "W", "float", () => 50000], ["VARtg", "VARtg", "VA", "float", () => 50000], ["ARtg", "ARtg", "A", "float", () => 75]],
+    160: [["N", "Number of Modules", "", "int", () => 2], ...[1, 2].flatMap((i) => [[`module[${i}].IDStr`, "Input ID String", "", "string", () => `String ${i}`],
+      [`module[${i}].DCA`, "DC Current", "A", "float", (ms) => r(pvW(ms, 1) * (i === 1 ? 0.52 : 0.48) / 650, 2)], [`module[${i}].DCV`, "DC Voltage", "V", "float", () => 648 + 2 * i],
+      [`module[${i}].DCW`, "DC Power", "W", "float", (ms) => Math.round(pvW(ms, 1) * (i === 1 ? 0.52 : 0.48))],
+      [`module[${i}].DCWH`, "Lifetime Energy", "Wh", "float", (ms) => Math.round((48210500 + (ms - t0) / 1000 * 480) * (i === 1 ? 0.52 : 0.48))],
+      [`module[${i}].DCSt`, "Operating State", "", "string", (ms) => pvW(ms, 1) ? "MPPT" : "SLEEPING"], [`module[${i}].DCEvt`, "Module Events", "", "string", () => ""]])],
+    802: [["AHRtg", "Nameplate Charge Capacity", "Ah", "float", () => 400], ["WHRtg", "Nameplate Energy Capacity", "Wh", "float", () => 200000],
+      ["SoC", "State of Charge", "%", "float", (ms) => battSoc(ms)], ["SoH", "State of Health", "%", "float", () => 97], ["NCyc", "Cycle Count", "", "int", () => 412],
+      ["ChaSt", "Charge Status", "", "string", (ms) => battW(ms) > 0 ? "CHARGING" : battW(ms) < 0 ? "DISCHARGING" : "HOLDING"],
+      ["State", "Battery State", "", "string", (ms) => battW(ms) ? "CONNECTED" : "STANDBY"], ["V", "External Battery Voltage", "V", "float", () => 768],
+      ["A", "Total DC Current", "A", "float", (ms) => r(battW(ms) / 768, 1)], ["W", "Total Power", "W", "float", (ms) => battW(ms)],
+      ["CellVMax", "Max Cell Voltage", "V", "float", () => 3.351], ["CellVMin", "Min Cell Voltage", "V", "float", () => 3.298]],
+    124: [["WChaMax", "WChaMax", "W", "float", () => 15000], ["ChaState", "ChaState", "%", "float", (ms) => battSoc(ms)],
+      ["ChaSt", "ChaSt", "", "string", (ms) => battW(ms) > 0 ? "CHARGING" : "DISCHARGING"], ["InBatV", "InBatV", "V", "float", () => null]],
+    203: [["W", "Watts", "W", "float", (ms) => Math.round(22000 - pvW(ms, 1) + battW(ms))], ["A", "Amps", "A", "float", (ms) => r(Math.abs(22000 - pvW(ms, 1) + battW(ms)) / 693, 1)],
+      ["PhV", "Voltage LN", "V", "float", () => 231], ["Hz", "Hz", "Hz", "float", () => 50], ["TotWhImp", "Total Watt-hours Imported", "Wh", "float", (ms) => Math.round(1204300 + (ms - t0) / 1000 * 3)],
+      ["TotWhExp", "Total Watt-hours Exported", "Wh", "float", (ms) => Math.round(3998100 + (ms - t0) / 1000 * 4)]]};
+  function enAccess(cfg, d) {
+    const c = cfg.connection || {};
+    if (cfg.type === "ocpp") {
+      if ((c.upstream?.url || "").replace(/\/$/, "") !== CSMS.url) return {error: {code: "CONN_REFUSED", message: `central system ${c.upstream?.url || "?"}: connection refused (in this demo: ${CSMS.url})`}};
+      if (Number(c.bind_port ?? 9000) !== CSMS.port) return {error: {code: "TIMEOUT", message: `no charger connected to port ${c.bind_port} (in this demo the chargers use ${CSMS.port})`}};
+      if (!d) return {};
+      return CHARGERS[d.charge_point_id] ? {cp: d.charge_point_id} : {error: {code: "TIMEOUT", message: `charger ${d.charge_point_id || "?"} has not connected (connected: ${Object.keys(CHARGERS).join(", ")}; also seen: CP-VISITOR-9)`}};
+    }
+    if ((c.transport || "tcp") !== "tcp") return {error: {code: "CONN_REFUSED", message: `${c.serial?.device || "serial port"}: no such port (in this demo: Modbus TCP ${SUNSIM.host}:${SUNSIM.port})`}};
+    if (c.host !== SUNSIM.host || Number(c.port ?? 502) !== SUNSIM.port) return {error: {code: "CONN_REFUSED", message: `${c.host || "?"}:${c.port ?? 502} refused the connection (in this demo: ${SUNSIM.host}:${SUNSIM.port})`}};
+    if (!d) return {};
+    const u = SUN_UNITS[d.unit_id];
+    if (!u) return {error: {code: "CONN_TIMEOUT", message: `unit ${d.unit_id}: no response within 3000 ms (units here: 1, 2, 3)`}};
+    if (d.base_address !== undefined && d.base_address !== (u.base ?? 40000)) return {error: {code: "POINT_NOT_FOUND", message: `unit ${d.unit_id}: no SunSpec map ('SunS' not found at ${d.base_address})`}};
+    return {unit: d.unit_id};
+  }
+  function enValue(cfg, p, ms) {
+    const a = p.address || {}, d = (cfg.connection.devices || []).find((x) => x.id === a.device), acc = enAccess(cfg, d);
+    if (acc.error) return {v: null, q: 24};
+    let x;
+    if (cfg.type === "ocpp") {
+      const conn = "field" in a && ["online", "vendor", "model", "serial", "firmware", "boot_reason"].includes(a.field) ? 0 : a.connector ?? 1;
+      if (conn > CHARGERS[acc.cp].conns) return {v: null, q: 24, f: ["NOT_REPORTED"]};
+      if ("field" in a) x = ocppField(acc.cp, conn, a.field, ms);
+      else { const m = ocppMeas(acc.cp, conn, ms).find(([mm, ph, loc]) => mm === a.measurand && (ph || null) === (a.phase || null) && loc === (a.location || "Outlet")); x = m ? m[3] : null; }
+      if (x === null || x === undefined) return {v: null, q: 64, f: ["NOT_REPORTED"]};
+    } else {
+      if (!SUN_UNITS[acc.unit].models.includes(a.model) || (a.instance || 1) > 1) return {v: null, q: 4, f: ["MODEL_NOT_FOUND"]};
+      const pt = (SUN_POINTS[a.model] || []).find(([n]) => n === a.point);
+      if (!pt) return {v: null, q: 4, f: ["POINT_NOT_FOUND"]};
+      x = pt[4](ms, acc.unit);
+      if (x === null) return {v: null, q: 4, f: ["NOT_IMPLEMENTED"]};
+    }
+    if (p.data_type === "string") return {v: String(x), q: 192};
+    if (p.data_type === "bool") return {v: Boolean(x), q: 192};
+    if (typeof x === "string") return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    const v = scale(p, Number(x) * (a.factor ?? 1) + (a.offset ?? 0));
+    return {v: p.data_type === "int" ? Math.round(v) : v, q: 192};
+  }
+  async function enTest(cfg) {
+    const ms = now();
+    await sleep(cfg.type === "ocpp" ? 2200 : rnd(400, 900));
+    const top = enAccess(cfg, null);
+    return {devices: (cfg.connection.devices || []).map((d) => {
+      const acc = top.error ? top : enAccess(cfg, d);
+      if (acc.error) return {id: d.id, ok: false, latency_ms: /TIMEOUT/.test(acc.error.code) ? 3000 : r(rnd(3, 30), 1), error: acc.error};
+      if (cfg.type === "ocpp") { const c = CHARGERS[acc.cp];
+        return {id: d.id, ok: true, latency_ms: r(rnd(800, 2200), 1), info: {charge_point_id: acc.cp, ocpp: c.v, vendor: c.vendor, model: c.model, firmware: c.firmware, connected: true, connectors: c.conns,
+          status: Array.from({length: c.conns}, (_, k) => `${k + 1}: ${chargerAt(acc.cp, k + 1, ms).status}`).join(", "), messages: 40 + Math.floor((ms - t0) / 5000), measurands: c.v === "1.6" ? 6 : 5}}; }
+      const u = SUN_UNITS[acc.unit], missing = [...new Set((cfg.points || []).filter((p) => p.address?.device === d.id && !u.models.includes(p.address.model)).map((p) => p.address.model))];
+      return {id: d.id, ok: true, latency_ms: r(rnd(20, 60), 1), info: {base_address: u.base ?? 40000, models: u.models.map((m) => `${m} ${SUN_NAMES[m]}`).join(", "),
+        manufacturer: u.ident[0], model: u.ident[1], serial: u.ident[2], version: u.ident[3], ...(missing.length ? {missing_models: missing.join(", ")} : {})}};
+    })};
+  }
+  function enBrowse(cfg, args) {
+    const c = cfg.connection || {}, ds = c.devices || [], path = String(args.path || ""), ms = now();
+    const top = enAccess(cfg, null);
+    if (top.error) return {error: top.error};
+    if (cfg.type === "ocpp") {
+      if (!path) {
+        const known = new Set(ds.map((d) => d.charge_point_id));
+        return {items: [...ds.map((d) => { const ch = CHARGERS[d.charge_point_id];
+            return {path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {charge_point_id: d.charge_point_id, connected: Boolean(ch), ...(ch ? {ocpp: ch.v, vendor: ch.vendor, model: ch.model, firmware: ch.firmware, connectors: ch.conns} : {})}}; }),
+          ...Object.entries({...CHARGERS, ...CP_VISITOR}).filter(([cp]) => !known.has(cp)).map(([cp, ch]) => ({path: `unknown:${cp}`, name: `Charger ${cp} (forwarded, not recorded: not configured)`, kind: "folder", has_children: false,
+            info: {found: true, peer: ch.peer, count: 1 + Math.floor((ms - t0) / 300000) % 9, vendor: ch.vendor, model: ch.model}, device_entry: {id: cp.toLowerCase(), name: `Charger ${cp}`, charge_point_id: cp}}))]};
+      }
+      const d = ds.find((x) => x.id === path), acc = enAccess(cfg, d);
+      if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+      if (acc.error) return {items: [], note: "This charger has not connected through the proxy yet: measurands appear once it sends meter values."};
+      const ch = CHARGERS[acc.cp], items = [];
+      [["online", "Connected", "bool"], ["vendor", "Vendor", "string"], ["model", "Model", "string"], ["serial", "Serial number", "string"], ["firmware", "Firmware", "string"],
+        ...(ch.v === "1.6" ? [] : [["boot_reason", "Last boot reason (2.0.1)", "string"]])].forEach(([f, n, dt]) => items.push({path: `${path}/${f}`, name: `Charger · ${n}`, kind: "variable",
+        has_children: false, data_type: dt, address: {device: path, field: f}, info: {sample: ocppField(acc.cp, 0, f, ms)}}));
+      for (let k = 1; k <= ch.conns; k++) {
+        const label = `${ch.v === "1.6" ? "Connector" : "EVSE"} ${k}`;
+        [["status", "Status", "string"], ...(ch.v === "1.6" ? [["error_code", "Error code", "string"]] : []), ["charging", "Charging", "bool"], ["transaction_id", "Transaction ID", "string"],
+          ["session_energy", "Energy of the current / last session", "float", "Wh"], ["session_duration", "Duration of the current / last session", "float", "s"]].forEach(([f, n, dt, u]) => {
+          const x = ocppField(acc.cp, k, f, ms);
+          items.push({path: `${path}/${k}/${f}`, name: `${label} · ${n}`, kind: "variable", has_children: false, data_type: dt, address: {device: path, connector: k, field: f},
+            info: {...(u ? {unit: u} : {}), ...(x !== null && x !== undefined ? {sample: x} : {})}}); });
+        ocppMeas(acc.cp, k, ms).forEach(([m, ph, loc, x, u]) => items.push({path: `${path}/${k}/${m}/${ph || ""}/${loc}`, name: `${label} · ${m}${ph ? ` · ${ph}` : ""}${loc !== "Outlet" ? ` · ${loc}` : ""}`,
+          kind: "variable", has_children: false, data_type: "float", address: {device: path, connector: k, measurand: m, ...(ph ? {phase: ph} : {}), ...(loc !== "Outlet" ? {location: loc} : {})},
+          info: {unit: u, sample: x, time: iso(ms)}}));
+      }
+      return {items};
+    }
+    if (!path) return {items: ds.map((d) => ({path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {unit_id: d.unit_id}}))};
+    const [devId, rest] = path.split("/"), d = ds.find((x) => x.id === devId), acc = enAccess(cfg, d);
+    if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${devId}'`}};
+    if (acc.error) return {error: acc.error};
+    const u = SUN_UNITS[acc.unit];
+    if (!rest) { let a = (u.base ?? 40000) + 2;
+      return {items: u.models.map((m) => { const len = {1: 66, 103: 50, 120: 26, 160: 68, 802: 62, 124: 24, 203: 105}[m], it = {path: `${devId}/${m}.1`, name: `Model ${m} · ${SUN_NAMES[m]}`, kind: "folder",
+        has_children: true, info: {model: m, instance: 1, address: a, length: len}}; a += 2 + len; return it; })}; }
+    const m = Number(rest.split(".")[0]);
+    return {items: (SUN_POINTS[m] || []).map(([n, label, unit, dt, fn]) => { const x = fn(ms, acc.unit);
+      return {path: `${devId}/${m}.1/${n}`, name: `${n} · ${label}`, kind: "variable", has_children: false, data_type: dt, address: {device: devId, model: m, point: n},
+        info: {...(unit ? {unit} : {}), ...(x === null ? {not_implemented: true} : {sample: x})}}; })};
+  }
+  function validateEn(cfg, e) {
+    const c = cfg.connection || {}, ds = c.devices || [], ids = new Set(ds.map((d) => d.id));
+    if (cfg.type === "ocpp") {
+      if (!/^wss?:\/\/[^\s/?#]+/.test(c.upstream?.url || "")) e.push(`connection/upstream/url: '${c.upstream?.url || ""}' is not a ws:// or wss:// URL`);
+      ds.forEach((d, i) => { if (!d.charge_point_id || d.charge_point_id.includes("/")) e.push(`connection/devices/${i}/charge_point_id: '${d.charge_point_id || ""}' is not a charge point id`); });
+    } else {
+      if ((c.transport || "tcp") === "tcp" && !c.host) e.push("connection: 'host' is a required property");
+      if (c.transport === "rtu" && !c.serial?.device) e.push("connection: 'serial' is a required property");
+    }
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if (!ids.has(a.device)) e.push(`${p.tag_id}: unknown device '${a.device}'`);
+      if (cfg.type === "ocpp" && ("field" in a) === ("measurand" in a)) e.push(`points/${i}/address: give either field or measurand`);
+      if (cfg.type === "sunspec" && !(a.model && a.point)) e.push(`points/${i}/address: 'model' and 'point' are required`); });
   }
 
   // ------------------------------------------------------------------ vehicles, marine & fleet: a genset CAN bus (J1939, CANopen, DBC signals), a supply vessel's NMEA 2000
@@ -3229,7 +3467,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -3241,10 +3479,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "hart", "hl7", "iec104", "iec61850", "iec62056", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "nmea2000", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "teltonika", "udp", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "hart", "hl7", "iec104", "iec61850", "iec62056", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "teltonika", "udp", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -3375,6 +3613,22 @@
       {type: "opcda", name: "Gas plant DCS (OPC DA / HDA)", description: `OPC servers ${OPCSIM.da} and ${OPCSIM.hda} on the Windows bridge '${OPCSIM.edge}'`, edge_id: OPCSIM.edge,
         connection: {server_progid: OPCSIM.da, hda_progid: OPCSIM.hda, hda_backfill_h: 24},
         tags: [{name: "separator-pressure", address: {item_id: "Plant.Separator.PT101.PV"}, data_type: "float", unit: "bar"}]},
+      {type: "ocpp", name: "Car park EV chargers", description: `chargers connect to ws://<edge>:${CSMS.port}${CSMS.prefix}/<id> · forwarded to the CSMS ${CSMS.url} · AC 1.6J and DC 2.0.1; a visitor's charger is forwarded but not recorded`,
+        connection: {bind_port: CSMS.port, path_prefix: CSMS.prefix, upstream: {url: CSMS.url}, devices: [{id: "ac-1", name: "Car park AC 1", charge_point_id: "CP-AC-1"}, {id: "dc-1", name: "Fast charger DC 1", charge_point_id: "CP-DC-1"}]},
+        tags: [{name: "ac-1-energy", address: {device: "ac-1", connector: 1, measurand: "Energy.Active.Import.Register"}, data_type: "float", unit: "Wh"},
+          {name: "ac-1-status", address: {device: "ac-1", connector: 1, field: "status"}, data_type: "string"},
+          {name: "dc-1-power", address: {device: "dc-1", connector: 1, measurand: "Power.Active.Import"}, data_type: "float", unit: "W"}]},
+      {type: "sunspec", name: "Rooftop solar and battery", description: `SunSpec over Modbus TCP ${SUNSIM.host}:${SUNSIM.port} · inverter (unit 1), battery and grid meter (unit 2), small inverter (unit 3, map at 0)`,
+        connection: {transport: "tcp", host: SUNSIM.host, port: SUNSIM.port, devices: [{id: "inverter", name: "50 kW inverter", unit_id: 1}, {id: "battery", name: "Battery and grid meter", unit_id: 2}]},
+        acquisition: {default_scan_ms: 2000},
+        tags: [{name: "pv-power", address: {device: "inverter", model: 103, point: "W"}, data_type: "float", unit: "W"},
+          {name: "pv-energy", address: {device: "inverter", model: 103, point: "WH"}, data_type: "float", unit: "Wh"},
+          {name: "battery-soc", address: {device: "battery", model: 802, point: "SoC"}, data_type: "float", unit: "%"}]},
+      {type: "iec61850", name: "Wind turbine WTG07 (IEC 61400-25)", host: WTG.host, port: WTG.port, ied_name: WTG.name, description: "3.6 MW turbine: WTUR, WROT, WGEN, WNAC, WMET, WALM; gusty wind; a fault for 30 s every 10 min; 2 reports",
+        reports: [{rcb_ref: `${WTG.ld}/LLN0.BR.brcbOp`, buffered: true, trigger_options: ["dchg", "qchg", "gi"]}, {rcb_ref: `${WTG.ld}/LLN0.RP.urcbMX`, buffered: false, trigger_options: ["dchg", "qchg", "gi"]}],
+        tags: [{name: "wtg07-power", address: {object_ref: `${WTG.ld}/WTUR1.W.mag.f`, fc: "MX"}, data_type: "float", unit: "kW"},
+          {name: "wtg07-wind", address: {object_ref: `${WTG.ld}/WNAC1.WdSpd.mag.f`, fc: "MX"}, data_type: "float", unit: "m/s"},
+          {name: "wtg07-state", address: {object_ref: `${WTG.ld}/WTUR1.TurSt.actSt`, fc: "ST"}, data_type: "int"}]},
       {type: "can", name: "Genset 1 CAN bus", description: `CAN-to-Ethernet gateway ${VMSIM.canet.host}:${VMSIM.canet.port} · J1939 engine (address 0), CANopen I/O node 5, body controller (use the demo's DBC file in step 3)`,
         connection: {adapter: "canet", transport: "tcp", host: VMSIM.canet.host, port: VMSIM.canet.port, request_pgns: [{pgn: 65253, device: "engine", interval_s: 30}],
           devices: [{id: "engine", name: "Genset 1 engine", kind: "j1939", source_address: 0}, {id: "io", name: "CANopen I/O node", kind: "canopen", node_id: 5}, {id: "body", name: "Body controller", kind: "frames"}]},
@@ -3404,7 +3658,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'nmea2000', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'teltonika', 'udp', 'wits0', 'witsml', 'wmbus']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'teltonika', 'udp', 'wits0', 'witsml', 'wmbus']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -3464,7 +3718,7 @@
       await sleep(rnd(200, 400));
       const a = iecAccess(cfg), c = cfg.connection;
       if (a.error) { await sleep(600); return {devices: [{id: "ied", ok: false, latency_ms: c.timeout_ms ?? 10000, error: a.error}]}; }
-      return {devices: [{id: "ied", ok: true, latency_ms: r(rnd(2, 8), 1), info: {logical_devices: [IED.ld], vendor: "Opcare", software: "1.0",
+      return {devices: [{id: "ied", ok: true, latency_ms: r(rnd(2, 8), 1), info: {logical_devices: [a.ied.ld], vendor: "Opcare", software: a.ied === IEDS[0] ? "1.0" : "2.4",
         report_control_blocks: 2, datasets: 2}}]};
     }
     if (cfg.type === "dnp3") {
@@ -3750,7 +4004,7 @@
     if (doc.type === "iec61850") {
       await sleep(rnd(150, 350));
       const a = iecAccess(doc);
-      return a.error ? json({...res, ok: false, error: a.error}, 502) : json({...res, ok: true, result: iecBrowse(args.path)});
+      return a.error ? json({...res, ok: false, error: a.error}, 502) : json({...res, ok: true, result: iecBrowse(args.path, doc)});
     }
     if (doc.type === "camera") {
       await sleep(args.path ? rnd(400, 700) : Math.min(4, args.listen_s || 5) * 500);

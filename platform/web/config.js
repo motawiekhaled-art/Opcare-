@@ -173,7 +173,9 @@
     }
     render();
   }
-  const matchesPreset = (p, cfg) => Object.entries(p.preset || {}).every(([k, v]) => cfg.connection?.[k] === v);
+  // a preset's "profile" only chooses defaults in the screens (CAN J1939 / DBC / CANopen, IEC 61400-25): it is not a connection field
+  const presetFields = (p) => Object.fromEntries(Object.entries(p.preset || {}).filter(([k]) => k !== "profile"));
+  const matchesPreset = (p, cfg) => Object.entries(presetFields(p)).every(([k, v]) => cfg.connection?.[k] === v);
   const curType = () => catalog.types.find((t) => t.id === st.typeId);
   const curProto = () => st.protoIdx >= 0 ? curType().protocols[st.protoIdx] : null;
 
@@ -247,7 +249,7 @@
       st.testResult = null;
     }
     st.cfg.type = p.connector;
-    Object.assign(st.cfg.connection, p.preset || {});
+    Object.assign(st.cfg.connection, presetFields(p));
     if (p.connector === "snmp") setSnmpVersion(st.cfg.connection.version);
     if (p.connector === "modbus") {
       const c = st.cfg.connection;
@@ -303,6 +305,7 @@
     if (METER_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...meterConnection(), testPanel());
     if (OG_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...ogConnection(), testPanel());
     if (VM_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...vmConnection(), testPanel());
+    if (EN_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...(c.type === "ocpp" ? ocppConnection() : sunspecConnection()), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -359,6 +362,7 @@
     if (METER_TYPES.has(st.cfg.type)) return meterOkText(d);
     if (OG_TYPES.has(st.cfg.type)) return ogOkText(d);
     if (VM_TYPES.has(st.cfg.type)) return vmOkText(d);
+    if (EN_TYPES.has(st.cfg.type)) return enOkText(d);
     if (st.cfg.type === "coap") return `Connected · ${d.latency_ms} ms · ${d.info?.security || ""} · ${d.info?.resources ?? "?"} resource(s), ${d.info?.observable ?? 0} observable`;
     if (st.cfg.type === "lwm2m") return d.info?.lwm2m ? `Registered from ${d.info.address} · LwM2M ${d.info.lwm2m} · binding ${d.info.binding || "U"} · lifetime ${d.info.lifetime_s} s · ${d.info.security} · ${(d.info.objects || []).length} object instance(s)`
       : `Not registered yet: ${d.info?.note || "the server ports are free"}`;
@@ -410,6 +414,7 @@
     if (METER_TYPES.has(st.cfg.type)) return step3meter();
     if (OG_TYPES.has(st.cfg.type)) return step3og();
     if (VM_TYPES.has(st.cfg.type)) return step3vm();
+    if (EN_TYPES.has(st.cfg.type)) return step3en();
     if (st.cfg.type === "opcua") return step3opcua();
     if (st.cfg.type === "dnp3") return step3dnp3();
     if (st.cfg.type === "iec61850") return step3iec();
@@ -568,6 +573,8 @@
     if (cfg.type === "nmea2000") return `NMEA 2000 · ${c.adapter === "socketcan" ? c.interface : c.host || c.serial?.device || "?"}`;
     if (cfg.type === "ais") return `AIS · ${(c.devices || []).filter((d) => d.kind !== "receiver").length} vessel(s)`;
     if (cfg.type === "teltonika") return `Teltonika · ${(c.devices || []).length} tracker(s)`;
+    if (cfg.type === "ocpp") return `OCPP proxy · ${(c.devices || []).length} charger(s)`;
+    if (cfg.type === "sunspec") return `SunSpec · ${c.host || c.serial?.device || "?"} · ${(c.devices || []).length} device(s)`;
     if (cfg.type === "iec61850") return `IEC 61850 · ${c.ied_name || "?"} · ${c.host || "?"}`;
     if (cfg.type === "iec104") return `IEC 104 · ${c.hosts?.[0]?.host || "?"}:${c.hosts?.[0]?.port || 2404} · CA ${(c.common_addresses || []).join(", ")}`;
     if (cfg.type === "dnp3") return `DNP3 · ${c.host || "?"}:${c.port || 20000} · outstation ${c.outstation_address}`;
@@ -609,6 +616,8 @@
     if (p.connector === "nmea2000") return {adapter: "ydraw", transport: "tcp", host: "", port: 1457};
     if (p.connector === "ais") return {mode: "client", host: "", port: 5631, devices: [{id: "receiver", kind: "receiver"}]};
     if (p.connector === "teltonika") return {bind_port: 5027, devices: [{id: "tracker-1", imei: "", name: ""}]};
+    if (p.connector === "ocpp") return {bind_port: 9000, upstream: {url: ""}, devices: [{id: "charger-1", charge_point_id: "", name: ""}]};
+    if (p.connector === "sunspec") return {transport: "tcp", host: "", port: 502, devices: [{id: "inverter-1", unit_id: 1, name: ""}]};
     if (p.connector === "wmbus") return {receiver: "imst", transport: "serial", serial: {device: "", baud: 57600}, link_mode: "T1", devices: [{id: "meter-1", meter_id: "", name: ""}]};
     if (p.connector === "profinet") return {interface: "", identify_interval_s: 30, identify_timeout_s: 2, missed_identifies: 2, rpc_timeout_ms: 2000, diagnosis_events: true,
       devices: [{id: "device-1", name_of_station: "", name: ""}]};
@@ -655,6 +664,8 @@
     if (type === "witsml") return {...base, default_scan_ms: 10000, request_timeout_ms: 15000};
     if (type === "opcda") return {...base, default_scan_ms: 1000, request_timeout_ms: 10000};
     if (VM_TYPES.has(type)) return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
+    if (type === "ocpp") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
+    if (type === "sunspec") return {...base, default_scan_ms: 5000, request_timeout_ms: 3000};
     if (type === "profinet") return {...base, default_scan_ms: 10000, request_timeout_ms: 2000};
     if (type === "sdc") return {...base, default_scan_ms: 1000, request_timeout_ms: 5000};
     if (type === "fhir") return {...base, default_scan_ms: 60000, request_timeout_ms: 15000, searches: [{id: "vitals", params: {category: "vital-signs"}, mode: "latest"}]};
@@ -730,6 +741,7 @@
     if (METER_TYPES.has(c.type)) return meterComplete(c);
     if (OG_TYPES.has(c.type)) return ogComplete(c);
     if (VM_TYPES.has(c.type)) return vmComplete(c);
+    if (EN_TYPES.has(c.type)) return enComplete(c);
     if (c.type === "profinet") return /^[A-Za-z0-9_.:@-]+$/.test(conn.interface || "") && conn.devices?.length > 0 && conn.devices.every((d) => d.id && /^[a-z0-9][a-z0-9.-]*$/.test(d.name_of_station || ""));
     if (c.type === "lon") return conn.routers?.length > 0 && conn.routers.every((r) => r.host) && Number.isInteger(Number(conn.domain?.subnet)) && Number.isInteger(Number(conn.domain?.node))
       && /^([0-9a-f]{2}|[0-9a-f]{6}|[0-9a-f]{12})?$/i.test(conn.domain?.id || "") && conn.devices?.length > 0
@@ -797,6 +809,7 @@
     if (METER_TYPES.has(c.type)) return meterSummary(c);
     if (OG_TYPES.has(c.type)) return ogSummary(c);
     if (VM_TYPES.has(c.type)) return vmSummary(c);
+    if (EN_TYPES.has(c.type)) return enSummary(c);
     if (c.type === "camera") {
       const a = c.acquisition;
       return `${conn.onvif ? `ONVIF ${conn.tls?.enabled ? "https" : "http"}://${conn.host}:${conn.onvif_port ?? 80}` : "RTSP"}${conn.username ? ` · user ${conn.username}` : ""}`
@@ -851,6 +864,7 @@
     if (METER_TYPES.has(c.type)) return meterDevicesSummary(c);
     if (OG_TYPES.has(c.type)) return ogDevicesSummary(c);
     if (VM_TYPES.has(c.type)) return vmDevicesSummary(c);
+    if (EN_TYPES.has(c.type)) return enDevicesSummary(c);
     if (c.type === "amqp") return conn.sources.map((s) => s.address ? `${s.address}${s.selector ? ` [${s.selector}]` : ""}${s.browse ? " (copy)" : ""}` : s.queue ? `queue ${s.queue}` : `exchange ${s.exchange} (${(s.binding_keys || ["#"]).join(", ")})`).join(", ");
     return conn.devices.map((d) => `${d.id} (unit ${d.unit_id})`).join(", ");
   }
@@ -866,7 +880,7 @@
       : type === "lwm2m" ? `server on UDP ${d.port} / DTLS ${d.dtls_port} · ${d.devices.map((x) => x.endpoint).join(", ")} · ${d.description}`
       : type === "amqp" ? `AMQP ${d.version} ${d.host}:${d.port} · ${d.description}`
       : METER_TYPES.has(type) ? meterDemoWhere(d)
-      : OG_TYPES.has(type) || VM_TYPES.has(type) ? `${d.description}`
+      : OG_TYPES.has(type) || VM_TYPES.has(type) || EN_TYPES.has(type) ? `${d.description}`
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
       : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
       : type === "knx" ? `${d.mode === "routing" ? `routing ${d.multicast_group}:${d.port}` : `tunnel ${d.host}:${d.port}`} · ${d.description}`
@@ -898,6 +912,8 @@
       Object.assign(conn, {bind_host: "127.0.0.1", bind_port: d.bind_port, senders: d.senders.map((x) => ({...x}))});
     } else if (d.type === "iec61850") {
       Object.assign(conn, {host: d.host, port: d.port, ied_name: d.ied_name});
+      if (d.reports) c.acquisition.reports = d.reports.map((x) => ({...x}));
+      if (d.tags && !c.points.length) d.tags.forEach((x) => c.points.push({tag_id: uniqueTag(x.name), address: {...x.address}, data_type: x.data_type, ...(x.unit ? {unit: x.unit} : {})}));
     } else if (d.type === "bacnet") {
       conn.devices = d.devices.map((x) => ({...x}));
     } else if (d.type === "knx") {
@@ -966,6 +982,8 @@
       ogUseDemo(d);
     } else if (VM_TYPES.has(d.type)) {
       vmUseDemo(d);
+    } else if (EN_TYPES.has(d.type)) {
+      enUseDemo(d);
     } else if (d.type === "amqp") {
       for (const k of ["tls", "vhost"]) delete conn[k];
       Object.assign(conn, {version: d.version, host: d.host, port: d.port, auth: "plain", username: d.username, sources: d.sources.map((x) => ({...x}))});
@@ -999,6 +1017,7 @@
     }
     if (METER_TYPES.has(st.cfg.type)) return meterSecretTargets(conn, out);
     if (OG_TYPES.has(st.cfg.type)) return ogSecretTargets(conn, out);
+    if (EN_TYPES.has(st.cfg.type)) return enSecretTargets(conn, out);
     if (st.cfg.type === "amqp") {
       if ((conn.auth || "plain") === "plain") out.push(["password", conn, "password_ref"]);
       if (conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"], ["client-cert", conn.tls, "client_cert_ref"], ["client-key", conn.tls, "client_key_ref"]);
@@ -1274,7 +1293,7 @@
     if (st.cfg.type === "snmp" && item.info?.type?.startsWith("Counter")) { p.address.transform = "rate"; p.data_type = "float"; }
     if (p.data_type === "int" && st.cfg.type === "udp") p.data_type = "float";
     if (st.cfg.type === "iec61850") {
-      p.tag_id = uniqueTag(a.object_ref.split("/").pop().replace(/\.(mag|cVal|stVal|general|f|i)(?=\.|$)/g, "").replace(/\./g, "-"));
+      p.tag_id = uniqueTag(a.object_ref.split("/").pop().replace(/\.(mag|cVal|stVal|general|actSt|actCtVal|f|i)(?=\.|$)/g, "").replace(/\./g, "-"));
     }
     if (st.cfg.type === "camera") {
       p.tag_id = uniqueTag(a.metric === "onvif_event" ? a.topic.split("/").slice(-2).join("-").replace(/^tns1:/, "") : a.metric.replace("_", "-"));
@@ -1325,6 +1344,7 @@
     if (METER_TYPES.has(st.cfg.type)) addMeterFromBrowse(item, p);
     if (OG_TYPES.has(st.cfg.type)) addOgFromBrowse(item, p);
     if (VM_TYPES.has(st.cfg.type)) addVmFromBrowse(item, p);
+    if (EN_TYPES.has(st.cfg.type)) addEnFromBrowse(item, p);
     if (st.cfg.type === "amqp") {
       p.tag_id = uniqueTag(`${a.routing_key || a.source || "message"}${a.value_pointer ? "-" + a.value_pointer.replace(/^\//, "") : ""}`);
       p.data_type = item.data_type === "int" ? "float" : item.data_type || "float";
@@ -1337,7 +1357,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -2717,10 +2737,10 @@
 
   function addPlcDeviceFromBrowse(item, p) {
     const conn = st.cfg.connection, ds = conn.devices || (conn.devices = []), e = item.device_entry;
-    const same = (d) => VM_TYPES.has(st.cfg.type) ? vmDeviceKey(d) === vmDeviceKey(e) : OG_TYPES.has(st.cfg.type) ? ogDeviceKey(d) === ogDeviceKey(e) : METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station;
+    const same = (d) => EN_TYPES.has(st.cfg.type) ? enDeviceKey(d) === enDeviceKey(e) : VM_TYPES.has(st.cfg.type) ? vmDeviceKey(d) === vmDeviceKey(e) : OG_TYPES.has(st.cfg.type) ? ogDeviceKey(d) === ogDeviceKey(e) : METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station;
     let d = ds.find(same);
     if (!d) {
-      const blankOnly = ds.length === 1 && (VM_TYPES.has(st.cfg.type) ? !st.cfg.points.length && (st.cfg.type === "ais" ? !ds[0].mmsi && ds[0].kind !== "receiver" : st.cfg.type === "teltonika" ? !ds[0].imei : false) : OG_TYPES.has(st.cfg.type) ? !st.cfg.points.length && !(ds[0].host || ds[0].uid_log || ds[0].uri || ds[0].unique_id || ds[0].serial?.device) : METER_TYPES.has(st.cfg.type) ? st.cfg.type === "wmbus" ? !ds[0].meter_id : !st.cfg.points.length && ds[0].id === "meter-1" : !(ds[0].host || ds[0].name_of_station));
+      const blankOnly = ds.length === 1 && (EN_TYPES.has(st.cfg.type) ? !st.cfg.points.length && st.cfg.type === "ocpp" && !ds[0].charge_point_id : VM_TYPES.has(st.cfg.type) ? !st.cfg.points.length && (st.cfg.type === "ais" ? !ds[0].mmsi && ds[0].kind !== "receiver" : st.cfg.type === "teltonika" ? !ds[0].imei : false) : OG_TYPES.has(st.cfg.type) ? !st.cfg.points.length && !(ds[0].host || ds[0].uid_log || ds[0].uri || ds[0].unique_id || ds[0].serial?.device) : METER_TYPES.has(st.cfg.type) ? st.cfg.type === "wmbus" ? !ds[0].meter_id : !st.cfg.points.length && ds[0].id === "meter-1" : !(ds[0].host || ds[0].name_of_station));
       d = {...e, id: ds.some((x) => x.id === e.id) && !blankOnly ? recordId(e.id, ds) : e.id};
       if (blankOnly) { renameDevice(ds[0].id, d.id); ds.splice(0, 1, d); } else ds.push(d);
     }
@@ -2982,6 +3002,169 @@
       inf.polling_address !== undefined ? `polling address ${inf.polling_address}` : "", inf.unique_id].filter(Boolean).join(" · ")}`
     : st.cfg.type === "witsml" ? ` · ${inf.index_type}${inf.growing ? ", growing" : ""} · ${inf.curves} curves · ${inf.start} → ${inf.end}`
     : ` · ${inf.active ? "active" : "inactive"} · ${inf.uri}`;
+
+  // ---------------- step 2 and 3: energy transition — OCPP read-only proxy, SunSpec (spec 15.41, 15.42)
+  const EN_TYPES = new Set(["ocpp", "sunspec"]);
+  const OCPP_FIELDS = [["status", "Status", "string"], ["error_code", "Error code (1.6)", "string"], ["charging", "Charging", "bool"], ["transaction_id", "Transaction ID", "string"],
+    ["session_energy", "Session energy (Wh)", "float"], ["session_duration", "Session duration (s)", "float"]];
+  const OCPP_STATION = [["online", "Connected", "bool"], ["vendor", "Vendor", "string"], ["model", "Model", "string"], ["serial", "Serial number", "string"],
+    ["firmware", "Firmware", "string"], ["boot_reason", "Boot reason (2.0.1)", "string"]];
+  const OCPP_MEAS = ["Energy.Active.Import.Register", "Energy.Active.Export.Register", "Power.Active.Import", "Power.Active.Export", "Power.Offered", "Current.Import",
+    "Current.Offered", "Voltage", "Frequency", "SoC", "Temperature", "Power.Factor", "Energy.Reactive.Import.Register", "Power.Reactive.Import"];
+  const OCPP_PHASES = ["", "L1", "L2", "L3", "N", "L1-N", "L2-N", "L3-N", "L1-L2", "L2-L3", "L3-L1"];
+  const OCPP_LOCATIONS = ["", "Outlet", "Inlet", "Body", "Cable", "EV", "Upstream"];
+  const MEAS_UNIT = {"Energy": "Wh", "Power": "W", "Current": "A", "Voltage": "V", "Frequency": "Hz", "SoC": "%", "Temperature": "°C"};
+  const SUNSPEC_COMMON = [[1, "Common", ["Mn", "Md", "SN", "Vr"]], [101, "Inverter, single phase", ["W", "WH", "A", "PhVphA", "Hz", "St", "DCW", "TmpCab"]],
+    [102, "Inverter, split phase", ["W", "WH", "A", "PhVphA", "PhVphB", "Hz", "St", "DCW"]], [103, "Inverter, three phase", ["W", "WH", "A", "AphA", "AphB", "AphC", "PhVphA", "PhVphB", "PhVphC", "Hz", "VA", "VAr", "PF", "DCA", "DCV", "DCW", "TmpCab", "TmpSnk", "St", "Evt1"]],
+    [120, "Nameplate", ["WRtg", "VARtg", "ARtg", "WHRtg"]], [124, "Storage", ["ChaState", "ChaSt", "WChaMax", "InBatV"]], [160, "MPPT inputs", ["module[1].DCW", "module[1].DCV", "module[1].DCA", "module[1].DCWH", "module[2].DCW", "module[2].DCV", "module[2].DCA"]],
+    [203, "Meter, three phase wye", ["W", "WphA", "WphB", "WphC", "A", "PhV", "Hz", "PF", "TotWhImp", "TotWhExp"]], [802, "Battery", ["SoC", "SoH", "W", "V", "A", "State", "ChaSt", "CellVMax", "CellVMin", "NCyc"]]];
+  const SUNSPEC_TEXT = new Set(["Mn", "Md", "SN", "Vr", "Opt"]);
+  function ocppConnection() {
+    const conn = st.cfg.connection, up = conn.upstream || (conn.upstream = {url: ""}), ds = conn.devices || (conn.devices = [{id: "charger-1", charge_point_id: "", name: ""}]);
+    const tls = Boolean(conn.server_tls);
+    const listen = h("fieldset", {}, h("legend", {}, "Chargers connect here (instead of their central system)"), h("div", {class: "form-grid"},
+      field("Listen on TCP port", optNum("f-bind-port", conn.bind_port ?? 9000, (v) => { setOpt(conn, "bind_port", v); }, {min: 1024, max: 65535})),
+      field("Path prefix", inp("f-prefix", conn.path_prefix, (v) => { if (v.trim()) conn.path_prefix = v.trim(); else delete conn.path_prefix; }, {class: "mono", placeholder: "e.g. /ocpp (optional)"}),
+        `Set each charger's central system URL to ${tls ? "wss" : "ws"}://<edge node>:${conn.bind_port ?? 9000}${conn.path_prefix ? "/" + conn.path_prefix.replace(/^\/|\/$/g, "") : ""}/ — the charger adds its own ID.`),
+      field("TLS on this port (wss)", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-server-tls", checked: tls,
+        onchange: (e) => { if (e.target.checked) conn.server_tls = {cert_ref: "", key_ref: ""}; else delete conn.server_tls; render(); }}), " Chargers connect with wss:// (security profile 2 or 3)")),
+      tls ? secretArea("Server certificate (PEM)", "server-cert", conn.server_tls, "cert_ref", "The certificate the chargers see; its CA must be in the chargers' trust store.") : null,
+      tls ? secretArea("Server private key (PEM)", "server-key", conn.server_tls, "key_ref") : null,
+      field("Accept connections from", inp("f-nets", (conn.allowed_networks || []).join(", "), (v) => { const n = v.split(/[ ,;]+/).filter(Boolean); if (n.length) conn.allowed_networks = n; else delete conn.allowed_networks; },
+        {class: "mono", placeholder: "any (e.g. the chargers' VLAN 10.20.0.0/16)"}))));
+    const csms = h("fieldset", {}, h("legend", {}, "Central system (CSMS) — every message is forwarded to it unchanged"), h("div", {class: "form-grid"},
+      field("CSMS URL", inp("f-upstream", up.url, (v) => { up.url = v.trim(); }, {class: /^wss?:\/\/[^\s/]+/.test(up.url || "") ? "mono" : "mono invalid", placeholder: "wss://csms.example.com/ocpp"}),
+        "The URL the chargers used before, without their ID: the proxy adds it."),
+      field("Charger credentials", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-fwd-auth", checked: up.forward_authorization !== false,
+        onchange: (e) => { if (e.target.checked) delete up.forward_authorization; else up.forward_authorization = false; }}), " Pass each charger's Basic-auth password on to the CSMS (security profiles 1 and 2)")),
+      /^wss:/.test(up.url || "") ? secretArea("CSMS CA certificate (PEM)", "ca-cert", up.tls || (up.tls = {}), "ca_cert_ref", "Only for a private CA. Empty = the system's trusted CAs.") : null,
+      field("Chargers that are not listed", sel("f-unknown", conn.unknown_chargers || "forward", [["forward", "Forward them (the CSMS decides), don't record"], ["refuse", "Refuse them"]], (v) => { if (v === "forward") delete conn.unknown_chargers; else conn.unknown_chargers = v; }))),
+      h("p", {class: "muted small"}, "Read-only: the proxy never sends or answers an OCPP message itself. If the CSMS cannot be reached, chargers are refused and keep their data, as when their CSMS is down. ID tags are never recorded."));
+    const rows = ds.map((d, i) => h("tr", {},
+      h("td", {}, inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; }, {"aria-label": `Charger ${i + 1} ID`})),
+      h("td", {}, inp(`d-cp-${i}`, d.charge_point_id, (v) => { d.charge_point_id = v.trim(); }, {"aria-label": `Charger ${i + 1} charge point id`, placeholder: "as configured in the charger", class: d.charge_point_id && !d.charge_point_id.includes("/") ? "mono" : "mono invalid"})),
+      h("td", {}, optNum(`d-sil-${i}`, d.silence_s, (v) => { setOpt(d, "silence_s", v); }, {min: 2, max: 604800, placeholder: "900", "aria-label": "Silent after"})),
+      h("td", {}, inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {"aria-label": `Charger ${i + 1} name`, placeholder: "e.g. Car park AC 1"})),
+      h("td", {}, ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null)));
+    const chargers = h("fieldset", {}, h("legend", {}, "Chargers"),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Device ID", "Charge point ID", "Silent after (s)", "Name", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { ds.push({id: `charger-${ds.length + 1}`, charge_point_id: "", name: ""}); render(); }}, "Add charger"),
+      h("p", {class: "muted small"}, "Chargers that connect but are not listed appear in Browse in step 3, to be added with one click."));
+    return [listen, csms, chargers];
+  }
+  function sunspecConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, ds = conn.devices || (conn.devices = [{id: "inverter-1", unit_id: 1, name: ""}]), tr = conn.transport || "tcp";
+    const link = h("fieldset", {}, h("legend", {}, "Modbus link"), h("div", {class: "form-grid"},
+      field("Transport", sel("f-transport", tr, [["tcp", "Modbus TCP"], ["rtu", "Modbus RTU (RS-485 on the edge node)"]], (v) => { conn.transport = v; if (v === "rtu") { delete conn.host; delete conn.port; conn.serial = {device: "", baud: 9600, parity: "N"}; } else { delete conn.serial; conn.host = ""; conn.port = 502; } render(); })),
+      ...(tr === "tcp" ? [field("Host / IP address", inp("f-host", conn.host, (v) => { conn.host = v.trim(); }, {placeholder: "10.40.4.10"})),
+          field("Port", optNum("f-port", conn.port ?? 502, (v) => { setOpt(conn, "port", v); }, {min: 1, max: 65535}))]
+        : [field("Serial port", inp("f-serial", conn.serial?.device, (v) => { conn.serial = {...(conn.serial || {}), device: v.trim()}; }, {class: "mono", placeholder: "/dev/ttyUSB0"})),
+          field("Baud rate", sel("f-baud", conn.serial?.baud || 9600, [9600, 19200, 38400, 57600, 115200].map((b) => [b, String(b)]), (v) => { conn.serial.baud = Number(v); })),
+          field("Parity", sel("f-parity", conn.serial?.parity || "N", [["N", "None"], ["E", "Even"], ["O", "Odd"]], (v) => { conn.serial.parity = v; }))]),
+      field("Read every (ms)", optNum("f-scan", acq.default_scan_ms ?? 5000, (v) => { acq.default_scan_ms = v ?? 5000; }, {min: 500})),
+      field("Timeout (ms)", optNum("f-timeout", acq.request_timeout_ms ?? 3000, (v) => { acq.request_timeout_ms = v ?? 3000; }, {min: 100, max: 30000}))));
+    const rows = ds.map((d, i) => h("tr", {},
+      h("td", {}, inp(`d-id-${i}`, d.id, (v) => { renameDevice(d.id, v); d.id = v; }, {"aria-label": `Device ${i + 1} ID`})),
+      h("td", {}, optNum(`d-unit-${i}`, d.unit_id, (v) => { setOpt(d, "unit_id", v); }, {min: 0, max: 247, "aria-label": "Unit ID"})),
+      h("td", {}, sel(`d-base-${i}`, d.base_address ?? "", [["", "find it (40000, 0, 50000)"], [40000, "40000"], [0, "0"], [50000, "50000"]], (v) => { if (v === "") delete d.base_address; else d.base_address = Number(v); })),
+      h("td", {}, inp(`d-name-${i}`, d.name, (v) => { d.name = v; }, {"aria-label": `Device ${i + 1} name`, placeholder: "e.g. Inverter 4.1"})),
+      h("td", {}, ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null)));
+    const devices = h("fieldset", {}, h("legend", {}, "SunSpec devices"),
+      h("p", {class: "muted small"}, "Each device's SunSpec map is found by itself; Browse in step 3 lists its models and points. Read-only: Modbus function code 3 only, control models are only read."),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Device ID", "Unit ID", "SunSpec base address", "Name", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { ds.push({id: `device-${ds.length + 1}`, unit_id: ds.length + 1, name: ""}); render(); }}, "Add device"));
+    return [link, devices];
+  }
+  function enComplete(c) {
+    const conn = c.connection, ds = conn.devices || [];
+    if (c.type === "ocpp") return /^wss?:\/\/[^\s/?#]+/.test(conn.upstream?.url || "") && ds.length > 0 && ds.every((d) => d.id && d.charge_point_id && !d.charge_point_id.includes("/"))
+      && (!conn.server_tls || (hasSecret(conn.server_tls.cert_ref, "server-cert") && hasSecret(conn.server_tls.key_ref, "server-key")));
+    return ((conn.transport || "tcp") === "tcp" ? Boolean(conn.host) : Boolean(conn.serial?.device)) && ds.length > 0 && ds.every((d) => d.id && d.unit_id !== undefined);
+  }
+  function enSecretTargets(conn, out) {
+    if (st.cfg.type === "ocpp") {
+      if (conn.server_tls) out.push(["server-cert", conn.server_tls, "cert_ref"], ["server-key", conn.server_tls, "key_ref"]);
+      if (conn.upstream?.tls) out.push(["ca-cert", conn.upstream.tls, "ca_cert_ref"]);
+    }
+    return out;
+  }
+  function enSummary(c) {
+    const conn = c.connection;
+    if (c.type === "ocpp") return `OCPP proxy · chargers connect to ${conn.server_tls ? "wss" : "ws"}://<edge>:${conn.bind_port ?? 9000}${conn.path_prefix ? "/" + conn.path_prefix.replace(/^\/|\/$/g, "") : ""}/<id> · forwarded to ${conn.upstream?.url} · nothing of its own is sent`;
+    return `SunSpec · ${(conn.transport || "tcp") === "tcp" ? `${conn.host}:${conn.port ?? 502}` : conn.serial?.device} · read every ${(c.acquisition.default_scan_ms || 5000) / 1000} s · function code 3 only`;
+  }
+  function enDevicesSummary(c) {
+    const ds = c.connection.devices || [];
+    return c.type === "ocpp" ? ds.map((d) => `${d.id} (${d.charge_point_id})`).join(", ") : ds.map((d) => `${d.id} (unit ${d.unit_id})`).join(", ");
+  }
+  function enOkText(d) {
+    const i = d.info || {};
+    if (st.cfg.type === "ocpp") return `Connected through the proxy · OCPP ${i.ocpp} · ${[i.vendor, i.model].filter(Boolean).join(" ")}${i.firmware ? ` · firmware ${i.firmware}` : ""} · ${i.connectors} connector(s)${i.status ? ` · ${i.status}` : ""} · ${i.measurands} measurand(s)`;
+    return `SunSpec map at ${i.base_address} · ${[i.manufacturer, i.model].filter(Boolean).join(" ")}${i.serial ? ` · SN ${i.serial}` : ""} · models ${i.models}${i.missing_models ? ` · missing: ${i.missing_models}` : ""}`;
+  }
+  function enUseDemo(d) {
+    const c = st.cfg, conn = c.connection;
+    for (const k of Object.keys(conn)) delete conn[k];
+    Object.assign(conn, JSON.parse(JSON.stringify(d.connection)));
+    Object.assign(st.secrets, d.secrets || {});
+    if (d.acquisition) Object.assign(c.acquisition, d.acquisition);
+    if (d.tags && !c.points.length) d.tags.forEach((x) => c.points.push({tag_id: uniqueTag(x.name), address: {...x.address}, data_type: x.data_type, ...(x.unit ? {unit: x.unit} : {})}));
+  }
+  function enWhereCell(p, i, devs) {
+    const a = p.address, ds = st.cfg.connection.devices || [];
+    const devSel = sel(`p-dev-${i}`, a.device, devs, (v) => { a.device = v; render(); });
+    if (st.cfg.type === "ocpp") {
+      const kind = "measurand" in a ? "m" : OCPP_STATION.some(([f]) => f === a.field) ? "s" : "f";
+      return [h("td", {}, devSel), h("td", {class: "where"}, h("div", {class: "inline"},
+        kind !== "s" ? optNum(`p-conn-${i}`, a.connector ?? 1, (v) => { setOpt(a, "connector", v); }, {min: 0, max: 64, "aria-label": "Connector / EVSE", style: "width:64px;flex:none", title: "Connector (1.6) or EVSE (2.0.1); 0 = the station"}) : null,
+        sel(`p-what-${i}`, kind === "m" ? `m:${a.measurand}` : `f:${a.field}`, [...OCPP_STATION.map(([f, l]) => [`f:${f}`, `Charger · ${l}`]), ...OCPP_FIELDS.map(([f, l]) => [`f:${f}`, l]),
+          ...OCPP_MEAS.map((m) => [`m:${m}`, m])], (v) => {
+          for (const k of ["field", "measurand", "phase", "location"]) delete a[k];
+          if (v.startsWith("m:")) { a.measurand = v.slice(2); a.connector = a.connector ?? 1; p.data_type = "float"; const u = MEAS_UNIT[a.measurand.split(".")[0]]; if (u) p.unit = u; else delete p.unit; }
+          else { a.field = v.slice(2); const def = [...OCPP_STATION, ...OCPP_FIELDS].find(([f]) => f === a.field); p.data_type = def[2]; if (OCPP_STATION.some(([f]) => f === a.field)) delete a.connector; else a.connector = a.connector ?? 1;
+            if (a.field === "session_energy") p.unit = "Wh"; else if (a.field === "session_duration") p.unit = "s"; else delete p.unit; }
+          render(); }),
+        kind === "m" ? [sel(`p-phase-${i}`, a.phase || "", OCPP_PHASES.map((x) => [x, x || "total"]), (v) => { setOpt(a, "phase", v || undefined); }),
+          sel(`p-loc-${i}`, a.location || "", OCPP_LOCATIONS.map((x) => [x, x || "Outlet (default)"]), (v) => { setOpt(a, "location", v && v !== "Outlet" ? v : undefined); })] : null))];
+    }
+    const model = SUNSPEC_COMMON.find(([m]) => m === a.model);
+    return [h("td", {}, devSel), h("td", {class: "where"}, h("div", {class: "inline"},
+      sel(`p-model-${i}`, a.model, SUNSPEC_COMMON.map(([m, l]) => [m, `${m} · ${l}`]).concat(model ? [] : [[a.model, `${a.model} · model`]]), (v) => { a.model = Number(v); const md = SUNSPEC_COMMON.find(([m]) => m === a.model); a.point = md ? md[2][0] : "ID"; p.data_type = SUNSPEC_TEXT.has(a.point) ? "string" : "float"; render(); }),
+      inp(`p-point-${i}`, a.point, (v) => { a.point = v.trim(); }, {"aria-label": "Point", class: /^([A-Za-z0-9_]+(\[[0-9]+\])?\.)*[A-Za-z0-9_]+$/.test(a.point || "") ? "mono" : "mono invalid", list: `pts-${a.model}`, style: "width:150px;flex:none"}),
+      model ? h("datalist", {id: `pts-${a.model}`}, model[2].map((x) => h("option", {value: x}))) : null,
+      optNum(`p-inst-${i}`, a.instance, (v) => { setOpt(a, "instance", v && v > 1 ? v : undefined); }, {min: 1, max: 32, placeholder: "1st", "aria-label": "Instance", style: "width:60px;flex:none", title: "Instance (when the device has the model more than once)"})))];
+  }
+  function enBlankPoint() {
+    const c = st.cfg, ds = c.connection.devices || [], last = c.points.at(-1)?.address, d = ds.find((x) => x.id === last?.device) || ds[0];
+    if (c.type === "ocpp") return {address: {device: d?.id, connector: 1, measurand: "Energy.Active.Import.Register"}, data_type: "float", unit: "Wh"};
+    return {address: {device: d?.id, model: 103, point: "W"}, data_type: "float", unit: "W"};
+  }
+  function step3en() {
+    const c = st.cfg, t = c.type, devs = (c.connection.devices || []).map((d) => [d.id, d.name ? `${d.id} · ${d.name}` : d.id]);
+    const canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      ...enWhereCell(p, i, devs), typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => { c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), ...enBlankPoint()}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : t === "ocpp" ? "Browse chargers" : "Browse devices"),
+      h("span", {class: "muted small"}, t === "ocpp" ? "Browse lists the chargers that connected through the proxy (and unknown ones to add), then each charger's status fields and every measurand, phase and location it has sent, with samples."
+        : "Browse lists each device's SunSpec models (found on the device), then every point with its unit and a sample; points that are not implemented are marked."));
+    return h("div", {class: "step3"}, tools, browsePanel(), errorList(),
+      tagTable(["Tag ID", "Device", t === "ocpp" ? "Connector · value · phase · location" : "Model · point · instance", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows,
+        [210, 150, t === "ocpp" ? 470 : 380, 110, 70, 70, 70, 70, canRead ? 90 : 10, 44]));
+  }
+  function addEnFromBrowse(item, p) {
+    const a = p.address;
+    p.tag_id = uniqueTag((st.cfg.type === "ocpp" ? `${a.device}-${a.connector !== undefined ? `${a.connector}-` : ""}${a.field || a.measurand}${a.phase ? `-${a.phase}` : ""}${a.location ? `-${a.location}` : ""}`
+      : `${a.device}-${a.model}-${a.point}${a.instance ? `-${a.instance}` : ""}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-+$/, ""));
+    p.data_type = item.data_type || "float";
+    if (item.info?.unit && numeric(p)) p.unit = item.info.unit;
+  }
+  const enDeviceKey = (d) => st.cfg.type === "ocpp" ? d.charge_point_id : String(d.unit_id);
+  const enFoundText = (inf) => ` · ${inf.vendor || inf.model ? `${[inf.vendor, inf.model].filter(Boolean).join(" ")} · ` : ""}from ${inf.peer || "?"} (${inf.count || 1}×) · not recorded until added`;
 
   // ---------------- step 2 and 3: vehicles, marine and fleet — CAN (J1939, DBC, CANopen), NMEA 2000, AIS, Teltonika (spec 15.37–15.40)
   const VM_TYPES = new Set(["can", "nmea2000", "ais", "teltonika"]);
@@ -3787,9 +3970,9 @@
       }
       if (it.device_entry && it.kind === "folder") {                                          // enip / profinet: a device found on the network
         const ds = st.cfg.connection.devices || [], e = it.device_entry, inf = it.info || {};
-        const known = ds.some((d) => VM_TYPES.has(st.cfg.type) ? vmDeviceKey(d) === vmDeviceKey(e) : OG_TYPES.has(st.cfg.type) ? ogDeviceKey(d) === ogDeviceKey(e) : METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station);
+        const known = ds.some((d) => EN_TYPES.has(st.cfg.type) ? enDeviceKey(d) === enDeviceKey(e) : VM_TYPES.has(st.cfg.type) ? vmDeviceKey(d) === vmDeviceKey(e) : OG_TYPES.has(st.cfg.type) ? ogDeviceKey(d) === ogDeviceKey(e) : METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station);
         return h("tr", {class: "group"}, h("td", {colspan: 3}, it.has_children ? h("button", {type: "button", class: "linkish", onclick: () => browseInto(it)}, h("b", {}, `📁 ${it.name}`)) : h("b", {}, it.name),
-          h("span", {class: "muted small"}, VM_TYPES.has(st.cfg.type) ? vmFoundText(inf) : OG_TYPES.has(st.cfg.type) ? ogFoundText(inf) : METER_TYPES.has(st.cfg.type) ? ` · ${st.cfg.type === "wmbus" ? `heard ${inf.count ?? 1}×${inf.rssi_dbm != null ? `, ${inf.rssi_dbm} dBm` : ""} · ${inf.encrypted ? `encrypted (mode ${inf.security_mode}): needs its key` : "not encrypted"}` : `found${inf.primary_address !== undefined ? ` at address ${inf.primary_address}` : ""}${inf.secondary_address ? ` as ${inf.secondary_address}` : ""}`}`
+          h("span", {class: "muted small"}, EN_TYPES.has(st.cfg.type) ? enFoundText(inf) : VM_TYPES.has(st.cfg.type) ? vmFoundText(inf) : OG_TYPES.has(st.cfg.type) ? ogFoundText(inf) : METER_TYPES.has(st.cfg.type) ? ` · ${st.cfg.type === "wmbus" ? `heard ${inf.count ?? 1}×${inf.rssi_dbm != null ? `, ${inf.rssi_dbm} dBm` : ""} · ${inf.encrypted ? `encrypted (mode ${inf.security_mode}): needs its key` : "not encrypted"}` : `found${inf.primary_address !== undefined ? ` at address ${inf.primary_address}` : ""}${inf.secondary_address ? ` as ${inf.secondary_address}` : ""}`}`
             : st.cfg.type === "lwm2m" ? ` · tried to register from ${inf.peer} · LwM2M ${inf.version}, binding ${inf.binding} · refused until added` : ` · found · ${[inf.host || inf.ip, inf.vendor, inf.device_type || inf.type_of_station, inf.revision ? `rev ${inf.revision}` : "", inf.mac].filter(Boolean).join(" · ")}`)),
           h("td", {}, h("button", {type: "button", class: "btn", disabled: known, "data-add-device": e.id, onclick: () => { addPlcDeviceFromBrowse(it); render(); }}, known ? "Added" : "Add device")));
       }
@@ -3805,7 +3988,7 @@
       }
       if (NAV_TYPES.has(st.cfg.type) && it.kind !== "variable") {
         return h("tr", {class: "group"}, h("td", {colspan: 3}, h("button", {type: "button", class: "linkish", onclick: () => browseInto(it)},
-          h("b", {}, `${it.kind === "folder" ? "📁" : "▸"} ${it.name}`)), h("span", {class: "muted small"}, ` · ${it.kind}`)),
+          h("b", {}, `${it.kind === "folder" ? "📁" : "▸"} ${it.name}`)), h("span", {class: "muted small"}, ` · ${it.info?.description ? `${it.info.description}${it.info.standard ? ` (${it.info.standard})` : ""}` : it.kind}`)),
           h("td", {}, h("button", {type: "button", class: "btn ghost", onclick: () => browseInto(it)}, "Open")));
       }
       if (METER_TYPES.has(st.cfg.type) && it.kind === "variable" && !it.address) {                // DLMS objects that hold no readable value
@@ -3840,7 +4023,7 @@
     });
     const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found"
       : st.cfg.type === "knx" ? "Group addresses heard" : st.cfg.type === "lon" || st.cfg.type === "enip" || st.cfg.type === "profinet" || st.cfg.type === "coap" || st.cfg.type === "lwm2m" || AREA_TYPES.has(st.cfg.type) ? "Devices" : METER_TYPES.has(st.cfg.type) ? "Meters"
-      : st.cfg.type === "can" ? "CAN bus" : st.cfg.type === "nmea2000" ? "Network" : st.cfg.type === "ais" ? "Vessels" : st.cfg.type === "teltonika" ? "Trackers"
+      : st.cfg.type === "ocpp" ? "Chargers" : st.cfg.type === "sunspec" ? "SunSpec devices" : st.cfg.type === "can" ? "CAN bus" : st.cfg.type === "nmea2000" ? "Network" : st.cfg.type === "ais" ? "Vessels" : st.cfg.type === "teltonika" ? "Trackers"
       : st.cfg.type === "hart" ? "Instruments" : st.cfg.type === "witsml" || st.cfg.type === "etp" ? "Store" : st.cfg.type === "opcda" ? "OPC servers" : st.cfg.type === "wits0" ? "Items heard"
       : st.cfg.type === "hl7" ? "Senders and locations" : st.cfg.type === "astm" ? "Analyzers" : st.cfg.type === "sdc" ? "Devices" : st.cfg.type === "fhir" ? "Searches"
       : st.cfg.type === "sql" ? "Database" : st.cfg.type === "rest" ? "Requests" : st.cfg.type === "file" ? "File entries" : "Objects";
@@ -3852,7 +4035,7 @@
     return h("div", {class: "browse"}, crumbs, b.note ? h("p", {class: "muted small browse-note"}, b.note) : null, h("div", {class: "row"}, h("b", {}, b.busy ? "Reading…" : NAV_TYPES.has(st.cfg.type) && !items.some((i) => i.kind === "variable") ? `${items.length} item(s)` : `${items.filter((i) => i.kind === "variable").length} value(s) found`),
       b.next ? h("button", {type: "button", class: "btn", onclick: () => discover({path: b.next, max_items: 200, append: true})}, "More") : null, close),
       items.length ? h("div", {class: "table-wrap plain browse-list"}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Value", "Type", "Sample", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)))
-        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "knx" ? "No group telegram in 10 s. Most devices send on change: switch something, or import the ETS group addresses." : st.cfg.type === "lon" ? "This device answers no network variable fetch (check the domain, subnet and node)." : AREA_TYPES.has(st.cfg.type) ? "Nothing readable here." : st.cfg.type === "can" ? "Nothing heard here. Check the bit rate (250 kbit/s for J1939) and the bus termination." : st.cfg.type === "nmea2000" ? "No message on the network. Check the gateway's network connection and its power from the backbone." : st.cfg.type === "ais" ? "No vessel heard in 10 s." : st.cfg.type === "teltonika" ? "No record from this tracker yet." : st.cfg.type === "wits0" ? "No WITS block in 8 s. Check that the EDR sends (and to this edge node's port in listen mode)." : st.cfg.type === "hart" ? "No instrument answered here." : st.cfg.type === "witsml" || st.cfg.type === "etp" ? "Nothing here (check the account's rights)." : st.cfg.type === "opcda" ? "This branch has no items." : st.cfg.type === "wmbus" ? "No meter heard. Check the link mode (T1 or C1) and that meters transmit near the receiver; many send only every few minutes." : METER_TYPES.has(st.cfg.type) ? "The meter returned nothing readable here." : st.cfg.type === "enip" ? "Nothing here. A device found by List Identity is added with its button; tags can also be typed by name." : st.cfg.type === "profinet" ? "No PROFINET device answered on this interface. Check the cable or switch port, and that the edge node is on the PROFINET segment." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
+        : b.busy ? null : h("p", {class: "muted"}, st.cfg.type === "dnp3" ? "The outstation reported no points in its class 0 data." : st.cfg.type === "iec104" ? "The station returned no information objects to interrogation." : st.cfg.type === "bacnet" ? "This device lists no objects with values." : st.cfg.type === "knx" ? "No group telegram in 10 s. Most devices send on change: switch something, or import the ETS group addresses." : st.cfg.type === "lon" ? "This device answers no network variable fetch (check the domain, subnet and node)." : AREA_TYPES.has(st.cfg.type) ? "Nothing readable here." : st.cfg.type === "ocpp" ? "Nothing yet: chargers appear once they connect through the proxy (they reconnect every few minutes after their URL is changed)." : st.cfg.type === "sunspec" ? "No SunSpec model here." : st.cfg.type === "can" ? "Nothing heard here. Check the bit rate (250 kbit/s for J1939) and the bus termination." : st.cfg.type === "nmea2000" ? "No message on the network. Check the gateway's network connection and its power from the backbone." : st.cfg.type === "ais" ? "No vessel heard in 10 s." : st.cfg.type === "teltonika" ? "No record from this tracker yet." : st.cfg.type === "wits0" ? "No WITS block in 8 s. Check that the EDR sends (and to this edge node's port in listen mode)." : st.cfg.type === "hart" ? "No instrument answered here." : st.cfg.type === "witsml" || st.cfg.type === "etp" ? "Nothing here (check the account's rights)." : st.cfg.type === "opcda" ? "This branch has no items." : st.cfg.type === "wmbus" ? "No meter heard. Check the link mode (T1 or C1) and that meters transmit near the receiver; many send only every few minutes." : METER_TYPES.has(st.cfg.type) ? "The meter returned nothing readable here." : st.cfg.type === "enip" ? "Nothing here. A device found by List Identity is added with its button; tags can also be typed by name." : st.cfg.type === "profinet" ? "No PROFINET device answered on this interface. Check the cable or switch port, and that the edge node is on the PROFINET segment." : st.cfg.type === "hl7" ? "Nothing has arrived yet. Check the gateway's destination (this edge node and port) and that its address is an allowed sender." : st.cfg.type === "astm" ? "No results have arrived yet. Run a sample or ask the analyzer to resend results." : st.cfg.type === "sdc" ? "No device answered. Multicast discovery may be blocked: enter the device's address instead." : st.cfg.type === "fhir" ? "The search returned no Observations with values." : st.cfg.type === "sql" ? "No tables or columns here (check the account's rights)." : st.cfg.type === "rest" ? "The answer holds no values." : st.cfg.type === "file" ? "No file matches." : st.cfg.type === "camera" ? "No ONVIF camera answered. Multicast may be blocked on this network: enter the camera's address under Probe address, or add the tags by hand." : st.cfg.type === "iec61850" ? "Nothing here." : st.cfg.type === "opcua" ? "This node has no child objects or variables." : st.cfg.type === "udp" ? "Nothing arrived. Check the device's destination address and port, and the edge node's firewall." : "Nothing found under this OID."));
   }
 
   // ------------------------------------------------------------------ step 4: review and save

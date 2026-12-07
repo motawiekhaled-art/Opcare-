@@ -101,7 +101,9 @@
         "can",
         "nmea2000",
         "ais",
-        "teltonika"
+        "teltonika",
+        "ocpp",
+        "sunspec"
       ]
     },
     "errorCode": {

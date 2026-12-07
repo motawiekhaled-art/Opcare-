@@ -579,6 +579,24 @@ jobs:
             -v -rs -p no:cacheprovider | tee vehicle.log
           ! grep -E "^SKIPPED" vehicle.log
 
+  energy-interop:
+    name: Energy · OCPP proxy vs mobilityhouse/ocpp charge points and CSMS, SunSpec vs pysunspec2 (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          pip install jsonschema referencing pytest "paho-mqtt>=2.1,<3" "ocpp>=2.0,<3" "websockets>=13" "pysunspec2>=1.1"
+      - name: OCPP and SunSpec tests (nothing is skipped)
+        run: |
+          set -o pipefail
+          python -m pytest connectors/ocpp/tests connectors/sunspec/tests -v -rs -p no:cacheprovider | tee energy.log
+          ! grep -E "^SKIPPED" energy.log
+
   opc-classic:
     name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)
     runs-on: windows-latest
@@ -790,12 +808,21 @@ jobs:
             docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
               "import importlib.util as u, sys; bad=[m for m in ('can','cantools','canopen','canmatrix','j1939','pyais','ais','nmea2000','pynmea2','teltonika') if u.find_spec(m)]; print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
           done
+      - name: OCPP and SunSpec connector images
+        run: |
+          for c in ocpp sunspec; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Energy images hold no OCPP, WebSocket or SunSpec library (Opcare's own code only)"
+        run: |
+          for c in ocpp sunspec; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('ocpp','websockets','websocket','aiohttp','sunspec2','sunspec','pymodbus','pysunspec') if u.find_spec(m)]; print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
       - name: Platform image
         run: docker build -f platform/Dockerfile -t opcare/daq-platform:ci .
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"

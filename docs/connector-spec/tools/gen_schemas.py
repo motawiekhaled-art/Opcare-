@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -858,6 +858,56 @@ protocol("teltonika", "Teltonika tracker configuration (AVL Codec 8 / 8E over TC
            "io": integer(0, 65535), "factor": {"type": "number"}, "offset": {"type": "number"}, "signed": {"type": "boolean"}},
           ["device"]),
          addr_rules=[{"oneOf": [{"required": ["field"]}, {"required": ["io"]}]}])
+
+OCPP_MEASURANDS = ["Energy.Active.Import.Register", "Energy.Active.Export.Register", "Energy.Reactive.Import.Register", "Energy.Reactive.Export.Register",
+                   "Energy.Active.Import.Interval", "Energy.Active.Export.Interval", "Energy.Reactive.Import.Interval", "Energy.Reactive.Export.Interval",
+                   "Energy.Active.Net", "Energy.Reactive.Net", "Energy.Apparent.Net", "Energy.Apparent.Import", "Energy.Apparent.Export",
+                   "Power.Active.Import", "Power.Active.Export", "Power.Reactive.Import", "Power.Reactive.Export", "Power.Offered", "Power.Factor",
+                   "Current.Import", "Current.Export", "Current.Offered", "Voltage", "Frequency", "SoC", "Temperature", "RPM",
+                   "Display.PresentSOC", "Display.MinimumSOC", "Display.TargetSOC", "Display.MaximumSOC", "Display.RemainingTimeMin",
+                   "Display.RemainingTimeBulk", "Display.RemainingTimeFull"]
+protocol("ocpp", "OCPP 1.6J / 2.0.1 read-only proxy configuration (chargers connect to the edge node, which forwards to the central system)",
+         ({"bind_address": {"type": "string", "maxLength": 64}, "bind_port": integer(1024, 65535, 9000),
+           "path_prefix": {"type": "string", "pattern": r"^(/[A-Za-z0-9._~-]{1,64}){0,4}/?$", "default": ""},
+           "server_tls": obj({"cert_ref": SECRET, "key_ref": SECRET}, ["cert_ref", "key_ref"]),
+           "upstream": obj({"url": {"type": "string", "pattern": r"^wss?://[^\s/?#]+(/[^\s?#]*)?$", "maxLength": 512},
+                            "tls": TLS, "forward_authorization": {"type": "boolean", "default": True},
+                            "connect_timeout_ms": integer(500, 60000, 10000)}, ["url"]),
+           "unknown_chargers": enum(["forward", "refuse"], "forward"),
+           "allowed_networks": {"type": "array", "maxItems": 32, "items": {"type": "string", "minLength": 2, "maxLength": 64}},
+           "test_listen_s": integer(1, 600, 30),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 5000, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128},
+                "charge_point_id": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": r"^[^/\s]([^/]*[^/\s])?$"},
+                "silence_s": integer(2, 604800, 900)}, ["id", "charge_point_id"])}},
+          ["upstream", "devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "connector": integer(0, 64),
+           "field": enum(["status", "error_code", "charging", "transaction_id", "session_energy", "session_duration", "online",
+                          "vendor", "model", "serial", "firmware", "boot_reason"]),
+           "measurand": enum(OCPP_MEASURANDS),
+           "phase": enum(["L1", "L2", "L3", "N", "L1-N", "L2-N", "L3-N", "L1-L2", "L2-L3", "L3-L1"]),
+           "location": enum(["Outlet", "Inlet", "Body", "Cable", "EV", "Upstream"]),
+           "factor": {"type": "number"}, "offset": {"type": "number"}},
+          ["device"]),
+         addr_rules=[{"oneOf": [{"required": ["field"]}, {"required": ["measurand"]}]},
+                     {"if": {"required": ["field"]}, "then": {"not": {"anyOf": [{"required": ["phase"]}, {"required": ["location"]}]}}}])
+
+protocol("sunspec", "SunSpec Modbus configuration (solar inverters, batteries, meters and other DER; models discovered on the device)",
+         ({"transport": enum(["tcp", "rtu"], "tcp"), "host": P("host"), "port": {**P("port"), "default": 502},
+           "serial": obj({"device": {"type": "string"}, "baud": integer(300, 921600, 9600),
+                          "parity": enum(["N", "E", "O"], "N"), "data_bits": enum([7, 8], 8),
+                          "stop_bits": enum([1, 2], 1)}, ["device"]),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 247, "items": obj(
+               {"id": DEVICE_ID, "unit_id": integer(0, 247), "name": {"type": "string", "maxLength": 128},
+                "base_address": {"enum": [0, 40000, 50000]}}, ["id", "unit_id"])},
+           "max_registers_per_read": integer(1, 125, 125), "inter_request_delay_ms": integer(0, 10000)},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "model": integer(1, 65534), "instance": integer(1, 32, 1),
+           "point": {"type": "string", "pattern": r"^([A-Za-z0-9_]{1,40}(\[[0-9]{1,4}\])?\.){0,4}[A-Za-z0-9_]{1,40}$"}},
+          ["device", "model", "point"]),
+         conn_rules=[
+             {"if": {"not": {"properties": {"transport": {"const": "rtu"}}, "required": ["transport"]}}, "then": {"required": ["host"]}},
+             {"if": {"properties": {"transport": {"const": "rtu"}}, "required": ["transport"]}, "then": {"required": ["serial"]}}])
 
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",

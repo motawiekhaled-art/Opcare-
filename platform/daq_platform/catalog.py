@@ -204,6 +204,17 @@ AIS_DEVICES = ["AIS receivers and transponders with NMEA 0183 output (Digital Ya
 TELTONIKA_DEVICES = ["Teltonika FMB / FMC / FMM / FMT vehicle trackers (FMB920, FMB130, FMC130, FMC650 with CAN, FMT100)",
                      "Trucks, vans, buses, gensets, construction machines, containers and trailers",
                      "Positions, ignition, voltages, odometer, fuel and CAN / OBD data, temperatures, alarms and crash events"]
+OCPP_DEVICES = ["AC wall boxes and car-park chargers (ABB Terra AC, Alfen Eve, Schneider EVlink, Wallbox, Kempower, Zaptec)",
+                "DC fast chargers (ABB Terra DC, Kempower, Tritium, Alpitronic, Delta, Siemens Sicharge)",
+                "Bus depot and fleet chargers, kept on their existing central system (CSMS): the proxy only reads",
+                "Status, faults, sessions and meter values: energy, power, current and voltage per phase, SoC"]
+SUNSPEC_DEVICES = ["String and central solar inverters (SMA, Fronius, SolarEdge, Huawei, Sungrow, Kostal, Enphase gateways)",
+                   "Battery systems and hybrid inverters (models 124, 802, 803: SoC, SoH, power, cell voltages)",
+                   "Revenue and grid meters with SunSpec maps (models 201-204), irradiance and weather sensors (302-308)",
+                   "MPPT inputs and string combiners (160, 401-404), DER controllers (701-714)"]
+WIND_DEVICES = ["Wind turbine controllers with IEC 61400-25 (Siemens Gamesa, Vestas, Nordex, Enercon, GE, Goldwind via their 61400-25 servers)",
+                "Wind farm SCADA servers and park controllers (WAPC / WRPC)",
+                "Turbine state, power, wind, rotor and generator speed, pitch, temperatures, energy and alarm counters"]
 
 CATALOG = [
     {"id": "energy", "name": "Energy & Utilities", "short": "Substations, IEDs, RTUs, meters",
@@ -238,6 +249,15 @@ CATALOG = [
                    P("Mitsubishi MELSEC (MC protocol)", "MELSEC communication protocol / SLMP, 3E frame binary", "melsec", {}, 5007, MELSEC_DEVICES),
                    P("Omron FINS", "FINS (Factory Interface Network Service) over UDP / TCP", "fins", {}, 9600, FINS_DEVICES),
                    P("PROFINET (discovery and diagnosis)", "IEC 61158-6-10 / 61784 CPF 3 (DCP, I&M, diagnosis)", "profinet", {}, None, PROFINET_DEVICES)]},
+    {"id": "transition", "name": "Energy Transition", "short": "EV chargers, solar, batteries, wind",
+     "description": "EV chargers (through a read-only OCPP proxy in front of their central system), solar inverters, battery "
+                    "systems and meters with SunSpec Modbus maps, and wind turbines with IEC 61400-25.",
+     "standards": ["OCPP 1.6J", "OCPP 2.0.1", "SunSpec Modbus (IEEE 1547.1)", "IEC 61400-25-2 / -4", "IEC 61850"],
+     "protocols": [P("OCPP EV chargers (read-only proxy)", "OCPP 1.6J / 2.0.1 over WebSocket, forwarded unchanged to the CSMS", "ocpp", {}, 9000, OCPP_DEVICES),
+                   P("SunSpec Modbus (solar, batteries, meters)", "SunSpec information models over Modbus TCP / RTU", "sunspec", {"transport": "tcp"}, 502, SUNSPEC_DEVICES),
+                   P("Wind turbines (IEC 61400-25)", "IEC 61400-25-4 MMS mapping (IEC 61850-8-1)", "iec61850", {"profile": "wind"}, 102, WIND_DEVICES),
+                   P("Modbus TCP (inverters without SunSpec)", "Modbus Application Protocol v1.1b3", "modbus", {"transport": "tcp"}, 502),
+                   MQTT]},
     {"id": "vehicle", "name": "Vehicles, Marine & Fleet", "short": "Engines, gensets, vessels, trackers",
      "description": "Vehicles, engines, gensets and machines on CAN bus (SAE J1939, DBC, CANopen), vessels on NMEA 2000, "
                     "ships around a port or platform by AIS, and fleet trackers that report over the mobile network.",

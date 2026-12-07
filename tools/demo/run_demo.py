@@ -43,7 +43,7 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/s7", "connectors/melsec", "connectors/fins", "connectors/coap", "connectors/lwm2m", "connectors/amqp",
           "connectors/dlms", "connectors/iec62056", "connectors/mbus", "connectors/wmbus",
           "connectors/hart", "connectors/wits0", "connectors/witsml", "connectors/etp", "connectors/opcda",
-          "connectors/can", "connectors/nmea2000", "connectors/ais", "connectors/teltonika",
+          "connectors/can", "connectors/nmea2000", "connectors/ais", "connectors/teltonika", "connectors/ocpp", "connectors/sunspec",
           "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
@@ -131,6 +131,11 @@ from teltonika_connector import TeltonikaConnector  # noqa: E402
 from vehicle_bus import DBC_TEXT, VehicleBus  # noqa: E402
 from marine_sim import AisFeed, NmeaNetwork  # noqa: E402
 from teltonika_sim import Tracker  # noqa: E402
+from ocpp_connector import OcppConnector  # noqa: E402
+from sunspec_connector import SunSpecConnector  # noqa: E402
+from ocpp_sim import Charger, Csms  # noqa: E402
+from sunspec_sim import SunSpecDevices  # noqa: E402
+from wind_turbine import LD as WTG_LD, WindTurbine  # noqa: E402
 
 OPC_BRIDGE_EDGE = "opc-host-01"
 
@@ -949,6 +954,15 @@ async def main() -> int:
     tel_port = pick_port("127.0.0.1", 15027)
     trackers = [Tracker("356307042441013", 0x8E, "ring-road", period_s=5).start("127.0.0.1", tel_port),
                 Tracker("356307042441021", 0x08, "suez-road", period_s=5).start("127.0.0.1", tel_port)]
+    # energy transition: a CSMS with two chargers that connect through the OCPP proxy once its source exists,
+    # a SunSpec inverter / battery / meter, and a wind turbine with IEC 61400-25 over MMS
+    csms = await Csms(passwords={"CP-DC-1": "dc-secret"}).start("127.0.0.1", pick_port("127.0.0.1", 19100))
+    ocpp_port = pick_port("127.0.0.1", 19000)
+    chargers = [Charger("CP-AC-1", "1.6", period_s=5, session_every=24, session_len=12).start(f"ws://127.0.0.1:{ocpp_port}/ocpp"),
+                Charger("CP-DC-1", "2.0.1", connectors=1, period_s=5, password="dc-secret", model="DC50-Sim", power_kw=50,
+                        session_every=18, session_len=10).start(f"ws://127.0.0.1:{ocpp_port}/ocpp")]
+    solar = await SunSpecDevices(day_s=1800, period_s=2).start("127.0.0.1", pick_port("127.0.0.1", 15502))
+    turbine = await WindTurbine(period_s=1, port=pick_port("127.0.0.1", 10102)).start()
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -1116,6 +1130,25 @@ async def main() -> int:
                                                                                          {"id": "van-12", "name": "Van 12", "imei": "356307042441021"}]},
          "tags": [{"name": "truck-07-speed", "address": {"device": "truck-07", "field": "speed"}, "data_type": "int", "unit": "km/h"},
                   {"name": "truck-07-volts", "address": {"device": "truck-07", "io": 66}, "data_type": "float", "unit": "V"}]},
+        {"type": "ocpp", "name": "Car park EV chargers", "description": f"chargers connect to ws://127.0.0.1:{ocpp_port}/ocpp/<id> · forwarded to the CSMS {csms.url} · AC 1.6J and DC 2.0.1 (Basic auth)",
+         "connection": {"bind_address": "127.0.0.1", "bind_port": ocpp_port, "path_prefix": "/ocpp", "upstream": {"url": csms.url},
+                        "devices": [{"id": "ac-1", "name": "Car park AC 1", "charge_point_id": "CP-AC-1"}, {"id": "dc-1", "name": "Fast charger DC 1", "charge_point_id": "CP-DC-1"}]},
+         "tags": [{"name": "ac-1-energy", "address": {"device": "ac-1", "connector": 1, "measurand": "Energy.Active.Import.Register"}, "data_type": "float", "unit": "Wh"},
+                  {"name": "ac-1-status", "address": {"device": "ac-1", "connector": 1, "field": "status"}, "data_type": "string"},
+                  {"name": "dc-1-power", "address": {"device": "dc-1", "connector": 1, "measurand": "Power.Active.Import"}, "data_type": "float", "unit": "W"}]},
+        {"type": "sunspec", "name": "Rooftop solar and battery", "description": f"SunSpec over Modbus TCP 127.0.0.1:{solar.port} · inverter (unit 1), battery and meter (unit 2), small inverter (unit 3, map at 0)",
+         "connection": {"transport": "tcp", "host": "127.0.0.1", "port": solar.port,
+                        "devices": [{"id": "inverter", "name": "50 kW inverter", "unit_id": 1}, {"id": "battery", "name": "Battery and grid meter", "unit_id": 2}]},
+         "tags": [{"name": "pv-power", "address": {"device": "inverter", "model": 103, "point": "W"}, "data_type": "float", "unit": "W"},
+                  {"name": "pv-energy", "address": {"device": "inverter", "model": 103, "point": "WH"}, "data_type": "float", "unit": "Wh"},
+                  {"name": "battery-soc", "address": {"device": "battery", "model": 802, "point": "SoC"}, "data_type": "float", "unit": "%"}]},
+        {"type": "iec61850", "name": "Wind turbine WTG07 (IEC 61400-25)", "host": "127.0.0.1", "port": turbine.port, "ied_name": "WTG07",
+         "description": "3.6 MW turbine: WTUR, WROT, WGEN, WNAC, WMET, WALM; gusty wind, 2 reports",
+         "reports": [{"rcb_ref": f"{WTG_LD}/LLN0.BR.brcbOp", "buffered": True, "trigger_options": ["dchg", "qchg", "gi"]},
+                     {"rcb_ref": f"{WTG_LD}/LLN0.RP.urcbMX", "buffered": False, "trigger_options": ["dchg", "qchg", "gi"]}],
+         "tags": [{"name": "wtg07-power", "address": {"object_ref": f"{WTG_LD}/WTUR1.W.mag.f", "fc": "MX"}, "data_type": "float", "unit": "kW"},
+                  {"name": "wtg07-wind", "address": {"object_ref": f"{WTG_LD}/WNAC1.WdSpd.mag.f", "fc": "MX"}, "data_type": "float", "unit": "m/s"},
+                  {"name": "wtg07-state", "address": {"object_ref": f"{WTG_LD}/WTUR1.TurSt.actSt", "fc": "ST"}, "data_type": "int"}]},
         {"type": "udp", "name": "GNSS and weather station", "bind_port": udp_port,
          "senders": [{"id": "station", "host": "127.0.0.1", "name": "GNSS + weather station"}]}]}
 
@@ -1123,7 +1156,7 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
@@ -1135,7 +1168,8 @@ async def main() -> int:
                              "coap": CoapConnector, "lwm2m": Lwm2mConnector, "amqp": AmqpConnector,
                              "dlms": DlmsConnector, "iec62056": Iec62056Connector, "mbus": MbusConnector, "wmbus": WmbusConnector,
                              "hart": HartConnector, "wits0": Wits0Connector, "witsml": WitsmlConnector, "etp": EtpConnector,
-                             "can": CanConnector, "nmea2000": Nmea2000Connector, "ais": AisConnector, "teltonika": TeltonikaConnector}, validator,
+                             "can": CanConnector, "nmea2000": Nmea2000Connector, "ais": AisConnector, "teltonika": TeltonikaConnector,
+                             "ocpp": OcppConnector, "sunspec": SunSpecConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
     # the OPC Classic bridge: a second edge node (spec 6 rule 9) that runs only the sources placed on it
@@ -1178,8 +1212,10 @@ async def main() -> int:
     finally:
         await bridge.stop()
         await agent.stop()
-        for og_sim in (hart_mux, hart_gas, hart_loop, wits_feed, witsml_store, etp_store, can_bus, n2k_net, ais_feed, *trackers):
+        for og_sim in (hart_mux, hart_gas, hart_loop, wits_feed, witsml_store, etp_store, can_bus, n2k_net, ais_feed, *trackers, csms, *chargers):
             og_sim.stop()
+        await solar.stop()
+        await turbine.stop()
         sim_task.cancel()
         pump_task.cancel()
         trap_task.cancel()

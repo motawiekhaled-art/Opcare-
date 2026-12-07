@@ -1,0 +1,89 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-hq",
+  "source_id": "car-park-chargers",
+  "type": "ocpp",
+  "name": "Car park EV chargers",
+  "enabled": true,
+  "connection": {
+    "bind_port": 9000,
+    "path_prefix": "/ocpp",
+    "upstream": {
+      "url": "wss://csms.example-emobility.com/ocpp",
+      "forward_authorization": true
+    },
+    "allowed_networks": [
+      "10.20.0.0/16"
+    ],
+    "devices": [
+      {
+        "id": "ac-1",
+        "name": "Car park AC charger 1",
+        "charge_point_id": "CP-AC-1"
+      },
+      {
+        "id": "dc-1",
+        "name": "Fast charger",
+        "charge_point_id": "CP-DC-1",
+        "silence_s": 600
+      }
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900
+  },
+  "points": [
+    {
+      "tag_id": "cairo-hq.chargers.ac-1-energy",
+      "address": {
+        "device": "ac-1",
+        "connector": 1,
+        "measurand": "Energy.Active.Import.Register",
+        "factor": 0.001
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    },
+    {
+      "tag_id": "cairo-hq.chargers.ac-1-l1-current",
+      "address": {
+        "device": "ac-1",
+        "connector": 1,
+        "measurand": "Current.Import",
+        "phase": "L1"
+      },
+      "data_type": "float",
+      "unit": "A"
+    },
+    {
+      "tag_id": "cairo-hq.chargers.ac-1-status",
+      "address": {
+        "device": "ac-1",
+        "connector": 1,
+        "field": "status"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "cairo-hq.chargers.dc-1-session",
+      "address": {
+        "device": "dc-1",
+        "connector": 1,
+        "field": "session_energy"
+      },
+      "data_type": "float",
+      "unit": "Wh"
+    },
+    {
+      "tag_id": "cairo-hq.chargers.dc-1-firmware",
+      "address": {
+        "device": "dc-1",
+        "field": "firmware"
+      },
+      "data_type": "string"
+    }
+  ]
+}

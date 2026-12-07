@@ -356,6 +356,11 @@ ALLOW = {
     "ais": frozenset({"CONNECT", "RECEIVE"}),
     # Teltonika (15.40): accepting a tracker's IMEI (or refusing it) and acknowledging its records
     "teltonika": frozenset({"IMEI_REPLY", "RECORDS_ACK"}),
+    # OCPP proxy (spec 12 rule 8): it opens the charger's own WebSocket to the central system and forwards frames
+    # unchanged; it never builds an OCPP message of its own
+    "ocpp": frozenset({"UPSTREAM_CONNECT", "FORWARD"}),
+    # SunSpec (15.42): Modbus holding-register reads only, as the SunSpec specification defines its maps
+    "sunspec": frozenset({"FC3"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),

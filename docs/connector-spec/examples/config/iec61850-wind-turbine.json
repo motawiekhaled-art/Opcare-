@@ -1,0 +1,69 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "zafarana-wind",
+  "source_id": "wtg-07",
+  "type": "iec61850",
+  "name": "Wind turbine WTG07 (IEC 61400-25)",
+  "enabled": true,
+  "connection": {
+    "host": "10.60.1.107",
+    "port": 102,
+    "ied_name": "WTG07",
+    "timeout_ms": 10000
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 1000,
+    "reports": [
+      {
+        "rcb_ref": "WTG07WTG/LLN0.BR.brcbOp",
+        "buffered": true,
+        "trigger_options": [
+          "dchg",
+          "qchg",
+          "gi"
+        ]
+      }
+    ]
+  },
+  "points": [
+    {
+      "tag_id": "zafarana-wind.wtg07.power",
+      "address": {
+        "object_ref": "WTG07WTG/WTUR1.W.mag.f",
+        "fc": "MX"
+      },
+      "data_type": "float",
+      "unit": "kW"
+    },
+    {
+      "tag_id": "zafarana-wind.wtg07.state",
+      "address": {
+        "object_ref": "WTG07WTG/WTUR1.TurSt.actSt",
+        "fc": "ST"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "zafarana-wind.wtg07.energy",
+      "address": {
+        "object_ref": "WTG07WTG/WTUR1.TotWh.actCtVal",
+        "fc": "ST"
+      },
+      "data_type": "int",
+      "unit": "Wh"
+    },
+    {
+      "tag_id": "zafarana-wind.wtg07.wind-speed",
+      "address": {
+        "object_ref": "WTG07WTG/WNAC1.WdSpd.mag.f",
+        "fc": "MX"
+      },
+      "data_type": "float",
+      "unit": "m/s"
+    }
+  ]
+}
