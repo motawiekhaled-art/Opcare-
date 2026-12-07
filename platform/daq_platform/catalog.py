@@ -186,6 +186,25 @@ OPCDA_DEVICES = ["DCS and SCADA OPC DA servers (Honeywell Experion, Yokogawa CEN
                  "Historians with OPC HDA (PI OPC HDA server, Aspen IP.21, Honeywell PHD, AVEVA Historian)",
                  "Runs in the Opcare OPC Classic bridge on the OPC server's Windows computer"]
 
+CAN_J1939_DEVICES = ["Diesel engines and gensets with J1939 ECUs (Cummins, Caterpillar, Volvo Penta, MTU, Perkins, Deutz, Scania)",
+                     "Trucks, buses and construction or agricultural machines (J1939 / ISOBUS diagnostics, DM1 fault codes)",
+                     "Genset controllers on J1939 (DSE, ComAp, Woodward easYgen) and battery systems"]
+CAN_DBC_DEVICES = ["Any CAN device with a DBC file: BMS and battery packs, EV and e-machine controllers, mobile hydraulics",
+                   "Vehicle body and chassis controllers, telematics and test benches",
+                   "Through SocketCAN, SLCAN adapters (CANable, CANUSB) or CAN-to-Ethernet gateways (USR-CANET200, ZLG, Waveshare)"]
+CANOPEN_DEVICES = ["CANopen I/O modules and sensors (CiA 401 / 404), drives and motion controllers (CiA 402)",
+                   "Battery systems, lift and forklift controllers, medical and laboratory equipment on CANopen",
+                   "Node state (heartbeat), PDO signals, object-dictionary reads (SDO upload), emergency messages"]
+N2K_DEVICES = ["Ships, workboats, offshore supply vessels and yachts: engines, tanks, batteries, navigation, wind, depth",
+               "Through Yacht Devices YDWG-02 / YDEN-02, Actisense NGT-1 / NGX, or a CAN gateway on the backbone",
+               "Engine gateways (Volvo Penta, Yamaha, Mercury), tank and battery monitors (Maretron, Victron), GNSS and multisensors (Airmar, Garmin)"]
+AIS_DEVICES = ["AIS receivers and transponders with NMEA 0183 output (Digital Yacht, Comar, em-trak, Furuno, Simrad, dAISy)",
+               "Port, terminal, platform and coast-station AIS feeds over TCP or UDP",
+               "Vessels by MMSI: position, speed, course, status, destination, ETA, draught"]
+TELTONIKA_DEVICES = ["Teltonika FMB / FMC / FMM / FMT vehicle trackers (FMB920, FMB130, FMC130, FMC650 with CAN, FMT100)",
+                     "Trucks, vans, buses, gensets, construction machines, containers and trailers",
+                     "Positions, ignition, voltages, odometer, fuel and CAN / OBD data, temperatures, alarms and crash events"]
+
 CATALOG = [
     {"id": "energy", "name": "Energy & Utilities", "short": "Substations, IEDs, RTUs, meters",
      "description": "Protection relays, intelligent electronic devices, RTUs and meters in power substations, "
@@ -219,6 +238,16 @@ CATALOG = [
                    P("Mitsubishi MELSEC (MC protocol)", "MELSEC communication protocol / SLMP, 3E frame binary", "melsec", {}, 5007, MELSEC_DEVICES),
                    P("Omron FINS", "FINS (Factory Interface Network Service) over UDP / TCP", "fins", {}, 9600, FINS_DEVICES),
                    P("PROFINET (discovery and diagnosis)", "IEC 61158-6-10 / 61784 CPF 3 (DCP, I&M, diagnosis)", "profinet", {}, None, PROFINET_DEVICES)]},
+    {"id": "vehicle", "name": "Vehicles, Marine & Fleet", "short": "Engines, gensets, vessels, trackers",
+     "description": "Vehicles, engines, gensets and machines on CAN bus (SAE J1939, DBC, CANopen), vessels on NMEA 2000, "
+                    "ships around a port or platform by AIS, and fleet trackers that report over the mobile network.",
+     "standards": ["ISO 11898 (CAN)", "SAE J1939", "CiA 301 (CANopen)", "IEC 61162-3 (NMEA 2000)", "ITU-R M.1371 (AIS)", "IEC 61162-1 (NMEA 0183)"],
+     "protocols": [P("SAE J1939 (engines, gensets, trucks)", "SAE J1939-21 / -71 / -73 over CAN (ISO 11898)", "can", {"profile": "j1939"}, None, CAN_J1939_DEVICES),
+                   P("CAN signals (DBC file)", "ISO 11898 CAN 2.0A / 2.0B with a DBC database", "can", {"profile": "dbc"}, None, CAN_DBC_DEVICES),
+                   P("CANopen", "CiA 301 (NMT state, PDO, SDO upload, EMCY)", "can", {"profile": "canopen"}, None, CANOPEN_DEVICES),
+                   P("NMEA 2000", "IEC 61162-3 / NMEA 2000 (fast packets, standard PGNs)", "nmea2000", {}, 1457, N2K_DEVICES),
+                   P("AIS (AIVDM)", "ITU-R M.1371 over IEC 61162-1 sentences", "ais", {}, 10110, AIS_DEVICES),
+                   P("Teltonika trackers", "Teltonika AVL protocol, Codec 8 / 8E over TCP", "teltonika", {}, 5027, TELTONIKA_DEVICES)]},
     {"id": "oilgas", "name": "Oil & Gas / Process", "short": "Field instruments, rigs, DCS",
      "description": "Process plants, wells and drilling rigs: HART field instruments, the rig's WITS feed and WITSML / ETP drilling "
                     "data stores, and DCS or SCADA servers that only speak OPC Classic (DA / HDA) through a Windows bridge.",

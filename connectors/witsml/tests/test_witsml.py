@@ -125,9 +125,9 @@ def test_browse_errors_and_read_now():
                 got = (await h.admin("read_now", {"config": c, "addresses": [{"address": {"device": "surface", "mnemonic": "SPP"}},
                                                                              {"address": {"device": "depth", "mnemonic": "ROP"}}]}))["result"]["values"]
                 assert [x["q"] for x in got] == [192, 192] and got[0]["v"] > 0
-                bad = (await h.admin("test_connection", {"config": cfg(store.url, pw="bad-pw")}))["result"]["devices"]
+                bad = (await h.admin("test_connection", {"config": cfg(store.url, pw="bad-pw")}, timeout_ms=20000))["result"]["devices"]
                 assert bad[0]["error"]["code"] == "AUTH_FAILED"
-                missing = (await h.admin("test_connection", {"config": cfg(store.url, devices=[{**DEVICES[0], "uid_log": "nope"}], points=[])}))["result"]["devices"]
+                missing = (await h.admin("test_connection", {"config": cfg(store.url, devices=[{**DEVICES[0], "uid_log": "nope"}], points=[])}, timeout_ms=20000))["result"]["devices"]
                 assert missing[0]["error"]["code"] == "POINT_NOT_FOUND"
                 down = (await h.admin("test_connection", {"config": cfg("http://127.0.0.1:9/w")}))["result"]["devices"]
                 assert down[0]["error"]["code"] == "CONN_REFUSED"

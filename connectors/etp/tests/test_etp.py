@@ -214,7 +214,8 @@ def test_interop_etpproto_client_reads_the_store():
                         _, body = read(raw, "protocol.channel_subscribe.channel_data")
                         got += body["data"]
                         break
-                assert got and got[0]["channelId"] == 105 and got[0]["value"]["item"] > 0
+                # channel 105 is 0 while the simulated rig is on a connection (the last 3 minutes of every 30): any number will do
+                assert got and got[0]["channelId"] == 105 and isinstance(got[0]["value"]["item"], float) and got[0]["indexes"][0]["item"] > 0
         finally:
             store.stop()
     asyncio.run(run())

@@ -97,7 +97,11 @@
         "wits0",
         "witsml",
         "etp",
-        "opcda"
+        "opcda",
+        "can",
+        "nmea2000",
+        "ais",
+        "teltonika"
       ]
     },
     "errorCode": {

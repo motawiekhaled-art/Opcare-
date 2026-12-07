@@ -1,0 +1,129 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "port-said-base",
+  "source_id": "can-genset-1",
+  "type": "can",
+  "name": "Genset 1 CAN bus (J1939 engine, CANopen I/O, body controller)",
+  "enabled": true,
+  "connection": {
+    "adapter": "canet",
+    "transport": "tcp",
+    "host": "10.70.1.20",
+    "port": 4001,
+    "request_pgns": [
+      {
+        "pgn": 65253,
+        "device": "engine",
+        "interval_s": 60
+      }
+    ],
+    "devices": [
+      {
+        "id": "engine",
+        "name": "Cummins QSK60 ECU",
+        "kind": "j1939",
+        "source_address": 0
+      },
+      {
+        "id": "io",
+        "name": "CANopen I/O node",
+        "kind": "canopen",
+        "node_id": 5
+      },
+      {
+        "id": "body",
+        "name": "Body controller (DBC)",
+        "kind": "frames"
+      }
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 1000
+  },
+  "points": [
+    {
+      "tag_id": "port-said-base.genset-1.rpm",
+      "address": {
+        "device": "engine"
+      },
+      "data_type": "float",
+      "unit": "rpm"
+    },
+    {
+      "tag_id": "port-said-base.genset-1.coolant",
+      "address": {
+        "device": "engine",
+        "spn": 110
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "port-said-base.genset-1.hours",
+      "address": {
+        "device": "engine",
+        "spn": 247
+      },
+      "data_type": "float",
+      "unit": "h"
+    },
+    {
+      "tag_id": "port-said-base.genset-1.active-faults",
+      "address": {
+        "device": "engine",
+        "dm1": "active_count"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "port-said-base.genset-1.kw",
+      "address": {
+        "device": "engine",
+        "spn": 2452
+      },
+      "data_type": "float",
+      "unit": "W"
+    },
+    {
+      "tag_id": "port-said-base.genset-1.ai1",
+      "address": {
+        "device": "io",
+        "pdo": 1,
+        "start_bit": 0,
+        "length": 16,
+        "signed": true
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "port-said-base.genset-1.io-name",
+      "address": {
+        "device": "io",
+        "index": 4104,
+        "subindex": 0,
+        "data_kind": "string"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "port-said-base.genset-1.battery-soc",
+      "address": {
+        "device": "body",
+        "can_id": 1000,
+        "extended": false,
+        "start_bit": 0,
+        "length": 8,
+        "byte_order": "little_endian",
+        "signed": false,
+        "factor": 0.5,
+        "offset": 0
+      },
+      "data_type": "float",
+      "unit": "%"
+    }
+  ]
+}

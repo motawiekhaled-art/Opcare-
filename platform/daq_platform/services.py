@@ -219,9 +219,11 @@ class Platform:
                              timeout_ms: int = 20000) -> dict:
         """'Browse' / 'Listen' before saving (UDP senders, SNMP walk): the site's edge agent does it."""
         if not isinstance(body, dict) or not isinstance(body.get("config"), dict):
-            raise ApiError(400, "BAD_REQUEST", "body must be {config, path?, listen_s?, max_items?, depth?, address?}")
+            raise ApiError(400, "BAD_REQUEST", "body must be {config, path?, listen_s?, max_items?, depth?, address?, dbc?}")
         doc = await self.check_source(body["config"], create, source_id)
-        args = {k: body[k] for k in ("path", "listen_s", "max_items", "depth", "address") if k in body}
+        if "dbc" in body and (not isinstance(body["dbc"], str) or len(body["dbc"]) > 2_000_000):
+            raise ApiError(400, "BAD_REQUEST", "dbc must be a DBC file's text of at most 2 MB")
+        args = {k: body[k] for k in ("path", "listen_s", "max_items", "depth", "address", "dbc") if k in body}
         component, who = agent_of(doc)
         return await self._relay(doc["site"], component, "browse", {**args, "config": doc}, user, timeout_ms, who=who)
 

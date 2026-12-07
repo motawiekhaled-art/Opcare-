@@ -24,6 +24,7 @@ from .onvif import OnvifClient, OnvifFault, Profile
 from .rtsp import RtspClient, StreamStats, sps_from_fmtp, strip_credentials
 
 DEVICE = "camera"
+FRESH_S = 10                 # read_now reuses a stream check younger than this instead of opening a second RTSP session
 METRIC_TYPES = {"online": ("bool", "int", "string"), "fps": ("float", "int"), "bitrate_kbps": ("float", "int"),
                 "resolution": ("string",), "codec": ("string",), "onvif_event": ("bool", "int", "string")}
 DEFAULT_TYPE = {"online": "bool", "fps": "float", "bitrate_kbps": "float", "resolution": "string", "codec": "string",
@@ -415,7 +416,10 @@ class CameraConnector(Connector):
         for a in args.get("addresses") or []:
             wanted.append((None, a["address"], a.get("data_type") or DEFAULT_TYPE[a["address"]["metric"]]))
         stats, err = None, None
-        if any(a["metric"] != "onvif_event" for _, a, _ in wanted):
+        if any(a["metric"] != "onvif_event" for _, a, _ in wanted) and self.state == "connected" \
+                and self.last is not None and time.monotonic() - self.last_at < FRESH_S:
+            stats = self.last                       # a stream check finished moments ago: no second RTSP session
+        elif any(a["metric"] != "onvif_event" for _, a, _ in wanted):
             try:
                 url = self.rtsp_url or (await self._resolve(self.config))[0]
                 stats = await self._sample(self.config, url, 2)
