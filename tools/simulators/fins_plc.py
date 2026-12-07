@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import random
 import struct
 import time
 
@@ -44,6 +45,7 @@ class FinsPlc:
 
     async def start(self) -> "FinsPlc":
         wanted = self.port
+        self.port_fixed = bool(wanted)
         for _ in range(20):                       # TCP and UDP on the same port; with port 0 the TCP port the system picks may
             self.server = await asyncio.start_server(self._serve_tcp, self.host, wanted)   # be one Windows reserves for UDP: try another
             self.port = self.server.sockets[0].getsockname()[1]
@@ -52,8 +54,9 @@ class FinsPlc:
                 return self
             except OSError:
                 self.server.close()
-                if wanted:
+                if self.port_fixed:
                     raise
+                wanted = random.randint(20000, 40000)     # outside the dynamic range, where Windows reserves whole blocks
         raise OSError("no port free for both TCP and UDP")
 
     async def _start_udp(self) -> None:

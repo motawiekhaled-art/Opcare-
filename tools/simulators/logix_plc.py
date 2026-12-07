@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import random
 import struct
 import time
 
@@ -388,6 +389,7 @@ class LogixPlc:
                 if len(data) >= 24 and struct.unpack_from("<H", data)[0] == 0x0063:
                     self.tr.sendto(plc.encap(data), addr)
         wanted = self.port
+        self.fixed_port = bool(wanted)
         for attempt in range(20):           # List Identity answers on the UDP port with the TCP port's number
             self.server = await asyncio.start_server(serve, self.host, wanted)
             self.port = self.server.sockets[0].getsockname()[1]
@@ -396,8 +398,9 @@ class LogixPlc:
                 return self
             except OSError:                 # that UDP port is taken or reserved (Windows WinError 10013): another one
                 self.server.close()
-                if wanted or attempt == 19:
+                if self.fixed_port or attempt == 19:
                     raise
+                wanted = random.randint(20000, 40000)   # outside the dynamic range, where Windows reserves whole blocks
         return self
 
     def stop(self) -> None:
