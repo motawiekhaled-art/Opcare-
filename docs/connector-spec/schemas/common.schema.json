@@ -106,7 +106,9 @@
         "sunspec",
         "flow",
         "websocket",
-        "grpc"
+        "grpc",
+        "mtconnect",
+        "iolink"
       ]
     },
     "errorCode": {

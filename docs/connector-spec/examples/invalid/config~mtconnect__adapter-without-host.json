@@ -1,0 +1,38 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "plant-6oct",
+  "source_id": "lathe-2",
+  "type": "mtconnect",
+  "name": "Lathe 2 (SHDR adapter)",
+  "enabled": true,
+  "connection": {
+    "mode": "adapter",
+    "port": 7878,
+    "heartbeat_ms": 10000
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 1000
+  },
+  "points": [
+    {
+      "tag_id": "plant-6oct.lathe2.x-actual",
+      "address": {
+        "key": "Xact"
+      },
+      "data_type": "float",
+      "unit": "mm"
+    },
+    {
+      "tag_id": "plant-6oct.lathe2.logic",
+      "address": {
+        "key": "logic",
+        "kind": "condition"
+      },
+      "data_type": "string"
+    }
+  ]
+}

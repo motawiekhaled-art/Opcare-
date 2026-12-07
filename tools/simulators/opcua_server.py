@@ -52,6 +52,7 @@ class Node:
     type_definition: NodeId = field(default_factory=lambda: NodeId(58))       # BaseObjectType
     children: list = field(default_factory=list)
     ref_type: int = 35
+    supertype: NodeId | None = None                                            # object types (HasSubtype, inverse)
 
 
 @dataclass
@@ -141,10 +142,25 @@ class OpcUaServer:
             parent = nid
         return parent
 
+    def namespace(self, uri: str) -> int:
+        """The index of a namespace URI (added to the NamespaceArray when new)."""
+        if uri not in self.namespaces:
+            self.namespaces.append(uri)
+            self.nodes[NodeId(2255)].value = Variant(U.STRING, list(self.namespaces), True)
+        return self.namespaces.index(uri)
+
+    def add_object_type(self, nid: NodeId, name: str, supertype: NodeId | None = None) -> NodeId:
+        self._add(Node(nid, 8, name, supertype=supertype or NodeId(58)), None)
+        return nid
+
+    def add_object(self, nid: NodeId, name: str, parent: NodeId | None = None, type_definition: NodeId | None = None, ref_type: int = 47) -> NodeId:
+        self._add(Node(nid, OBJECT, name, type_definition=type_definition or NodeId(58), ref_type=ref_type), parent or NodeId(85))
+        return nid
+
     def add_variable(self, ident, value, folder: str | None = None, vtype: int | None = None, name: str | None = None,
-                     status: int = GOOD) -> NodeId:
+                     status: int = GOOD, parent: NodeId | None = None) -> NodeId:
         nid = ident if isinstance(ident, NodeId) else NodeId(ident, 1)
-        parent = self.folder(folder) if folder else NodeId(85)
+        parent = parent or (self.folder(folder) if folder else NodeId(85))
         t = vtype or (U.DOUBLE if isinstance(value, float) else TYPE_OF.get(type(value), U.DOUBLE))
         is_array = isinstance(value, list)
         self._add(Node(nid, VARIABLE, name or str(nid.identifier).split(".")[-1], Variant(t, value, is_array),
@@ -507,6 +523,11 @@ class OpcUaServer:
                 results.append({"status_code": BAD_NODE_UNKNOWN, "references": []})
                 continue
             refs = [r for r in self._refs(n) if d["browse_direction"] in (0, 2)]
+            if d["browse_direction"] in (1, 2) and n.supertype is not None and d["reference_type_id"] in (NodeId(45), NodeId(33), NodeId(31)):
+                st = self.nodes.get(n.supertype)
+                refs.append({"reference_type_id": NodeId(45), "is_forward": False, "node_id": n.supertype,
+                             "browse_name": QualifiedName(st.name if st else "BaseObjectType", n.supertype.ns),
+                             "display_name": LocalizedText(st.name if st else "BaseObjectType"), "node_class": 8, "type_definition": NodeId(0)})
             results.append(self._page(refs, limit))
         return "BrowseResponse", {"results": results}
 

@@ -614,9 +614,61 @@
       ["TotalEnergy", "Line1.Energy.TotalEnergy", "Double", (ms) => r(412903.6 + (ms - t0) / 1000 * 0.026, 2)]],
   };
   const UA_NODES = Object.fromEntries(Object.values(UA_TREE).flat().map(([name, ident, type, fn]) => [ident, {name, type, fn}]));
+  // ---- machine hall OPC UA server with companion-specification machines (as run_demo.py and tools/simulators/opcua_machines.py)
+  const HALL = {url: "opc.tcp://127.0.0.1:48420/hall", ns: "urn:opcare:sim:machines"};
+  const ht = (ms) => (ms - t0) / 1000, cyc = (ms) => Math.floor(ht(ms) / 2);
+  const HALL_MACHINES = {
+    "IMM-07": {type: "IMM_MES_InterfaceType", std: "IMM_MES_InterfaceType", profiles: ["euromap77", "machinery"], vars: {
+      "MachineInformation/Manufacturer": ["String", () => "Opcare Plastics"], "MachineInformation/Model": ["String", () => "OPI-250"],
+      "MachineInformation/SerialNumber": ["String", () => "IMM-07-2026-0042"], "MachineStatus/MachineMode": ["Int32", () => 2],
+      "MachineMESStatus/ProductionControl/ProductionStatus": ["Int32", () => 1], "Jobs/ActiveJob/JobName": ["String", () => "JOB-4711"],
+      "Jobs/ActiveJob/ProductName": ["String", () => "Cap 28mm blue"], "Jobs/ActiveJob/NominalParts": ["Int32", () => 20000],
+      "Jobs/ActiveJobValues/JobStatus": ["Int32", () => 2], "Jobs/ActiveJobValues/JobCycleCounter": ["Int32", cyc],
+      "Jobs/ActiveJobValues/JobPartsCounter": ["Int32", (ms) => cyc(ms) * 4], "Jobs/ActiveJobValues/JobGoodPartsCounter": ["Int32", (ms) => cyc(ms) * 4 - Math.floor(cyc(ms) / 25)],
+      "Jobs/ActiveJobValues/JobBadPartsCounter": ["Int32", (ms) => Math.floor(cyc(ms) / 25)], "Jobs/ActiveJobValues/LastCycleTime": ["Double", (ms) => r(12.4 + 0.3 * Math.sin(ht(ms)), 2)]}},
+    "DMU-50": {type: "DMU50Type", std: "MachineToolType", profiles: ["machine_tool", "machinery"], vars: {
+      "Identification/Manufacturer": ["String", () => "Opcare Machine Tools"], "Identification/SerialNumber": ["String", () => "DMU50-118"], "Identification/Model": ["String", () => "DMU 50"],
+      "Monitoring/MachineTool/OperationMode": ["Int32", () => 2], "Monitoring/MachineTool/PowerOnDuration": ["Int32", (ms) => 17520 + Math.floor(ht(ms))],
+      "Monitoring/MachineTool/FeedOverride": ["Double", () => 100.0], "Monitoring/Stacklight/StacklightMode": ["Int32", () => 0],
+      "Production/ActiveProgram/Name": ["String", () => "O4711-HOUSING"], "Production/ActiveProgram/NumberInList": ["Int32", () => 0],
+      "Production/ActiveProgram/State/CurrentState": ["String", () => "Running"], "Production/Statistics/PartsProducedInLifetime": ["Int32", (ms) => 81234 + Math.floor(ht(ms) / 30)]}},
+    "Filler-1": {type: "PackMLBaseObjectType", std: "PackMLBaseObjectType", profiles: ["packml", "machinery"], vars: {
+      "Status/UnitModeCurrent": ["Int32", () => 1], "Status/CurMachSpeed": ["Double", (ms) => r(580 + 15 * Math.sin(ht(ms) / 3), 1)], "Status/MachSpeed": ["Double", () => 600.0],
+      "Status/EquipmentBlocked": ["Boolean", () => false], "Status/EquipmentStarved": ["Boolean", () => false], "BaseStateMachine/CurrentState": ["String", () => "Execute"],
+      "Admin/ProdProcessedCount": ["Int32", (ms) => Math.floor(ht(ms) * 10)], "Admin/ProdDefectiveCount": ["Int32", (ms) => Math.floor(ht(ms) / 7)], "Admin/MachDesignSpeed": ["Double", () => 720.0]}},
+    "Labeller-3": {type: "WSMachineType", std: "WSMachineType", profiles: ["weihenstephan", "machinery"], vars: {
+      "OperatingStates/WS_Cur_State": ["Int32", () => 128], "OperatingModes/WS_Cur_Mode": ["Int32", () => 2], "Programs/WS_Cur_Prog": ["Int32", () => 5],
+      "Counters/WS_Tot_Bottles": ["Int32", (ms) => Math.floor(ht(ms) * 8)], "Counters/WS_Good_Bottles": ["Int32", (ms) => Math.floor(ht(ms) * 8) - Math.floor(ht(ms) / 9)],
+      "MeasuredValues/WS_Label_Reel_Remaining": ["Double", (ms) => r(Math.max(0, 100 - ht(ms) / 6), 1)]}}};
+  const HALL_PROFILES = [["machine_tool", "umati machine tools (OPC 40501)"], ["euromap77", "EUROMAP 77 / 83 injection moulding (OPC 40077 / 40083)"],
+    ["packml", "PackML packaging machines (OPC 30050)"], ["weihenstephan", "Weihenstephan Standards (OPC 40600)"], ["machinery", "OPC UA Machinery (OPC 40001)"]];
+  const hallVar = (nodeId) => { const m = String(nodeId || "").match(/^nsu=([^;]+);s=([^/]+)\/(.+)$/); return m && m[1] === HALL.ns ? HALL_MACHINES[m[2]]?.vars[m[3]] : null; };
+  const isHall = (cfg) => String(cfg.connection?.endpoint_url || "").replace(/\/$/, "") === HALL.url;
+  function hallBrowse(path) {
+    const ms = now();
+    if (!path || path === "i=85") return {items: [{path: "profiles:", name: "Machines by companion specification", kind: "folder", has_children: true},
+      {path: "i=2253", name: "Server", kind: "object", has_children: true, info: {node_class: "Object"}},
+      {path: `nsu=http://opcfoundation.org/UA/Machinery/;i=1001`, name: "Machines", kind: "folder", has_children: true, info: {node_class: "Object"}}]};
+    if (path === "i=2253") return {items: [{path: "i=2255", name: "NamespaceArray", kind: "variable", has_children: false, address: {node_id: "i=2255"}, data_type: "string",
+      info: {node_class: "Variable", data_type: "String", sample: JSON.stringify(["http://opcfoundation.org/UA/", HALL.ns])}}]};
+    const of = (prof) => Object.entries(HALL_MACHINES).filter(([, m]) => m.profiles.includes(prof));
+    if (path === "profiles:") return {items: HALL_PROFILES.map(([n, title]) => ({path: `profile:${n}`, name: `${title} — ${of(n).length} machine(s)`, kind: "folder", has_children: of(n).length > 0,
+      info: {machines: of(n).map(([k]) => k).join(", ")}}))};
+    if (path.endsWith(";i=1001")) return {items: Object.keys(HALL_MACHINES).map((k) => ({path: `nsu=${HALL.ns};s=${k}`, name: k, kind: "folder", has_children: true, info: {node_class: "Object"}}))};
+    const [prof, machine] = path.startsWith("profile:") ? path.slice(8).split("|") : [null, path.match(/;s=(.+)$/)?.[1]];
+    if (prof && !HALL_PROFILES.some(([n]) => n === prof)) return {error: {code: "ADDR_INVALID", message: `unknown profile '${prof}'`}};
+    if (prof && !machine) return {items: of(prof).map(([k, m]) => ({path: `profile:${prof}|nsu=${HALL.ns};s=${k}`, name: k, kind: "folder", has_children: true,
+      info: {type: m.type, standard_type: prof === "machinery" ? "Machine" : m.std, path: `Objects/Machines/${k}`, node_id: `nsu=${HALL.ns};s=${k}`}}))};
+    const mname = String(machine).replace(/^.*;s=/, ""), m = HALL_MACHINES[mname];
+    if (!m) return {items: []};
+    return {items: Object.entries(m.vars).map(([vp, [type, fn]]) => ({path: `nsu=${HALL.ns};s=${mname}/${vp}`, name: vp, kind: "variable", has_children: false,
+      address: {node_id: `nsu=${HALL.ns};s=${mname}/${vp}`}, data_type: UA_KIND[type], info: prof ? {profile: prof, key: true, sample: String(fn(ms))} : {node_class: "Variable", data_type: type, sample: String(fn(ms))}}))};
+  }
   const UA_KIND = {Double: "float", Boolean: "bool", Int32: "int", String: "string"};
   function uaAccess(cfg) {
     const c = cfg.connection, sec = `${c.security_policy || "Basic256Sha256"}|${c.security_mode || "SignAndEncrypt"}`;
+    if (isHall(cfg)) return sec !== "None|None" ? {error: {code: "TLS_FAILED", message: "the server offers no endpoint " + sec.replace("|", "/") + "; it offers None/None"}, endpoints: true}
+      : (c.auth || "anonymous") !== "anonymous" ? {error: {code: "AUTH_FAILED", message: "ActivateSession: Bad_IdentityTokenInvalid (this demo server accepts anonymous sign-in only)"}} : {};
     if (String(c.endpoint_url || "").replace(/\/$/, "") !== UA.url) return {error: {code: "CONN_REFUSED", message: `cannot connect to ${c.endpoint_url} (in this demo the server is ${UA.url})`}};
     if (!UA.offered.includes(sec)) return {error: {code: "TLS_FAILED", message: `the server offers no endpoint ${sec.replace("|", "/")}; it offers ${UA.offered.map((x) => x.replace("|", "/")).join(", ")}`}, endpoints: true};
     if (!sec.startsWith("None") && !c.insecure_skip_verify && !(c.trusted_server_thumbprints || []).includes(UA.thumb))
@@ -627,6 +679,9 @@
   }
   const uaIdent = (nodeId) => { const m = String(nodeId || "").match(/^(?:nsu=([^;]+)|ns=(\d+));s=(.+)$/); return m && (m[1] === UA.ns || m[2] === "2") ? m[3] : null; };
   function uaValue(cfg, p, ms) {
+    if (isHall(cfg)) { const hv = hallVar(p.address.node_id); if (!hv) return {v: null, q: 4, f: ["Bad_NodeIdUnknown"]};
+      const raw = hv[1](ms); return p.data_type === "string" ? {v: String(raw), q: 192} : typeof raw === "string" ? {v: null, q: 4, f: ["TYPE_MISMATCH"]}
+        : p.data_type === "bool" ? {v: Boolean(raw), q: 192} : {v: scale(p, Number(raw)), q: 192}; }
     const n = UA_NODES[uaIdent(p.address.node_id)];
     if (!n) return {v: null, q: 4, f: ["Bad_NodeIdUnknown"]};
     const raw = n.fn(ms), dt = p.data_type;
@@ -636,9 +691,13 @@
     if (dt === "int" || dt === "enum") return Number.isInteger(Number(raw)) ? {v: Number(raw), q: 192} : {v: null, q: 4, f: ["TYPE_MISMATCH"]};
     return {v: scale(p, Number(raw)), q: 192};
   }
-  function uaBrowse(path) {
+  function uaBrowse(path, cfg) {
+    if (cfg && isHall(cfg)) return hallBrowse(path);
     const ms = now(), at = (path || "").match(/;s=(.+)$/)?.[1] || "";
-    if (!path || path === "i=85") return {items: [{path: "i=2253", name: "Server", kind: "object", has_children: true, info: {node_class: "Object"}},
+    if (path === "profiles:") return {items: HALL_PROFILES.map(([n, title]) => ({path: `profile:${n}`, name: `${title} — 0 machine(s)`, kind: "folder", has_children: false, info: {machines: ""}}))};
+    if (String(path).startsWith("profile:")) return {items: []};
+    if (!path || path === "i=85") return {items: [{path: "profiles:", name: "Machines by companion specification", kind: "folder", has_children: true},
+      {path: "i=2253", name: "Server", kind: "object", has_children: true, info: {node_class: "Object"}},
       {path: `nsu=${UA.ns};s=Line1`, name: "Line1", kind: "folder", has_children: true, info: {node_class: "Object"}}]};
     if (path === "i=2253") return {items: [{path: "i=2255", name: "NamespaceArray", kind: "variable", has_children: false, address: {node_id: "i=2255"}, data_type: "string",
       info: {node_class: "Variable", data_type: "String", sample: JSON.stringify(["http://opcfoundation.org/UA/", UA.ns])}}]};
@@ -2409,7 +2468,7 @@
   }
 
   // ------------------------------------------------------------------ oil & gas / process: HART instruments, the rig (WITS0, WITSML, ETP), OPC Classic via the bridge
-  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"];
+  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"];
   const RIG = {user: "opcare", password: "rig-data", wits: {host: "10.50.1.15", port: 5001}, witsml: "https://witsml.rig7.example.com/witsml/store", etp: "wss://etp.rig7.example.com/etp",
     well: "w-zohr-7", wellbore: "wb-zohr-7-st0", timeLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a01)", depthLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a02)"};
   const RIG_CH = [["BITDEP", "m", "Bit depth", "0108"], ["HOLEDEP", "m", "Hole depth", "0110"], ["BLKPOS", "m", "Block position", "0112"], ["ROP", "m/h", "Rate of penetration", "0113"],
@@ -2485,6 +2544,7 @@
     : (c.auth || "basic") === "basic" && (c.username !== RIG.user || String(secrets.get(c.password_ref) || "") !== RIG.password) ? {error: {code: "AUTH_FAILED", message: `HTTP 401: user ${c.username || "?"} was refused (in this demo: ${RIG.user} / ${RIG.password})`}}
     : (c.auth === "bearer" || c.auth === "none") ? {error: {code: "AUTH_FAILED", message: "the store asks for a user name and password"}} : {};
   function ogAccess(cfg, d) {
+    if (MF_TYPES.includes(cfg.type)) return mfAccess(cfg, d);
     if (IT_TYPES.includes(cfg.type)) return itAccess(cfg, d);
     if (VM_TYPES.includes(cfg.type)) return vmAccess(cfg, d);
     if (EN_TYPES.includes(cfg.type)) return enAccess(cfg, d);
@@ -2512,6 +2572,7 @@
     return opcAccess(cfg, d?.id);
   }
   function ogValue(cfg, p, ms) {
+    if (MF_TYPES.includes(cfg.type)) return mfValue(cfg, p, ms);
     if (IT_TYPES.includes(cfg.type)) return itValue(cfg, p, ms);
     if (VM_TYPES.includes(cfg.type)) return vmValue(cfg, p, ms);
     if (EN_TYPES.includes(cfg.type)) return enValue(cfg, p, ms);
@@ -2541,9 +2602,10 @@
     if (!x) return {v: null, q: 4, f: ["NOT_FOUND"]};
     return {v: typeof x[0] === "boolean" ? (p.data_type === "bool" ? x[0] : x[0] ? 1 : 0) : scale(p, x[0]), q: 192};
   }
-  const ogDevices = (cfg) => IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
-  const ogDevOf = (cfg, p) => IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
+  const ogDevices = (cfg) => MF_TYPES.includes(cfg.type) ? mfDevices(cfg) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
+  const ogDevOf = (cfg, p) => MF_TYPES.includes(cfg.type) ? mfDevOf(cfg, p) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
   async function ogTest(cfg) {
+    if (MF_TYPES.includes(cfg.type)) return mfTest(cfg);
     if (IT_TYPES.includes(cfg.type)) return itTest(cfg);
     if (VM_TYPES.includes(cfg.type)) return vmTest(cfg);
     if (EN_TYPES.includes(cfg.type)) return enTest(cfg);
@@ -2567,6 +2629,7 @@
     })};
   }
   function ogBrowse(cfg, args) {
+    if (MF_TYPES.includes(cfg.type)) return mfBrowse(cfg, args);
     if (IT_TYPES.includes(cfg.type)) return itBrowse(cfg, args);
     if (VM_TYPES.includes(cfg.type)) return vmBrowse(cfg, args);
     if (EN_TYPES.includes(cfg.type)) return enBrowse(cfg, args);
@@ -2641,6 +2704,7 @@
           address: {item_id: id, ...(root === "hda" ? {source: "hda"} : {})}, info: x ? {sample: String(x[0]), quality: 192, ...(x[1] ? {unit: x[1]} : {})} : {access: "write only"}}; })]};
   }
   function validateOg(cfg, e) {
+    if (MF_TYPES.includes(cfg.type)) return validateMf(cfg, e);
     if (IT_TYPES.includes(cfg.type)) return validateIt(cfg, e);
     if (VM_TYPES.includes(cfg.type)) return validateVm(cfg, e);
     if (EN_TYPES.includes(cfg.type)) return validateEn(cfg, e);
@@ -3084,6 +3148,192 @@
       if ((c.mode || "gnmi") === "gnmi" && !/^([A-Za-z][A-Za-z0-9_-]*:)?\//.test(a.path || "")) e.push(`points/${i}/address: gnmi mode needs a path that starts with /`);
       if (c.mode === "generic" && !/^\/?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\/(Get|List|Read|Query|Search|Watch|Subscribe|Stream|Fetch|Describe|Lookup|Find|Count|Check|Monitor)([A-Z0-9_][A-Za-z0-9_]*)?$/.test(a.method || ""))
         e.push(`points/${i}/address/method: '${a.method || ""}' is not a read method (spec 12 rule 10)`); });
+  }
+
+  // ------------------------------------------------------------------ discrete manufacturing: an MTConnect agent (VMC and lathe), an SHDR adapter and an ifm IO-Link master
+  // with three sensors (same devices as run_demo.py, tools/simulators/mtconnect_agent.py and iolink_master.py)
+  const MF_TYPES = ["mtconnect", "iolink"];
+  const MTCSIM = {url: "http://10.20.3.10:5000/", adapter: {host: "10.20.3.15", port: 7878}};
+  const IOLSIM = {host: "192.168.1.250", user: "opcare", password: "IoLink@2026"};
+  const MTC_ITEMS = {"VMC-3Axis": [
+      ["avail", "avail", "EVENT", "AVAILABILITY", "", "", ""], ["estop", "estop", "EVENT", "EMERGENCY_STOP", "", "", "Controller"], ["mode", "mode", "EVENT", "CONTROLLER_MODE", "", "", "Controller"],
+      ["system", "system", "CONDITION", "SYSTEM", "", "", "Controller"], ["execution", "execution", "EVENT", "EXECUTION", "", "", "Controller/Path"], ["program", "program", "EVENT", "PROGRAM", "", "", "Controller/Path"],
+      ["part_count", "PartCount", "EVENT", "PART_COUNT", "ALL", "", "Controller/Path"], ["path_feedrate", "Fact", "SAMPLE", "PATH_FEEDRATE", "ACTUAL", "MILLIMETER/SECOND", "Controller/Path"],
+      ["macros", "macros", "EVENT", "VARIABLE", "", "", "Controller/Path", "DATA_SET"], ["Xact", "Xact", "SAMPLE", "POSITION", "ACTUAL", "MILLIMETER", "Axes/X"], ["Xload", "Xload", "SAMPLE", "LOAD", "", "PERCENT", "Axes/X"],
+      ["Yact", "Yact", "SAMPLE", "POSITION", "ACTUAL", "MILLIMETER", "Axes/Y"], ["Zact", "Zact", "SAMPLE", "POSITION", "ACTUAL", "MILLIMETER", "Axes/Z"], ["servo_z", "servo_z", "CONDITION", "ACTUATOR", "", "", "Axes/Z"],
+      ["Srpm", "Srpm", "SAMPLE", "ROTARY_VELOCITY", "ACTUAL", "REVOLUTION/MINUTE", "Axes/C"], ["Sload", "Sload", "SAMPLE", "LOAD", "", "PERCENT", "Axes/C"],
+      ["Stemp", "Stemp", "SAMPLE", "TEMPERATURE", "", "CELSIUS", "Axes/C"], ["Stemp_cond", "Stemp_cond", "CONDITION", "TEMPERATURE", "", "", "Axes/C"], ["power", "power", "SAMPLE", "WATTAGE", "", "WATT", "Systems/Electric"]],
+    "Lathe-2": [["l_avail", "avail", "EVENT", "AVAILABILITY", "", "", ""], ["l_execution", "execution", "EVENT", "EXECUTION", "", "", "Controller/Path"],
+      ["l_part_count", "PartCount", "EVENT", "PART_COUNT", "ALL", "", "Controller/Path"], ["l_Srpm", "Srpm", "SAMPLE", "ROTARY_VELOCITY", "ACTUAL", "REVOLUTION/MINUTE", "Axes/C"]]};
+  const MTC_UUID = {"VMC-3Axis": "opcare-vmc-01", "Lathe-2": "opcare-lathe-02"};
+  function mtcValues(ms) {
+    const t = (ms - t0) / 1000, cy = t % 30, ex = cy < 22 ? "ACTIVE" : cy < 28 ? "READY" : "STOPPED", hot = t % 40 > 30;
+    return {avail: "AVAILABLE", estop: "ARMED", mode: "AUTOMATIC", system: ["NORMAL", "", ""], execution: ex, program: "O1234-BRACKET", part_count: String(Math.floor(t / 6)),
+      path_feedrate: (ex === "ACTIVE" ? 25 + 5 * Math.sin(t) : 0).toFixed(2), macros: {"#500": "12.5", "#501": String(Math.floor(t / 6) % 7), TOOL: "T12"},
+      Xact: (100 * Math.sin(t / 3)).toFixed(3), Xload: (30 + 10 * Math.sin(t)).toFixed(1), Yact: (60 * Math.cos(t / 3)).toFixed(3), Zact: (-20 - 5 * Math.sin(t / 2)).toFixed(3), servo_z: ["NORMAL", "", ""],
+      Srpm: (ex === "ACTIVE" ? 8000 + 200 * Math.sin(t / 4) : 0).toFixed(0), Sload: (42 + 8 * Math.sin(t / 2)).toFixed(1), Stemp: ((hot ? 71 : 46) + Math.sin(t / 5)).toFixed(1),
+      Stemp_cond: hot ? ["WARNING", "OVERTEMP", "Spindle temperature high"] : ["NORMAL", "", ""], power: (ex === "ACTIVE" ? 11500 + 800 * Math.sin(t) : 1200).toFixed(0),
+      l_avail: "AVAILABLE", l_execution: "READY", l_part_count: String(400 + Math.floor(t / 20)), l_Srpm: "0"};
+  }
+  const IOL_PORTS = {1: {deviceid: 101, product: "OP-DT35", name: "Distance sensor OP-DT35", serial: "DT35-000417", tag: "TANK-1 LEVEL",
+      items: [["Distance", 16, 16, "uint", "mm"], ["Signal level", 8, 8, "uint", "%"], ["OUT1", 0, 1, "bool"], ["OUT2", 1, 1, "bool"]]},
+    2: {deviceid: 102, product: "OP-TT20", name: "Temperature sensor OP-TT20", serial: "TT20-118802", tag: "OVEN ZONE 2",
+      items: [["Temperature", 16, 16, "int", "°C", 0.1], ["Device status", 8, 8, "uint"], ["OUT1", 0, 1, "bool"]]},
+    3: {deviceid: 103, product: "OP-PT10", name: "Pressure sensor OP-PT10", serial: "PT10-552310", tag: "AIR SUPPLY", items: [["Pressure", 0, 32, "float32", "bar"]]}};
+  function iolPd(port, ms) {
+    const t = (ms - t0) / 1000, b = new DataView(new ArrayBuffer(4));
+    if (port === 1) { const d = Math.round(520 + 180 * Math.sin(t / 8)); b.setUint16(0, d); b.setUint8(2, 87); b.setUint8(3, (d < 600 ? 1 : 0) | (d < 400 ? 2 : 0)); }
+    if (port === 2) { const x = 21.5 + 3 * Math.sin(t / 20); b.setInt16(0, Math.round(x * 10)); b.setUint8(2, x > 24 ? 1 : 0); b.setUint8(3, x > 23 ? 1 : 0); }
+    if (port === 3) b.setFloat32(0, 6.2 + 0.3 * Math.sin(t / 5));
+    return b;
+  }
+  function iolBits(dv, off, len, type) {     // bit offsets as in IODDs: 0 = least significant bit of the last byte
+    const n = dv.byteLength * 8;
+    if (off + len > n) return undefined;
+    if (type === "float32" && len === 32 && off % 8 === 0) return dv.getFloat32(dv.byteLength - 4 - off / 8);
+    let v = 0;
+    for (let i = len - 1; i >= 0; i--) { const bit = off + i, byte = dv.byteLength - 1 - Math.floor(bit / 8); v = v * 2 + ((dv.getUint8(byte) >> (bit % 8)) & 1); }
+    if (type === "int" && v >= 2 ** (len - 1)) v -= 2 ** len;
+    return type === "bool" ? v === 1 : v;
+  }
+  const ioddDevice = (ref) => { const m = String(secrets.get(ref) || "").match(/<DeviceIdentity[^>]*deviceId="(\d+)"/); return m ? Number(m[1]) : null; };
+  function mfAccess(cfg, d) {
+    const c = cfg.connection || {};
+    if (cfg.type === "mtconnect") {
+      if (c.mode === "adapter") return c.host === MTCSIM.adapter.host && Number(c.port ?? 7878) === MTCSIM.adapter.port ? {}
+        : {error: {code: "CONN_REFUSED", message: `${c.host || "?"}:${c.port ?? 7878}: connection refused (in this demo the lathe's SHDR adapter is ${MTCSIM.adapter.host}:${MTCSIM.adapter.port})`}};
+      if (String(c.url || "").replace(/\/?$/, "/") !== MTCSIM.url) return {error: {code: "CONN_REFUSED", message: `${c.url || "?"}: connection refused (in this demo the agent is ${MTCSIM.url})`}};
+      if (c.device && !MTC_ITEMS[c.device] && !Object.values(MTC_UUID).includes(c.device)) return {error: {code: "POINT_NOT_FOUND", message: `MTConnectError NO_DEVICE: Could not find the device '${c.device}'`}};
+      return {};
+    }
+    const u = String(c.url || "").replace(/\/$/, ""), json = (c.api || "json") === "json";
+    if (!u.startsWith(`http://${IOLSIM.host}`)) return {error: {code: "CONN_REFUSED", message: `${c.url || "?"}: connection refused (in this demo the IO-Link master is http://${IOLSIM.host}/)`}};
+    if (json && !/\/iolink\/v[12]$/.test(u)) return {error: {code: "PROTOCOL_ERROR", message: `HTTP 404 from ${c.url}: the JSON API is at http://${IOLSIM.host}/iolink/v1`}};
+    if (!json && u !== `http://${IOLSIM.host}`) return {error: {code: "PROTOCOL_ERROR", message: `HTTP 404 from ${c.url}: IoT Core services are at the master's root, http://${IOLSIM.host}/`}};
+    if (c.auth !== "basic" || c.username !== IOLSIM.user || secrets.get(c.password_ref) !== IOLSIM.password) return {error: {code: "AUTH_FAILED", message: `HTTP 401 (in this demo: user ${IOLSIM.user} / ${IOLSIM.password})`}};
+    if (!d) return {};
+    const port = IOL_PORTS[d.port];
+    if (!port) return {error: {code: "CONN_CLOSED", message: `port ${d.port} is ${d.port >= 1 && d.port <= 4 ? "NOT_AVAILABLE (no device plugged in)" : "not on this master (it has 4 ports)"}`}, offline: true};
+    if (d.iodd_ref) { const id = ioddDevice(d.iodd_ref);
+      if (id === null) return {error: {code: "CFG_INVALID", message: `${d.id}: the IODD could not be read`}};
+      if (id !== port.deviceid) return {error: {code: "CFG_INVALID", message: `${d.id}: port ${d.port} holds device id ${port.deviceid} (${port.product}), the IODD describes device id ${id}`}}; }
+    return {port, iodd: Boolean(d.iodd_ref)};
+  }
+  function mfValue(cfg, p, ms) {
+    const a = p.address || {}, c = cfg.connection || {};
+    if (cfg.type === "mtconnect") {
+      if (mfAccess(cfg).error) return {v: null, q: 24};
+      const vals = mtcValues(ms);
+      let id;
+      if (c.mode === "adapter") id = a.key;
+      else { const dev = Object.keys(MTC_ITEMS).find((k) => k === a.device || MTC_UUID[k] === a.device), it = dev && MTC_ITEMS[dev].find((x) => x[0] === a.data_item || x[1] === a.data_item); id = it?.[0]; }
+      let x = vals[id];
+      if (x === undefined) return {v: null, q: 4, f: ["POINT_NOT_FOUND"]};
+      if (Array.isArray(x)) { const f = a.field || "level"; x = f === "message" ? x[2] : f === "native_code" ? x[1] : f === "active" ? (x[0] === "NORMAL" ? 0 : 1) : x[0];
+        if (p.data_type !== "string" && (a.field || "level") === "level") x = {NORMAL: 0, WARNING: 1, FAULT: 2}[x]; }
+      else if (typeof x === "object") { if (!a.entry || !(a.entry in x)) return {v: null, q: 4, f: ["ENTRY_NOT_FOUND"]}; x = x[a.entry]; }
+      if (x === "UNAVAILABLE") return {v: null, q: 0, f: ["NOT_AVAILABLE"]};
+      if (p.data_type === "string") return {v: String(x), q: 192};
+      if (p.data_type === "bool") return {v: Boolean(Number(x)), q: 192};
+      const n = Number(x);
+      return Number.isNaN(n) ? {v: null, q: 4, f: ["TYPE_MISMATCH"]} : {v: p.data_type === "int" ? Math.round(n) : scale(p, n), q: 192};
+    }
+    const d = (c.devices || []).find((x) => x.id === a.device), acc = mfAccess(cfg, d);
+    if (acc.error) return {v: null, q: acc.offline ? 24 : 4, f: acc.offline ? [] : [acc.error.code]};
+    if (a.status) return {v: "DEVICE_ONLINE", q: 192};
+    if (a.index !== undefined) { const v = {16: "Opcare Smart Services", 17: "Opcare simulated sensors", 18: acc.port.name, 19: acc.port.product, 21: acc.port.serial, 22: "HW 2", 23: "FW 1.4.0", 24: acc.port.tag}[a.index];
+      return v === undefined ? {v: null, q: 4, f: ["PARAMETER_NOT_READ"]} : {v: p.data_type === "string" ? v : null, q: p.data_type === "string" ? 192 : 4, ...(p.data_type === "string" ? {} : {f: ["TYPE_MISMATCH"]})}; }
+    const dv = iolPd(d.port, ms);
+    let x;
+    if (a.item !== undefined) {
+      if (!acc.iodd) return {v: null, q: 4, f: ["ITEM_NOT_FOUND"]};
+      const it = acc.port.items.find((y) => y[0].toLowerCase() === String(a.item).toLowerCase());
+      if (!it) return {v: null, q: 4, f: ["ITEM_NOT_FOUND"]};
+      x = iolBits(dv, it[1], it[2], it[3]);
+      if (typeof x === "number" && it[5]) x = r(x * it[5], 3);
+    } else {
+      x = iolBits(dv, a.bit_offset ?? 0, a.bit_length ?? 8, a.type || "uint");
+      if (x === undefined) return {v: null, q: 4, f: ["PD_TOO_SHORT"]};
+      if (typeof x === "number") x = r(x * (a.gradient ?? 1) + (a.offset ?? 0), 4);
+    }
+    if (p.data_type === "string") return {v: String(x), q: 192};
+    if (p.data_type === "bool") return {v: Boolean(x), q: 192};
+    return {v: p.data_type === "int" ? Math.round(Number(x)) : scale(p, Number(x)), q: 192};
+  }
+  const mfDevices = (cfg) => cfg.type === "iolink" ? cfg.connection.devices || [] : [{id: cfg.connection?.mode === "adapter" ? "adapter" : "agent"}];
+  const mfDevOf = (cfg, p) => cfg.type === "iolink" ? p.address?.device : cfg.connection?.mode === "adapter" ? "adapter" : "agent";
+  async function mfTest(cfg) {
+    const c = cfg.connection || {}, ms = now();
+    await sleep(rnd(300, 700));
+    if (cfg.type === "mtconnect") {
+      const acc = mfAccess(cfg), dev = mfDevices(cfg)[0].id;
+      if (acc.error) return {devices: [{id: dev, ok: false, latency_ms: r(rnd(3, 30), 1), error: acc.error}]};
+      const vals = mtcValues(ms), pts = cfg.points || [], found = pts.filter((p) => mfValue(cfg, p, ms).q !== 4).length;
+      if (c.mode === "adapter") return {devices: [{id: dev, ok: true, latency_ms: r(rnd(2, 8), 1), info: {lines: 14, pong: true, keys: Object.keys(vals).filter((k) => !k.startsWith("l_")).length, points_found: `${found} of ${pts.length}`}}]};
+      const devs = c.device ? [Object.keys(MTC_ITEMS).find((k) => k === c.device || MTC_UUID[k] === c.device)] : Object.keys(MTC_ITEMS);
+      return {devices: [{id: dev, ok: true, latency_ms: r(rnd(8, 25), 1), info: {version: "2.2.0.0", devices: devs.join(", "), data_items: devs.reduce((s, k) => s + MTC_ITEMS[k].length, 0),
+        availability: "AVAILABLE", buffer: 2048, points_found: `${found} of ${pts.length}`}}]};
+    }
+    return {devices: (c.devices || []).map((d) => { const acc = mfAccess(cfg, d);
+      if (acc.error) return {id: d.id, ok: false, latency_ms: r(rnd(5, 20), 1), error: acc.error};
+      const pd = iolPd(d.port, ms), hex = [...new Uint8Array(pd.buffer)].map((b) => b.toString(16).padStart(2, "0")).join(" ");
+      const decoded = acc.iodd ? acc.port.items.map((it) => { let x = iolBits(pd, it[1], it[2], it[3]); if (typeof x === "number" && it[5]) x = r(x * it[5], 3); if (typeof x === "number" && it[3] === "float32") x = r(x, 3); return `${it[0]} ${x}${it[4] ? " " + it[4] : ""}`; }).join(", ") : null;
+      return {id: d.id, ok: true, latency_ms: r(rnd(5, 20), 1), info: {master: "ifm AL1350 (simulated)", api: (c.api || "json") === "json" ? "JSON REST v1" : "IoT Core", port: d.port, device: acc.port.product,
+        ids: `vendor 1999, device ${acc.port.deviceid}`, pd_bytes: 4, pd: hex, ...(acc.iodd ? {iodd: `${acc.port.name} (matches)`, decoded} : {})}}; })};
+  }
+  function mfBrowse(cfg, args) {
+    const c = cfg.connection || {}, path = String(args.path || ""), ms = now(), top = mfAccess(cfg);
+    if (top.error) return {error: top.error};
+    if (cfg.type === "mtconnect") {
+      const vals = mtcValues(ms);
+      const kindOf = (v) => Array.isArray(v) ? "condition" : typeof v === "object" ? "data_set" : "value";
+      if (c.mode === "adapter") return {items: Object.entries(vals).filter(([k]) => !k.startsWith("l_")).map(([k, v]) => { const kind = kindOf(v);
+        return {path: k, name: k, kind: "variable", has_children: false, data_type: kind === "condition" || Number.isNaN(Number(v)) ? "string" : "float",
+          address: {key: k, ...(kind !== "value" ? {kind} : {})}, info: {sample: kind === "condition" ? v[0] : kind === "data_set" ? JSON.stringify(v) : v, ...(kind !== "value" ? {kind} : {})}}; })};
+      const devs = Object.keys(MTC_ITEMS).filter((k) => !c.device || k === c.device || MTC_UUID[k] === c.device);
+      if (!path) return {items: devs.map((k) => ({path: k, name: k, kind: "folder", has_children: true, info: {uuid: MTC_UUID[k], kind: "Device", data_items: MTC_ITEMS[k].length, description: `Simulated ${k}`}}))};
+      const [dev, ...rest] = path.split("/"), comp = rest.join("/"), items = MTC_ITEMS[dev];
+      if (!items) return {error: {code: "ADDR_INVALID", message: `unknown device '${dev}'`}};
+      const here = items.filter((x) => x[6] === comp), subs = [...new Set(items.filter((x) => x[6].startsWith(comp ? comp + "/" : "") && x[6] !== comp).map((x) => x[6].slice(comp ? comp.length + 1 : 0).split("/")[0]))];
+      return {items: [...subs.filter(Boolean).map((sname) => ({path: `${path}/${sname}`, name: sname, kind: "folder", has_children: true})),
+        ...here.map((x) => { const v = vals[x[0]], kind = kindOf(v), num = x[2] === "SAMPLE" || x[3] === "PART_COUNT";
+          return {path: `${path}#${x[0]}`, name: x[1], kind: "variable", has_children: false, data_type: kind === "condition" || !num ? "string" : x[3] === "PART_COUNT" ? "int" : "float",
+            address: {device: dev, data_item: x[0]}, info: {category: x[2], type: x[3] + (x[4] ? `:${x[4]}` : ""), ...(x[5] ? {unit: x[5]} : {}), sample: kind === "condition" ? v[0] : kind === "data_set" ? JSON.stringify(v) : v}}; })]};
+    }
+    const ds = c.devices || [];
+    if (!path) return {items: [1, 2, 3, 4].map((n) => { const d = ds.find((x) => Number(x.port) === n), prt = IOL_PORTS[n];
+      if (d) return {path: d.id, name: d.name || d.id, kind: "folder", has_children: true, info: {port: n, status: prt ? "DEVICE_ONLINE" : "NOT_AVAILABLE", ...(prt ? {device: prt.product} : {})}};
+      if (prt) return {path: `port:${n}`, name: `Port ${n} · ${prt.product} (not configured)`, kind: "folder", has_children: false, info: {found: true, port: n, status: "DEVICE_ONLINE", vendor_id: 1999, device_id: prt.deviceid, product: prt.product},
+        device_entry: {id: prt.product.toLowerCase(), port: n, name: prt.name}};
+      return {path: `port:${n}`, name: `Port ${n} · NOT_AVAILABLE`, kind: "object", has_children: false, info: {port: n, status: "NOT_AVAILABLE"}}; })};
+    const d = ds.find((x) => x.id === path);
+    if (!d) return {error: {code: "ADDR_INVALID", message: `unknown device '${path}'`}};
+    const acc = mfAccess(cfg, d);
+    if (acc.error) return {items: [], note: acc.error.message};
+    const pd = iolPd(d.port, ms), items = [{path: `${path}/status`, name: "Port status", kind: "variable", has_children: false, data_type: "string", address: {device: path, status: true}, info: {sample: "DEVICE_ONLINE"}}];
+    if (acc.iodd) acc.port.items.forEach((it, i) => { let x = iolBits(pd, it[1], it[2], it[3]); if (typeof x === "number" && it[5]) x = r(x * it[5], 3); if (it[3] === "float32") x = r(x, 3);
+      items.push({path: `${path}/pd/${i + 1}`, name: it[0], kind: "variable", has_children: false, data_type: it[3] === "bool" ? "bool" : "float", address: {device: path, item: it[0]},
+        info: {...(it[4] ? {unit: it[4]} : {}), bits: `${it[1]}+${it[2]}`, sample: x}}); });
+    else [0, 1, 2, 3].forEach((k) => items.push({path: `${path}/byte/${k}`, name: `Process data byte ${k} (bits ${(3 - k) * 8}+8)`, kind: "variable", has_children: false, data_type: "float",
+      address: {device: path, bit_offset: (3 - k) * 8, bit_length: 8, type: "uint"}, info: {sample: pd.getUint8(k)}}));
+    [[16, "Vendor name", "Opcare Smart Services"], [18, "Product name", acc.port.name], [19, "Product ID", acc.port.product], [21, "Serial number", acc.port.serial], [23, "Firmware revision", "FW 1.4.0"], [24, "Application-specific tag", acc.port.tag]]
+      .forEach(([idx, n, v]) => items.push({path: `${path}/param/${idx}`, name: `${n} (index ${idx})`, kind: "variable", has_children: false, data_type: "string", address: {device: path, index: idx}, info: {sample: v}}));
+    return {items};
+  }
+  function validateMf(cfg, e) {
+    const c = cfg.connection || {};
+    if (cfg.type === "mtconnect") {
+      if (c.mode === "adapter" ? !c.host : !/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(c.url || "")) e.push(c.mode === "adapter" ? "connection: 'host' is a required property" : `connection/url: '${c.url || ""}' is not an http(s) URL`);
+      (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+        if (c.mode === "adapter" ? !a.key : !(a.device && a.data_item)) e.push(`points/${i}/address: ${c.mode === "adapter" ? "'key' is required" : "'device' and 'data_item' are required"}`); });
+      return;
+    }
+    if (!/^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/.test(c.url || "")) e.push(`connection/url: '${c.url || ""}' is not an http(s) URL`);
+    const ids = new Set((c.devices || []).map((d) => d.id)), ports = (c.devices || []).map((d) => `${d.master ?? 1}/${d.port}`);
+    if (new Set(ports).size !== ports.length) e.push("connection/devices: two devices on the same port");
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if (!ids.has(a.device)) e.push(`${p.tag_id}: unknown device '${a.device}'`);
+      if ([a.item !== undefined, a.bit_offset !== undefined, a.index !== undefined, a.status === true].filter(Boolean).length !== 1) e.push(`points/${i}/address: give one of item, bit_offset, index or status`); });
   }
 
   // ------------------------------------------------------------------ vehicles, marine & fleet: a genset CAN bus (J1939, CANopen, DBC signals), a supply vessel's NMEA 2000
@@ -3706,7 +3956,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -3718,10 +3968,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "flow", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "teltonika", "udp", "websocket", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "flow", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "iolink", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "mtconnect", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "teltonika", "udp", "websocket", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -3890,6 +4140,26 @@
         tags: [{name: "tk-1-level", address: {method: `${MESSIM.svc}/GetTank`, request: {id: "TK-1"}, pointer: "/level_m"}, data_type: "float", unit: "m"},
           {name: "tk-1-status", address: {method: `${MESSIM.svc}/GetTank`, request: {id: "TK-1"}, pointer: "/status"}, data_type: "string"},
           {name: "tk-3-live", address: {method: `${MESSIM.svc}/StreamReadings`, request: {tank_id: "TK-3", interval_ms: 2000}, pointer: "/level_m"}, data_type: "float", unit: "m"}]},
+      {type: "mtconnect", name: "VMC 07 (MTConnect agent)", description: `${MTCSIM.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream`,
+        connection: {url: MTCSIM.url, device: "VMC-3Axis", interval_ms: 500},
+        tags: [{name: "vmc07-execution", address: {device: "VMC-3Axis", data_item: "execution"}, data_type: "string"},
+          {name: "vmc07-spindle-speed", address: {device: "VMC-3Axis", data_item: "Srpm"}, data_type: "float", unit: "rpm"},
+          {name: "vmc07-part-count", address: {device: "VMC-3Axis", data_item: "part_count"}, data_type: "int"},
+          {name: "vmc07-x-position", address: {device: "VMC-3Axis", data_item: "Xact"}, data_type: "float", unit: "mm"},
+          {name: "vmc07-spindle-temp-alarm", address: {device: "VMC-3Axis", data_item: "Stemp_cond"}, data_type: "string"}]},
+      {type: "mtconnect", name: "Lathe 2 (SHDR adapter)", description: `SHDR adapter ${MTCSIM.adapter.host}:${MTCSIM.adapter.port} (no agent) · * PING / PONG heartbeat`,
+        connection: {mode: "adapter", host: MTCSIM.adapter.host, port: MTCSIM.adapter.port},
+        tags: [{name: "lathe2-execution", address: {key: "execution"}, data_type: "string"}, {name: "lathe2-x-position", address: {key: "Xact"}, data_type: "float", unit: "mm"}]},
+      {type: "iolink", name: "Line 3 IO-Link master", description: `ifm IoT Core http://${IOLSIM.host}/ · user ${IOLSIM.user} / ${IOLSIM.password} · distance (port 1, IODD), temperature (port 2, IODD), pressure (port 3)`,
+        connection: {api: "iotcore", url: `http://${IOLSIM.host}/`, auth: "basic", username: IOLSIM.user,
+          devices: [{id: "tank-level", port: 1, name: "Tank 1 level sensor"}, {id: "oven-temp", port: 2, name: "Oven zone 2"}, {id: "air-pressure", port: 3, name: "Air supply"}]},
+        secrets: {password: IOLSIM.password, "iodd-0": (window.__DEMO_IODDS__ || {})[1] || "", "iodd-1": (window.__DEMO_IODDS__ || {})[2] || ""}, acquisition: {default_scan_ms: 1000},
+        tags: [{name: "tank-distance", address: {device: "tank-level", item: "Distance"}, data_type: "float", unit: "mm"},
+          {name: "oven-temperature", address: {device: "oven-temp", item: "Temperature"}, data_type: "float", unit: "°C"},
+          {name: "air-pressure", address: {device: "air-pressure", bit_offset: 0, bit_length: 32, type: "float32"}, data_type: "float", unit: "bar"},
+          {name: "tank-sensor-port", address: {device: "tank-level", status: true}, data_type: "string"}]},
+      {type: "opcua", name: "Machine hall (OPC UA companion specifications)", endpoint_url: HALL.url, security_policy: "None", security_mode: "None",
+        description: "EUROMAP 77 moulding machine IMM-07, umati machine tool DMU-50, PackML filler, Weihenstephan labeller: use Find machines"},
       {type: "iec61850", name: "Wind turbine WTG07 (IEC 61400-25)", host: WTG.host, port: WTG.port, ied_name: WTG.name, description: "3.6 MW turbine: WTUR, WROT, WGEN, WNAC, WMET, WALM; gusty wind; a fault for 30 s every 10 min; 2 reports",
         reports: [{rcb_ref: `${WTG.ld}/LLN0.BR.brcbOp`, buffered: true, trigger_options: ["dchg", "qchg", "gi"]}, {rcb_ref: `${WTG.ld}/LLN0.RP.urcbMX`, buffered: false, trigger_options: ["dchg", "qchg", "gi"]}],
         tags: [{name: "wtg07-power", address: {object_ref: `${WTG.ld}/WTUR1.W.mag.f`, fc: "MX"}, data_type: "float", unit: "kW"},
@@ -3924,7 +4194,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'teltonika', 'udp', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'iolink', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'mtconnect', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'teltonika', 'udp', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -3999,6 +4269,9 @@
       const a = uaAccess(cfg), c = cfg.connection;
       if (a.error) return {devices: [{id: "server", ok: false, latency_ms: r(rnd(20, 60), 1), error: a.error,
         ...(a.endpoints ? {info: {endpoints: UA.offered.map((x) => x.replace("|", "/")), ...(a.cert ? {server_thumbprint: UA.thumb, server_certificate: UA.cert} : {})}} : {})}]};
+      if (isHall(cfg)) return {devices: [{id: "server", ok: true, latency_ms: r(rnd(40, 70), 1), info: {endpoint: c.endpoint_url, security: "None/None", server: "Opcare demo · Machine hall",
+        server_state: "Running", product: "Opcare demo · Machine hall", namespaces: ["http://opcfoundation.org/UA/DI/", "http://opcfoundation.org/UA/Machinery/", "http://opcfoundation.org/UA/MachineTool/",
+          "http://opcfoundation.org/UA/PlasticsRubber/IMM2MES/", "http://opcfoundation.org/UA/PackML/", "http://opcfoundation.org/UA/Weihenstephan/", HALL.ns]}}]};
       return {devices: [{id: "server", ok: true, latency_ms: r(rnd(40, 70), 1), info: {endpoint: c.endpoint_url,
         security: c.security_policy === "None" ? "None/None" : `${c.security_policy}/${c.security_mode}`, server: "Opcare demo · Bottling line 1 PLC",
         server_thumbprint: UA.thumb, server_state: "Running", product: "Opcare demo · Bottling line 1 PLC", namespaces: [UA.ns]}}]};
@@ -4336,7 +4609,7 @@
     if (doc.type === "opcua") {
       await sleep(rnd(200, 450));
       const a = uaAccess(doc);
-      return a.error ? json({...res, ok: false, error: a.error}, 502) : json({...res, ok: true, result: uaBrowse(args.path)});
+      return a.error ? json({...res, ok: false, error: a.error}, 502) : json({...res, ok: true, result: uaBrowse(args.path, doc)});
     }
     if (doc.type === "snmp") {
       await sleep(rnd(200, 500));

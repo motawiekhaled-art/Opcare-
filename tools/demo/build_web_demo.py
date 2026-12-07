@@ -20,6 +20,7 @@ from daq_platform.catalog import CATALOG, TEMPLATES  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tools" / "simulators"))
 from vehicle_bus import DBC_TEXT  # noqa: E402
+from iolink_master import iodd as iolink_iodd  # noqa: E402
 
 BANNER = ('<div class="demo-banner" role="note"><strong>Interactive demo</strong> &middot; simulated devices run in your '
           'browser; changes reset when you reload. Admins manage users in the <a href="#admin">Admin</a> tab. Try <a href="#new-source">+ New source</a> &rarr; '
@@ -34,6 +35,7 @@ BANNER = ('<div class="demo-banner" role="note"><strong>Interactive demo</strong
           '<b>Energy Transition</b> &rarr; OCPP EV chargers (read-only proxy in front of the central system: status, sessions, meter values), SunSpec (rooftop solar and battery: browse the models found) or wind turbines (IEC 61400-25 turbine WTG07), '
           '<b>Vehicles, Marine &amp; Fleet</b> &rarr; J1939 / CANopen / DBC (genset CAN bus behind a CAN-to-Ethernet gateway: browse ECUs, import the demo DBC), NMEA 2000 (supply vessel through a YDWG: engines, tanks, GNSS by instance), AIS (Port Said receiver: listen &amp; follow vessels) or Teltonika (delivery fleet: trackers connect to the edge node), '
           '<b>Oil &amp; Gas / Process</b> &rarr; HART-IP (wellpad multiplexer: find the instruments behind it), HART modem (tank loop: search polling addresses), WITS0 (rig 7 EDR feed: listen &amp; pick items), WITSML 1.4.1.1 or ETP 1.2 (rig stores: walk wells to logs, back-filled) or OPC DA / HDA (gas plant DCS through the Windows bridge node), '
+          '<b>Discrete Manufacturing</b> &rarr; MTConnect (VMC 07 agent: browse devices and components; lathe 2 SHDR adapter), IO-Link (line 3 ifm master: ports, IODD-decoded sensors, a pressure sensor by bits) or EUROMAP 77 / umati / PackML / Weihenstephan (machine hall OPC UA server: Find machines), '
           'or Energy &amp; Utilities &rarr; Modbus TCP (pump station) &rarr; &ldquo;Use these settings&rdquo;.</div>')
 BANNER_CSS = """
 .demo-banner{background:#FFF7E0;color:#5A4300;border-bottom:1px solid #F0D58A;padding:8px 24px;font-size:13px;line-height:1.4}
@@ -56,7 +58,8 @@ def build() -> str:
 
     catalog = ("window.__DEMO_CATALOG__ = " + json.dumps(CATALOG, ensure_ascii=False) + ";\n"
                "window.__DEMO_TEMPLATES__ = " + json.dumps(TEMPLATES, ensure_ascii=False) + ";\n"
-               "window.__DEMO_DBC__ = " + json.dumps(DBC_TEXT) + ";")
+               "window.__DEMO_DBC__ = " + json.dumps(DBC_TEXT) + ";\n"
+               "window.__DEMO_IODDS__ = " + json.dumps({p: iolink_iodd(p) for p in (1, 2, 3)}) + ";")
     return ("<title>Opcare DAQ Live Demo</title>\n"
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f'<link rel="icon" href="{logo}">\n'

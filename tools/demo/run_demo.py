@@ -44,7 +44,7 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/dlms", "connectors/iec62056", "connectors/mbus", "connectors/wmbus",
           "connectors/hart", "connectors/wits0", "connectors/witsml", "connectors/etp", "connectors/opcda",
           "connectors/can", "connectors/nmea2000", "connectors/ais", "connectors/teltonika", "connectors/ocpp", "connectors/sunspec",
-          "connectors/flow", "connectors/websocket", "connectors/grpc", "tools/simulators"):
+          "connectors/flow", "connectors/websocket", "connectors/grpc", "connectors/mtconnect", "connectors/iolink", "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
 import uvicorn  # noqa: E402
@@ -139,6 +139,11 @@ from wind_turbine import LD as WTG_LD, WindTurbine  # noqa: E402
 from flow_connector import FlowConnector  # noqa: E402
 from websocket_connector import WebSocketConnector  # noqa: E402
 from grpc_connector import GrpcConnector  # noqa: E402
+from mtconnect_connector import MTConnectConnector  # noqa: E402
+from iolink_connector import IoLinkConnector  # noqa: E402
+from mtconnect_agent import MTConnectAgent, ShdrAdapter  # noqa: E402
+from iolink_master import IoTCoreMaster, iodd as iolink_iodd  # noqa: E402
+from opcua_machines import Machines as UaMachines  # noqa: E402
 from flow_exporter import FlowExporter  # noqa: E402
 from ws_feed import WsFeed  # noqa: E402
 from gnmi_target import GnmiTarget  # noqa: E402
@@ -377,6 +382,7 @@ def free_udp(host: str, wanted: int) -> int:
 
 OPCUA_DEMO = {"username": "operator", "password": "OpcUa@2026"}
 WS_DEMO_TOKEN, GNMI_DEMO_PASSWORD, GRPC_DEMO_TOKEN = "feed-2026", "Gnmi@2026", "mes-2026"
+IOLINK_DEMO_PASSWORD = "IoLink@2026"
 FEEDER_RTU = {"analog_input": [("Ia", 182.0), ("Ib", 179.5), ("Ic", 184.2), ("Vab", 11.02), ("Vbc", 11.05), ("Vca", 10.98),
                                ("P", 3.21), ("Q", 0.94), ("PF", 0.96), ("Freq", 50.0)],
               "binary_input": ["Trip", "EarthFault", "SF6Low", "LocalMode"],
@@ -986,6 +992,20 @@ async def main() -> int:
     switch = await GnmiTarget(username="opcare-ro", password=GNMI_DEMO_PASSWORD).start("127.0.0.1", pick_port("127.0.0.1", 19339))
     mes = await PlantService(token=GRPC_DEMO_TOKEN).start("127.0.0.1", pick_port("127.0.0.1", 15051))
     s3 = S3Server(str(exports), bucket="plant-exports", port=pick_port("127.0.0.1", 19000 + 9)).start()
+    # discrete manufacturing: an MTConnect agent (VMC) and an SHDR adapter (lathe), an ifm-style IO-Link master with three
+    # sensors, and a machine hall OPC UA server with machines that follow EUROMAP 77, umati, PackML and Weihenstephan
+    vmc = await MTConnectAgent(period_s=0.5).start("127.0.0.1", pick_port("127.0.0.1", 15000))
+    lathe = await ShdrAdapter(period_s=0.5, heartbeat_ms=10000).start("127.0.0.1", pick_port("127.0.0.1", 17878))
+    iol = await IoTCoreMaster(username="opcare", password=IOLINK_DEMO_PASSWORD).start("127.0.0.1", pick_port("127.0.0.1", 18081))
+    hall = OpcUaServer("urn:opcare:demo:machine-hall", port=pick_port("127.0.0.1", 48420), path="/hall", product="Opcare demo · Machine hall")
+    hall_machines = UaMachines(hall)
+    await hall.start()
+
+    async def drive_hall():
+        while True:
+            hall_machines.tick()
+            await asyncio.sleep(1)
+    hall_task = asyncio.create_task(drive_hall())
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -1192,6 +1212,28 @@ async def main() -> int:
          "tags": [{"name": "tk-1-level", "address": {"method": "opcare.plant.v1.PlantService/GetTank", "request": {"id": "TK-1"}, "pointer": "/level_m"}, "data_type": "float", "unit": "m"},
                   {"name": "tk-1-status", "address": {"method": "opcare.plant.v1.PlantService/GetTank", "request": {"id": "TK-1"}, "pointer": "/status"}, "data_type": "string"},
                   {"name": "tk-3-live", "address": {"method": "opcare.plant.v1.PlantService/StreamReadings", "request": {"tank_id": "TK-3", "interval_ms": 2000}, "pointer": "/level_m"}, "data_type": "float", "unit": "m"}]},
+        {"type": "mtconnect", "name": "VMC 07 (MTConnect agent)", "description": f"{vmc.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream",
+         "connection": {"url": vmc.url, "device": "VMC-3Axis", "interval_ms": 500},
+         "tags": [{"name": "vmc07-execution", "address": {"device": "VMC-3Axis", "data_item": "execution"}, "data_type": "string"},
+                  {"name": "vmc07-spindle-speed", "address": {"device": "VMC-3Axis", "data_item": "Srpm"}, "data_type": "float", "unit": "rpm"},
+                  {"name": "vmc07-part-count", "address": {"device": "VMC-3Axis", "data_item": "part_count"}, "data_type": "int"},
+                  {"name": "vmc07-x-position", "address": {"device": "VMC-3Axis", "data_item": "Xact"}, "data_type": "float", "unit": "mm"},
+                  {"name": "vmc07-spindle-temp-alarm", "address": {"device": "VMC-3Axis", "data_item": "Stemp_cond"}, "data_type": "string"}]},
+        {"type": "mtconnect", "name": "Lathe 2 (SHDR adapter)", "description": f"SHDR adapter 127.0.0.1:{lathe.port} (no agent) · * PING / PONG heartbeat",
+         "connection": {"mode": "adapter", "host": "127.0.0.1", "port": lathe.port},
+         "tags": [{"name": "lathe2-execution", "address": {"key": "execution"}, "data_type": "string"},
+                  {"name": "lathe2-x-position", "address": {"key": "Xact"}, "data_type": "float", "unit": "mm"}]},
+        {"type": "iolink", "name": "Line 3 IO-Link master", "description": f"ifm IoT Core {iol.url} · user opcare / {IOLINK_DEMO_PASSWORD} · distance (port 1, IODD), temperature (port 2, IODD), pressure (port 3)",
+         "connection": {"api": "iotcore", "url": iol.url, "auth": "basic", "username": "opcare",
+                        "devices": [{"id": "tank-level", "port": 1, "name": "Tank 1 level sensor"}, {"id": "oven-temp", "port": 2, "name": "Oven zone 2"},
+                                    {"id": "air-pressure", "port": 3, "name": "Air supply"}]},
+         "secrets": {"password": IOLINK_DEMO_PASSWORD, "iodd-0": iolink_iodd(1), "iodd-1": iolink_iodd(2)}, "acquisition": {"default_scan_ms": 1000},
+         "tags": [{"name": "tank-distance", "address": {"device": "tank-level", "item": "Distance"}, "data_type": "float", "unit": "mm"},
+                  {"name": "oven-temperature", "address": {"device": "oven-temp", "item": "Temperature"}, "data_type": "float", "unit": "°C"},
+                  {"name": "air-pressure", "address": {"device": "air-pressure", "bit_offset": 0, "bit_length": 32, "type": "float32"}, "data_type": "float", "unit": "bar"},
+                  {"name": "tank-sensor-port", "address": {"device": "tank-level", "status": True}, "data_type": "string"}]},
+        {"type": "opcua", "name": "Machine hall (OPC UA companion specifications)", "endpoint_url": hall.url, "security_policy": "None", "security_mode": "None",
+         "description": "EUROMAP 77 moulding machine IMM-07, umati machine tool DMU-50, PackML filler, Weihenstephan labeller: use Find machines"},
         {"type": "file", "kind": "s3", "name": "Lab and logger exports (S3 bucket)", "bucket": "plant-exports", "region": "eu-central-1", "endpoint": s3.endpoint, "root": "/",
          "access_key_id": "OPCAREKEY", "secret_access_key": "opcare-secret", "time_zone": "Africa/Cairo",
          "files": [{"id": "lab", "pattern": "lims/results_*.csv", "delimiter": ";", "decimal": ",", "skip_rows": 2, "encoding": "utf-8-sig",
@@ -1212,7 +1254,7 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
@@ -1226,7 +1268,7 @@ async def main() -> int:
                              "hart": HartConnector, "wits0": Wits0Connector, "witsml": WitsmlConnector, "etp": EtpConnector,
                              "can": CanConnector, "nmea2000": Nmea2000Connector, "ais": AisConnector, "teltonika": TeltonikaConnector,
                              "ocpp": OcppConnector, "sunspec": SunSpecConnector,
-                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector}, validator,
+                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector, "mtconnect": MTConnectConnector, "iolink": IoLinkConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
     # the OPC Classic bridge: a second edge node (spec 6 rule 9) that runs only the sources placed on it
@@ -1304,6 +1346,8 @@ async def main() -> int:
             meter_sim.stop()
         fhir.stop()
         opcua_task.cancel()
+        hall_task.cancel()
+        await hall.stop()
         rtu_task.cancel()
         await rtu.stop()
         gateway_task.cancel()

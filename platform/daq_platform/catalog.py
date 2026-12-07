@@ -86,6 +86,25 @@ OPCUA_DEVICES = ["Siemens S7-1500 / S7-1200 (built-in OPC UA server), WinCC OA a
                  "DCS: ABB 800xA, Emerson DeltaV, Honeywell Experion, Yokogawa CENTUM",
                  "Gateways and SCADA: Kepware KEPServerEX, Ignition, Matrikon, Softing, AVEVA",
                  "Machines with OPC UA companion specifications (EUROMAP, umati, PackML)"]
+MTCONNECT_DEVICES = ["CNC machine tools with a built-in MTConnect agent (Mazak SmartBox / Smooth, Okuma App, DMG MORI, Haas NGC, Hurco)",
+                     "Fanuc, Siemens SINUMERIK, Heidenhain and Mitsubishi CNCs through an adapter + agent (cppagent, MTConnect.NET, MachineMetrics, Memex)",
+                     "Additive machines, grinders, saws and robots that publish MTConnect", "Shop-floor MTConnect agents that aggregate many machines"]
+MTCONNECT_SHDR_DEVICES = ["Machines and retrofit kits that run only an SHDR adapter (no agent) on TCP 7878",
+                          "Custom adapters for older CNCs (FOCAS, RS-232 DNC, PLC I/O)"]
+IOLINK_JSON_DEVICES = ["IO-Link masters with the IO-Link Community JSON REST API (Balluff BNI, SICK SIG200, Turck, Pepperl+Fuchs, Murrelektronik, Belden)",
+                       "IO-Link sensors behind them: distance, pressure, temperature, flow, level, vibration, RFID, smart lights"]
+IOLINK_IOTCORE_DEVICES = ["ifm IO-Link masters with IoT Core (AL13xx, AL14xx, AL19xx DataLine / ProfiNet / EtherNet/IP)",
+                          "ifm sensors: VVB vibration, PN pressure, TV temperature, SD flow, LR / O1D distance, VSE inputs"]
+EUROMAP_DEVICES = ["Injection moulding machines with EUROMAP 77 (ENGEL, ARBURG, KraussMaffei, Wittmann Battenfeld, Haitian, Sumitomo Demag)",
+                   "Peripherals with EUROMAP 82 / 83 types (temperature control units, dryers, robots)"]
+UMATI_DEVICES = ["Machine tools with umati / OPC 40501 (DMG MORI, TRUMPF, Chiron, GROB, Heller, Index, EMAG, Liebherr-Verzahntechnik)",
+                 "Siemens SINUMERIK Access MyMachine / OPC UA umati, Heidenhain TNC with OPC UA NC Server, Fanuc OPC UA umati"]
+PACKML_DEVICES = ["Packaging lines with PackML / OPC 30050 (Rockwell, Siemens, B&R, Beckhoff, Omron OMAC templates)",
+                  "Fillers, cappers, labellers, cartoners and palletisers (ISA-TR88.00.02 state machine and counters)"]
+WS_DEVICES = ["Beverage, food and filling lines with Weihenstephan Standards over OPC UA (OPC 40600: WS Pack, WS Food, WS Bake, WS Brew)",
+              "Krones, KHS, Sidel, GEA, Tetra Pak and Syntegon machines with WS interfaces"]
+MACHINERY_DEVICES = ["Any machine with OPC 40001-1 Machinery: identification (manufacturer, serial number), machine state, operation mode",
+                     "Robots (OPC 40010), compressors, pumps, scales and other companion specifications built on Machinery"]
 OPCUA = P("OPC UA", "IEC 62541 (Part 4 services, Part 6 UA-TCP binary, Part 7 security profiles)", "opcua", {}, 4840, OPCUA_DEVICES)
 IEC61850_DEVICES = ["Protection relays: SEL-4xx/7xx, Siemens SIPROTEC 5, ABB Relion 615/620/670, GE UR / Multilin 8 Series",
                     "Schneider Easergy MiCOM P40 / Sepam, NR Electric PCS, Hitachi Energy, ZIV, Arcteq",
@@ -270,6 +289,22 @@ CATALOG = [
                    P("Mitsubishi MELSEC (MC protocol)", "MELSEC communication protocol / SLMP, 3E frame binary", "melsec", {}, 5007, MELSEC_DEVICES),
                    P("Omron FINS", "FINS (Factory Interface Network Service) over UDP / TCP", "fins", {}, 9600, FINS_DEVICES),
                    P("PROFINET (discovery and diagnosis)", "IEC 61158-6-10 / 61784 CPF 3 (DCP, I&M, diagnosis)", "profinet", {}, None, PROFINET_DEVICES)]},
+    {"id": "mfg", "name": "Discrete Manufacturing", "short": "CNC machines, moulding, packaging, IO-Link",
+     "description": "Machine tools and production machines: MTConnect agents and adapters, IO-Link masters and their sensors "
+                    "(decoded with the device's IODD), and OPC UA machines that follow a companion specification. Raw values only: "
+                    "states, counters, positions and conditions as the machine reports them.",
+     "standards": ["ANSI/MTC1.4 MTConnect", "IEC 61131-9 (IO-Link)", "IO-Link JSON REST API", "OPC 40001 (Machinery)",
+                   "OPC 40077 / 40083 (EUROMAP)", "OPC 40501 (umati machine tools)", "OPC 30050 (PackML)", "OPC 40600 (Weihenstephan)"],
+     "protocols": [P("MTConnect agent", "ANSI/MTC1.4 MTConnect 1.x / 2.x REST (probe, current, sample streams)", "mtconnect", {}, 5000, MTCONNECT_DEVICES),
+                   P("MTConnect SHDR adapter", "MTConnect SHDR (adapter protocol) over TCP", "mtconnect", {"mode": "adapter"}, 7878, MTCONNECT_SHDR_DEVICES),
+                   P("IO-Link master (JSON REST)", "IEC 61131-9 IO-Link, IO-Link JSON integration (REST API v1 / v2), IODD 1.1", "iolink", {}, 80, IOLINK_JSON_DEVICES),
+                   P("IO-Link master (ifm IoT Core)", "IEC 61131-9 IO-Link, ifm IoT Core JSON (read services), IODD 1.1", "iolink", {"api": "iotcore"}, 80, IOLINK_IOTCORE_DEVICES),
+                   P("Injection moulding (EUROMAP 77 / 83)", "OPC 40077 / 40083 over OPC UA (IEC 62541)", "opcua", {"profile": "euromap77"}, 4840, EUROMAP_DEVICES),
+                   P("Machine tools (umati)", "OPC 40501-1 Machine Tools over OPC UA (IEC 62541)", "opcua", {"profile": "machine_tool"}, 4840, UMATI_DEVICES),
+                   P("Packaging (PackML)", "OPC 30050 PackML / ISA-TR88.00.02 over OPC UA", "opcua", {"profile": "packml"}, 4840, PACKML_DEVICES),
+                   P("Food and beverage (Weihenstephan)", "OPC 40600 Weihenstephan Standards over OPC UA", "opcua", {"profile": "weihenstephan"}, 4840, WS_DEVICES),
+                   P("Any machine (OPC 40001 Machinery)", "OPC 40001-1 Machinery over OPC UA", "opcua", {"profile": "machinery"}, 4840, MACHINERY_DEVICES),
+                   OPCUA]},
     {"id": "transition", "name": "Energy Transition", "short": "EV chargers, solar, batteries, wind",
      "description": "EV chargers (through a read-only OCPP proxy in front of their central system), solar inverters, battery "
                     "systems and meters with SunSpec Modbus maps, and wind turbines with IEC 61400-25.",

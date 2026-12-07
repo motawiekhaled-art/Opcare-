@@ -1,0 +1,72 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "plant-6oct",
+  "source_id": "line3-iolink",
+  "type": "iolink",
+  "name": "Line 3 IO-Link master",
+  "enabled": true,
+  "connection": {
+    "api": "iotcore",
+    "url": "http://192.168.1.250/",
+    "devices": [
+      {
+        "id": "tank-level",
+        "port": 1,
+        "name": "Tank 1 level sensor",
+        "iodd_ref": "iodd-o1d"
+      },
+      {
+        "id": "air-pressure",
+        "port": 2
+      }
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 500
+  },
+  "points": [
+    {
+      "tag_id": "plant-6oct.line3.tank-distance",
+      "address": {
+        "device": "tank-level",
+        "item": "Distance",
+        "index": 16
+      },
+      "data_type": "float",
+      "unit": "mm"
+    },
+    {
+      "tag_id": "plant-6oct.line3.air-pressure",
+      "address": {
+        "device": "air-pressure",
+        "bit_offset": 16,
+        "bit_length": 16,
+        "type": "int",
+        "gradient": 0.01
+      },
+      "data_type": "float",
+      "unit": "bar"
+    },
+    {
+      "tag_id": "plant-6oct.line3.tank-serial",
+      "address": {
+        "device": "tank-level",
+        "index": 21
+      },
+      "data_type": "string",
+      "scan_ms": 3600000
+    },
+    {
+      "tag_id": "plant-6oct.line3.port1-status",
+      "address": {
+        "device": "tank-level",
+        "status": true
+      },
+      "data_type": "string"
+    }
+  ]
+}

@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -977,6 +977,45 @@ protocol("grpc", "gRPC configuration (gNMI streaming telemetry, or generic gRPC 
                      {"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]}}],
          addr_rules=[{"oneOf": [{"required": ["path"], "not": {"anyOf": [{"required": ["method"]}, {"required": ["pointer"]}]}},
                                 {"required": ["method", "pointer"], "not": {"anyOf": [{"required": ["path"]}, {"required": ["mode"]}, {"required": ["rate"]}]}}]}])
+
+MTC_REF = {"type": "string", "minLength": 1, "maxLength": 128}
+protocol("mtconnect", "MTConnect configuration (an agent's REST interface, or an SHDR adapter)",
+         ({"mode": enum(["agent", "adapter"], "agent"),
+           "url": {"type": "string", "pattern": r"^https?://[^\s/?#]+(/[^\s?#]*)?$", "maxLength": 512}, "device": MTC_REF,
+           "streaming": {"type": "boolean", "default": True}, "interval_ms": integer(0, 600000, 1000), "heartbeat_ms": integer(100, 600000, 10000),
+           "count": integer(1, 100000, 1000), "auth": enum(["none", "basic", "bearer"], "none"), "username": {"type": "string", "maxLength": 256},
+           "password_ref": SECRET, "token_ref": SECRET, "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}}),
+           "host": P("host"), "port": P("port"), "timeout_ms": integer(500, 120000, 10000), "test_listen_s": integer(1, 60, 3)},
+          []),
+         ({"device": MTC_REF, "data_item": MTC_REF, "key": MTC_REF, "kind": enum(["value", "condition", "message", "time_series", "data_set", "table"], "value"),
+           "field": enum(["value", "level", "message", "native_code", "active"]), "entry": {"type": "string", "maxLength": 128},
+           "cell": {"type": "string", "maxLength": 128}, "series": enum(["last", "mean", "min", "max"], "last")},
+          []),
+         conn_rules=[{"if": {"properties": {"mode": {"const": "adapter"}}, "required": ["mode"]}, "then": {"required": ["host"]}, "else": {"required": ["url"]}},
+                     {"if": {"properties": {"auth": {"const": "basic"}}, "required": ["auth"]}, "then": {"required": ["username", "password_ref"]}},
+                     {"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]}}],
+         addr_rules=[{"oneOf": [{"required": ["device", "data_item"], "not": {"anyOf": [{"required": ["key"]}, {"required": ["kind"]}]}},
+                                {"required": ["key"], "not": {"anyOf": [{"required": ["device"]}, {"required": ["data_item"]}]}}]},
+                     {"if": {"required": ["cell"]}, "then": {"required": ["entry"]}}])
+
+protocol("iolink", "IO-Link configuration (an IO-Link master's JSON REST API or ifm IoT Core)",
+         ({"api": enum(["json", "iotcore"], "json"), "url": {"type": "string", "pattern": r"^https?://[^\s/?#]+(/[^\s?#]*)?$", "maxLength": 512},
+           "auth": enum(["none", "basic"], "none"), "username": {"type": "string", "maxLength": 256}, "password_ref": SECRET,
+           "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}}), "timeout_ms": integer(200, 60000, 5000),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 64, "items": obj({
+               "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "master": integer(1, 255, 1), "port": integer(1, 64),
+               "iodd_ref": SECRET}, ["id", "port"])}},
+          ["url", "devices"]),
+         ({"device": DEVICE_ID, "item": {"type": "string", "minLength": 1, "maxLength": 128},
+           "bit_offset": integer(0, 2047), "bit_length": integer(1, 2048), "type": enum(["uint", "int", "float32", "bool", "string", "octets"]),
+           "gradient": {"type": "number"}, "offset": {"type": "number"},
+           "index": integer(0, 65535), "subindex": integer(0, 255), "status": {"const": True}},
+          ["device"]),
+         conn_rules=[{"if": {"properties": {"auth": {"const": "basic"}}, "required": ["auth"]}, "then": {"required": ["username", "password_ref"]}}],
+         addr_rules=[{"oneOf": [{"required": ["status"], "not": {"anyOf": [{"required": ["item"]}, {"required": ["bit_offset"]}, {"required": ["index"]}]}},
+                                {"required": ["index"], "not": {"anyOf": [{"required": ["status"]}, {"required": ["item"]}, {"required": ["bit_offset"]}]}},
+                                {"required": ["item"], "not": {"anyOf": [{"required": ["index"]}, {"required": ["status"]}, {"required": ["bit_offset"]}]}},
+                                {"required": ["bit_offset", "type"], "not": {"anyOf": [{"required": ["index"]}, {"required": ["status"]}, {"required": ["item"]}]}}]}])
 
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",

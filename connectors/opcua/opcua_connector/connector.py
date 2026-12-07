@@ -19,6 +19,7 @@ from datetime import datetime, timedelta, timezone
 
 from opcare_connector_sdk import ALLOW, Connector, ConnectorError, PointTable, Q, ReadOnlyGuard
 
+from . import profiles as P
 from . import security as S
 from . import uabin as U
 from .client import ATTR_DATATYPE, ATTR_VALUE, UaClient, UaServiceError, status_name
@@ -453,12 +454,59 @@ class OpcUaConnector(Connector):
             raise ConnectorError("CFG_INVALID", "no configuration to browse")
         max_items = min(args.get("max_items", 500), 5000)
         depth = min(max(args.get("depth", 1), 1), 3)
-        start = NodeId.parse(args["path"]) if args.get("path") else NodeId(85)
+        path = args.get("path") or ""
+        if path.startswith("profile"):
+            return await self._browse_profiles(cfg, path)
+        start = NodeId.parse(path) if path else NodeId(85)
         client = await self._session(cfg)
         try:
             items: list[dict] = []
             await self._browse_level(client, start, depth, items, max_items)
+            if not path:
+                items.insert(0, {"path": "profiles:", "name": "Machines by companion specification", "kind": "folder", "has_children": True,
+                                 "info": {"profiles": ", ".join(P.PROFILES)}})
             return {"items": items[:max_items]}
+        except UaServiceError as exc:
+            raise exc.as_connector_error() from None
+        finally:
+            await client.close()
+
+    async def _browse_profiles(self, cfg: dict, path: str) -> dict:
+        """profiles: -> the profiles with machines found; profile:<name> -> its machines; profile:<name>|<node id> -> the
+        machine's key variables (with samples)."""
+        client = await self._session(cfg)
+        try:
+            if path == "profiles:":
+                items = []
+                for name, p in P.PROFILES.items():
+                    found = await P.find_machines(client, name)
+                    items.append({"path": f"profile:{name}", "name": f"{p['title']} — {len(found)} machine(s)", "kind": "folder",
+                                  "has_children": bool(found), "info": {"machines": ", ".join(m["name"] for m in found[:10])}})
+                return {"items": items}
+            name, _, machine = path[len("profile:"):].partition("|")
+            if name not in P.PROFILES:
+                raise ConnectorError("ADDR_INVALID", f"unknown profile '{name}' (profiles: {', '.join(P.PROFILES)})")
+            if not machine:
+                return {"items": [{"path": f"profile:{name}|{m['node_id']}", "name": m["name"], "kind": "folder", "has_children": True,
+                                   "info": {"type": m["type"], "standard_type": m["standard_type"], "path": m["path"], "node_id": str(m["node_id"])}}
+                                  for m in await P.find_machines(client, name)]}
+            keys = await P.key_variables(client, NodeId.parse(machine), name)
+            items = []
+            if keys:
+                ids = [client.resolve(k["node_id"]) for k in keys]
+                types = await client.read(ids, ATTR_DATATYPE)
+                values = await client.read(ids, ATTR_VALUE)
+                for k, t, v in zip(keys, types, values):
+                    dt = t.value.value if t and t.value and isinstance(t.value.value, NodeId) else None
+                    kind = DATATYPE_KIND.get(dt.identifier) if dt is not None and dt.ns == 0 else None
+                    item = {"path": str(k["node_id"]), "name": k["path"], "kind": "variable", "has_children": False,
+                            "address": {"node_id": str(k["node_id"])}, "info": {"profile": name, "key": True}}
+                    if kind:
+                        item["data_type"] = kind
+                    if v is not None and not (v.status & 0x80000000) and v.value is not None:
+                        item["info"]["sample"] = str(plain(v.value.value))[:80]
+                    items.append(item)
+            return {"items": items}
         except UaServiceError as exc:
             raise exc.as_connector_error() from None
         finally:

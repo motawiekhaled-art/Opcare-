@@ -233,8 +233,8 @@ class Platform:
             raise ApiError(501, "NOT_SUPPORTED", "secrets are managed on the edge nodes of this installation")
         if not SECRET_NAME.fullmatch(name or "") or name in RESERVED_SECRETS:
             raise ApiError(400, "BAD_REQUEST", "secret name: 1-128 letters, digits, dot, dash or underscore")
-        if not isinstance(value, str) or not value or len(value) > 4096:
-            raise ApiError(400, "BAD_REQUEST", "value must be text of 1 to 4096 characters")
+        if not isinstance(value, str) or not value or len(value) > MAX_SECRET:
+            raise ApiError(400, "BAD_REQUEST", f"value must be text of 1 to {MAX_SECRET} characters")
         self.secrets_dir.mkdir(parents=True, exist_ok=True)
         tmp = self.secrets_dir / f".{name}.tmp"
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -292,6 +292,7 @@ def agent_of(doc: dict) -> tuple[str, str]:
     return (f"agent-{edge}", f"the edge node '{edge}'") if edge else ("edge-agent", "the edge agent")
 
 
+MAX_SECRET = 4 * 1024 * 1024          # passwords and keys, and device description files (IODD, DBC) as secrets
 SECRET_NAME = re.compile(r"[A-Za-z0-9._-]{1,128}")
 RESERVED_SECRETS = {"mqtt_password"}
 

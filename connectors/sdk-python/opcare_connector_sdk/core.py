@@ -368,6 +368,10 @@ ALLOW = {
     # gRPC (15.45, 12 rule 10): reflection, gNMI Capabilities / Get / Subscribe, and generic methods that pass the read
     # check (a read verb and no client streaming) — READ_METHOD is asked only after that check
     "grpc": frozenset({"REFLECTION", "GNMI_CAPABILITIES", "GNMI_GET", "GNMI_SUBSCRIBE", "READ_METHOD"}),
+    # MTConnect (15.46): HTTP GET of an agent's probe, current and sample; an SHDR adapter is only sent "* PING"
+    "mtconnect": frozenset({"PROBE", "CURRENT", "SAMPLE", "CONNECT", "PING"}),
+    # IO-Link masters (15.47, 12 rule 11): GET on the JSON REST API; IoT Core read services only
+    "iolink": frozenset({"GET", "GETDATA", "GETDATAMULTI", "GETTREE", "IOLREADACYCLIC"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),
