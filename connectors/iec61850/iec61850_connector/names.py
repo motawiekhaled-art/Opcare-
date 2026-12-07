@@ -47,6 +47,8 @@ LN_RE = re.compile(r"^(.*?)([A-Z]{4})([0-9]*)$")
 
 
 def ln_class(ln: str) -> str | None:
+    if ln.endswith("LLN0"):
+        return "LLN0"
     m = LN_RE.match(ln)
     return m.group(2) if m else None
 

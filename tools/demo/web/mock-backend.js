@@ -284,7 +284,7 @@
     GnSpd: "Generator speed", GnSt: "Generator state", WdSpd: "Wind speed at the nacelle", WdDir: "Wind direction relative to the nacelle", AlmSt: "Alarm state",
     AlmCnt: "Number of alarms (counter)", MetAlt1Hor: "Horizontal wind speed (met mast)", EnvTmp: "Ambient temperature", TotW: "Total active power", Pos: "Position"};
   const CDC_MEANING = {actSt: "state (STV)", oldSt: "previous state (STV)", actCtVal: "counter value (CTE)", oldCtVal: "previous counter value (CTE)"};
-  const lnInfo = (ln) => { const m = /^(.*?)([A-Z]{4})([0-9]*)$/.exec(ln); const c = m?.[2];
+  const lnInfo = (ln) => { const m = /^(.*?)([A-Z]{4})([0-9]*)$/.exec(ln); const c = ln.endsWith("LLN0") ? "LLN0" : m?.[2];
     return c ? {class: c, ...(LN_DESC[c] ? {description: LN_DESC[c], standard: c.startsWith("W") ? "IEC 61400-25-2" : "IEC 61850-7-4"} : {})} : {}; };
   const iedOf = (cfg) => IEDS.find((x) => x.host === cfg.connection.host && Number(cfg.connection.port ?? 102) === x.port);
   function iecAccess(cfg) {
