@@ -765,6 +765,7 @@ jobs:
           git clone -q https://github.com/DMTF/Redfish-Mockup-Server "$RUNNER_TEMP/rfms"
           git -C "$RUNNER_TEMP/rfms" checkout -q 23d21f9a3610f6b6fbb71ffc941296b159a524d2
           (cd "$RUNNER_TEMP/rfms" && python redfishMockupServer.py -H 127.0.0.1 -p 8000 -S -D public-rackmount1 > "$RUNNER_TEMP/rfms.log" 2>&1 &)
+          mkdir -p "$RUNNER_TEMP/ipmisim"
           ipmi_sim -c connectors/ipmi/tests/openipmi/lan.conf -f connectors/ipmi/tests/openipmi/sim.emu -n -s "$RUNNER_TEMP/ipmisim" < /dev/null > "$RUNNER_TEMP/ipmisim.log" 2>&1 &
           git clone -q --filter=blob:none --sparse https://github.com/YangModels/yang "$RUNNER_TEMP/yang"
           git -C "$RUNNER_TEMP/yang" sparse-checkout set standard/ietf/RFC
