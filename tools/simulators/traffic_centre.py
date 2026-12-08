@@ -69,9 +69,9 @@ class Traffic:
 # ------------------------------------------------------------------ DATEX II v2.3
 def _v2_head(kind: str, now: float, lang: str = "en") -> str:
     return (f'<?xml version="1.0" encoding="UTF-8"?>\n<d2LogicalModel {V2} {XSI} modelBaseVersion="2">'
-            f'<exchange><supplierIdentification><country>eg</country><nationalIdentifier>OPCARE-TMC</nationalIdentifier></supplierIdentification></exchange>'
+            f'<exchange><supplierIdentification><country>other</country><nationalIdentifier>OPCARE-TMC</nationalIdentifier></supplierIdentification></exchange>'
             f'<payloadPublication xsi:type="{kind}" lang="{lang}"><publicationTime>{iso(now)}</publicationTime>'
-            f'<publicationCreator><country>eg</country><nationalIdentifier>OPCARE-TMC</nationalIdentifier></publicationCreator>')
+            f'<publicationCreator><country>other</country><nationalIdentifier>OPCARE-TMC</nationalIdentifier></publicationCreator>')
 
 
 HEADER_V2 = "<headerInformation><confidentiality>noRestriction</confidentiality><informationStatus>real</informationStatus></headerInformation>"

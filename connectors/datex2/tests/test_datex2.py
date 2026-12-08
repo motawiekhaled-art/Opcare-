@@ -154,10 +154,12 @@ def test_simulator_documents_are_schema_valid():
     v2 = xmlschema.XMLSchema(str(next(d.glob("**/DATEXIISchema_2_2_3*.xsd"))))
     v3 = xmlschema.XMLSchema(str(next(d.glob("**/DATEXII_3_D2Payload.xsd"))))
     tr = T.Traffic()
-    for doc in (T.measured_v2(tr), T.site_table_v2(), T.travel_times_v2(tr), T.situations_v2(tr), T.vms_v2(tr)):
-        v2.validate(doc.decode())
-    for doc in (T.measured_v3(tr), T.situations_v3(tr)):
-        v3.validate(doc.decode())
+    errors = []                                                    # every error of every document, not just the first
+    for schema, docs in ((v2, (T.measured_v2(tr), T.site_table_v2(), T.travel_times_v2(tr), T.situations_v2(tr), T.vms_v2(tr))),
+                         (v3, (T.measured_v3(tr), T.situations_v3(tr)))):
+        for doc in docs:
+            errors += [f"{doc[:160]!r}: {e.path}: {e.reason}" for e in schema.iter_errors(doc.decode())]
+    assert not errors, "\n".join(errors)
 
 
 @pytest.mark.skipif(not os.environ.get("OPCARE_DATEX2_LIVE"), reason="reads live open data from NDW (OPCARE_DATEX2_LIVE=1, CI)")

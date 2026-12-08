@@ -145,14 +145,23 @@ def test_1202_objects_match_the_standard_text():
     """The NTCIP 1202 v02.19 standard (ntcip.org) as text: rebuild each object's OID from its '::= { parent n }'."""
     text = re.sub(r"\s+", " ", pathlib.Path(os.environ["OPCARE_NTCIP_1202_TEXT"]).read_text(errors="replace"))
     reg = {m.group(1): (m.group(2), m.group(3)) for m in
-           re.finditer(r"\b([a-z][A-Za-z0-9]+) (?:OBJECT-TYPE|OBJECT IDENTIFIER)\b.{0,4000}?::= \{ ?([a-zA-Z0-9]+) (\d+) ?\}", text)}
+           re.finditer(r"\b([a-z][A-Za-z0-9]+) (?:OBJECT-TYPE|OBJECT IDENTIFIER)\b(?:(?!OBJECT-TYPE|OBJECT IDENTIFIER).){0,4000}?::= ?\{ ?([a-zA-Z0-9]+) (\d+) ?\}", text)}
     reg.setdefault("asc", ("devices", "1"))
 
     def oid(name):
         if name == "devices":
             return ntcip.DEVICES
+        if name not in reg:
+            i = text.find(f"{name} OBJECT")
+            raise LookupError(f"{name}: no definition found" + (f" near: {text[i:i + 300]!r}" if i >= 0 else ""))
         parent, n = reg[name]
         return f"{oid(parent)}.{n}"
+    problems = []
     for o, obj in ntcip.OBJECTS.items():
         if obj.profile == "ntcip1202":
-            assert oid(obj.name) == o, (obj.name, o, oid(obj.name))
+            try:
+                if oid(obj.name) != o:
+                    problems.append((obj.name, o, oid(obj.name)))
+            except LookupError as exc:
+                problems.append(str(exc))
+    assert not problems, problems
