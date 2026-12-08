@@ -749,7 +749,11 @@ jobs:
       - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q ipmitool openipmi
-          sudo apt-get install -y -q libyang-tools || sudo apt-get install -y -q libyang2-tools
+          sudo apt-get install -y -q cmake libpcre2-dev
+          git clone -q --depth 1 --branch v2.1.148 https://github.com/CESNET/libyang "$RUNNER_TEMP/libyang"     # yanglint (BSD-3-Clause), built here
+          cmake -S "$RUNNER_TEMP/libyang" -B "$RUNNER_TEMP/libyang/build" -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF > /dev/null
+          cmake --build "$RUNNER_TEMP/libyang/build" -j 4 > /dev/null
+          sudo cmake --install "$RUNNER_TEMP/libyang/build" > /dev/null && sudo ldconfig
           yanglint --version
           pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" "asyncssh==2.*" prometheus_client ncclient redfish requests grequests multipart
       - name: Independent servers and tools (fetched here only, never committed)
