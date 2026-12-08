@@ -146,6 +146,7 @@ def test_dc_sources_through_the_platform():
                       [("rx", {"device": "edge-rtr-07", "path": "/opcare-optics:optics/transceiver[port='ge-0/0/0']/rx-power-dbm"}, "float"),
                        ("host", {"device": "edge-rtr-07", "path": "/ietf-system:system/hostname", "datastore": "running"}, "string")], scan=1000)
             st, res = await s.call("POST", f"{s.base}/api/sources-browse", "t-eng", {"config": nc, "path": "edge-rtr-07"})
+            assert res.get("ok"), res
             assert {i["name"] for i in res["result"]["items"]} == {"ietf-interfaces", "ietf-system", "opcare-optics"}, res
             assert (await s.call("POST", f"{s.base}/api/sources", "t-eng", nc))[0] == 201
             good = await s.good_values("edge", 2)

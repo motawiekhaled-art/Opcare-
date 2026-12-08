@@ -83,6 +83,10 @@ def test_router_through_the_connector():
                ("missing", {"device": D, "path": f"{IFP}[name='xe-9/9/9']/speed"}, "float"),
                ("bad-module", {"device": D, "path": "/no-such-module:x"}, "float")]
         cfg = config([{"id": D, "host": "127.0.0.1", "port": dev.port, "host_key_fingerprint": dev.fingerprint}], pts, {"notifications": True})
+        probe = NetconfConnector()
+        probe.secret = lambda ref: "Netconf@2026"
+        first = (await probe.test_connection(cfg))["devices"][0]
+        assert first["ok"], first                                                        # a clear error before the long wait
         async with Harness(NetconfConnector(), site=SITE, secrets={"nc-pw": "Netconf@2026\n"}) as h:
             h.config(cfg)
             await h.wait_for(lambda: len(h.mq.latest()) == len(pts) and h.mq.latest()[f"{SITE}.uplink-in-rate"]["q"] == 192, timeout=12, what="values and a rate")
