@@ -161,5 +161,14 @@ def test_openipmi_lanserv_simulator():
         b = await c.browse({"config": cfg, "path": "sim"})
         assert any(i["address"].get("chassis") == "power_on" for i in b["items"])
         cpu = next(i for i in b["items"] if i["name"] == "CPU Temp (°C)")                     # the SDR and reading set in sim.emu
-        assert cpu["info"]["sample"] == 42 and cpu["info"]["upper_critical"] == 90
+        raw = None
+        if cpu["info"]["sample"] != 42:                                                    # for the failure message: the raw answer
+            sess = R.Session(host, int(port), os.environ.get("OPCARE_IPMI_SIM_USER", "ipmiusr"), c.secret("x"), suites=(3,), guard=c.guard)
+            await sess.open()
+            try:
+                raw = (await sess.command(R.NETFN_SE, 0x2D, bytes([1]), "GET_SENSOR_READING")).hex()
+            except R.IpmiError as e:
+                raw = f"{e} cc={e.cc}"
+            await sess.close()
+        assert cpu["info"]["sample"] == 42 and cpu["info"]["upper_critical"] == 90, (cpu, raw)
     asyncio.run(run())
