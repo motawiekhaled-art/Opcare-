@@ -722,6 +722,13 @@ jobs:
           export OPCARE_NTCIP_MIBS="$RUNNER_TEMP/ntcip" OPCARE_DATEX2_XSD="$RUNNER_TEMP/datex2" OPCARE_SIRI_XSD="$RUNNER_TEMP/siri"
           python -m pytest connectors/snmp/tests/test_ntcip.py connectors/datex2/tests connectors/transit/tests connectors/surveillance/tests -v -rs -p no:cacheprovider | tee tr.log
           ! grep -E "^SKIPPED" tr.log
+      - name: Keep the schemas used (to reproduce a validation failure locally)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: transport-schemas
+          path: ${{ runner.temp }}/datex2
+          retention-days: 7
 
   opc-classic:
     name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)
