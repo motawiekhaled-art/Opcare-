@@ -689,7 +689,12 @@ jobs:
             git -C "$RUNNER_TEMP/ite/$1" checkout -q "$2"
           done
           cp "$RUNNER_TEMP/ite/1201/NTCIP1201-Glo.mib" "$RUNNER_TEMP/ite/1203/NTCIP1203-Dms.mib" "$RUNNER_TEMP/ite/1204/NTCIP1204-Ess.mib" "$RUNNER_TEMP/ite/1209/ntcip1209-Tss.mib" "$RUNNER_TEMP/ntcip/"
-          curl -fsSL -o "$RUNNER_TEMP/1202.pdf" https://www.ntcip.org/wp-content/uploads/2018/11/NTCIP1202v0219f.pdf
+          for i in 1 2 3 4 5; do         # the site sometimes answers with an HTML redirect page instead of the PDF
+            curl -fsSL --retry 3 -A "Mozilla/5.0 (X11; Linux x86_64) opcare-ci" -o "$RUNNER_TEMP/1202.pdf" https://www.ntcip.org/wp-content/uploads/2018/11/NTCIP1202v0219f.pdf || true
+            head -c 4 "$RUNNER_TEMP/1202.pdf" | grep -q "%PDF" && break
+            head -c 300 "$RUNNER_TEMP/1202.pdf"; echo; sleep 10
+          done
+          head -c 4 "$RUNNER_TEMP/1202.pdf" | grep -q "%PDF"
           pdftotext "$RUNNER_TEMP/1202.pdf" "$RUNNER_TEMP/1202.txt"
           curl -fsSL -o "$RUNNER_TEMP/d2v23.zip" https://docs.datex2.eu/_static/data/v2.3/DATEXIISchema_2_2_3_0.zip
           unzip -q -o "$RUNNER_TEMP/d2v23.zip" -d "$RUNNER_TEMP/datex2/v2"
