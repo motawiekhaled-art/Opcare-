@@ -722,6 +722,13 @@ jobs:
           export OPCARE_NTCIP_MIBS="$RUNNER_TEMP/ntcip" OPCARE_DATEX2_XSD="$RUNNER_TEMP/datex2" OPCARE_SIRI_XSD="$RUNNER_TEMP/siri"
           python -m pytest connectors/snmp/tests/test_ntcip.py connectors/datex2/tests connectors/transit/tests connectors/surveillance/tests -v -rs -p no:cacheprovider | tee tr.log
           ! grep -E "^SKIPPED" tr.log
+      - name: Schema types involved (diagnostics)
+        if: failure()
+        run: |
+          python tools/ci/xsd_types.py "$RUNNER_TEMP/datex2/v3" SiteMeasurements _SiteMeasurementsIndexPhysicalQuantity PhysicalQuantity SinglePhysicalQuantity BasicData TrafficFlow TrafficSpeed TrafficConcentration \
+            VehicleFlowValue SpeedValue PercentageValue MeasuredDataPublication Situation SituationRecord SituationPublication Accident MaintenanceWorks AbnormalTraffic HeaderInformation \
+            DateTime MeasurementSiteTableVersionedReference _MeasurementSiteVersionedReference _MeasurementSiteRecordVersionedReference _MeasurementSiteTableVersionedReference \
+            PayloadPublication InternationalIdentifier Validity OverallPeriod Comment PointLocation PointByCoordinates PointCoordinates TrafficElement Roadworks OperatorAction
       - name: Keep the schemas used (to reproduce a validation failure locally)
         if: failure()
         uses: actions/upload-artifact@v4

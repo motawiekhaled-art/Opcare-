@@ -245,10 +245,10 @@ def situations_v3(tr: Traffic, now: float | None = None) -> bytes:
                 f'<loc:longitude>{lon}</loc:longitude></loc:pointCoordinates></loc:pointByCoordinates></sit:locationReference>{specific}</sit:situationRecord>')
     head = '<sit:headerInformation><com:confidentiality>noRestriction</com:confidentiality><com:informationStatus>real</com:informationStatus></sit:headerInformation>'
     if tr.accident_active(now):
-        out.append(f'<sit:situation id="SIT-ACC-1" version="1"><sit:overallSeverity>high</sit:overallSeverity>{head}'
+        out.append(f'<sit:situation id="SIT-ACC-1"><sit:overallSeverity>high</sit:overallSeverity>{head}'
                    + rec("Accident", "SIT-ACC-1-R1", 1, tr.t0, None, "high", "Collision on Ring Road North, left lane blocked",
                          "<sit:accidentType>collision</sit:accidentType>", 30.0830, 31.2600, "active") + "</sit:situation>")
-    out.append(f'<sit:situation id="SIT-RW-7" version="2"><sit:overallSeverity>medium</sit:overallSeverity>{head}'
+    out.append(f'<sit:situation id="SIT-RW-7"><sit:overallSeverity>medium</sit:overallSeverity>{head}'
                + rec("MaintenanceWorks", "SIT-RW-7-R1", 2, tr.t0 - 86400, tr.t0 + 7 * 86400, "medium",
                      "Resurfacing on the Airport axis, one lane closed at night", "<sit:roadMaintenanceType>resurfacingWork</sit:roadMaintenanceType>",
                      30.1101, 31.3742) + "</sit:situation>")
