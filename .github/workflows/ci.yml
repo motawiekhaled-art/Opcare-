@@ -666,6 +666,52 @@ jobs:
         if: failure()
         run: docker logs cppagent | tail -100
 
+  transport-interop:
+    name: Transport · NTCIP vs the ITE MIBs (net-snmp) and the 1202 standard, DATEX II and SIRI vs the official XSDs, GTFS-RT vs Google's bindings, Mode S vs pyModeS, ASTERIX vs the CroatiaControl decoder, live NDW and MBTA feeds (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q snmp snmp-mibs-downloader poppler-utils
+          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" pyyaml xmlschema gtfs-realtime-bindings "pyModeS>=3,<4" asterix_decoder
+      - name: The ITE NTCIP MIBs, the NTCIP 1202 v02 standard, the DATEX II v2.3 / v3.3 and SIRI 2.x XSDs (fetched here only, never committed)
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/ntcip" "$RUNNER_TEMP/datex2/v3" "$RUNNER_TEMP/ite"
+          for r in "1201 a9d32d8a18fdcd699569b30361c8072ee142f0db" "1203 6ae7e8b5737b9db52ab4891c561839c9dc9b4fe2" "1204 faee78b02e5fa39d6cb8fc4b86040df29ac01233" "1209 311f4907142691c53f8d82182069f7e8448ce447"; do
+            set -- $r
+            git clone -q "https://github.com/ite-org/NTCIP-$1" "$RUNNER_TEMP/ite/$1"
+            git -C "$RUNNER_TEMP/ite/$1" checkout -q "$2"
+          done
+          cp "$RUNNER_TEMP/ite/1201/NTCIP1201-Glo.mib" "$RUNNER_TEMP/ite/1203/NTCIP1203-Dms.mib" "$RUNNER_TEMP/ite/1204/NTCIP1204-Ess.mib" "$RUNNER_TEMP/ite/1209/ntcip1209-Tss.mib" "$RUNNER_TEMP/ntcip/"
+          curl -fsSL -o "$RUNNER_TEMP/1202.pdf" https://www.ntcip.org/wp-content/uploads/2018/11/NTCIP1202v0219f.pdf
+          pdftotext "$RUNNER_TEMP/1202.pdf" "$RUNNER_TEMP/1202.txt"
+          curl -fsSL -o "$RUNNER_TEMP/d2v23.zip" https://docs.datex2.eu/_static/data/v2.3/DATEXIISchema_2_2_3_0.zip
+          unzip -q -o "$RUNNER_TEMP/d2v23.zip" -d "$RUNNER_TEMP/datex2/v2"
+          for m in D2Payload Common LocationReferencing RoadTrafficData Situation Vms Parking Facilities EnergyInfrastructure TrafficRegulation CommonExtension LocationExtension; do
+            curl -fsSL -o "$RUNNER_TEMP/datex2/v3/DATEXII_3_$m.xsd" "https://docs.datex2.eu/_static/data/v3.3/DATEXII_3_$m.xsd"
+          done
+          git clone -q https://github.com/SIRI-CEN/SIRI "$RUNNER_TEMP/siri"
+          git -C "$RUNNER_TEMP/siri" checkout -q d0b2fb3b81ff78f300a366388f6b4937b624b763
+          find "$RUNNER_TEMP/datex2" -name "*.xsd" | head -20
+      - name: NTCIP, DATEX II, transit and surveillance tests (nothing is skipped)
+        env:
+          OPCARE_GTFSRT_BINDINGS: "1"
+          OPCARE_PYMODES: "1"
+          OPCARE_ASTERIX_DECODER: "1"
+          OPCARE_DATEX2_LIVE: "1"
+          OPCARE_TRANSIT_LIVE: "1"
+        run: |
+          set -o pipefail
+          export OPCARE_NTCIP_MIBS="$RUNNER_TEMP/ntcip" OPCARE_NTCIP_1202_TEXT="$RUNNER_TEMP/1202.txt" OPCARE_DATEX2_XSD="$RUNNER_TEMP/datex2" OPCARE_SIRI_XSD="$RUNNER_TEMP/siri"
+          python -m pytest connectors/snmp/tests/test_ntcip.py connectors/datex2/tests connectors/transit/tests connectors/surveillance/tests -v -rs -p no:cacheprovider | tee tr.log
+          ! grep -E "^SKIPPED" tr.log
+
   opc-classic:
     name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)
     runs-on: windows-latest
@@ -904,12 +950,21 @@ jobs:
             docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
               "import importlib.util as u, sys; bad=[m for m in ('mtconnect','iodd_parser','iolink','lxml','defusedxml','xmltodict','requests','httpx','aiohttp','urllib3') if u.find_spec(m)]; print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
           done
+      - name: DATEX II, transit and surveillance connector images
+        run: |
+          for c in datex2 transit surveillance; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Transport images hold no DATEX II, GTFS, protobuf, SIRI, Mode S, ASTERIX, HTTP or XML library (Opcare's own code only)"
+        run: |
+          for c in datex2 transit surveillance; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('pyModeS','asterix','xmlschema','lxml','defusedxml','xmltodict','requests','httpx','aiohttp','urllib3','gtfs_realtime_bindings') if u.find_spec(m)] + (['google.protobuf'] if u.find_spec('google') and u.find_spec('google.protobuf') else []) + (['google.transit'] if u.find_spec('google') and u.find_spec('google.transit') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
       - name: Platform image
         run: docker build -f platform/Dockerfile -t opcare/daq-platform:ci .
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec flow websocket grpc mtconnect iolink; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec flow websocket grpc mtconnect iolink datex2 transit surveillance; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"

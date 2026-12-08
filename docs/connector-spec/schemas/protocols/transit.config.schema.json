@@ -1,0 +1,533 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/transit.config.schema.json",
+  "title": "Public transport configuration (GTFS Realtime and SIRI feeds)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "transit"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "feeds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https?://[^\\s/?#]+(/[^\\s]*)?$",
+                    "maxLength": 1024
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "format": {
+                    "enum": [
+                      "auto",
+                      "gtfs-rt",
+                      "siri"
+                    ],
+                    "default": "auto"
+                  },
+                  "siri_request": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "enum": [
+                          "vm",
+                          "et",
+                          "sm",
+                          "sx"
+                        ]
+                      },
+                      "requestor": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "stop": {
+                        "type": "string",
+                        "maxLength": 128
+                      },
+                      "line": {
+                        "type": "string",
+                        "maxLength": 128
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false,
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {
+                            "type": {
+                              "const": "sm"
+                            }
+                          }
+                        },
+                        "then": {
+                          "required": [
+                            "stop"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "auth": {
+              "enum": [
+                "none",
+                "basic",
+                "bearer",
+                "header",
+                "query"
+              ],
+              "default": "none"
+            },
+            "username": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "token_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "header_name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,64}$"
+            },
+            "header_value_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "ca_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "client_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "client_key_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "insecure_skip_verify": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "query_name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{1,64}$"
+            },
+            "query_value_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "lang": {
+              "type": "string",
+              "pattern": "^[a-z]{2}$"
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 300000,
+              "default": 20000
+            },
+            "max_bytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 268435456,
+              "default": 67108864
+            },
+            "alert_events": {
+              "type": "boolean",
+              "default": true
+            },
+            "max_events_per_poll": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 100
+            }
+          },
+          "required": [
+            "feeds"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "basic"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "username",
+                  "password_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "bearer"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "token_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "header"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "header_name",
+                  "header_value_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "query"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "query_name",
+                  "query_value_ref"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "feed": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "vehicle": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "trip": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "route": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "stop": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "at_stop": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "alerts": {
+                    "enum": [
+                      "active",
+                      "count"
+                    ]
+                  },
+                  "summary": {
+                    "enum": [
+                      "entities",
+                      "vehicles",
+                      "trips",
+                      "alerts",
+                      "age"
+                    ]
+                  },
+                  "field": {
+                    "enum": [
+                      "lat",
+                      "lon",
+                      "bearing",
+                      "speed",
+                      "status",
+                      "stop",
+                      "route",
+                      "trip",
+                      "occupancy",
+                      "delay",
+                      "label",
+                      "age",
+                      "arrival",
+                      "departure",
+                      "vehicle",
+                      "vehicles",
+                      "mean_delay",
+                      "max_delay",
+                      "alerts",
+                      "canceled_trips",
+                      "next_arrival",
+                      "next_route",
+                      "next_trip",
+                      "arrivals_next_hour"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "vehicle"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "trip"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "alerts"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "summary"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "trip"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "vehicle"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "alerts"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "summary"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "route"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "vehicle"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "trip"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "stop"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "alerts"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "summary"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "stop"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "vehicle"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "trip"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "alerts"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "summary"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "alerts"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "vehicle"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "trip"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "stop"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "summary"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "summary"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "vehicle"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "trip"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "route"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "stop"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "alerts"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

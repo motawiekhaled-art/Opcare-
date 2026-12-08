@@ -44,7 +44,7 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/dlms", "connectors/iec62056", "connectors/mbus", "connectors/wmbus",
           "connectors/hart", "connectors/wits0", "connectors/witsml", "connectors/etp", "connectors/opcda",
           "connectors/can", "connectors/nmea2000", "connectors/ais", "connectors/teltonika", "connectors/ocpp", "connectors/sunspec",
-          "connectors/flow", "connectors/websocket", "connectors/grpc", "connectors/mtconnect", "connectors/iolink", "tools/simulators"):
+          "connectors/flow", "connectors/websocket", "connectors/grpc", "connectors/mtconnect", "connectors/iolink", "connectors/datex2", "connectors/transit", "connectors/surveillance", "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
 import uvicorn  # noqa: E402
@@ -143,6 +143,13 @@ from mtconnect_connector import MTConnectConnector  # noqa: E402
 from iolink_connector import IoLinkConnector  # noqa: E402
 from mtconnect_agent import MTConnectAgent, ShdrAdapter  # noqa: E402
 from iolink_master import IoTCoreMaster, iodd as iolink_iodd  # noqa: E402
+from datex2_connector import Datex2Connector  # noqa: E402
+from transit_connector import TransitConnector  # noqa: E402
+from surveillance_connector import SurveillanceConnector  # noqa: E402
+import ntcip_devices  # noqa: E402
+import traffic_centre  # noqa: E402
+import transit_operator  # noqa: E402
+import aircraft_sim  # noqa: E402
 from opcua_machines import Machines as UaMachines  # noqa: E402
 from flow_exporter import FlowExporter  # noqa: E402
 from ws_feed import WsFeed  # noqa: E402
@@ -383,6 +390,7 @@ def free_udp(host: str, wanted: int) -> int:
 OPCUA_DEMO = {"username": "operator", "password": "OpcUa@2026"}
 WS_DEMO_TOKEN, GNMI_DEMO_PASSWORD, GRPC_DEMO_TOKEN = "feed-2026", "Gnmi@2026", "mes-2026"
 IOLINK_DEMO_PASSWORD = "IoLink@2026"
+TRANSIT_DEMO_KEY = "bus-2026"
 FEEDER_RTU = {"analog_input": [("Ia", 182.0), ("Ib", 179.5), ("Ic", 184.2), ("Vab", 11.02), ("Vbc", 11.05), ("Vca", 10.98),
                                ("P", 3.21), ("Q", 0.94), ("PF", 0.96), ("Freq", 50.0)],
               "binary_input": ["Trip", "EarthFault", "SF6Low", "LocalMode"],
@@ -1006,6 +1014,20 @@ async def main() -> int:
             hall_machines.tick()
             await asyncio.sleep(1)
     hall_task = asyncio.create_task(drive_hall())
+    # transport & infrastructure: NTCIP field devices on a corridor, a DATEX II traffic centre, a bus operator's real-time
+    # feeds and aircraft around Cairo airport (an ADS-B receiver's Beast output and ASTERIX datagrams)
+    ntcip = {}
+    for did, make in (("int-12", ntcip_devices.signal_controller), ("vms-7", ntcip_devices.message_sign),
+                      ("rwis-3", ntcip_devices.weather_station), ("det-21", ntcip_devices.detector)):
+        ag = SnmpAgent("public")
+        make(ag)
+        await ag.start("127.0.0.1", pick_port("127.0.0.1", 16100 + len(ntcip)))
+        ntcip[did] = ag
+    tmc = await traffic_centre.feeds().start("127.0.0.1", pick_port("127.0.0.1", 18090))
+    buses = await transit_operator.feeds(api_key=("x-api-key", TRANSIT_DEMO_KEY)).start("127.0.0.1", pick_port("127.0.0.1", 18091))
+    asterix_port = pick_port("127.0.0.1", 18600)
+    sky = await aircraft_sim.Sky().start(beast=pick_port("127.0.0.1", 30005), avr=None, sbs=pick_port("127.0.0.1", 30003),
+                                         asterix=("127.0.0.1", asterix_port), period_s=1.0)
 
     demo_info = {"site": "ps-west", "devices": [
         {"name": "Pump Station West", "device_id": "pump-plc", "host": "127.0.0.1", "port": pump_port, "unit_id": 1,
@@ -1212,6 +1234,39 @@ async def main() -> int:
          "tags": [{"name": "tk-1-level", "address": {"method": "opcare.plant.v1.PlantService/GetTank", "request": {"id": "TK-1"}, "pointer": "/level_m"}, "data_type": "float", "unit": "m"},
                   {"name": "tk-1-status", "address": {"method": "opcare.plant.v1.PlantService/GetTank", "request": {"id": "TK-1"}, "pointer": "/status"}, "data_type": "string"},
                   {"name": "tk-3-live", "address": {"method": "opcare.plant.v1.PlantService/StreamReadings", "request": {"tank_id": "TK-3", "interval_ms": 2000}, "pointer": "/level_m"}, "data_type": "float", "unit": "m"}]},
+        {"type": "snmp", "name": "Main St corridor (NTCIP devices)", "community": "public",
+         "description": "signal controller int-12 (NTCIP 1202), message sign vms-7 (1203), road weather station rwis-3 (1204), radar detector det-21 (1209); community public",
+         "devices": [{"id": did, "host": "127.0.0.1", "port": ag.port, "name": name} for (did, ag), name in
+                     zip(ntcip.items(), ["Main St / 5th Ave signal controller", "Ring road message sign 7", "Road weather station 3", "Radar detector 21"])]},
+        {"type": "datex2", "name": "Ring road traffic centre (DATEX II)", "description": f"{tmc.url} · measured data v2.3 and v3, site table, travel times, situations, VMS",
+         "connection": {"feeds": [{"id": "measured", "url": f"{tmc.url}/v2/measured.xml.gz"}, {"id": "sites", "url": f"{tmc.url}/v2/sites.xml"},
+                                  {"id": "traveltimes", "url": f"{tmc.url}/v2/traveltimes.xml"}, {"id": "events", "url": f"{tmc.url}/v3/situations.xml"},
+                                  {"id": "vms", "url": f"{tmc.url}/v2/vms.xml"}]}, "acquisition": {"default_scan_ms": 30000},
+         "tags": [{"name": "ring-north-flow", "address": {"site": "RR-N-0101", "quantity": "flow"}, "data_type": "float", "unit": "veh/h"},
+                  {"name": "ring-north-speed", "address": {"site": "RR-N-0101", "quantity": "speed"}, "data_type": "float", "unit": "km/h"},
+                  {"name": "airport-travel-time", "address": {"feed": "traveltimes", "site": "TT-RR-N", "quantity": "travel_time"}, "data_type": "float", "unit": "s"},
+                  {"name": "active-incidents", "address": {"feed": "events", "situation": "active"}, "data_type": "int"},
+                  {"name": "vms-rr-n-01", "address": {"feed": "vms", "vms_unit": "VMS-RR-N-01", "field": "text"}, "data_type": "string"}]},
+        {"type": "transit", "name": "City buses (GTFS Realtime + SIRI)", "description": f"{buses.url} · API key header x-api-key: {TRANSIT_DEMO_KEY} · 3 routes, 6 buses, a detour",
+         "connection": {"feeds": [{"id": "gtfs", "url": f"{buses.url}/gtfs-rt/all.pb", "format": "gtfs-rt"},
+                                  {"id": "tahrir", "url": f"{buses.url}/siri/service", "format": "siri", "siri_request": {"type": "sm", "requestor": "opcare", "stop": "S105"}}],
+                        "auth": "header", "header_name": "x-api-key"}, "secrets": {"api-key": TRANSIT_DEMO_KEY}, "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "route-22-mean-delay", "address": {"route": "R22", "field": "mean_delay"}, "data_type": "float", "unit": "s"},
+                  {"name": "route-22-buses", "address": {"route": "R22", "field": "vehicles"}, "data_type": "int"},
+                  {"name": "bus-101-delay", "address": {"vehicle": "BUS-101", "field": "delay"}, "data_type": "int", "unit": "s"},
+                  {"name": "tahrir-next-bus", "address": {"feed": "tahrir", "stop": "S105", "field": "next_arrival"}, "data_type": "int", "unit": "s"},
+                  {"name": "service-alerts", "address": {"alerts": "active"}, "data_type": "int"}]},
+        {"type": "surveillance", "name": "Cairo airport ADS-B receiver", "description": f"Beast output 127.0.0.1:{sky.ports['beast']} · 5 flights, MSR92 squawks 7700",
+         "connection": {"input": "beast", "host": "127.0.0.1", "port": sky.ports["beast"], "receiver": {"lat": aircraft_sim.AIRPORT[0], "lon": aircraft_sim.AIRPORT[1]},
+                        "watch": ["QTR*"]},
+         "tags": [{"name": "aircraft-in-view", "address": {"summary": "aircraft"}, "data_type": "int"},
+                  {"name": "msr777-altitude", "address": {"aircraft": "010203", "field": "altitude"}, "data_type": "float", "unit": "ft"},
+                  {"name": "msr777-speed", "address": {"aircraft": "010203", "field": "ground_speed"}, "data_type": "float", "unit": "kt"},
+                  {"name": "emergencies", "address": {"summary": "emergencies"}, "data_type": "int"}]},
+        {"type": "surveillance", "name": "Cairo ACC system tracks (ASTERIX)", "description": f"ASTERIX CAT021 / 048 / 062 to udp/{asterix_port} on this machine",
+         "connection": {"input": "asterix", "bind_host": "127.0.0.1", "port": asterix_port, "radar": {"lat": aircraft_sim.RADAR[0], "lon": aircraft_sim.RADAR[1]}},
+         "tags": [{"name": "uae923-altitude", "address": {"callsign": "UAE923", "field": "altitude"}, "data_type": "float", "unit": "ft"},
+                  {"name": "tracks", "address": {"summary": "aircraft"}, "data_type": "int"}]},
         {"type": "mtconnect", "name": "VMC 07 (MTConnect agent)", "description": f"{vmc.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream",
          "connection": {"url": vmc.url, "device": "VMC-3Axis", "interval_ms": 500},
          "tags": [{"name": "vmc07-execution", "address": {"device": "VMC-3Axis", "data_item": "execution"}, "data_type": "string"},
@@ -1254,7 +1309,7 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
@@ -1268,7 +1323,7 @@ async def main() -> int:
                              "hart": HartConnector, "wits0": Wits0Connector, "witsml": WitsmlConnector, "etp": EtpConnector,
                              "can": CanConnector, "nmea2000": Nmea2000Connector, "ais": AisConnector, "teltonika": TeltonikaConnector,
                              "ocpp": OcppConnector, "sunspec": SunSpecConnector,
-                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector, "mtconnect": MTConnectConnector, "iolink": IoLinkConnector}, validator,
+                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector, "mtconnect": MTConnectConnector, "iolink": IoLinkConnector, "datex2": Datex2Connector, "transit": TransitConnector, "surveillance": SurveillanceConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
     # the OPC Classic bridge: a second edge node (spec 6 rule 9) that runs only the sources placed on it
@@ -1347,6 +1402,7 @@ async def main() -> int:
         fhir.stop()
         opcua_task.cancel()
         hall_task.cancel()
+        sky.stop()
         await hall.stop()
         rtu_task.cancel()
         await rtu.stop()

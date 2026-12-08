@@ -17,6 +17,7 @@
     cam: "M3 7h12v10H3z M15 10l6-3v10l-6-3 M7 11h.01",
     meter: "M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18z M12 12l4-4 M7 16h10 M12 6v1 M6 12h1 M17 12h1",
     it: "M3 4h18v6H3z M3 14h18v6H3z M7 7h.01 M7 17h.01 M11 7h6 M11 17h6",
+    transport: "M9 2h6v12H9z M12 5h.01 M12 8h.01 M12 11h.01 M12 14v8 M4 22h16",
   };
   const STATUS_LABEL = {available: "Available", specified: "In development", planned: "Planned"};
   const STATE_LABEL = {running: "Running", degraded: "Degraded", error: "Error", offline: "Offline", connecting: "Connecting",
@@ -308,6 +309,7 @@
     if (EN_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...(c.type === "ocpp" ? ocppConnection() : sunspecConnection()), testPanel());
     if (IT_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...(c.type === "flow" ? flowConnection() : c.type === "websocket" ? websocketConnection() : grpcConnection()), testPanel());
     if (MF_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...(c.type === "mtconnect" ? mtconnectConnection() : iolinkConnection()), testPanel());
+    if (TR_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...(c.type === "datex2" ? datex2Connection() : c.type === "transit" ? transitConnection() : surveillanceConnection()), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -367,6 +369,7 @@
     if (EN_TYPES.has(st.cfg.type)) return enOkText(d);
     if (IT_TYPES.has(st.cfg.type)) return itOkText(d);
     if (MF_TYPES.has(st.cfg.type)) return mfOkText(d);
+    if (TR_TYPES.has(st.cfg.type)) return trOkText(d);
     if (st.cfg.type === "coap") return `Connected · ${d.latency_ms} ms · ${d.info?.security || ""} · ${d.info?.resources ?? "?"} resource(s), ${d.info?.observable ?? 0} observable`;
     if (st.cfg.type === "lwm2m") return d.info?.lwm2m ? `Registered from ${d.info.address} · LwM2M ${d.info.lwm2m} · binding ${d.info.binding || "U"} · lifetime ${d.info.lifetime_s} s · ${d.info.security} · ${(d.info.objects || []).length} object instance(s)`
       : `Not registered yet: ${d.info?.note || "the server ports are free"}`;
@@ -421,6 +424,7 @@
     if (EN_TYPES.has(st.cfg.type)) return step3en();
     if (IT_TYPES.has(st.cfg.type)) return step3it();
     if (MF_TYPES.has(st.cfg.type)) return step3mf();
+    if (TR_TYPES.has(st.cfg.type)) return step3tr();
     if (st.cfg.type === "opcua") return step3opcua();
     if (st.cfg.type === "dnp3") return step3dnp3();
     if (st.cfg.type === "iec61850") return step3iec();
@@ -582,6 +586,8 @@
     if (cfg.type === "teltonika") return `Teltonika · ${(c.devices || []).length} tracker(s)`;
     if (cfg.type === "ocpp") return `OCPP proxy · ${(c.devices || []).length} charger(s)`;
     if (cfg.type === "sunspec") return `SunSpec · ${c.host || c.serial?.device || "?"} · ${(c.devices || []).length} device(s)`;
+    if (cfg.type === "datex2" || cfg.type === "transit") return `${cfg.type === "datex2" ? "DATEX II" : "Transit"} · ${String((c.feeds || [])[0]?.url || "").replace(/^https?:\/\//, "").split("/")[0]} · ${(c.feeds || []).length} feed(s)`;
+    if (cfg.type === "surveillance") return c.input === "asterix" ? `ASTERIX · udp/${c.port || 8600}` : `ADS-B · ${c.host || "?"} (${c.input})`;
     if (cfg.type === "mtconnect") return c.mode === "adapter" ? `MTConnect · adapter ${c.host || "?"}` : `MTConnect · ${String(c.url || "").replace(/^https?:\/\//, "").split("/")[0]}`;
     if (cfg.type === "iolink") return `IO-Link · ${String(c.url || "").replace(/^https?:\/\//, "").split("/")[0]} · ${(c.devices || []).length} port(s)`;
     if (cfg.type === "flow") return `Flows · UDP ${c.bind_port ?? 2055} · ${(c.devices || []).length} exporter(s)`;
@@ -630,6 +636,9 @@
     if (p.connector === "teltonika") return {bind_port: 5027, devices: [{id: "tracker-1", imei: "", name: ""}]};
     if (p.connector === "ocpp") return {bind_port: 9000, upstream: {url: ""}, devices: [{id: "charger-1", charge_point_id: "", name: ""}]};
     if (p.connector === "sunspec") return {transport: "tcp", host: "", port: 502, devices: [{id: "inverter-1", unit_id: 1, name: ""}]};
+    if (p.connector === "datex2") return {feeds: [{id: "measured", url: "https://"}]};
+    if (p.connector === "transit") return {feeds: [{id: "realtime", url: "https://", ...(p.preset?.profile === "siri" ? {format: "siri"} : p.preset?.profile === "gtfs-rt" ? {format: "gtfs-rt"} : {})}]};
+    if (p.connector === "surveillance") return p.preset?.input === "asterix" ? {input: "asterix", port: 8600} : {input: "beast", host: ""};
     if (p.connector === "mtconnect") return p.preset?.mode === "adapter" ? {mode: "adapter", host: "", port: 7878} : {url: "http://"};
     if (p.connector === "iolink") return {...(p.preset?.api === "iotcore" ? {api: "iotcore", url: "http://"} : {url: "http:///iolink/v1"}), devices: [{id: "sensor-1", port: 1}]};
     if (p.connector === "flow") return {bind_port: 2055, ...(p.preset?.sflow_port ? {sflow_port: p.preset.sflow_port} : {}), devices: [{id: "router-1", host: "", name: ""}]};
@@ -686,6 +695,9 @@
     if (type === "sunspec") return {...base, default_scan_ms: 5000, request_timeout_ms: 3000};
     if (type === "flow" || type === "grpc") return {...base, default_scan_ms: 10000, request_timeout_ms: 10000};
     if (type === "mtconnect") return {...base, default_scan_ms: 1000, request_timeout_ms: 10000};
+    if (type === "datex2") return {...base, default_scan_ms: 60000, request_timeout_ms: 30000};
+    if (type === "transit") return {...base, default_scan_ms: 30000, request_timeout_ms: 20000};
+    if (type === "surveillance") return {...base, default_scan_ms: 1000};
     if (type === "iolink") return {...base, default_scan_ms: 500, request_timeout_ms: 5000};
     if (type === "websocket") return {...base, default_scan_ms: 1000, request_timeout_ms: 10000};
     if (type === "profinet") return {...base, default_scan_ms: 10000, request_timeout_ms: 2000};
@@ -766,6 +778,7 @@
     if (EN_TYPES.has(c.type)) return enComplete(c);
     if (IT_TYPES.has(c.type)) return itComplete(c);
     if (MF_TYPES.has(c.type)) return mfComplete(c);
+    if (TR_TYPES.has(c.type)) return trComplete(c);
     if (c.type === "profinet") return /^[A-Za-z0-9_.:@-]+$/.test(conn.interface || "") && conn.devices?.length > 0 && conn.devices.every((d) => d.id && /^[a-z0-9][a-z0-9.-]*$/.test(d.name_of_station || ""));
     if (c.type === "lon") return conn.routers?.length > 0 && conn.routers.every((r) => r.host) && Number.isInteger(Number(conn.domain?.subnet)) && Number.isInteger(Number(conn.domain?.node))
       && /^([0-9a-f]{2}|[0-9a-f]{6}|[0-9a-f]{12})?$/i.test(conn.domain?.id || "") && conn.devices?.length > 0
@@ -838,6 +851,7 @@
     if (EN_TYPES.has(c.type)) return enSummary(c);
     if (IT_TYPES.has(c.type)) return itSummary(c);
     if (MF_TYPES.has(c.type)) return mfSummary(c);
+    if (TR_TYPES.has(c.type)) return trSummary(c);
     if (c.type === "camera") {
       const a = c.acquisition;
       return `${conn.onvif ? `ONVIF ${conn.tls?.enabled ? "https" : "http"}://${conn.host}:${conn.onvif_port ?? 80}` : "RTSP"}${conn.username ? ` · user ${conn.username}` : ""}`
@@ -896,6 +910,7 @@
     if (EN_TYPES.has(c.type)) return enDevicesSummary(c);
     if (IT_TYPES.has(c.type)) return itDevicesSummary(c);
     if (MF_TYPES.has(c.type)) return mfDevicesSummary(c);
+    if (TR_TYPES.has(c.type)) return trDevicesSummary(c);
     if (c.type === "amqp") return conn.sources.map((s) => s.address ? `${s.address}${s.selector ? ` [${s.selector}]` : ""}${s.browse ? " (copy)" : ""}` : s.queue ? `queue ${s.queue}` : `exchange ${s.exchange} (${(s.binding_keys || ["#"]).join(", ")})`).join(", ");
     return conn.devices.map((d) => `${d.id} (unit ${d.unit_id})`).join(", ");
   }
@@ -913,7 +928,7 @@
       : type === "lwm2m" ? `server on UDP ${d.port} / DTLS ${d.dtls_port} · ${d.devices.map((x) => x.endpoint).join(", ")} · ${d.description}`
       : type === "amqp" ? `AMQP ${d.version} ${d.host}:${d.port} · ${d.description}`
       : METER_TYPES.has(type) ? meterDemoWhere(d)
-      : OG_TYPES.has(type) || VM_TYPES.has(type) || EN_TYPES.has(type) || IT_TYPES.has(type) || MF_TYPES.has(type) ? `${d.description}`
+      : OG_TYPES.has(type) || VM_TYPES.has(type) || EN_TYPES.has(type) || IT_TYPES.has(type) || MF_TYPES.has(type) || TR_TYPES.has(type) ? `${d.description}`
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
       : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
       : type === "knx" ? `${d.mode === "routing" ? `routing ${d.multicast_group}:${d.port}` : `tunnel ${d.host}:${d.port}`} · ${d.description}`
@@ -1026,6 +1041,8 @@
       itUseDemo(d);
     } else if (MF_TYPES.has(d.type)) {
       mfUseDemo(d);
+    } else if (TR_TYPES.has(d.type)) {
+      trUseDemo(d);
     } else if (d.type === "amqp") {
       for (const k of ["tls", "vhost"]) delete conn[k];
       Object.assign(conn, {version: d.version, host: d.host, port: d.port, auth: "plain", username: d.username, sources: d.sources.map((x) => ({...x}))});
@@ -1062,6 +1079,7 @@
     if (EN_TYPES.has(st.cfg.type)) return enSecretTargets(conn, out);
     if (IT_TYPES.has(st.cfg.type)) return itSecretTargets(conn, out);
     if (MF_TYPES.has(st.cfg.type)) return mfSecretTargets(conn, out);
+    if (TR_TYPES.has(st.cfg.type)) return trSecretTargets(conn, out);
     if (st.cfg.type === "amqp") {
       if ((conn.auth || "plain") === "plain") out.push(["password", conn, "password_ref"]);
       if (conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"], ["client-cert", conn.tls, "client_cert_ref"], ["client-key", conn.tls, "client_key_ref"]);
@@ -1340,6 +1358,13 @@
     const p = {tag_id: uniqueTag(st.cfg.type === "snmp" ? `${item.address.device}-${base}` : base), address: {...item.address},
       data_type: item.data_type === "int" ? "int" : item.data_type || "float"};
     if (st.cfg.type === "snmp" && item.info?.type?.startsWith("Counter")) { p.address.transform = "rate"; p.data_type = "float"; }
+    if (st.cfg.type === "snmp" && item.info?.profile) {                   // NTCIP: names, units and scale from the standard
+      const nm = item.name.replace(/ \([^)]*\)$/, "").replace(/: /g, "-").replace(/[.: ]+/g, "-").toLowerCase();
+      p.tag_id = uniqueTag(`${a.device}-${nm}`.replace(/-0$/, ""));
+      if (item.info.unit) p.unit = item.info.unit;
+      if (item.info.scale) { p.scaling = {gain: item.info.scale, offset: 0}; p.data_type = "float"; }
+      if (item.data_type === "bool") p.data_type = "bool";
+    }
     if (p.data_type === "int" && st.cfg.type === "udp") p.data_type = "float";
     if (st.cfg.type === "iec61850") {
       p.tag_id = uniqueTag(a.object_ref.split("/").pop().replace(/\.(mag|cVal|stVal|general|actSt|actCtVal|f|i)(?=\.|$)/g, "").replace(/\./g, "-"));
@@ -1396,6 +1421,7 @@
     if (EN_TYPES.has(st.cfg.type)) addEnFromBrowse(item, p);
     if (IT_TYPES.has(st.cfg.type)) addItFromBrowse(item, p);
     if (MF_TYPES.has(st.cfg.type)) addMfFromBrowse(item, p);
+    if (TR_TYPES.has(st.cfg.type)) addTrFromBrowse(item, p);
     if (st.cfg.type === "amqp") {
       p.tag_id = uniqueTag(`${a.routing_key || a.source || "message"}${a.value_pointer ? "-" + a.value_pointer.replace(/^\//, "") : ""}`);
       p.data_type = item.data_type === "int" ? "float" : item.data_type || "float";
@@ -1409,7 +1435,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -3243,6 +3269,199 @@
   const enDeviceKey = (d) => st.cfg.type === "ocpp" ? d.charge_point_id : String(d.unit_id);
   const enFoundText = (inf) => ` · ${inf.vendor || inf.model ? `${[inf.vendor, inf.model].filter(Boolean).join(" ")} · ` : ""}from ${inf.peer || "?"} (${inf.count || 1}×) · not recorded until added`;
 
+  // ---------------- step 2 and 3: transport & infrastructure — DATEX II, GTFS Realtime / SIRI, ADS-B / ASTERIX (spec 15.48–15.50)
+  const TR_TYPES = new Set(["datex2", "transit", "surveillance"]);
+  const URL_OK = (u) => /^https?:\/\/[^\s/?#]+(\/\S*)?$/.test(u || "");
+  const TRANSIT_FIELDS = {vehicle: ["delay", "lat", "lon", "speed", "bearing", "status", "stop", "route", "trip", "occupancy", "label", "age"],
+    trip: ["delay", "status", "vehicle", "route", "arrival", "departure"], route: ["vehicles", "mean_delay", "max_delay", "alerts", "canceled_trips"],
+    stop: ["next_arrival", "next_route", "next_trip", "arrivals_next_hour"]};
+  const AIR_FIELDS = ["altitude", "lat", "lon", "ground_speed", "track", "vertical_rate", "squawk", "emergency", "callsign", "geo_altitude", "heading",
+    "on_ground", "category", "distance", "age", "messages"];
+  const AIR_UNITS = {altitude: "ft", geo_altitude: "ft", ground_speed: "kt", track: "°", heading: "°", vertical_rate: "ft/min", distance: "km", age: "s"};
+  const TR_UNITS = {delay: "s", mean_delay: "s", max_delay: "s", next_arrival: "s", speed: "m/s", age: "s", bearing: "°"};
+  function httpAuthFields(conn, kinds) {
+    const a = conn.auth || "none";
+    const opts = [["none", "None (open data)"], ["basic", "User name and password"], ["bearer", "Bearer token"], ["header", "API key in a header"], ["query", "API key in the URL"]]
+      .filter(([k]) => kinds.includes(k));
+    return [field("Sign-in", sel("f-auth", a, opts, (v) => { for (const k of ["username", "password_ref", "token_ref", "header_name", "header_value_ref", "query_name", "query_value_ref"]) delete conn[k];
+        if (v === "none") delete conn.auth; else conn.auth = v; if (v === "header") conn.header_name = "X-Api-Key"; if (v === "query") conn.query_name = "api_key"; render(); })),
+      a === "basic" ? field("User name", inp("f-user", conn.username, (v) => { conn.username = v.trim(); }, {autocomplete: "off"})) : null,
+      a === "basic" ? secretField("Password", "password", conn, "password_ref") : null,
+      a === "bearer" ? secretField("Token", "token", conn, "token_ref") : null,
+      a === "header" ? field("Header name", inp("f-hname", conn.header_name, (v) => { conn.header_name = v.trim(); }, {class: "mono"})) : null,
+      a === "header" ? secretField("API key", "api-key", conn, "header_value_ref") : null,
+      a === "query" ? field("Parameter name", inp("f-qname", conn.query_name, (v) => { conn.query_name = v.trim(); }, {class: "mono"})) : null,
+      a === "query" ? secretField("API key", "api-key", conn, "query_value_ref") : null];
+  }
+  function feedTable(conn, withFormat) {
+    const fs = conn.feeds || (conn.feeds = [{id: "feed-1", url: "https://"}]);
+    const rows = fs.map((f, i) => h("tr", {},
+      h("td", {}, inp(`fd-id-${i}`, f.id, (v) => { renameDevice(f.id, v); f.id = v.trim(); }, {"aria-label": `Feed ${i + 1} ID`, class: /^[a-z0-9][a-z0-9_-]{0,62}$/.test(f.id || "") ? "" : "invalid"})),
+      h("td", {}, inp(`fd-url-${i}`, f.url, (v) => { f.url = v.trim(); }, {"aria-label": "URL", class: URL_OK(f.url) ? "mono" : "mono invalid", placeholder: "https://…"})),
+      withFormat ? h("td", {}, h("div", {class: "inline"},
+        sel(`fd-fmt-${i}`, f.siri_request ? `siri-${f.siri_request.type}` : f.format || "auto", [["auto", "Auto (by content)"], ["gtfs-rt", "GTFS Realtime"], ["siri", "SIRI by GET"],
+          ["siri-vm", "SIRI request: VM"], ["siri-et", "SIRI request: ET"], ["siri-sm", "SIRI request: SM"], ["siri-sx", "SIRI request: SX"]], (v) => {
+            delete f.siri_request; delete f.format;
+            if (v.startsWith("siri-")) { f.format = "siri"; f.siri_request = {type: v.slice(5), requestor: "opcare"}; } else if (v !== "auto") f.format = v; render(); }),
+        f.siri_request?.type === "sm" ? inp(`fd-stop-${i}`, f.siri_request.stop, (v) => { f.siri_request.stop = v.trim(); }, {placeholder: "stop ref", style: "width:110px;flex:none", class: f.siri_request.stop ? "" : "invalid"}) : null)) : null,
+      h("td", {}, fs.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { fs.splice(i, 1); render(); }}, "Remove") : null)));
+    return [h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Feed ID", "URL", ...(withFormat ? ["Format"] : []), ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-feed", onclick: () => { fs.push({id: `feed-${fs.length + 1}`, url: "https://"}); render(); }}, "Add feed")];
+  }
+  function datex2Connection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition;
+    return [h("fieldset", {}, h("legend", {}, "DATEX II feeds (a national access point or traffic centre)"), ...feedTable(conn, false),
+        h("p", {class: "muted small"}, "One URL per publication: measured data, the measurement site table (names the sites), travel times, situations, VMS. v2.x and v3 are recognised; gzip is fine.")),
+      h("fieldset", {}, h("legend", {}, "Access"), h("div", {class: "form-grid"}, ...httpAuthFields(conn, ["none", "basic", "bearer", "header"]),
+        field("Poll every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 60000) / 1000), (v) => { acq.default_scan_ms = (v ?? 60) * 1000; }, {min: 1}), "Most publishers update once a minute."),
+        field("Language of texts", inp("f-lang", conn.lang, (v) => { setOpt(conn, "lang", v.trim().toLowerCase() || undefined); }, {placeholder: "en", style: "width:80px"})),
+        (conn.feeds || []).some((f) => /^https:/.test(f.url || "")) ? secretArea("Client certificate (PEM, if the access point asks for one)", "client-cert", conn.tls || (conn.tls = {}), "client_cert_ref") : null,
+        conn.tls?.client_cert_ref || st.secrets["client-cert"] ? secretArea("Client key (PEM)", "client-key", conn.tls, "client_key_ref") : null),
+        h("p", {class: "muted small"}, "Read-only: HTTP GET only, conditional (an unchanged publication answers 304). Situations become events when they start, change or end."))];
+  }
+  function transitConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition;
+    return [h("fieldset", {}, h("legend", {}, "Real-time feeds (GTFS Realtime or SIRI)"), ...feedTable(conn, true),
+        h("p", {class: "muted small"}, "GTFS Realtime: one feed or three (vehicle positions, trip updates, alerts). SIRI: an endpoint per service, by GET (SIRI Lite) or by ServiceRequest.")),
+      h("fieldset", {}, h("legend", {}, "Access"), h("div", {class: "form-grid"}, ...httpAuthFields(conn, ["none", "basic", "bearer", "header", "query"]),
+        field("Poll every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 30000) / 1000), (v) => { acq.default_scan_ms = (v ?? 30) * 1000; }, {min: 1}), "Operators update every 15-30 s; some limit the request rate."),
+        field("Language of alerts", inp("f-lang", conn.lang, (v) => { setOpt(conn, "lang", v.trim().toLowerCase() || undefined); }, {placeholder: "en", style: "width:80px"}))),
+        h("p", {class: "muted small"}, "Read-only: GET, and for SIRI request/response a ServiceRequest — never a subscription. Service alerts become events."))];
+  }
+  function surveillanceConnection() {
+    const conn = st.cfg.connection, udp = conn.input === "asterix";
+    const ll = (obj, key, label) => h("div", {class: "inline"},
+      inp(`f-${key}-lat`, obj[key]?.lat ?? "", (v) => { const n = parseFloat(v); if (isNaN(n)) delete obj[key]; else obj[key] = {...(obj[key] || {lon: 0}), lat: n}; }, {placeholder: "lat", "aria-label": `${label} latitude`, style: "width:110px"}),
+      inp(`f-${key}-lon`, obj[key]?.lon ?? "", (v) => { const n = parseFloat(v); if (isNaN(n)) return; obj[key] = {...(obj[key] || {lat: 0}), lon: n}; }, {placeholder: "lon", "aria-label": `${label} longitude`, style: "width:110px"}));
+    return [h("fieldset", {}, h("legend", {}, udp ? "ASTERIX over UDP (from a surveillance data distribution system)" : "ADS-B / Mode S receiver"), h("div", {class: "form-grid"},
+      field("Data", sel("f-input", conn.input || "beast", [["beast", "Beast binary (TCP 30005)"], ["avr", "AVR raw (TCP 30002)"], ["sbs", "SBS-1 BaseStation (TCP 30003)"], ["asterix", "ASTERIX CAT021 / 048 / 062 (UDP)"]],
+        (v) => { conn.input = v; delete conn.port; if (v === "asterix") { delete conn.host; conn.port = 8600; } else if (!conn.host) conn.host = ""; render(); })),
+      ...(udp ? [field("UDP port", optNum("f-port", conn.port ?? 8600, (v) => { conn.port = v ?? 8600; }, {min: 1, max: 65535})),
+          field("Multicast group (optional)", inp("f-mcast", conn.multicast_group, (v) => { setOpt(conn, "multicast_group", v.trim() || undefined); }, {placeholder: "239.1.2.3", class: "mono"})),
+          field("Accept only from (optional)", inp("f-senders", (conn.senders || []).join(", "), (v) => { const l = v.split(/[ ,]+/).filter(Boolean); if (l.length) conn.senders = l; else delete conn.senders; }, {placeholder: "10.40.0.5", class: "mono"})),
+          field("Radar position (CAT048 plots)", ll(conn, "radar", "Radar"), "To place radar plots (range and bearing) on the map.")]
+        : [field("Receiver host", inp("f-host", conn.host, (v) => { conn.host = v.trim(); }, {placeholder: "10.30.1.20", class: conn.host ? "" : "invalid"})),
+          field("Port", optNum("f-port", conn.port ?? {beast: 30005, avr: 30002, sbs: 30003}[conn.input || "beast"], (v) => { setOpt(conn, "port", v); }, {min: 1, max: 65535}))]),
+      field("Receiver position", ll(conn, "receiver", "Receiver"), "Enables single-message positions and distances; positions beyond the range are rejected."),
+      field("Range (km)", optNum("f-range", conn.max_range_km ?? 500, (v) => { setOpt(conn, "max_range_km", v === 500 ? undefined : v); }, {min: 10, max: 2000})),
+      field("Forget aircraft after (s)", optNum("f-age", conn.max_age_s ?? 60, (v) => { setOpt(conn, "max_age_s", v === 60 ? undefined : v); }, {min: 5})),
+      field("Watch list (optional)", inp("f-watch", (conn.watch || []).join(", "), (v) => { const l = v.split(/[ ,]+/).filter(Boolean).map((x) => x.toUpperCase()); if (l.length) conn.watch = l; else delete conn.watch; },
+        {placeholder: "MSR*, 4CA2B1", class: "mono"}), "Addresses or callsigns (* and ?): an event when one comes into or goes out of view.")),
+      h("p", {class: "muted small"}, "Passive: the connector only receives — nothing is sent to the receiver, the network or the radio channel. Emergencies (7500, 7600, 7700) become critical events."))];
+  }
+  function trComplete(c) {
+    const conn = c.connection, a = conn.auth || "none";
+    if (c.type === "surveillance") return conn.input === "asterix" ? Boolean(conn.port) : Boolean(conn.host);
+    const auth = (a !== "basic" || (conn.username && hasSecret(conn.password_ref, "password"))) && (a !== "bearer" || hasSecret(conn.token_ref, "token"))
+      && (a !== "header" || (conn.header_name && hasSecret(conn.header_value_ref, "api-key"))) && (a !== "query" || (conn.query_name && hasSecret(conn.query_value_ref, "api-key")));
+    return auth && (conn.feeds || []).length > 0 && conn.feeds.every((f) => /^[a-z0-9][a-z0-9_-]{0,62}$/.test(f.id || "") && URL_OK(f.url) && (f.siri_request?.type !== "sm" || f.siri_request.stop));
+  }
+  function trSecretTargets(conn, out) {
+    const a = conn.auth || "none";
+    if (a === "basic") out.push(["password", conn, "password_ref"]);
+    if (a === "bearer") out.push(["token", conn, "token_ref"]);
+    if (a === "header") out.push(["api-key", conn, "header_value_ref"]);
+    if (a === "query") out.push(["api-key", conn, "query_value_ref"]);
+    if (conn.tls) { out.push(["client-cert", conn.tls, "client_cert_ref"]); out.push(["client-key", conn.tls, "client_key_ref"]); }
+    return out;
+  }
+  function trSummary(c) {
+    const conn = c.connection, n = (conn.feeds || []).length;
+    if (c.type === "datex2") return `DATEX II · ${n} feed(s) · every ${(c.acquisition.default_scan_ms || 60000) / 1000} s · GET only`;
+    if (c.type === "transit") return `Transit · ${n} feed(s) (${[...new Set((conn.feeds || []).map((f) => f.siri_request ? `SIRI ${f.siri_request.type.toUpperCase()}` : f.format || "auto"))].join(", ")}) · every ${(c.acquisition.default_scan_ms || 30000) / 1000} s`;
+    return conn.input === "asterix" ? `ASTERIX on udp/${conn.port || 8600}${conn.multicast_group ? ` (${conn.multicast_group})` : ""} · receive only`
+      : `ADS-B receiver ${conn.host}:${conn.port || {beast: 30005, avr: 30002, sbs: 30003}[conn.input]} (${conn.input}) · receive only`;
+  }
+  function trDevicesSummary(c) {
+    return c.type === "surveillance" ? "receiver" : (c.connection.feeds || []).map((f) => f.id).join(", ");
+  }
+  function trOkText(d) {
+    const i = d.info || {}, t = st.cfg.type;
+    if (t === "datex2") return `OK · ${i.publication} (DATEX II ${i.datex}) · ${i.creator || ""} · ${i.sites !== undefined ? `${i.sites} sites, ${i.values} values, ${i.errors} in error` : i.situations !== undefined ? `${i.situations} situations, ${i.active_records} active` : i.signs !== undefined ? `${i.signs} signs` : `${i.measurement_sites} measurement sites`}${i.points_found ? ` · ${i.points_found} tag(s) found` : ""}`;
+    if (t === "transit") return `OK · ${i.format} · ${i.vehicles} vehicles, ${i.trips} trips, ${i.alerts} active alerts${i.age_s !== null && i.age_s !== undefined ? ` · ${i.age_s} s old` : ""}${i.points_found ? ` · ${i.points_found} tag(s) found` : ""}`;
+    return i.records !== undefined ? `OK · ${i.records} ASTERIX records · ${i.aircraft} aircraft${i.sources ? ` (${i.sources})` : ""}`
+      : `OK · ${i.messages} messages · ${i.aircraft} aircraft, ${i.with_position} with a position${i.crc_errors !== undefined ? ` · ${i.crc_errors} CRC errors` : ""}`;
+  }
+  function trUseDemo(d) { enUseDemo(d); }
+  function trWhereCell(p, i) {
+    const a = p.address, t = st.cfg.type, feeds = (st.cfg.connection.feeds || []).map((f) => [f.id, f.id]);
+    const feedSel = () => sel(`p-feed-${i}`, a.feed || feeds[0]?.[0], feeds, (v) => { if (v === feeds[0]?.[0]) delete a.feed; else a.feed = v; });
+    if (t === "datex2") {
+      const kind = a.situation ? "situation" : a.vms_unit !== undefined ? "vms" : "site";
+      return [h("td", {}, feedSel()), h("td", {class: "where"}, h("div", {class: "inline"},
+        sel(`p-kind-${i}`, kind, [["site", "Site / location"], ["situation", "Situations"], ["vms", "Message sign"]], (v) => {
+          for (const k of ["site", "index", "quantity", "aggregate", "situation", "record_type", "vms_unit", "vms", "field"]) delete a[k];
+          if (v === "site") Object.assign(a, {site: "", quantity: "flow"}); else if (v === "situation") { a.situation = "active"; p.data_type = "int"; } else { a.vms_unit = ""; a.field = "text"; p.data_type = "string"; } render(); }),
+        ...(kind === "site" ? [inp(`p-site-${i}`, a.site, (v) => { a.site = v.trim(); }, {placeholder: "site / location id", class: a.site ? "mono" : "mono invalid", "aria-label": "Site"}),
+            inp(`p-q-${i}`, a.quantity, (v) => { setOpt(a, "quantity", v.trim() || undefined); }, {placeholder: "flow, speed, occupancy…", style: "width:120px;flex:none", "aria-label": "Quantity"}),
+            optNum(`p-idx-${i}`, a.index, (v) => { setOpt(a, "index", v); }, {placeholder: "index", min: 0, style: "width:70px;flex:none", "aria-label": "Index", title: "one lane / vehicle class (empty: all of the site's values combined)"})]
+          : kind === "situation" ? [sel(`p-sit-${i}`, a.situation, [["active", "active records"], ["count", "all records"], ["max_severity", "highest severity (0-4)"]], (v) => { a.situation = v; }),
+            inp(`p-rt-${i}`, a.record_type, (v) => { setOpt(a, "record_type", v.trim() || undefined); }, {placeholder: "any type (Accident, MaintenanceWorks…)", "aria-label": "Record type"})]
+          : [inp(`p-vms-${i}`, a.vms_unit, (v) => { a.vms_unit = v.trim(); }, {placeholder: "VMS unit id", class: a.vms_unit ? "mono" : "mono invalid", "aria-label": "VMS unit"}),
+            sel(`p-vf-${i}`, a.field || "text", [["text", "text"], ["working", "working"]], (v) => { a.field = v; p.data_type = v === "text" ? "string" : "bool"; render(); })])))];
+    }
+    if (t === "transit") {
+      const kind = ["vehicle", "trip", "route", "stop"].find((k) => a[k] !== undefined) || (a.alerts ? "alerts" : "summary");
+      return [h("td", {}, feedSel()), h("td", {class: "where"}, h("div", {class: "inline"},
+        sel(`p-kind-${i}`, kind, [["vehicle", "Vehicle"], ["trip", "Trip"], ["route", "Route"], ["stop", "Stop"], ["alerts", "Alerts"], ["summary", "Feed"]], (v) => {
+          for (const k of ["vehicle", "trip", "route", "stop", "alerts", "summary", "field", "at_stop"]) delete a[k];
+          if (v === "alerts") a.alerts = "active"; else if (v === "summary") a.summary = "vehicles"; else { a[v] = ""; a.field = TRANSIT_FIELDS[v][0]; }
+          p.data_type = "float"; render(); }),
+        ...(kind in TRANSIT_FIELDS ? [inp(`p-id-${i}`, a[kind], (v) => { a[kind] = v.trim(); }, {placeholder: `${kind} id`, class: a[kind] ? "mono" : "mono invalid", "aria-label": `${kind} id`}),
+            kind === "trip" ? inp(`p-stop-${i}`, a.stop, (v) => { setOpt(a, "stop", v.trim() || undefined); }, {placeholder: "at stop (opt.)", style: "width:110px;flex:none"}) : null,
+            kind === "stop" ? inp(`p-route-${i}`, a.route, (v) => { setOpt(a, "route", v.trim() || undefined); }, {placeholder: "route (opt.)", style: "width:100px;flex:none"}) : null,
+            sel(`p-f-${i}`, a.field, TRANSIT_FIELDS[kind].map((f) => [f, f.replace(/_/g, " ")]), (v) => { a.field = v; if (TR_UNITS[v]) p.unit = TR_UNITS[v]; p.data_type = ["status", "stop", "route", "trip", "occupancy", "label", "vehicle", "next_route", "next_trip"].includes(v) ? "string" : "float"; render(); })]
+          : kind === "alerts" ? [sel(`p-al-${i}`, a.alerts, [["active", "active"], ["count", "all"]], (v) => { a.alerts = v; }),
+            inp(`p-alr-${i}`, a.route, (v) => { setOpt(a, "route", v.trim() || undefined); }, {placeholder: "route (opt.)", style: "width:100px;flex:none"})]
+          : [sel(`p-sum-${i}`, a.summary, [["vehicles", "vehicles"], ["trips", "trips"], ["alerts", "alerts"], ["entities", "entities"], ["age", "age (s)"]], (v) => { a.summary = v; })])))];
+    }
+    const kind = a.aircraft !== undefined ? "aircraft" : a.callsign !== undefined ? "callsign" : a.track !== undefined ? "track" : "summary";
+    return [h("td", {class: "where"}, h("div", {class: "inline"},
+      sel(`p-kind-${i}`, kind, [["aircraft", "Aircraft (address)"], ["callsign", "Flight (callsign)"], ["track", "System track"], ["summary", "Receiver"]], (v) => {
+        for (const k of ["aircraft", "callsign", "track", "summary", "field"]) delete a[k];
+        if (v === "summary") a.summary = "aircraft"; else { a[v] = ""; a.field = "altitude"; p.unit = "ft"; } p.data_type = "float"; render(); }),
+      ...(kind === "summary" ? [sel(`p-sum-${i}`, a.summary, [["aircraft", "aircraft in view"], ["positions", "with a position"], ["messages_per_s", "messages / s"], ["max_range_km", "range (km)"], ["emergencies", "emergencies"], ["messages", "messages"]], (v) => { a.summary = v; })]
+        : [inp(`p-id-${i}`, a[kind], (v) => { a[kind] = kind === "track" ? v.trim() : v.trim().toUpperCase(); }, {placeholder: kind === "aircraft" ? "4CA2B1" : kind === "callsign" ? "MSR777" : "25/100/4003",
+            class: (kind === "aircraft" ? /^[0-9A-Fa-f]{6}$/ : kind === "callsign" ? /^[A-Za-z0-9]{1,8}$/ : /^\d{1,3}\/\d{1,3}\/\d{1,5}$/).test(a[kind] || "") ? "mono" : "mono invalid", "aria-label": kind}),
+          sel(`p-f-${i}`, a.field, AIR_FIELDS.map((f) => [f, f.replace(/_/g, " ")]), (v) => { a.field = v; if (AIR_UNITS[v]) p.unit = AIR_UNITS[v]; else delete p.unit;
+            p.data_type = ["squawk", "emergency", "callsign", "category"].includes(v) ? "string" : v === "on_ground" ? "bool" : "float"; render(); })])))];
+  }
+  function trBlankPoint() {
+    const c = st.cfg, t = c.type;
+    if (t === "datex2") return {address: {site: "", quantity: "flow"}, data_type: "float", unit: "veh/h"};
+    if (t === "transit") return {address: {route: "", field: "mean_delay"}, data_type: "float", unit: "s"};
+    return {address: {aircraft: "", field: "altitude"}, data_type: "float", unit: "ft"};
+  }
+  function step3tr() {
+    const c = st.cfg, t = c.type, canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      ...trWhereCell(p, i), typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const help = t === "datex2" ? "Browse reads the feeds: sites (named from a site table among the feeds) with flow, speed, occupancy and travel times per lane, situation counters and signs."
+      : t === "transit" ? "Browse reads the feeds: routes (vehicles in service, delays), vehicles, stops (next arrival) and trips."
+      : "Browse lists the aircraft in view now and the receiver's counters. Follow an aircraft by its address (stays the same) or its callsign (one flight).";
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => { c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), ...trBlankPoint()}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({}); }},
+        st.browse?.busy ? "Reading…" : t === "surveillance" ? "Aircraft in view" : "Browse feeds"),
+      h("span", {class: "muted small"}, help));
+    const head = t === "surveillance" ? ["Tag ID", "Aircraft · value"] : ["Tag ID", "Feed", t === "datex2" ? "Site · quantity · index" : "Vehicle / trip / route / stop · value"];
+    return h("div", {class: "step3"}, tools, browsePanel(), errorList(),
+      tagTable([...head, "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows,
+        [...(t === "surveillance" ? [220, 600] : [200, 110, 500]), 110, 70, 70, 70, 70, canRead ? 90 : 10, 44]));
+  }
+  function addTrFromBrowse(item, p) {
+    const a = p.address, t = st.cfg.type;
+    const base = t === "surveillance" ? (a.summary ? `receiver-${a.summary}` : `${a.aircraft || a.callsign || a.track}-${a.field}`)
+      : t === "transit" ? [a.feed, a.vehicle || a.trip || a.route || a.stop, a.alerts ? `alerts-${a.alerts}` : null, a.summary ? `feed-${a.summary}` : null, a.field].filter(Boolean).join("-")
+      : [a.feed, a.site, a.vms_unit, a.situation ? `situations-${a.situation}` : null, a.record_type, a.quantity, a.index !== undefined ? `i${a.index}` : null, a.field].filter(Boolean).join("-");
+    p.tag_id = uniqueTag(base.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "value");
+    p.data_type = item.data_type || "float";
+    if (item.info?.unit) p.unit = item.info.unit;
+  }
+
   // ---------------- step 2 and 3: discrete manufacturing — MTConnect, IO-Link (spec 15.46–15.47)
   const MF_TYPES = new Set(["mtconnect", "iolink"]);
   const MTC_SERIES = [["last", "last sample"], ["mean", "mean"], ["min", "min"], ["max", "max"]];
@@ -4360,7 +4579,9 @@
     const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
       h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
       h("td", {}, sel(`p-dev-${i}`, p.address.device, devs, (v) => { p.address.device = v; })),
-      h("td", {}, inp(`p-oid-${i}`, p.address.oid, (v) => { p.address.oid = v.trim(); }, {"aria-label": "OID", placeholder: "1.3.6.1.2.1.1.3.0", class: /^\.?[0-2](\.\d+)+$/.test(p.address.oid || "") ? "mono" : "mono invalid"})),
+      h("td", {}, h("div", {class: "inline"}, inp(`p-oid-${i}`, p.address.oid, (v) => { p.address.oid = v.trim(); }, {"aria-label": "OID", placeholder: "1.3.6.1.2.1.1.3.0", class: /^\.?[0-2](\.\d+)+$/.test(p.address.oid || "") ? "mono" : "mono invalid"}),
+        p.address.bit !== undefined ? optNum(`p-bit-${i}`, p.address.bit, (v) => { setOpt(p.address, "bit", v); }, {min: 0, max: 63, title: "bit of the value (0 = least significant)", "aria-label": "Bit", style: "width:56px;flex:none"}) : null,
+        ["multi", "message_id"].includes(p.address.transform) ? h("span", {class: "badge", title: p.address.transform === "multi" ? "MULTI markup turned into the sign's text" : "message memory and number"}, p.address.transform === "multi" ? "MULTI→text" : "message id") : null)),
       typeCell(p, i),
       h("td", {}, h("label", {class: "check small"}, h("input", {type: "checkbox", "aria-label": "Per second", checked: p.address.transform === "rate",
         onchange: (e) => { if (e.target.checked) { p.address.transform = "rate"; p.data_type = "float"; } else delete p.address.transform; render(); }}), " per s")),
@@ -4379,9 +4600,12 @@
       cur?.instance ? inp("tpl-n", st.tplN ?? 1, (v) => { st.tplN = v; }, {type: "number", min: 0, "aria-label": cur.instance, title: cur.instance, style: "width:80px"}) : null,
       h("button", {type: "button", class: "btn", id: "tpl-add", onclick: () => addTemplate(cur, st.tplDev, st.tplN ?? 1)}, "Add"),
       h("span", {class: "sep"}, "Browse:"), inp("walk-root", st.walkRoot, (v) => { st.walkRoot = v.trim(); }, {"aria-label": "Subtree OID", style: "width:150px", class: "mono"}),
-      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => discover({path: `${st.tplDev}/${st.walkRoot}`, max_items: 200})}, st.browse?.busy ? "Reading…" : "Browse device"));
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => discover({path: `${st.tplDev}/${st.walkRoot}`, max_items: 200})}, st.browse?.busy ? "Reading…" : "Browse device"),
+      h("button", {type: "button", class: "btn", id: "ntcip-browse", disabled: st.browse?.busy, title: "Traffic signal controllers, message signs, road weather stations and detectors (NTCIP 1201-1209)",
+        onclick: () => { const prof = curProto()?.preset?.profile; st.uaPath = prof ? [{path: `${st.tplDev}/ntcip:`, name: "NTCIP"}, {path: `${st.tplDev}/ntcip:${prof}`, name: prof.toUpperCase()}] : [{path: `${st.tplDev}/ntcip:`, name: "NTCIP"}];
+          discover({path: prof ? `${st.tplDev}/ntcip:${prof}` : `${st.tplDev}/ntcip:`, max_items: 600}); }}, "NTCIP objects"));
     return h("div", {class: "step3"}, tools,
-      h("p", {class: "muted small"}, "Templates add the usual values of standard MIBs (port status and traffic, UPS battery, server CPU). Browse lists what the device really offers; click Add. ‘per s’ turns a counter into a rate, e.g. traffic in Mbit/s (scale 0.000008)."),
+      h("p", {class: "muted small"}, "Templates add the usual values of standard MIBs (port status and traffic, UPS battery, server CPU) and of NTCIP traffic devices. Browse lists what the device really offers; NTCIP objects lists a traffic device's named objects with units and scale, and one entry per phase, channel or detector bit. Click Add. ‘per s’ turns a counter into a rate, e.g. traffic in Mbit/s (scale 0.000008)."),
       browsePanel(), errorList(),
       tagTable(["Tag ID", "Device", "OID", "Type", "Rate", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows, [260, 110, 230, 120, 70, 80, 80, 80, 80, canRead ? 100 : 10, 44]));
   }
@@ -4475,7 +4699,7 @@
     });
     const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found"
       : st.cfg.type === "knx" ? "Group addresses heard" : st.cfg.type === "lon" || st.cfg.type === "enip" || st.cfg.type === "profinet" || st.cfg.type === "coap" || st.cfg.type === "lwm2m" || AREA_TYPES.has(st.cfg.type) ? "Devices" : METER_TYPES.has(st.cfg.type) ? "Meters"
-      : st.cfg.type === "ocpp" ? "Chargers" : st.cfg.type === "sunspec" ? "SunSpec devices" : st.cfg.type === "flow" ? "Exporters" : st.cfg.type === "websocket" ? "Message kinds" : st.cfg.type === "iolink" ? "Ports" : st.cfg.type === "mtconnect" ? (st.cfg.connection.mode === "adapter" ? "Adapter keys" : "Devices")
+      : st.cfg.type === "ocpp" ? "Chargers" : st.cfg.type === "sunspec" ? "SunSpec devices" : st.cfg.type === "flow" ? "Exporters" : st.cfg.type === "websocket" ? "Message kinds" : st.cfg.type === "iolink" ? "Ports" : ["datex2", "transit"].includes(st.cfg.type) ? "Feeds" : st.cfg.type === "surveillance" ? "Receiver" : st.cfg.type === "mtconnect" ? (st.cfg.connection.mode === "adapter" ? "Adapter keys" : "Devices")
       : st.cfg.type === "grpc" ? ((st.cfg.connection.mode || "gnmi") === "gnmi" ? "Target" : "Services") : st.cfg.type === "can" ? "CAN bus" : st.cfg.type === "nmea2000" ? "Network" : st.cfg.type === "ais" ? "Vessels" : st.cfg.type === "teltonika" ? "Trackers"
       : st.cfg.type === "hart" ? "Instruments" : st.cfg.type === "witsml" || st.cfg.type === "etp" ? "Store" : st.cfg.type === "opcda" ? "OPC servers" : st.cfg.type === "wits0" ? "Items heard"
       : st.cfg.type === "hl7" ? "Senders and locations" : st.cfg.type === "astm" ? "Analyzers" : st.cfg.type === "sdc" ? "Devices" : st.cfg.type === "fhir" ? "Searches"
@@ -4527,7 +4751,7 @@
       h("dt", {}, "Source"), h("dd", {}, `${c.name} (${c.source_id}) at site ${c.site}`),
       h("dt", {}, "Protocol"), h("dd", {}, p ? `${p.name} · ${p.standard}` : c.type),
       h("dt", {}, "Connection"), h("dd", {}, connectionSummary(c)),
-      h("dt", {}, c.type === "udp" ? "Senders" : c.type === "flow" ? "Exporters" : c.type === "iolink" ? "Ports" : c.type === "grpc" && c.connection.mode === "generic" ? "Methods" : c.type === "sql" ? "Queries" : c.type === "rest" ? "Requests" : c.type === "file" ? "Files" : "Devices"), h("dd", {}, devicesSummary(c)),
+      h("dt", {}, c.type === "udp" ? "Senders" : c.type === "flow" ? "Exporters" : c.type === "iolink" ? "Ports" : ["datex2", "transit"].includes(c.type) ? "Feeds" : c.type === "grpc" && c.connection.mode === "generic" ? "Methods" : c.type === "sql" ? "Queries" : c.type === "rest" ? "Requests" : c.type === "file" ? "Files" : "Devices"), h("dd", {}, devicesSummary(c)),
       h("dt", {}, "Tags"), h("dd", {}, c.type === "udp" ? `${c.points.length} tag(s), updated whenever a datagram arrives`
         : c.type === "iec61850" ? `${c.points.length} tag(s): ${(c.acquisition.reports || []).length ? "values in the reports' datasets are sent by the IED on change (general interrogation on connect)" : "no reports"}${c.acquisition.poll_unreported === false ? "" : `, the others read every ${c.acquisition.default_scan_ms} ms`}`
         : c.type === "camera" ? `${c.points.length} tag(s): stream checked every ${c.acquisition.default_scan_ms / 1000} s (played ${c.acquisition.stream_sample_s ?? 5} s, then closed)${c.points.some((p) => p.address.metric === "onvif_event") ? "; ONVIF events as they happen, with the camera's time" : ""}`

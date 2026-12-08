@@ -108,7 +108,10 @@
         "websocket",
         "grpc",
         "mtconnect",
-        "iolink"
+        "iolink",
+        "datex2",
+        "transit",
+        "surveillance"
       ]
     },
     "errorCode": {

@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -1017,6 +1017,91 @@ protocol("iolink", "IO-Link configuration (an IO-Link master's JSON REST API or 
                                 {"required": ["item"], "not": {"anyOf": [{"required": ["index"]}, {"required": ["status"]}, {"required": ["bit_offset"]}]}},
                                 {"required": ["bit_offset", "type"], "not": {"anyOf": [{"required": ["index"]}, {"required": ["status"]}, {"required": ["item"]}]}}]}])
 
+HTTP_URL = {"type": "string", "pattern": r"^https?://[^\s/?#]+(/[^\s]*)?$", "maxLength": 1024}
+HTTP_AUTH = {"auth": enum(["none", "basic", "bearer", "header"], "none"), "username": {"type": "string", "maxLength": 256},
+             "password_ref": SECRET, "token_ref": SECRET, "header_name": {"type": "string", "pattern": r"^[A-Za-z0-9-]{1,64}$"},
+             "header_value_ref": SECRET,
+             "tls": obj({"ca_cert_ref": SECRET, "client_cert_ref": SECRET, "client_key_ref": SECRET,
+                         "insecure_skip_verify": {"type": "boolean", "default": False}})}
+HTTP_AUTH_RULES = [{"if": {"properties": {"auth": {"const": "basic"}}, "required": ["auth"]}, "then": {"required": ["username", "password_ref"]}},
+                   {"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]}},
+                   {"if": {"properties": {"auth": {"const": "header"}}, "required": ["auth"]}, "then": {"required": ["header_name", "header_value_ref"]}}]
+FEED_ID = {"type": "string", "pattern": r"^[a-z0-9][a-z0-9_-]{0,62}$"}
+protocol("datex2", "DATEX II configuration (road traffic and travel information feeds, v2 and v3, read by HTTP GET)",
+         ({"feeds": {"type": "array", "minItems": 1, "maxItems": 20, "items": obj({"id": FEED_ID, "url": HTTP_URL,
+                                                                                   "name": {"type": "string", "maxLength": 128}}, ["id", "url"])},
+           **HTTP_AUTH, "lang": {"type": "string", "pattern": r"^[a-z]{2}$"}, "timeout_ms": integer(1000, 300000, 30000),
+           "max_bytes": integer(1024, 268435456, 67108864), "situation_events": {"type": "boolean", "default": True},
+           "max_events_per_poll": integer(0, 10000, 200)},
+          ["feeds"]),
+         ({"feed": FEED_ID, "site": {"type": "string", "minLength": 1, "maxLength": 256},
+           "index": {"anyOf": [integer(0, 100000), {"type": "string", "minLength": 1, "maxLength": 32}]},
+           "quantity": {"type": "string", "pattern": r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"},
+           "aggregate": enum(["first", "sum", "mean", "min", "max"]),
+           "situation": enum(["active", "count", "max_severity"]),
+           "record_type": {"type": "string", "pattern": r"^[A-Za-z]{1,64}$"},
+           "vms_unit": {"type": "string", "minLength": 1, "maxLength": 256}, "vms": {"anyOf": [integer(1, 1000), {"type": "string", "maxLength": 32}]},
+           "field": enum(["text", "working"])},
+          []),
+         conn_rules=HTTP_AUTH_RULES,
+         addr_rules=[{"oneOf": [{"required": ["site"], "not": {"anyOf": [{"required": ["situation"]}, {"required": ["vms_unit"]}]}},
+                                {"required": ["situation"], "not": {"anyOf": [{"required": ["site"]}, {"required": ["vms_unit"]}]}},
+                                {"required": ["vms_unit"], "not": {"anyOf": [{"required": ["site"]}, {"required": ["situation"]}]}}]},
+                     {"if": {"required": ["site"]}, "then": {"anyOf": [{"required": ["quantity"]}, {"required": ["index"]}]}}])
+
+TRANSIT_AUTH = {**HTTP_AUTH, "auth": enum(["none", "basic", "bearer", "header", "query"], "none"),
+                "query_name": {"type": "string", "pattern": r"^[A-Za-z0-9_.-]{1,64}$"}, "query_value_ref": SECRET}
+protocol("transit", "Public transport configuration (GTFS Realtime and SIRI feeds)",
+         ({"feeds": {"type": "array", "minItems": 1, "maxItems": 20, "items": obj({
+             "id": FEED_ID, "url": HTTP_URL, "name": {"type": "string", "maxLength": 128}, "format": enum(["auto", "gtfs-rt", "siri"], "auto"),
+             "siri_request": obj({"type": enum(["vm", "et", "sm", "sx"]), "requestor": {"type": "string", "minLength": 1, "maxLength": 128},
+                                  "stop": {"type": "string", "maxLength": 128}, "line": {"type": "string", "maxLength": 128}}, ["type"],
+                                 allOf=[{"if": {"properties": {"type": {"const": "sm"}}}, "then": {"required": ["stop"]}}])}, ["id", "url"])},
+           **TRANSIT_AUTH, "lang": {"type": "string", "pattern": r"^[a-z]{2}$"}, "timeout_ms": integer(1000, 300000, 20000),
+           "max_bytes": integer(1024, 268435456, 67108864), "alert_events": {"type": "boolean", "default": True},
+           "max_events_per_poll": integer(0, 10000, 100)},
+          ["feeds"]),
+         ({"feed": FEED_ID, "vehicle": {"type": "string", "minLength": 1, "maxLength": 128}, "trip": {"type": "string", "minLength": 1, "maxLength": 256},
+           "route": {"type": "string", "minLength": 1, "maxLength": 128}, "stop": {"type": "string", "minLength": 1, "maxLength": 128},
+           "at_stop": {"type": "string", "minLength": 1, "maxLength": 128},
+           "alerts": enum(["active", "count"]), "summary": enum(["entities", "vehicles", "trips", "alerts", "age"]),
+           "field": enum(["lat", "lon", "bearing", "speed", "status", "stop", "route", "trip", "occupancy", "delay", "label", "age", "arrival",
+                          "departure", "vehicle", "vehicles", "mean_delay", "max_delay", "alerts", "canceled_trips", "next_arrival", "next_route",
+                          "next_trip", "arrivals_next_hour"])},
+          []),
+         conn_rules=HTTP_AUTH_RULES + [{"if": {"properties": {"auth": {"const": "query"}}, "required": ["auth"]},
+                                        "then": {"required": ["query_name", "query_value_ref"]}}],
+         addr_rules=[{"oneOf": [{"required": ["vehicle"], "not": {"anyOf": [{"required": k} for k in (["trip"], ["alerts"], ["summary"])]}},
+                                {"required": ["trip"], "not": {"anyOf": [{"required": k} for k in (["vehicle"], ["alerts"], ["summary"])]}},
+                                {"required": ["route"], "not": {"anyOf": [{"required": k} for k in (["vehicle"], ["trip"], ["stop"], ["alerts"], ["summary"])]}},
+                                {"required": ["stop"], "not": {"anyOf": [{"required": k} for k in (["vehicle"], ["trip"], ["alerts"], ["summary"])]}},
+                                {"required": ["alerts"], "not": {"anyOf": [{"required": k} for k in (["vehicle"], ["trip"], ["stop"], ["summary"])]}},
+                                {"required": ["summary"], "not": {"anyOf": [{"required": k} for k in (["vehicle"], ["trip"], ["route"], ["stop"], ["alerts"])]}}]}])
+
+LATLON = obj({"lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180},
+               "elevation_m": {"type": "number"}}, ["lat", "lon"])
+protocol("surveillance", "Air traffic surveillance configuration (ADS-B / Mode S receivers: Beast, AVR, SBS-1; ASTERIX CAT021/048/062 over UDP)",
+         ({"input": enum(["beast", "avr", "sbs", "asterix"]), "host": P("host"), "port": P("port"),
+           "bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64},
+           "multicast_group": {"type": "string", "pattern": r"^2(2[4-9]|3[0-9])(\.[0-9]{1,3}){3}$"},
+           "interface": {"type": "string", "default": "0.0.0.0", "maxLength": 64},
+           "senders": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 64}},
+           "receiver": LATLON, "radar": LATLON, "max_range_km": integer(10, 2000, 500), "max_age_s": integer(5, 3600, 60),
+           "idle_timeout_s": integer(5, 3600, 60), "timeout_ms": integer(200, 60000, 5000), "test_listen_s": integer(1, 30, 5),
+           "watch": {"type": "array", "maxItems": 200, "items": {"type": "string", "pattern": r"^[A-Za-z0-9*?]{1,10}$"}}},
+          ["input"]),
+         ({"aircraft": {"type": "string", "pattern": r"^[0-9A-Fa-f]{6}$"}, "callsign": {"type": "string", "pattern": r"^[A-Za-z0-9]{1,8}$"},
+           "track": {"type": "string", "pattern": r"^[0-9]{1,3}/[0-9]{1,3}/[0-9]{1,5}$"},
+           "field": enum(["callsign", "lat", "lon", "altitude", "geo_altitude", "ground_speed", "track", "heading", "vertical_rate", "squawk",
+                          "emergency", "on_ground", "category", "age", "distance", "messages"]),
+           "summary": enum(["aircraft", "positions", "messages", "messages_per_s", "max_range_km", "emergencies"])},
+          []),
+         conn_rules=[{"if": {"properties": {"input": {"enum": ["beast", "avr", "sbs"]}}}, "then": {"required": ["host"]}}],
+         addr_rules=[{"oneOf": [{"required": ["aircraft", "field"], "not": {"anyOf": [{"required": ["callsign"]}, {"required": ["track"]}, {"required": ["summary"]}]}},
+                                {"required": ["callsign", "field"], "not": {"anyOf": [{"required": ["aircraft"]}, {"required": ["track"]}, {"required": ["summary"]}]}},
+                                {"required": ["track", "field"], "not": {"anyOf": [{"required": ["aircraft"]}, {"required": ["callsign"]}, {"required": ["summary"]}]}},
+                                {"required": ["summary"], "not": {"anyOf": [{"required": ["aircraft"]}, {"required": ["callsign"]}, {"required": ["track"]}, {"required": ["field"]}]}}]}])
+
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
          ({"mode": enum(["tunnel", "routing"], "tunnel"),
@@ -1225,7 +1310,8 @@ protocol("snmp", "SNMP manager configuration",
           ["version", "devices"]),
          ({"device": {"type": "string"},
            "oid": {"type": "string", "maxLength": 300, "pattern": r"^\.?[0-2](\.(0|[1-9][0-9]{0,9}))+$"},
-           "transform": enum(["none", "rate"], "none")},
+           "transform": enum(["none", "rate", "multi", "message_id"], "none"),
+           "bit": integer(0, 63)},
           ["device", "oid"]),
          conn_rules=[
              {"if": {"properties": {"version": {"enum": ["1", "2c"]}}}, "then": {"required": ["community_ref"]}},

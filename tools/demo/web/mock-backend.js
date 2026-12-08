@@ -109,7 +109,8 @@
   // and two SNMP agents (switch on 161, UPS on 1161; community "public", v3 user opcare-ro).
   const STATION = {host: "127.0.0.1", port: 5514};
   const SNMP_V3 = {username: "opcare-ro", auth_protocol: "SHA-256", auth_password: "opcare-auth-2026", priv_password: "opcare-priv-2026"};
-  const AGENTS = {161: "switch", 1161: "ups"};
+  const AGENTS = {161: "switch", 1161: "ups", 16100: "asc", 16101: "dms", 16102: "ess", 16103: "tss"};
+  const NTCIP_KINDS = ["asc", "dms", "ess", "tss"];
   const TRAP_PORT = 10162;
   const secrets = new Map();
   const nmeaLine = (body) => { let c = 0; for (const ch of body) c ^= ch.charCodeAt(0); return `$${body}*${c.toString(16).toUpperCase().padStart(2, "0")}`; };
@@ -754,6 +755,13 @@
   // ---- SNMP agents
   const T = {INT: "INTEGER", STR: "OCTET STRING", OID: "OBJECT IDENTIFIER", TT: "TimeTicks", C32: "Counter32", C64: "Counter64", G32: "Gauge32"};
   function mib(kind, ms) {
+    if (NTCIP_KINDS.includes(kind)) {
+      const m = ntcipMib(kind, ms), name = {asc: "int-12", dms: "vms-7", ess: "rwis-3", tss: "det-21"}[kind];
+      m["1.3.6.1.2.1.1.1.0"] = [T.STR, {asc: "Opcare ATC-2070 signal controller (NTCIP 1202)", dms: "Opcare VMS-3L message sign (NTCIP 1203)", ess: "Opcare ESS-400 road weather station (NTCIP 1204)", tss: "Opcare RD-4 radar detector (NTCIP 1209)"}[kind]];
+      m["1.3.6.1.2.1.1.2.0"] = [T.OID, "1.3.6.1.4.1.1206.4.2"]; m["1.3.6.1.2.1.1.3.0"] = [T.TT, Math.floor((ms - t0) / 10) + 3456000];
+      m["1.3.6.1.2.1.1.5.0"] = [T.STR, name]; m["1.3.6.1.2.1.1.6.0"] = [T.STR, "Main St corridor"];
+      return m;
+    }
     const t = (ms - t0) / 1000, m = {};
     const set = (oid, type, v) => { m[oid] = [type, v]; };
     const ports = kind === "switch" ? 8 : 1;
@@ -804,9 +812,128 @@
     for (let n = parts.length; n > 5; n--) { const b = parts.slice(0, n).join("."); if (NAMES[b]) return NAMES[b] + (n < parts.length ? "." + parts.slice(n).join(".") : ""); }
     return oid;
   }
+  // ---- NTCIP field devices on the corridor (as tools/simulators/ntcip_devices.py): names, units and codes from window.__NTCIP__
+  const NT = window.__NTCIP__ || {};
+  const NTDEV = "1.3.6.1.4.1.1206.4.2";
+  const NTKEYS = Object.keys(NT).sort((a, b) => b.split(".").length - a.split(".").length || b.localeCompare(a));
+  function ntLookup(oid) {
+    if (!String(oid).startsWith(NTDEV + ".")) return null;
+    const rel = oid.slice(NTDEV.length + 1);
+    for (const k of NTKEYS) if (rel === k || rel.startsWith(k + ".")) return {o: NT[k], inst: rel.slice(k.length + 1)};
+    return null;
+  }
+  const ntMissing = (o, v) => Array.isArray(o[4]) ? o[4].includes(v) : Boolean(o[4]) && v >= o[4].lo && v <= o[4].hi;
+  const NT_PROFILES = {ntcip1202: ["Traffic signal controller (NTCIP 1202)", "1"], ntcip1203: ["Dynamic message sign (NTCIP 1203)", "3"],
+    ntcip1204: ["Environmental sensor station / road weather (NTCIP 1204)", "5"], ntcip1209: ["Transportation sensor system / detector (NTCIP 1209)", "4"],
+    ntcip1201: ["Global objects (NTCIP 1201: modules, time, events)", "6"]};
+  const NT_BITS = {unitAlarmStatus1: ["cycleFault", "coordFault", "coordFail", "cycleFail", "mmuFlash", "localFlash", "localFree", "coordActive"],
+    shortAlarmStatus: ["preempt", "tfFlash", "localCycleZero", "localOverride", "coordinationAlarm", "detectorFault", "nonCriticalAlarm", "criticalAlarm"],
+    shortErrorStatus: ["other", "communications", "power", "attachedDevice", "lamp", "pixel", "photocell", "message", "controller", "temperatureWarning"]};
+  const NT_GROUPS = {phaseStatusGroup: "phase", channelStatusGroup: "channel", overlapStatusGroup: "overlap", vehicleDetectorStatusGroup: "detector"};
+  const NT_MULTI = "[jl3]ACCIDENT AHEAD[nl]LEFT LANE CLOSED[np][jl3]USE EXIT 14[nl]EXPECT DELAYS";
+  const multiText = (m) => m.replace(/\[\[/g, "\u0000").replace(/\]\]/g, "\u0001").replace(/\[(np)[0-9]*\]/gi, " || ").replace(/\[(nl)[0-9]*\]/gi, " / ").replace(/\[[^\]]*\]/g, "")
+    .replace(/\u0000/g, "[").replace(/\u0001/g, "]").replace(/\s+/g, " ").replace(/^[\s/|]+|[\s/|]+$/g, "");
+  function ntPhases(t) {          // dual ring: (1+5 8 s) (2+6 25 s) (3+7 8 s) (4+8 20 s), 4 s yellow, 2 s red
+    const cyc = [[1, 5, 8], [2, 6, 25], [3, 7, 8], [4, 8, 20]], len = cyc.reduce((s, c) => s + c[2] + 6, 0), x = ((t % len) + len) % len;
+    let at = 0, st = {};
+    for (let i = 0; i < cyc.length; i++) {
+      const [a, b, g] = cyc[i];
+      if (x < at + g + 6) { const c = x < at + g ? "green" : x < at + g + 4 ? "yellow" : "red"; st = {[a]: c, [b]: c, next: cyc[(i + 1) % 4], sec: Math.floor(x)}; break; }
+      at += g + 6;
+    }
+    const mask = (col) => [1, 2, 3, 4, 5, 6, 7, 8].reduce((m, p) => m | ((st[p] || "red") === col ? 1 << (p - 1) : 0), 0);
+    return {red: mask("red"), yellow: mask("yellow"), green: mask("green"), next: (1 << (st.next[0] - 1)) | (1 << (st.next[1] - 1)), sec: st.sec};
+  }
+  function ntcipMib(kind, ms) {
+    const t = (ms - t0) / 1000, m = {}, set = (rel, type, v) => { m[`${NTDEV}.${rel}`] = [type, v]; };
+    const glob = (make, model, ver) => { set("6.1.2.0", T.INT, 2); [[1, model, 2], [2, model + " firmware", 3]].forEach(([row, md, ty]) => {
+      set(`6.1.3.1.1.${row}`, T.INT, row); set(`6.1.3.1.3.${row}`, T.STR, make); set(`6.1.3.1.4.${row}`, T.STR, md); set(`6.1.3.1.5.${row}`, T.STR, row === 1 ? ver : "4.2.1"); set(`6.1.3.1.6.${row}`, T.INT, ty); });
+      set("6.3.1.0", T.C32, Math.floor(ms / 1000)); set("6.3.6.0", T.C32, Math.floor(ms / 1000) + 7200); };
+    if (kind === "asc") {
+      glob("Opcare Traffic", "ATC-2070 sim", "1202v03");
+      const ph = ntPhases(t);
+      set("1.1.1.0", T.INT, 8); set("1.1.3.0", T.INT, 1);
+      for (let p = 1; p <= 8; p++) { set(`1.1.2.1.1.${p}`, T.INT, p); set(`1.1.2.1.4.${p}`, T.INT, 5); set(`1.1.2.1.6.${p}`, T.INT, [8, 25, 8, 20][(p - 1) % 4]); set(`1.1.2.1.8.${p}`, T.INT, 40); set(`1.1.2.1.9.${p}`, T.INT, 20); }
+      set("1.1.4.1.1.1", T.INT, 1); set("1.1.4.1.2.1", T.INT, ph.red); set("1.1.4.1.3.1", T.INT, ph.yellow); set("1.1.4.1.4.1", T.INT, ph.green);
+      set("1.1.4.1.7.1", T.INT, ph.green & 0b10101010); set("1.1.4.1.8.1", T.INT, Math.floor(t) % 3 ? 0b00110000 : 0); set("1.1.4.1.10.1", T.INT, ph.green | ph.yellow); set("1.1.4.1.11.1", T.INT, ph.next);
+      set("1.2.1.0", T.INT, 4); set("1.2.3.0", T.INT, 1); set("1.2.4.1.1.1", T.INT, 1); set("1.2.4.1.2.1", T.INT, ph.green & 0x0F); set("1.2.4.1.3.1", T.INT, 0b1000);
+      set("1.2.5.1.0", T.INT, Math.floor(t / 60) % 256); set("1.2.5.2.0", T.INT, 60); set("1.2.5.3.0", T.INT, 4);
+      for (let d = 1; d <= 4; d++) { set(`1.2.5.4.1.1.${d}`, T.INT, 10 + 3 * d + Math.trunc(4 * Math.sin(t / 30 + d))); set(`1.2.5.4.1.2.${d}`, T.INT, d === 4 ? 211 : 30 + 4 * d); }
+      set("1.3.5.0", T.INT, 2); set("1.3.6.0", T.INT, 2); set("1.3.7.0", T.INT, 0); set("1.3.8.0", T.INT, 0b10000000); set("1.3.9.0", T.INT, 0b00100000);
+      set("1.4.10.0", T.INT, 3); set("1.4.11.0", T.INT, 2); set("1.4.12.0", T.INT, ph.sec); set("1.4.13.0", T.INT, ph.sec);
+      set("1.6.1.0", T.INT, 2); [1, 2].forEach((n) => { set(`1.6.2.1.1.${n}`, T.INT, n); set(`1.6.2.1.16.${n}`, T.INT, 2); });
+      set("1.7.1.0", T.INT, 2); set("1.8.1.0", T.INT, 8); set("1.8.3.0", T.INT, 1); set("1.8.4.1.1.1", T.INT, 1);
+      set("1.8.4.1.2.1", T.INT, ph.red); set("1.8.4.1.3.1", T.INT, ph.yellow); set("1.8.4.1.4.1", T.INT, ph.green);
+    } else if (kind === "dms") {
+      glob("Opcare Signs", "VMS-3L full matrix", "1203v03");
+      set("3.1.2.0", T.INT, 6); set("3.1.3.0", T.INT, 1800); set("3.1.4.0", T.INT, 7200); set("3.5.2.0", T.INT, 12);
+      [[3, 7], [5, 1]].forEach(([mem, num]) => { set(`3.5.8.1.1.${mem}.${num}`, T.INT, mem); set(`3.5.8.1.3.${mem}.${num}`, T.STR, NT_MULTI); set(`3.5.8.1.9.${mem}.${num}`, T.INT, 4); });
+      set("3.6.5.0", T.STR, "\u0003\u0000\u0007\u005a\u003c"); set("3.6.7.0", T.INT, 8); set("3.7.4.0", T.INT, 16); set("3.7.5.0", T.INT, 12 + Math.floor(t / 120) % 4);
+      set("3.9.6.0", T.INT, 0); set("3.9.7.1.0", T.INT, 16); set("3.9.7.36.1.3.1", T.INT, 31 + Math.trunc(3 * Math.sin(t / 90)));
+    } else if (kind === "ess") {
+      glob("Opcare RWIS", "ESS-400", "1204v04");
+      set("5.2.1.1.0", T.INT, 2); set("5.2.2.1.0", T.INT, 30044420); set("5.2.2.2.0", T.INT, 31235712); set("5.2.15.1.0", T.INT, 0); set("5.2.15.2.0", T.INT, 96);
+      set("5.1.7.4.0", T.INT, 10132 + Math.trunc(20 * Math.sin(t / 600))); set("5.1.11.1.0", T.INT, (300 + Math.trunc(20 * Math.sin(t / 50))) % 360);
+      set("5.1.11.2.0", T.INT, 42 + Math.trunc(10 * Math.sin(t / 40))); set("5.1.11.41.0", T.INT, 85 + Math.trunc(15 * Math.sin(t / 33)));
+      set("5.2.5.1.0", T.INT, 2); [[1, 38], [2, 41]].forEach(([i, b]) => { set(`5.2.5.2.1.1.${i}`, T.INT, i); set(`5.2.5.2.1.3.${i}`, T.INT, b + Math.trunc(25 * Math.sin(t / 300))); });
+      set("5.2.5.4.0", T.INT, 12 + Math.trunc(5 * Math.sin(t / 300))); set("5.1.13.3.0", T.INT, 78 + Math.trunc(8 * Math.sin(t / 200)));
+      set("5.2.6.5.0", T.INT, 2); set("5.2.6.6.0", T.INT, 3); set("5.1.13.19.0", T.INT, 0); set("5.2.8.1.0", T.INT, 25000 + Math.trunc(9000 * Math.sin(t / 120)));
+      set("5.2.9.1.0", T.INT, 2);
+      [1, 2].forEach((i) => { set(`5.2.9.2.1.1.${i}`, T.INT, i); set(`5.2.9.2.1.7.${i}`, T.INT, i === 1 && Math.sin(t / 300) < -0.3 ? 12 : 3);
+        set(`5.2.9.2.1.8.${i}`, T.INT, i === 1 ? 20 + Math.trunc(40 * Math.sin(t / 300)) : 1001); set(`5.2.9.2.1.13.${i}`, T.INT, -25); set(`5.2.9.2.1.14.${i}`, T.INT, 2); });
+      set("5.2.12.9.0", T.INT, 35 + Math.trunc(10 * Math.sin(t / 100)));
+    } else {
+      glob("Opcare Detection", "RD-4 radar", "1209v02");
+      set("4.1.2.0", T.INT, 2); set("4.1.4.0", T.INT, 4); set("4.1.7.0", T.INT, 1);
+      for (let z = 1; z <= 4; z++) {
+        const ok = z < 4;
+        set(`4.1.5.1.1.${z}`, T.INT, z); set(`4.1.5.1.14.${z}`, T.INT, ok ? 2 : 4); set(`4.3.1.1.1.${z}`, T.C32, Math.floor(t / 30) * 30);
+        set(`4.3.1.1.2.${z}`, T.INT, ok ? 18 + 2 * z + Math.trunc(5 * Math.sin(t / 60 + z)) : 65535); set(`4.3.1.1.3.${z}`, T.INT, ok ? 80 + 15 * z : 65535);
+        set(`4.3.1.1.4.${z}`, T.INT, ok ? 850 + 40 * z + Math.trunc(60 * Math.sin(t / 45)) : 65535); set(`4.3.1.1.5.${z}`, T.INT, ok ? 2 : 4);
+      }
+    }
+    return m;
+  }
+  function ntGroupMember(name, inst, bit) {
+    for (const [pre, what] of Object.entries(NT_GROUPS)) {
+      if (name.startsWith(pre) && /^\d+$/.test(inst)) {
+        let st = name.slice(pre.length).replace(/(?!^)([A-Z])/g, " $1").toLowerCase().replace(/^phase /, "");
+        if (st.endsWith("s")) st = st.slice(0, -1);
+        return `${what} ${(Number(inst) - 1) * 8 + bit + 1} ${st}`;
+      }
+    }
+    return null;
+  }
+  function ntBrowse(dev, sub, m) {
+    if (!sub) return {items: Object.entries(NT_PROFILES).map(([k, [title, arc]]) => { const ok = Object.keys(m).some((o) => o.startsWith(`${NTDEV}.${arc}.`));
+      return {path: `${dev}/ntcip:${k}`, name: title + (ok ? "" : " — not on this device"), kind: "folder", has_children: ok, info: {root: `${NTDEV}.${arc}`, supported: ok}}; })};
+    if (!NT_PROFILES[sub]) return {error: {code: "ADDR_INVALID", message: `unknown NTCIP profile '${sub}'`}};
+    const arc = NT_PROFILES[sub][1], items = [];
+    Object.keys(m).filter((o) => o.startsWith(`${NTDEV}.${arc}.`)).sort((a, b) => oidKey(a).localeCompare(oidKey(b))).forEach((oid) => {
+      const hit = ntLookup(oid);
+      if (!hit) return;
+      const [name, , unit, scale, , en] = hit.o, [type, raw] = m[oid], numeric = typeof raw === "number";
+      const full = name + (hit.inst ? `.${hit.inst}` : ""), addr = {device: dev, oid}, info = {type, profile: hit.o[1], ...(unit ? {unit} : {}), ...(scale !== 1 ? {scale} : {})};
+      let dt = "string", sample;
+      if (name === "dmsMessageMultiString") { addr.transform = "multi"; sample = multiText(String(raw)); }
+      else if (name === "dmsMsgTableSource") { addr.transform = "message_id"; sample = "changeable 7"; }
+      else if (numeric && ntMissing(hit.o, raw)) { dt = scale !== 1 ? "float" : "int"; sample = "missing / error"; }
+      else if (numeric && en) { sample = en[raw] || String(raw); }
+      else if (numeric) { dt = scale !== 1 ? "float" : "int"; sample = String(Math.round(raw * scale * 1e6) / 1e6); }
+      else sample = String(raw);
+      const bits = NT_BITS[name];
+      if (bits && numeric) info.bits = bits.map((b, i) => (raw >> i) & 1 ? `${i} ${b}` : null).filter(Boolean).join(", ") || "none set";
+      items.push({path: `${dev}/${oid}`, name: full + (unit ? ` (${unit})` : ""), kind: "variable", has_children: false, data_type: dt, address: addr, info: {...info, sample}});
+      if (numeric) {
+        for (let b = 0; b < 8; b++) { const lbl = ntGroupMember(name, hit.inst, b); if (lbl) items.push({path: `${dev}/${oid}#${b}`, name: lbl, kind: "variable", has_children: false, data_type: "bool", address: {device: dev, oid, bit: b}, info: {profile: hit.o[1], of: full, sample: (raw >> b) & 1 ? "true" : "false"}}); }
+        (bits || []).forEach((b, i) => items.push({path: `${dev}/${oid}#${i}`, name: `${full}: ${b}`, kind: "variable", has_children: false, data_type: "bool", address: {device: dev, oid, bit: i}, info: {profile: hit.o[1], of: full, sample: (raw >> i) & 1 ? "true" : "false"}}));
+      }
+    });
+    return {items};
+  }
   function snmpAccess(cfg, dev) {
     const conn = cfg.connection, port = Number(dev.port || conn.port || 161), kind = AGENTS[port];
-    if (String(dev.host).trim() !== "127.0.0.1" || !kind) return {error: {code: "CONN_TIMEOUT", message: `no response from ${dev.host}:${port} (in this demo the switch answers on 127.0.0.1:161 and the UPS on 127.0.0.1:1161)`}};
+    if (String(dev.host).trim() !== "127.0.0.1" || !kind) return {error: {code: "CONN_TIMEOUT", message: `no response from ${dev.host}:${port} (in this demo the switch answers on 127.0.0.1:161, the UPS on 127.0.0.1:1161 and the corridor's NTCIP devices on 127.0.0.1:16100-16103)`}};
     if (conn.version === "3") {
       const v3 = conn.v3 || {};
       if (v3.username !== SNMP_V3.username) return {error: {code: "AUTH_FAILED", message: "SNMPv3: usmStatsUnknownUserNames"}};
@@ -820,7 +947,14 @@
   }
   function snmpConvert(p, entry, s, ms) {
     if (!entry) return {v: null, q: 4, f: ["noSuchInstance"]};
-    const [type, val] = entry, dt = p.data_type;
+    const [type, val] = entry, dt = p.data_type, nt = ntLookup(String(p.address.oid).replace(/^\./, ""));
+    if (p.address.transform === "multi" || p.address.transform === "message_id") {
+      if (type !== T.STR) return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+      return {v: p.address.transform === "multi" ? multiText(val) : `${{1: "other", 2: "permanent", 3: "changeable", 4: "volatile", 5: "currentBuffer", 6: "schedule", 7: "blank"}[val.charCodeAt(0)] || val.charCodeAt(0)} ${val.charCodeAt(1) * 256 + val.charCodeAt(2)}`, q: 192};
+    }
+    if (nt && typeof val === "number" && ntMissing(nt.o, val)) return {v: null, q: 0, f: ["NOT_AVAILABLE"]};
+    if (p.address.bit !== undefined) return typeof val === "number" ? {v: dt === "bool" ? Boolean((val >> p.address.bit) & 1) : (val >> p.address.bit) & 1, q: 192} : {v: null, q: 4, f: ["TYPE_MISMATCH"]};
+    if (nt && nt.o[5] && dt === "string" && typeof val === "number") return {v: nt.o[5][val] || String(val), q: 192};
     if (p.address.transform === "rate") {
       if (![T.C32, T.C64, T.G32, T.INT, T.TT].includes(type)) return {v: null, q: 4, f: ["TYPE_MISMATCH"]};
       const prev = s && s.rates[p.tag_id];
@@ -847,6 +981,7 @@
     if (!dev) return {error: {code: "ADDR_INVALID", message: `unknown device '${devId}'`}};
     const acc = snmpAccess(cfg, dev);
     if (acc.error) return {error: acc.error};
+    if (rest.startsWith("ntcip:")) { const b = ntBrowse(dev.id, rest.slice(6), mib(acc.kind, now())); return b.error ? b : {result: b}; }
     const [root, after] = rest.split(">");
     const m = mib(acc.kind, now());
     const keys = Object.keys(m).filter((o) => (o + ".").startsWith(root.replace(/\.$/, "") + ".")).sort((a, b) => oidKey(a).localeCompare(oidKey(b)));
@@ -854,6 +989,7 @@
     const page = start < 0 ? [] : keys.slice(start, start + maxItems);
     const items = page.map((o) => ({path: `${dev.id}/${o}`, name: nameOf(o), kind: "variable", has_children: false,
       data_type: [T.STR, T.OID].includes(m[o][0]) ? "string" : "int", address: {device: dev.id, oid: o}, info: {type: m[o][0], sample: String(m[o][1]).slice(0, 120)}}));
+    if (NTCIP_KINDS.includes(acc.kind) && !after && rest === "1.3.6.1.2.1") items.unshift({path: `${dev.id}/ntcip:`, name: "NTCIP objects (named, with units)", kind: "folder", has_children: true});
     const result = {items};
     if (start >= 0 && start + maxItems < keys.length) result.next_path = `${dev.id}/${root}>${page[page.length - 1]}`;
     return {result};
@@ -2468,7 +2604,7 @@
   }
 
   // ------------------------------------------------------------------ oil & gas / process: HART instruments, the rig (WITS0, WITSML, ETP), OPC Classic via the bridge
-  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"];
+  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"];
   const RIG = {user: "opcare", password: "rig-data", wits: {host: "10.50.1.15", port: 5001}, witsml: "https://witsml.rig7.example.com/witsml/store", etp: "wss://etp.rig7.example.com/etp",
     well: "w-zohr-7", wellbore: "wb-zohr-7-st0", timeLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a01)", depthLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a02)"};
   const RIG_CH = [["BITDEP", "m", "Bit depth", "0108"], ["HOLEDEP", "m", "Hole depth", "0110"], ["BLKPOS", "m", "Block position", "0112"], ["ROP", "m/h", "Rate of penetration", "0113"],
@@ -2545,6 +2681,7 @@
     : (c.auth === "bearer" || c.auth === "none") ? {error: {code: "AUTH_FAILED", message: "the store asks for a user name and password"}} : {};
   function ogAccess(cfg, d) {
     if (MF_TYPES.includes(cfg.type)) return mfAccess(cfg, d);
+    if (TR_TYPES.includes(cfg.type)) return trAccess(cfg, d);
     if (IT_TYPES.includes(cfg.type)) return itAccess(cfg, d);
     if (VM_TYPES.includes(cfg.type)) return vmAccess(cfg, d);
     if (EN_TYPES.includes(cfg.type)) return enAccess(cfg, d);
@@ -2573,6 +2710,7 @@
   }
   function ogValue(cfg, p, ms) {
     if (MF_TYPES.includes(cfg.type)) return mfValue(cfg, p, ms);
+    if (TR_TYPES.includes(cfg.type)) return trValue(cfg, p, ms);
     if (IT_TYPES.includes(cfg.type)) return itValue(cfg, p, ms);
     if (VM_TYPES.includes(cfg.type)) return vmValue(cfg, p, ms);
     if (EN_TYPES.includes(cfg.type)) return enValue(cfg, p, ms);
@@ -2602,10 +2740,11 @@
     if (!x) return {v: null, q: 4, f: ["NOT_FOUND"]};
     return {v: typeof x[0] === "boolean" ? (p.data_type === "bool" ? x[0] : x[0] ? 1 : 0) : scale(p, x[0]), q: 192};
   }
-  const ogDevices = (cfg) => MF_TYPES.includes(cfg.type) ? mfDevices(cfg) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
-  const ogDevOf = (cfg, p) => MF_TYPES.includes(cfg.type) ? mfDevOf(cfg, p) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
+  const ogDevices = (cfg) => TR_TYPES.includes(cfg.type) ? trDevices(cfg) : MF_TYPES.includes(cfg.type) ? mfDevices(cfg) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
+  const ogDevOf = (cfg, p) => TR_TYPES.includes(cfg.type) ? trDevOf(cfg, p) : MF_TYPES.includes(cfg.type) ? mfDevOf(cfg, p) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
   async function ogTest(cfg) {
     if (MF_TYPES.includes(cfg.type)) return mfTest(cfg);
+    if (TR_TYPES.includes(cfg.type)) return trTest(cfg);
     if (IT_TYPES.includes(cfg.type)) return itTest(cfg);
     if (VM_TYPES.includes(cfg.type)) return vmTest(cfg);
     if (EN_TYPES.includes(cfg.type)) return enTest(cfg);
@@ -2630,6 +2769,7 @@
   }
   function ogBrowse(cfg, args) {
     if (MF_TYPES.includes(cfg.type)) return mfBrowse(cfg, args);
+    if (TR_TYPES.includes(cfg.type)) return trBrowse(cfg, args);
     if (IT_TYPES.includes(cfg.type)) return itBrowse(cfg, args);
     if (VM_TYPES.includes(cfg.type)) return vmBrowse(cfg, args);
     if (EN_TYPES.includes(cfg.type)) return enBrowse(cfg, args);
@@ -2705,6 +2845,7 @@
   }
   function validateOg(cfg, e) {
     if (MF_TYPES.includes(cfg.type)) return validateMf(cfg, e);
+    if (TR_TYPES.includes(cfg.type)) return validateTr(cfg, e);
     if (IT_TYPES.includes(cfg.type)) return validateIt(cfg, e);
     if (VM_TYPES.includes(cfg.type)) return validateVm(cfg, e);
     if (EN_TYPES.includes(cfg.type)) return validateEn(cfg, e);
@@ -3336,6 +3477,260 @@
       if ([a.item !== undefined, a.bit_offset !== undefined, a.index !== undefined, a.status === true].filter(Boolean).length !== 1) e.push(`points/${i}/address: give one of item, bit_offset, index or status`); });
   }
 
+  // ------------------------------------------------------------------ transport & infrastructure: a DATEX II traffic centre, a bus operator's GTFS Realtime and SIRI feeds and
+  // aircraft around Cairo airport (ADS-B receiver and ASTERIX), as tools/simulators/traffic_centre.py, transit_operator.py and aircraft_sim.py
+  const TR_TYPES = ["datex2", "transit", "surveillance"];
+  const TRSIM = {tmc: "http://10.60.1.10:8090", bus: "https://rt.citybus.example", key: "bus-2026", adsb: {host: "10.62.0.30", ports: {beast: 30005, avr: 30002, sbs: 30003}}, asterix: 8600,
+    airport: [30.1219, 31.4056], radar: [30.11, 31.39]};
+  const TMC_SITES = [["RR-N-0101", "Ring Road North km 1.0 (clockwise)", 3], ["RR-N-0145", "Ring Road North km 4.5 (clockwise)", 3],
+    ["RR-E-0210", "Ring Road East km 21.0 (anticlockwise)", 2], ["AX-0007", "Airport axis km 0.7", 2]];
+  const TMC_ROUTES = [["TT-RR-N", "Ring Road North: Mehwar to Airport", 9.8], ["TT-RR-E", "Ring Road East: Airport to Maadi", 21.5]];
+  const TMC_FEEDS = {"/v2/measured.xml": ["measured", "2.3"], "/v2/measured.xml.gz": ["measured", "2.3"], "/v3/measured.xml": ["measured", "3.3"], "/v2/sites.xml": ["sites", "2.3"],
+    "/v2/traveltimes.xml": ["traveltimes", "2.3"], "/v2/situations.xml": ["situations", "2.3"], "/v3/situations.xml": ["situations", "3.3"], "/v2/vms.xml": ["vms", "2.3"]};
+  const TMC_PUB = {measured: "MeasuredDataPublication", sites: "MeasurementSiteTablePublication", traveltimes: "ElaboratedDataPublication", situations: "SituationPublication", vms: "VmsPublication"};
+  function tmcLane(site, lane, ms) {
+    const m = Math.floor(ms / 60000), peak = 0.6 + 0.4 * Math.sin(m / 30 + site);
+    const flow = Math.trunc(1200 * peak * (1.15 - 0.15 * lane) + 20 * ((m + lane) % 3)), speed = r(Math.max(18, 98 - 55 * peak + 3 * lane + 2 * Math.sin(m + site)), 1);
+    return {flow, speed, occupancy: r(Math.min(95, flow / speed / 1.8), 1)};
+  }
+  const tmcAccident = (ms) => (ms - t0) % 600000 < 300000;         // an accident for 5 min of every 10
+  const tmcSituations = (ms) => [...(tmcAccident(ms) ? [["SIT-ACC-1", "Accident", 3, "Collision on Ring Road North, left lane blocked"]] : []),
+    ["SIT-RW-7", "MaintenanceWorks", 2, "Resurfacing on the Airport axis, one lane closed at night"], ["SIT-AT-3", "AbnormalTraffic", 1, "Slow traffic towards the airport"]];
+  const BUS_ROUTES = {R10: ["10 Maadi - Downtown", [["S101", "Maadi Station"], ["S102", "Degla Square"], ["S103", "Corniche Maadi"], ["S104", "Old Cairo"], ["S105", "Tahrir"]]],
+    R22: ["22 Nasr City - Airport", [["S201", "Rabaa"], ["S202", "City Stars"], ["S203", "Heliopolis"], ["S204", "Airport T3"]]],
+    R35: ["35 Ring Road Express", [["S301", "Mehwar"], ["S302", "Mounib"], ["S303", "Maadi Ring"], ["S304", "Nasr City Ring"]]]};
+  const BUS_FEEDS = {"/gtfs-rt/all.pb": ["gtfs-rt", "all"], "/gtfs-rt/vehicle-positions.pb": ["gtfs-rt", "vehicles"], "/gtfs-rt/trip-updates.pb": ["gtfs-rt", "trips"], "/gtfs-rt/alerts.pb": ["gtfs-rt", "alerts"],
+    "/siri/vm.xml": ["siri", "vm"], "/siri/et.xml": ["siri", "et"], "/siri/sx.xml": ["siri", "sx"], "/siri/sm.xml": ["siri", "sm"], "/siri/service": ["siri", "request"]};
+  function busNet(ms) {
+    const t = (ms - t0) / 1000, out = [];
+    for (const [rid, [, stops]] of Object.entries(BUS_ROUTES)) for (let k = 0; k < 2; k++) {
+      const run = stops.length - 1, x = ((t / 240) + k * run / 2) % run, i = Math.floor(x), f = x - i, at = f < 0.08;
+      const delay = Math.trunc({R10: 90, R22: 240, R35: 30}[rid] + 60 * Math.sin(t / 300 + k) + 30 * k);
+      out.push({id: `BUS-${rid.slice(1)}${k + 1}`, route: rid, trip: `T-${rid}-${String(k + 1).padStart(2, "0")}`, delay, status: at ? "STOPPED_AT" : "IN_TRANSIT_TO", stop: at ? stops[i][0] : stops[i + 1][0],
+        speed: at ? 0 : r(8 + 3 * Math.sin(t / 37), 1), bearing: r((90 + 60 * k + 40 * i) % 360, 1), lat: r(30.0 + 0.02 * i + 0.01 * f, 6), lon: r(31.25 + 0.03 * i, 6),
+        occupancy: rid === "R22" ? "STANDING_ROOM_ONLY" : "MANY_SEATS_AVAILABLE", label: rid.slice(1),
+        calls: stops.slice(i + 1).map(([s], j) => [s, Math.round(ms / 1000 + (j + 1 - f) * 240)])});
+    }
+    return out;
+  }
+  const busAlerts = (ms) => (ms - t0) < 3600e3 ? [{id: "alert-detour-22", route: "R22", stops: ["S202"], text: "Route 22 detour: City Stars stop closed, use Rabaa"}] : [];
+  const AIR_FLEET = [["010203", "MSR777", "departure", 120, 12, 6000, 280, 2200, "2101"], ["4CA2B1", "RYR4KA", "arrival", 300, 70, 14000, 320, -1600, "4401"],
+    ["06A1C7", "QTR1302", "arrival", 70, 45, 9000, 260, -1200, "3320"], ["896143", "UAE923", "cruise", 210, 90, 37000, 470, 0, "6602"], ["01020A", "MSR92", "hold", 20, 30, 8000, 230, 0, "7700"]];
+  function geoDest([la, lo], brg, km) {
+    const d = km / 6371.0088, b = brg * Math.PI / 180, la1 = la * Math.PI / 180, lo1 = lo * Math.PI / 180;
+    const la2 = Math.asin(Math.sin(la1) * Math.cos(d) + Math.cos(la1) * Math.sin(d) * Math.cos(b));
+    return [la2 * 180 / Math.PI, (lo1 + Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(la1), Math.cos(d) - Math.sin(la1) * Math.sin(la2))) * 180 / Math.PI];
+  }
+  function geoKm([a, b], [c, d]) { const R = Math.PI / 180, x = Math.sin((c - a) * R / 2) ** 2 + Math.cos(a * R) * Math.cos(c * R) * Math.sin((d - b) * R / 2) ** 2; return 2 * 6371.0088 * Math.asin(Math.sqrt(x)); }
+  function airSky(ms) {
+    const t = ((ms - t0) / 1000) % 1200;                                     // the traffic repeats every 20 min
+    return AIR_FLEET.map(([icao, callsign, kind, brg, dist, alt0, spd, climb, squawk]) => {
+      const km = spd * 1.852 * t / 3600; let p, trk;
+      if (kind === "hold") { const ang = (brg + t * 2) % 360; p = geoDest(geoDest(TRSIM.airport, brg, dist), ang, 5); trk = (ang + 90) % 360; }
+      else if (kind === "departure") { p = geoDest(TRSIM.airport, brg, dist + km); trk = brg; }
+      else if (kind === "arrival") { p = geoDest(TRSIM.airport, brg, Math.max(5, dist - km)); trk = (brg + 180) % 360; }
+      else { p = geoDest(geoDest(TRSIM.airport, brg, dist), (brg + 90) % 360, km); trk = (brg + 90) % 360; }
+      const alt = Math.floor(Math.max(1500, Math.min(41000, alt0 + climb * t / 60)) / 25) * 25;
+      return {icao, callsign, lat: r(p[0], 6), lon: r(p[1], 6), altitude: alt, geo_altitude: alt + 175, ground_speed: spd, track: r(trk, 1), heading: r(trk, 1), vertical_rate: alt > 1500 && alt < 41000 ? climb : 0,
+        squawk, emergency: squawk === "7700" ? "general" : "none", on_ground: false, category: "A3", age: r(rnd(0.2, 1.5), 1), messages: Math.floor(t * 6)};
+    });
+  }
+  const feedPath = (u, base) => { const s = String(u || ""); return s.startsWith(base) ? s.slice(base.length).replace(/\?.*$/, "") : null; };
+  function trFeed(cfg, f) {
+    const c = cfg.connection || {};
+    if (cfg.type === "datex2") {
+      const p = feedPath(f.url, TRSIM.tmc);
+      if (p === null) return {error: {code: "CONN_REFUSED", message: `${f.url || "?"}: connection refused (in this demo the traffic centre is ${TRSIM.tmc}/v2/measured.xml.gz and others)`}};
+      if (!TMC_FEEDS[p]) return {error: {code: "PROTOCOL_ERROR", message: `HTTP 404 from ${f.url} (publications: ${Object.keys(TMC_FEEDS).join(", ")})`}};
+      return {kind: TMC_FEEDS[p][0], version: TMC_FEEDS[p][1]};
+    }
+    const p = feedPath(f.url, TRSIM.bus);
+    if (p === null) return {error: {code: "CONN_REFUSED", message: `${f.url || "?"}: connection refused (in this demo the operator is ${TRSIM.bus}/gtfs-rt/all.pb, /siri/vm.xml, …)`}};
+    if (!BUS_FEEDS[p]) return {error: {code: "PROTOCOL_ERROR", message: `HTTP 404 from ${f.url}`}};
+    if (c.auth !== "header" || String(c.header_name || "").toLowerCase() !== "x-api-key" || secrets.get(c.header_value_ref) !== TRSIM.key)
+      return {error: {code: "AUTH_FAILED", message: `HTTP 401 (in this demo: API key in the header x-api-key, value ${TRSIM.key})`}};
+    const [fmt, what] = BUS_FEEDS[p];
+    if (what === "request" && !f.siri_request) return {error: {code: "PROTOCOL_ERROR", message: `HTTP 405 from ${f.url}: the SIRI service endpoint takes a ServiceRequest (choose "SIRI request")`}};
+    if (what !== "request" && f.siri_request) return {error: {code: "PROTOCOL_ERROR", message: `HTTP 405 from ${f.url}: only GET here (the ServiceRequest endpoint is ${TRSIM.bus}/siri/service)`}};
+    if (f.format && f.format !== fmt) return {error: {code: "PROTOCOL_ERROR", message: `${f.id}: the content is ${fmt === "siri" ? "SIRI XML" : "GTFS Realtime protobuf"}, the feed is set to ${f.format}`}};
+    return {fmt, what: what === "request" ? f.siri_request.type : what};
+  }
+  function trAccess(cfg, d) {
+    const c = cfg.connection || {};
+    if (cfg.type === "surveillance") {
+      if (c.input === "asterix") return Number(c.port ?? 8600) === TRSIM.asterix ? {} : {error: {code: "TIMEOUT", message: `no ASTERIX datagram on udp/${c.port} (in this demo the SDDS sends to udp/${TRSIM.asterix})`}};
+      const port = Number(c.port ?? TRSIM.adsb.ports[c.input || "beast"]);
+      if (c.host !== TRSIM.adsb.host) return {error: {code: "CONN_REFUSED", message: `${c.host || "?"}:${port}: connection refused (in this demo the receiver is ${TRSIM.adsb.host})`}};
+      return port === TRSIM.adsb.ports[c.input || "beast"] ? {} : {error: {code: "CONN_REFUSED", message: `${c.host}:${port}: connection refused (${c.input || "beast"} is on port ${TRSIM.adsb.ports[c.input || "beast"]})`}};
+    }
+    const f = d ? (c.feeds || []).find((x) => x.id === d.id) : (c.feeds || [])[0];
+    return f ? trFeed(cfg, f) : {error: {code: "CFG_INVALID", message: "no feeds"}};
+  }
+  const trDevices = (cfg) => cfg.type === "surveillance" ? [{id: "receiver"}] : (cfg.connection.feeds || []).map((f) => ({id: f.id}));
+  function trDevOf(cfg, p) {
+    if (cfg.type === "surveillance") return "receiver";
+    const fs = cfg.connection.feeds || [];
+    if (p.address?.feed) return p.address.feed;
+    if (cfg.type === "datex2") { const a = p.address || {}, want = a.situation ? "situations" : a.vms_unit !== undefined ? "vms" : TMC_ROUTES.some((x) => x[0] === a.site) ? "traveltimes" : "measured";
+      return (fs.find((f) => trFeed(cfg, f).kind === want) || fs[0])?.id; }
+    return fs[0]?.id;
+  }
+  const typed = (p, x) => x === null || x === undefined ? {v: null, q: 4, f: ["NOT_AVAILABLE"]} : p.data_type === "string" ? {v: String(x), q: 192}
+    : p.data_type === "bool" ? {v: Boolean(x), q: 192} : typeof x === "string" && Number.isNaN(Number(x)) ? {v: null, q: 4, f: ["TYPE_MISMATCH"]}
+    : {v: p.data_type === "int" ? Math.round(Number(x)) : scale(p, Number(x)), q: 192};
+  function trValue(cfg, p, ms) {
+    const a = p.address || {}, c = cfg.connection || {};
+    if (cfg.type === "surveillance") {
+      if (trAccess(cfg).error) return {v: null, q: 24};
+      const sky = airSky(ms), rx = c.receiver ? [c.receiver.lat, c.receiver.lon] : null;
+      if (a.summary) return typed(p, {aircraft: sky.length, positions: sky.length, messages_per_s: r(rnd(55, 70), 1), messages: Math.floor((ms - t0) / 1000 * 62),
+        max_range_km: rx ? r(Math.max(...sky.map((s) => geoKm(rx, [s.lat, s.lon]))), 1) : null, emergencies: sky.filter((s) => s.emergency !== "none").length}[a.summary]);
+      const s = a.aircraft !== undefined ? sky.find((x) => x.icao === String(a.aircraft).toUpperCase()) : a.callsign !== undefined ? sky.find((x) => x.callsign === String(a.callsign).toUpperCase())
+        : c.input === "asterix" ? sky[Number(String(a.track).split("/").pop()) - 4001] : null;
+      if (!s) return {v: null, q: 0, f: ["NOT_IN_VIEW"]};
+      if (a.field === "distance") return rx ? typed(p, r(geoKm(rx, [s.lat, s.lon]), 2)) : {v: null, q: 4, f: ["NO_RECEIVER_POSITION"]};
+      return typed(p, s[a.field]);
+    }
+    const f = (c.feeds || []).find((x) => x.id === trDevOf(cfg, p)), acc = f ? trFeed(cfg, f) : {error: {}};
+    if (acc.error) return {v: null, q: 24};
+    if (cfg.type === "datex2") {
+      if (a.situation) { if (acc.kind !== "situations") return {v: null, q: 4, f: ["NO_SITUATIONS"]};
+        const l = tmcSituations(ms).filter((x) => !a.record_type || x[1] === a.record_type);
+        return typed(p, a.situation === "max_severity" ? Math.max(0, ...l.map((x) => x[2])) : l.length); }
+      if (a.vms_unit !== undefined) { if (a.vms_unit !== "VMS-RR-N-01") return {v: null, q: 4, f: ["SITE_NOT_FOUND"]};
+        return typed(p, a.field === "working" ? true : tmcAccident(ms) ? "ACCIDENT 2 KM AHEAD / LEFT LANE CLOSED" : "AIRPORT 18 MIN / MAADI 25 MIN"); }
+      const rt = TMC_ROUTES.find((x) => x[0] === a.site);
+      if (rt) { const m = Math.floor(ms / 60000); return typed(p, Math.trunc(rt[2] / Math.max(20, 85 - 40 * (0.6 + 0.4 * Math.sin(m / 30))) * 3600)); }
+      const si = TMC_SITES.findIndex((x) => x[0] === a.site);
+      if (si < 0 || acc.kind !== "measured") return {v: null, q: 4, f: ["SITE_NOT_FOUND"]};
+      const q = a.quantity || "flow", key = q === "concentration" ? "occupancy" : q;
+      if (!["flow", "speed", "occupancy"].includes(key)) return {v: null, q: 4, f: ["QUANTITY_NOT_FOUND"]};
+      const lanes = Array.from({length: TMC_SITES[si][2]}, (_, i) => i + 1), err = (l) => a.site === "AX-0007" && l === 2;
+      if (a.index !== undefined) { const l = Math.floor((a.index - 1) / 3) + 1; if (!lanes.includes(l)) return {v: null, q: 4, f: ["INDEX_NOT_FOUND"]};
+        return err(l) ? {v: null, q: 0, f: ["DATA_ERROR"]} : typed(p, tmcLane(si, l, ms)[key]); }
+      const ok = lanes.filter((l) => !err(l)).map((l) => tmcLane(si, l, ms)[key]);
+      const agg = a.aggregate || (key === "flow" ? "sum" : "mean"), x = agg === "sum" ? ok.reduce((s, v) => s + v, 0) : agg === "max" ? Math.max(...ok) : agg === "min" ? Math.min(...ok) : ok.reduce((s, v) => s + v, 0) / ok.length;
+      const out = typed(p, r(x, 2));
+      return ok.length < lanes.length ? {...out, q: 64, f: ["PARTIAL"]} : out;
+    }
+    const net = busNet(ms);
+    if (a.summary) return typed(p, {vehicles: net.length, trips: net.length + 1, alerts: busAlerts(ms).length, entities: 2 * net.length + 1 + busAlerts(ms).length, age: 5}[a.summary]);
+    if (a.alerts) return typed(p, busAlerts(ms).filter((x) => (!a.route || x.route === a.route) && (!a.at_stop || x.stops.includes(a.at_stop))).length);
+    if (a.vehicle !== undefined) { const v = net.find((x) => x.id === a.vehicle); if (!v) return {v: null, q: 0, f: ["NOT_IN_FEED"]};
+      return typed(p, a.field === "age" ? 5 : v[a.field]); }
+    if (a.trip !== undefined) { if (a.trip === "T-R35-03") return typed(p, a.field === "status" ? "CANCELED" : null);
+      const v = net.find((x) => x.trip === a.trip); if (!v) return {v: null, q: 0, f: ["NOT_IN_FEED"]};
+      const call = a.stop ? v.calls.find((x) => x[0] === a.stop) : v.calls[0];
+      return typed(p, {delay: v.delay, status: "SCHEDULED", vehicle: v.id, route: v.route, arrival: call?.[1], departure: call ? call[1] + 20 : null}[a.field]); }
+    if (a.route !== undefined && a.stop === undefined) { const vs = net.filter((x) => x.route === a.route);
+      return typed(p, {vehicles: vs.length, mean_delay: vs.length ? r(vs.reduce((s, v) => s + v.delay, 0) / vs.length, 1) : null, max_delay: vs.length ? Math.max(...vs.map((v) => v.delay)) : null,
+        alerts: busAlerts(ms).filter((x) => x.route === a.route).length, canceled_trips: a.route === "R35" ? 1 : 0}[a.field]); }
+    if (a.stop !== undefined) { const now_s = ms / 1000, arr = net.filter((v) => !a.route || v.route === a.route).flatMap((v) => v.calls.filter((x) => x[0] === a.stop).map((x) => [x[1], v])).sort((x, y) => x[0] - y[0]);
+      if (!arr.length) return a.field === "arrivals_next_hour" ? typed(p, 0) : {v: null, q: 64, f: ["NO_ARRIVAL"]};
+      return typed(p, {next_arrival: Math.max(0, Math.round(arr[0][0] - now_s)), next_route: arr[0][1].route, next_trip: arr[0][1].trip, arrivals_next_hour: arr.filter((x) => x[0] - now_s <= 3600).length}[a.field]); }
+    return {v: null, q: 4, f: ["ADDR_INVALID"]};
+  }
+  async function trTest(cfg) {
+    const c = cfg.connection || {}, ms = now(), pts = cfg.points || [];
+    const found = (dev) => { const mine = pts.filter((p) => trDevOf(cfg, p) === dev); return mine.length ? `${mine.filter((p) => trValue(cfg, p, ms).q !== 4).length} of ${mine.length}` : undefined; };
+    if (cfg.type === "surveillance") {
+      await sleep(Math.min(2000, (c.test_listen_s || 5) * 1000));
+      const acc = trAccess(cfg), sky = airSky(ms);
+      if (acc.error) return {devices: [{id: "receiver", ok: false, latency_ms: 2000, error: acc.error}]};
+      return {devices: [{id: "receiver", ok: true, latency_ms: r(rnd(1, 4), 1), info: c.input === "asterix" ? {records: 3 * sky.length * 2, aircraft: sky.length, sources: "SAC 25 SIC 10 (CAT048), SDPS (CAT062), CAT021 ground station", points_found: found("receiver")}
+        : {messages: 120 + Math.floor(rnd(0, 20)), aircraft: sky.length, with_position: sky.length, crc_errors: 0, format: c.input || "beast", points_found: found("receiver")}}]};
+    }
+    await sleep(rnd(300, 800));
+    return {devices: (c.feeds || []).map((f) => { const acc = trFeed(cfg, f);
+      if (acc.error) return {id: f.id, ok: false, latency_ms: r(rnd(5, 40), 1), error: acc.error};
+      if (cfg.type === "datex2") { const sit = tmcSituations(ms);
+        return {id: f.id, ok: true, latency_ms: r(rnd(30, 90), 1), info: {publication: TMC_PUB[acc.kind], datex: acc.version, creator: "eg OPCARE-TMC", http: "200 OK",
+          ...(acc.kind === "measured" ? {sites: TMC_SITES.length, values: 10, errors: 1} : acc.kind === "traveltimes" ? {sites: TMC_ROUTES.length, values: 2, errors: 0}
+            : acc.kind === "situations" ? {situations: sit.length, active_records: sit.length} : acc.kind === "vms" ? {signs: 1} : {measurement_sites: TMC_SITES.length}), points_found: found(f.id)}}; }
+      const net = busNet(ms), what = acc.what;
+      return {id: f.id, ok: true, latency_ms: r(rnd(40, 120), 1), info: {format: acc.fmt === "gtfs-rt" ? "GTFS Realtime" : `SIRI ${what.toUpperCase()}`, vehicles: ["all", "vehicles", "vm"].includes(what) ? net.length : 0,
+        trips: ["all", "trips", "et", "sm"].includes(what) ? net.length : 0, alerts: ["all", "alerts", "sx"].includes(what) ? busAlerts(ms).length : 0, age_s: 5, points_found: found(f.id)}}; })};
+  }
+  function trBrowse(cfg, args) {
+    const c = cfg.connection || {}, path = String(args.path || ""), ms = now();
+    if (cfg.type === "surveillance") {
+      const acc = trAccess(cfg);
+      if (acc.error) return {error: acc.error};
+      const sky = airSky(ms), asx = c.input === "asterix";
+      if (!path) return {note: "Aircraft come and go: follow one by its address (stays the same) or its callsign (changes per flight).", items: [
+        ...["aircraft", "positions", "messages", "messages_per_s", "max_range_km", "emergencies"].map((k) => ({path: `#summary-${k}`, name: `Receiver: ${k.replace(/_/g, " ")}`, kind: "variable", has_children: false,
+          data_type: k === "messages_per_s" || k === "max_range_km" ? "float" : "int", address: {summary: k}, info: {sample: String(trValue(cfg, {address: {summary: k}, data_type: "float"}, ms).v)}})),
+        ...sky.map((s, i) => ({path: asx ? `track:25/100/${4001 + i}` : `aircraft:${s.icao}`,
+        name: `${s.callsign} · ${asx ? `25/100/${4001 + i}` : s.icao} · ${s.altitude} ft${s.squawk === "7700" ? " · 7700" : ""}`, kind: "folder", has_children: true,
+        info: {icao: s.icao, callsign: s.callsign, squawk: s.squawk, altitude: s.altitude, lat: s.lat, lon: s.lon, ...(asx ? {track: `25/100/${4001 + i}`} : {})}}))]};
+      const [kind, id] = path.split(":"), s = kind === "track" ? sky[Number(id.split("/").pop()) - 4001] : sky.find((x) => x.icao === id);
+      if (!s) return {error: {code: "POINT_NOT_FOUND", message: `${id} is not in view`}};
+      return {items: ["altitude", "lat", "lon", "ground_speed", "track", "vertical_rate", "squawk", "emergency", "callsign", ...(c.receiver ? ["distance"] : [])].map((fd) => ({
+        path: `${path}/${fd}`, name: fd.replace(/_/g, " "), kind: "variable", has_children: false, data_type: ["squawk", "emergency", "callsign"].includes(fd) ? "string" : "float",
+        address: {[kind === "track" ? "track" : "aircraft"]: id, field: fd}, info: {...({altitude: {unit: "ft"}, ground_speed: {unit: "kt"}, track: {unit: "°"}, vertical_rate: {unit: "ft/min"}, distance: {unit: "km"}}[fd] || {}),
+          sample: fd === "distance" ? r(geoKm([c.receiver.lat, c.receiver.lon], [s.lat, s.lon]), 1) : s[fd]}}))};
+    }
+    const fs = c.feeds || [];
+    if (!path) return {items: fs.map((f) => { const acc = trFeed(cfg, f);
+      return {path: f.id, name: `${f.id}${acc.error ? ` — ${acc.error.message}` : cfg.type === "datex2" ? ` · ${TMC_PUB[acc.kind]} (DATEX II ${acc.version})` : ` · ${acc.fmt === "gtfs-rt" ? "GTFS Realtime" : "SIRI " + acc.what.toUpperCase()}`}`,
+        kind: "folder", has_children: !acc.error}; })};
+    const [fid, ...rest] = path.split("/"), f = fs.find((x) => x.id === fid), acc = f ? trFeed(cfg, f) : {error: {code: "ADDR_INVALID", message: `unknown feed '${fid}'`}};
+    if (acc.error) return {error: acc.error};
+    const v = (pth, name, address, dt, unit, sample) => ({path: `${fid}/${pth}`, name, kind: "variable", has_children: false, data_type: dt, address: {feed: fid, ...address}, info: {...(unit ? {unit} : {}), sample}});
+    if (cfg.type === "datex2") {
+      if (acc.kind === "measured") {
+        if (!rest.length) return {items: TMC_SITES.map(([sid, n, lanes]) => ({path: `${fid}/${sid}`, name: `${sid} · ${fs.some((x) => trFeed(cfg, x).kind === "sites") ? n : "(add the site table feed for names)"}`, kind: "folder", has_children: true, info: {lanes}}))};
+        const sid = rest[0], si = TMC_SITES.findIndex((x) => x[0] === sid), lanes = TMC_SITES[si][2], U = {flow: "veh/h", speed: "km/h", occupancy: "%"};
+        return {items: [...["flow", "speed", "occupancy"].map((q) => v(`${sid}#${q}`, `${q} · all ${lanes} index(es) (${q === "flow" ? "sum" : "mean"})`, {site: sid, quantity: q}, "float", U[q], trValue(cfg, {address: {feed: fid, site: sid, quantity: q}, data_type: "float"}, ms).v)),
+          ...Array.from({length: lanes}, (_, l) => ["flow", "speed", "occupancy"].map((q, k) => { const idx = l * 3 + k + 1, x = trValue(cfg, {address: {feed: fid, site: sid, index: idx, quantity: q}, data_type: "float"}, ms);
+            return v(`${sid}#${q}.${idx}`, `${q} · index ${idx} · lane${l + 1} · ${["trafficFlow", "trafficSpeed", "trafficConcentration"][k]} · anyVehicle`, {site: sid, quantity: q, index: idx}, "float", U[q], x.q ? x.v : "data error"); })).flat()]};
+      }
+      if (acc.kind === "traveltimes") return {items: TMC_ROUTES.map(([rid, n]) => v(rid, `${rid} · ${n}`, {site: rid, quantity: "travel_time"}, "float", "s", trValue(cfg, {address: {site: rid}, data_type: "float"}, ms).v))};
+      if (acc.kind === "situations") return {items: [v("active", "Active situation records", {situation: "active"}, "int", null, tmcSituations(ms).length), v("max", "Highest severity (0-4)", {situation: "max_severity"}, "int", null, Math.max(...tmcSituations(ms).map((x) => x[2]))),
+        ...["Accident", "MaintenanceWorks", "AbnormalTraffic"].map((rt) => v(`active-${rt}`, `Active ${rt} records`, {situation: "active", record_type: rt}, "int", null, tmcSituations(ms).filter((x) => x[1] === rt).length))]};
+      if (acc.kind === "vms") return {items: [v("VMS-RR-N-01/text", "VMS-RR-N-01 text", {vms_unit: "VMS-RR-N-01", field: "text"}, "string", null, trValue(cfg, {address: {vms_unit: "VMS-RR-N-01", field: "text"}, data_type: "string"}, ms).v),
+        v("VMS-RR-N-01/working", "VMS-RR-N-01 working", {vms_unit: "VMS-RR-N-01", field: "working"}, "bool", null, true)]};
+      return {items: TMC_SITES.map(([sid, n, lanes]) => ({path: `${fid}/${sid}`, name: `${sid} · ${n} · ${lanes} lanes`, kind: "object", has_children: false}))};
+    }
+    const net = busNet(ms), what = acc.what;
+    if (!rest.length) return {items: [
+      ...(["all", "vehicles", "vm", "trips", "et"].includes(what) ? [{path: `${fid}/routes`, name: "Routes (3)", kind: "folder", has_children: true}] : []),
+      ...(["all", "vehicles", "vm"].includes(what) ? [{path: `${fid}/vehicles`, name: `Vehicles (${net.length})`, kind: "folder", has_children: true}] : []),
+      ...(["all", "trips", "et", "sm"].includes(what) ? [{path: `${fid}/stops`, name: "Stops", kind: "folder", has_children: true}] : []),
+      v("alerts", "Active service alerts", {alerts: "active"}, "int", null, busAlerts(ms).length), v("vehicles-n", "Vehicles in the feed", {summary: "vehicles"}, "int", null, net.length)]};
+    const sec = rest[0];
+    if (sec === "routes" && !rest[1]) return {items: Object.entries(BUS_ROUTES).map(([rid, [n]]) => ({path: `${fid}/routes/${rid}`, name: rid, kind: "folder", has_children: true, info: {name: n}}))};
+    if (sec === "routes") return {items: Object.entries(BUS_ROUTES).filter(([rid]) => rid === rest[1]).flatMap(([rid, [n]]) => ["vehicles", "mean_delay", "max_delay", "alerts", "canceled_trips"].map((fd) =>
+      v(`routes/${rid}#${fd}`, fd.replace(/_/g, " "), {route: rid, field: fd}, fd.endsWith("delay") ? "float" : "int", fd.endsWith("delay") ? "s" : null, trValue(cfg, {address: {feed: fid, route: rid, field: fd}, data_type: "float"}, ms).v)))};
+    if (sec === "vehicles") return {items: net.flatMap((b) => [["delay", "s"], ["status"], ["stop"], ["speed", "m/s"], ["lat"], ["lon"], ["occupancy"]].map(([fd, u]) =>
+      v(`vehicles/${b.id}/${fd}`, `${b.id} (route ${b.route}) · ${fd}`, {vehicle: b.id, field: fd}, ["status", "stop", "occupancy"].includes(fd) ? "string" : "float", u, b[fd])))};
+    if (sec === "stops") return {items: Object.values(BUS_ROUTES).flatMap(([, stops]) => stops).filter(([sid]) => what !== "sm" || sid === f.siri_request?.stop).flatMap(([sid, n]) => [["next_arrival", "s"], ["next_route"], ["arrivals_next_hour"]].map(([fd, u]) =>
+      v(`stops/${sid}/${fd}`, `${n} (${sid}) · ${fd.replace(/_/g, " ")}`, {stop: sid, field: fd}, fd === "next_route" ? "string" : "int", u, trValue(cfg, {address: {feed: fid, stop: sid, field: fd}, data_type: fd === "next_route" ? "string" : "int"}, ms).v)))};
+    return {error: {code: "ADDR_INVALID", message: `unknown path '${path}'`}};
+  }
+  function validateTr(cfg, e) {
+    const c = cfg.connection || {};
+    if (cfg.type === "surveillance") {
+      if (c.input !== "asterix" && !c.host) e.push("connection: 'host' is a required property (the receiver)");
+      (cfg.points || []).forEach((p, i) => { const a = p.address || {}, keys = ["aircraft", "callsign", "track", "summary"].filter((k) => a[k] !== undefined);
+        if (keys.length !== 1) e.push(`points/${i}/address: give one of aircraft, callsign, track or summary`);
+        else if (keys[0] !== "summary" && !a.field) e.push(`points/${i}/address: 'field' is a required property`);
+        else if (a.aircraft !== undefined && !/^[0-9A-Fa-f]{6}$/.test(a.aircraft)) e.push(`points/${i}/address/aircraft: '${a.aircraft}' is not a 24-bit address (6 hex digits)`); });
+      return;
+    }
+    const fs = c.feeds || [], ids = new Set(fs.map((f) => f.id));
+    if (!fs.length) e.push("connection/feeds: at least one feed is required");
+    fs.forEach((f, i) => { if (!/^https?:\/\/[^\s/?#]+(\/\S*)?$/.test(f.url || "")) e.push(`connection/feeds/${i}/url: '${f.url || ""}' is not an http(s) URL`);
+      if (f.siri_request?.type === "sm" && !f.siri_request.stop) e.push(`connection/feeds/${i}/siri_request: a StopMonitoring request needs 'stop'`); });
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if (a.feed && !ids.has(a.feed)) e.push(`points/${i}/address/feed: no feed '${a.feed}'`);
+      if (cfg.type === "datex2") { const n = [a.site !== undefined, a.situation !== undefined, a.vms_unit !== undefined].filter(Boolean).length;
+        if (n !== 1) e.push(`points/${i}/address: give one of site, situation or vms_unit`);
+        if (a.site !== undefined && a.quantity === undefined && a.index === undefined) e.push(`points/${i}/address: a site needs 'quantity' or 'index'`); }
+      else { const n = ["vehicle", "trip", "route", "stop", "alerts", "summary"].filter((k) => a[k] !== undefined && !(k === "route" && (a.stop !== undefined || a.alerts)) && !(k === "stop" && a.trip !== undefined)).length;
+        if (n !== 1) e.push(`points/${i}/address: give one of vehicle, trip, route, stop, alerts or summary`); } });
+  }
+
   // ------------------------------------------------------------------ vehicles, marine & fleet: a genset CAN bus (J1939, CANopen, DBC signals), a supply vessel's NMEA 2000
   // network, an AIS receiver at Port Said and two Teltonika trackers in Cairo (same devices as run_demo.py)
   const VM_TYPES = ["can", "nmea2000", "ais", "teltonika"];
@@ -3956,7 +4351,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -3968,10 +4363,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "flow", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "iolink", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "mtconnect", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "teltonika", "udp", "websocket", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "datex2", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "flow", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "iolink", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "mtconnect", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "surveillance", "teltonika", "transit", "udp", "websocket", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -4140,6 +4535,33 @@
         tags: [{name: "tk-1-level", address: {method: `${MESSIM.svc}/GetTank`, request: {id: "TK-1"}, pointer: "/level_m"}, data_type: "float", unit: "m"},
           {name: "tk-1-status", address: {method: `${MESSIM.svc}/GetTank`, request: {id: "TK-1"}, pointer: "/status"}, data_type: "string"},
           {name: "tk-3-live", address: {method: `${MESSIM.svc}/StreamReadings`, request: {tank_id: "TK-3", interval_ms: 2000}, pointer: "/level_m"}, data_type: "float", unit: "m"}]},
+      {type: "snmp", name: "Main St corridor (NTCIP devices)", community: "public",
+        description: "signal controller int-12 (NTCIP 1202), message sign vms-7 (1203), road weather station rwis-3 (1204), radar detector det-21 (1209); community public",
+        devices: [["int-12", 16100, "Main St / 5th Ave signal controller"], ["vms-7", 16101, "Ring road message sign 7"], ["rwis-3", 16102, "Road weather station 3"], ["det-21", 16103, "Radar detector 21"]]
+          .map(([id, port, name]) => ({id, host: "127.0.0.1", port, name}))},
+      {type: "datex2", name: "Ring road traffic centre (DATEX II)", description: `${TRSIM.tmc} · measured data v2.3 and v3, site table, travel times, situations, VMS`,
+        connection: {feeds: [["measured", "/v2/measured.xml.gz"], ["sites", "/v2/sites.xml"], ["traveltimes", "/v2/traveltimes.xml"], ["events", "/v3/situations.xml"], ["vms", "/v2/vms.xml"]].map(([id, u]) => ({id, url: TRSIM.tmc + u}))},
+        acquisition: {default_scan_ms: 30000},
+        tags: [{name: "ring-north-flow", address: {site: "RR-N-0101", quantity: "flow"}, data_type: "float", unit: "veh/h"},
+          {name: "ring-north-speed", address: {site: "RR-N-0101", quantity: "speed"}, data_type: "float", unit: "km/h"},
+          {name: "airport-travel-time", address: {feed: "traveltimes", site: "TT-RR-N", quantity: "travel_time"}, data_type: "float", unit: "s"},
+          {name: "active-incidents", address: {feed: "events", situation: "active"}, data_type: "int"},
+          {name: "vms-rr-n-01", address: {feed: "vms", vms_unit: "VMS-RR-N-01", field: "text"}, data_type: "string"}]},
+      {type: "transit", name: "City buses (GTFS Realtime + SIRI)", description: `${TRSIM.bus} · API key header x-api-key: ${TRSIM.key} · 3 routes, 6 buses, a detour`,
+        connection: {feeds: [{id: "gtfs", url: `${TRSIM.bus}/gtfs-rt/all.pb`, format: "gtfs-rt"}, {id: "tahrir", url: `${TRSIM.bus}/siri/service`, format: "siri", siri_request: {type: "sm", requestor: "opcare", stop: "S105"}}],
+          auth: "header", header_name: "x-api-key"}, secrets: {"api-key": TRSIM.key}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "route-22-mean-delay", address: {route: "R22", field: "mean_delay"}, data_type: "float", unit: "s"},
+          {name: "route-22-buses", address: {route: "R22", field: "vehicles"}, data_type: "int"},
+          {name: "bus-101-delay", address: {vehicle: "BUS-101", field: "delay"}, data_type: "int", unit: "s"},
+          {name: "tahrir-next-bus", address: {feed: "tahrir", stop: "S105", field: "next_arrival"}, data_type: "int", unit: "s"},
+          {name: "service-alerts", address: {alerts: "active"}, data_type: "int"}]},
+      {type: "surveillance", name: "Cairo airport ADS-B receiver", description: `Beast output ${TRSIM.adsb.host}:30005 · 5 flights, MSR92 squawks 7700`,
+        connection: {input: "beast", host: TRSIM.adsb.host, port: 30005, receiver: {lat: TRSIM.airport[0], lon: TRSIM.airport[1]}, watch: ["QTR*"]},
+        tags: [{name: "aircraft-in-view", address: {summary: "aircraft"}, data_type: "int"}, {name: "msr777-altitude", address: {aircraft: "010203", field: "altitude"}, data_type: "float", unit: "ft"},
+          {name: "msr777-speed", address: {aircraft: "010203", field: "ground_speed"}, data_type: "float", unit: "kt"}, {name: "emergencies", address: {summary: "emergencies"}, data_type: "int"}]},
+      {type: "surveillance", name: "Cairo ACC system tracks (ASTERIX)", description: `ASTERIX CAT021 / 048 / 062 to udp/${TRSIM.asterix} on the edge node`,
+        connection: {input: "asterix", port: TRSIM.asterix, radar: {lat: TRSIM.radar[0], lon: TRSIM.radar[1]}},
+        tags: [{name: "uae923-altitude", address: {callsign: "UAE923", field: "altitude"}, data_type: "float", unit: "ft"}, {name: "tracks", address: {summary: "aircraft"}, data_type: "int"}]},
       {type: "mtconnect", name: "VMC 07 (MTConnect agent)", description: `${MTCSIM.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream`,
         connection: {url: MTCSIM.url, device: "VMC-3Axis", interval_ms: 500},
         tags: [{name: "vmc07-execution", address: {device: "VMC-3Axis", data_item: "execution"}, data_type: "string"},
@@ -4194,7 +4616,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'iolink', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'mtconnect', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'teltonika', 'udp', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'datex2', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'iolink', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'mtconnect', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'surveillance', 'teltonika', 'transit', 'udp', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);
@@ -4214,7 +4636,7 @@
   function readAddress(cfg, address, data_type) {
     const dev = devicesOf(cfg).find((d) => d.id === devOfPoint(cfg, {address}));
     if (!dev || !deviceReachable(cfg, dev, now())) return {v: null, q: 24};
-    return pointValue(cfg, {tag_id: "adhoc", address: {...address, transform: "none"}, data_type}, now()) || {v: null, q: 4};
+    return pointValue(cfg, {tag_id: "adhoc", address: {...address, ...(address.transform === "rate" ? {transform: "none"} : {})}, data_type}, now()) || {v: null, q: 4};
   }
   async function testConnection(cfg) {
     if (RECORD_TYPES.includes(cfg.type)) return recordsTest(cfg);

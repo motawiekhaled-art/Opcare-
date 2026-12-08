@@ -105,6 +105,25 @@ WS_DEVICES = ["Beverage, food and filling lines with Weihenstephan Standards ove
               "Krones, KHS, Sidel, GEA, Tetra Pak and Syntegon machines with WS interfaces"]
 MACHINERY_DEVICES = ["Any machine with OPC 40001-1 Machinery: identification (manufacturer, serial number), machine state, operation mode",
                      "Robots (OPC 40010), compressors, pumps, scales and other companion specifications built on Machinery"]
+NTCIP_ASC_DEVICES = ["Actuated traffic signal controllers with NTCIP 1202 (Econolite Cobalt / EOS, Siemens / Yunex m60, Q-Free / Intelight MaxTime, McCain ATC, Trafficware, Peek)",
+                     "ATC 5201 / 2070 cabinets: phase and overlap states, detector calls and occupancy, coordination, preemption, alarms"]
+NTCIP_DMS_DEVICES = ["Dynamic and variable message signs with NTCIP 1203 (Daktronics, SWARCO, Ledstar, Skyline, Ver-Mac and Wanco portable signs)",
+                     "Displayed message (MULTI text), message source, brightness, door, power, lamp and pixel errors"]
+NTCIP_ESS_DEVICES = ["Road weather information systems (RWIS) with NTCIP 1204 (Vaisala, Lufft / OTT HydroMet, Campbell Scientific, High Sierra, Boschung)",
+                     "Air and pavement temperature, surface status and freeze point, wind, visibility, precipitation, air quality"]
+NTCIP_TSS_DEVICES = ["Transportation sensor systems with NTCIP 1209: loop detector cards, radar and video detectors (Wavetronix, Iteris, Sensys, EIS RTMS)",
+                     "Per-zone volume, occupancy, speed and zone status"]
+DATEX_DEVICES = ["National access points (NAP) and traffic centres publishing DATEX II (NDW, Mobilithek / MDM, Bison Futé, Trafikverket, Digitraffic, National Highways)",
+                 "Motorway and urban traffic management centres (loop and radar detection sites, travel time systems, incident management, VMS)",
+                 "Toll, tunnel and bridge operators exchanging DATEX II v2.3 or v3"]
+TRANSIT_GTFS_DEVICES = ["Public transport operators and agencies with GTFS Realtime feeds (vehicle positions, trip updates, service alerts)",
+                        "AVL / CAD systems (INIT, Trapeze, Clever Devices, Swiftly, Optibus) and trip planners' real-time feeds"]
+TRANSIT_SIRI_DEVICES = ["European real-time passenger information servers with SIRI 2.0 (VM, ET, SM, SX) — by GET (SIRI Lite) or ServiceRequest",
+                        "Bus, tram, metro and rail operators' RTPI and national access points (Entur, Trafiklab, transport.data.gouv)"]
+ADSB_DEVICES = ["ADS-B / Mode S receivers: dump1090, readsb, dump1090-fa, FlightAware / Flightradar24 / ADS-B Exchange feeders, Radarcape, Mode-S Beast",
+                "Beast binary (30005), AVR (30002) or SBS-1 BaseStation (30003) output over TCP"]
+ASTERIX_DEVICES = ["Air traffic surveillance systems sending EUROCONTROL ASTERIX over UDP: SDPS / ARTAS system tracks (CAT062)",
+                   "Secondary and Mode S radars (CAT048) and ADS-B ground stations (CAT021), airport surface movement systems"]
 OPCUA = P("OPC UA", "IEC 62541 (Part 4 services, Part 6 UA-TCP binary, Part 7 security profiles)", "opcua", {}, 4840, OPCUA_DEVICES)
 IEC61850_DEVICES = ["Protection relays: SEL-4xx/7xx, Siemens SIPROTEC 5, ABB Relion 615/620/670, GE UR / Multilin 8 Series",
                     "Schneider Easergy MiCOM P40 / Sepam, NR Electric PCS, Hitachi Energy, ZIV, Arcteq",
@@ -289,6 +308,21 @@ CATALOG = [
                    P("Mitsubishi MELSEC (MC protocol)", "MELSEC communication protocol / SLMP, 3E frame binary", "melsec", {}, 5007, MELSEC_DEVICES),
                    P("Omron FINS", "FINS (Factory Interface Network Service) over UDP / TCP", "fins", {}, 9600, FINS_DEVICES),
                    P("PROFINET (discovery and diagnosis)", "IEC 61158-6-10 / 61784 CPF 3 (DCP, I&M, diagnosis)", "profinet", {}, None, PROFINET_DEVICES)]},
+    {"id": "transport", "name": "Transport & Infrastructure", "short": "Traffic signals, roads, transit, aircraft",
+     "description": "Road and traffic field devices (NTCIP signal controllers, message signs, road weather stations, detectors), "
+                    "traffic centres and national access points (DATEX II), public transport operators (GTFS Realtime, SIRI) "
+                    "and air traffic surveillance (ADS-B receivers, ASTERIX). Read-only and passive throughout.",
+     "standards": ["NTCIP 1201 / 1202 / 1203 / 1204 / 1209", "EN 16157 DATEX II", "GTFS Realtime", "CEN/TS 15531 SIRI", "RTCA DO-260B (ADS-B)",
+                   "EUROCONTROL ASTERIX CAT021 / 048 / 062"],
+     "protocols": [P("Traffic signal controller (NTCIP 1202)", "NTCIP 1202 over SNMP v1 / v2c / v3", "snmp", {"version": "1", "profile": "ntcip1202"}, 161, NTCIP_ASC_DEVICES),
+                   P("Message sign (NTCIP 1203)", "NTCIP 1203 over SNMP", "snmp", {"version": "1", "profile": "ntcip1203"}, 161, NTCIP_DMS_DEVICES),
+                   P("Road weather station (NTCIP 1204)", "NTCIP 1204 ESS over SNMP", "snmp", {"version": "1", "profile": "ntcip1204"}, 161, NTCIP_ESS_DEVICES),
+                   P("Traffic detector (NTCIP 1209)", "NTCIP 1209 TSS over SNMP", "snmp", {"version": "1", "profile": "ntcip1209"}, 161, NTCIP_TSS_DEVICES),
+                   P("DATEX II traffic centre", "EN 16157 / CEN/TS 16157 DATEX II v2.3 and v3 over HTTP", "datex2", {}, 443, DATEX_DEVICES),
+                   P("GTFS Realtime", "GTFS Realtime 2.0 (protocol buffers over HTTP)", "transit", {"profile": "gtfs-rt"}, 443, TRANSIT_GTFS_DEVICES),
+                   P("SIRI real-time passenger information", "CEN/TS 15531 SIRI 2.0 (VM, ET, SM, SX) over HTTP", "transit", {"profile": "siri"}, 443, TRANSIT_SIRI_DEVICES),
+                   P("ADS-B / Mode S receiver", "RTCA DO-260B / ICAO Annex 10 Mode S, Beast / AVR / SBS-1 over TCP", "surveillance", {"input": "beast"}, 30005, ADSB_DEVICES),
+                   P("ASTERIX surveillance data", "EUROCONTROL ASTERIX CAT021 / CAT048 / CAT062 over UDP", "surveillance", {"input": "asterix"}, 8600, ASTERIX_DEVICES)]},
     {"id": "mfg", "name": "Discrete Manufacturing", "short": "CNC machines, moulding, packaging, IO-Link",
      "description": "Machine tools and production machines: MTConnect agents and adapters, IO-Link masters and their sensors "
                     "(decoded with the device's IODD), and OPC UA machines that follow a companion specification. Raw values only: "
@@ -463,6 +497,32 @@ TEMPLATES = {
             _snmp("input-voltage", "1.3.6.1.2.1.33.1.3.3.1.3.1", "int", "V"),
             _snmp("output-source", "1.3.6.1.2.1.33.1.4.1.0", "enum"),
             _snmp("output-load", "1.3.6.1.2.1.33.1.4.4.1.5.1", "int", "%")]},
+        {"id": "ntcip-asc", "name": "Signal controller, 8 phases (NTCIP 1202)", "instance": None, "tags": [
+            *[_snmp(f"phase-{n}-green", "1.3.6.1.4.1.1206.4.2.1.1.4.1.4.1", "bool") | {"address": {"oid": "1.3.6.1.4.1.1206.4.2.1.1.4.1.4.1", "bit": n - 1}} for n in range(1, 9)],
+            _snmp("control-mode", "1.3.6.1.4.1.1206.4.2.1.3.5.0", "string"),
+            _snmp("flash-status", "1.3.6.1.4.1.1206.4.2.1.3.6.0", "string"),
+            _snmp("coord-pattern", "1.3.6.1.4.1.1206.4.2.1.4.10.0", "int"),
+            _snmp("cycle-second", "1.3.6.1.4.1.1206.4.2.1.4.12.0", "int", "s"),
+            _snmp("alarms", "1.3.6.1.4.1.1206.4.2.1.3.9.0", "int")]},
+        {"id": "ntcip-ess", "name": "Road weather station (NTCIP 1204)", "instance": None, "tags": [
+            _snmp("air-temp", "1.3.6.1.4.1.1206.4.2.5.2.5.2.1.3.1", "float", "degC", 0.1),
+            _snmp("dew-point", "1.3.6.1.4.1.1206.4.2.5.2.5.4.0", "float", "degC", 0.1),
+            _snmp("humidity", "1.3.6.1.4.1.1206.4.2.5.1.13.3.0", "int", "%"),
+            _snmp("wind-speed", "1.3.6.1.4.1.1206.4.2.5.1.11.2.0", "float", "m/s", 0.1),
+            _snmp("wind-direction", "1.3.6.1.4.1.1206.4.2.5.1.11.1.0", "int", "deg"),
+            _snmp("visibility", "1.3.6.1.4.1.1206.4.2.5.2.8.1.0", "float", "m", 0.1),
+            _snmp("surface-1-temp", "1.3.6.1.4.1.1206.4.2.5.2.9.2.1.8.1", "float", "degC", 0.1),
+            _snmp("surface-1-status", "1.3.6.1.4.1.1206.4.2.5.2.9.2.1.7.1", "string")]},
+        {"id": "ntcip-dms", "name": "Message sign (NTCIP 1203)", "instance": None, "tags": [
+            _snmp("message", "1.3.6.1.4.1.1206.4.2.3.5.8.1.3.5.1", "string", None, None, "multi"),
+            _snmp("message-source", "1.3.6.1.4.1.1206.4.2.3.6.5.0", "string", None, None, "message_id"),
+            _snmp("brightness", "1.3.6.1.4.1.1206.4.2.3.7.5.0", "int"),
+            _snmp("errors", "1.3.6.1.4.1.1206.4.2.3.9.7.1.0", "int")]},
+        {"id": "ntcip-tss", "name": "Detector zone (NTCIP 1209)", "instance": "Zone number", "tags": [
+            _snmp("zone-{n}-volume", "1.3.6.1.4.1.1206.4.2.4.3.1.1.2.{n}", "int", "veh"),
+            _snmp("zone-{n}-occupancy", "1.3.6.1.4.1.1206.4.2.4.3.1.1.3.{n}", "float", "%", 0.1),
+            _snmp("zone-{n}-speed", "1.3.6.1.4.1.1206.4.2.4.3.1.1.4.{n}", "float", "km/h", 0.1),
+            _snmp("zone-{n}-status", "1.3.6.1.4.1.1206.4.2.4.3.1.1.5.{n}", "string")]},
         {"id": "server", "name": "Server (HOST-RESOURCES-MIB)", "instance": "Processor index (hrDeviceIndex)", "tags": [
             _snmp("cpu-{n}-load", "1.3.6.1.2.1.25.3.3.1.2.{n}", "int", "%"),
             _snmp("processes", "1.3.6.1.2.1.25.1.6.0", "int"),
