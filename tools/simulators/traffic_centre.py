@@ -211,8 +211,7 @@ def measured_v3(tr: Traffic, now: float | None = None) -> bytes:
     def pq(i: int, basic: str, inner: str) -> str:
         return f'<roa:physicalQuantity index="{i}"><roa:physicalQuantity xsi:type="roa:SinglePhysicalQuantity"><roa:basicData xsi:type="roa:{basic}">{inner}</roa:basicData></roa:physicalQuantity></roa:physicalQuantity>'
     for s, (sid, _, lanes, _, _) in enumerate(SITES):
-        out.append(f'<roa:siteMeasurements><roa:measurementSiteReference targetClass="roa:MeasurementSite" id="{sid}" version="1"/>'
-                   f'<roa:measurementTimeDefault>{iso(t)}</roa:measurementTimeDefault>')
+        out.append(f'<roa:siteMeasurements><roa:measurementSiteReference targetClass="roa:MeasurementSite" id="{sid}" version="1"/>')
         idx = 0
         for lane in range(1, lanes + 1):
             flow, speed, occ = tr.lane(s, lane, now)
@@ -225,7 +224,7 @@ def measured_v3(tr: Traffic, now: float | None = None) -> bytes:
                                                                               if err else f"<com:speed>{speed}</com:speed>") + "</roa:averageVehicleSpeed>"))
             idx += 1
             out.append(pq(idx, "TrafficConcentration", f"<roa:occupancy><com:percentage>{0 if err else occ}</com:percentage></roa:occupancy>"))
-        out.append("</roa:siteMeasurements>")
+        out.append(f"<roa:measurementTimeDefault>{iso(t)}</roa:measurementTimeDefault></roa:siteMeasurements>")      # v3: after the values
     out.append("</d2:payload>")
     return "".join(out).encode()
 
