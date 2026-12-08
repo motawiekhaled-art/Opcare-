@@ -1040,7 +1040,10 @@ async def main() -> int:
     bmc8 = await RedfishBmc("srv-c08", style="sensors", serial="OPC7R4008").start("127.0.0.1", pick_port("127.0.0.1", 18444), tls=True)
     ipmi_bmc = await IpmiBmc(fan_fails_after=420).start("127.0.0.1", pick_port("127.0.0.1", 16230))
     row_b = await metrics_exporter.exporter().start("127.0.0.1", pick_port("127.0.0.1", 19100))
-    edge_rtr = await NetconfDevice(flap_every=240).start("127.0.0.1", pick_port("127.0.0.1", 18300))
+    try:
+        edge_rtr = await NetconfDevice(flap_every=240).start("127.0.0.1", pick_port("127.0.0.1", 18300))
+    except ImportError:                                         # asyncssh missing (an old demo environment): no NETCONF router
+        edge_rtr = None
     sky = await aircraft_sim.Sky().start(beast=pick_port("127.0.0.1", 30005), avr=None, sbs=pick_port("127.0.0.1", 30003),
                                          asterix=("127.0.0.1", asterix_port), period_s=1.0)
 
@@ -1305,12 +1308,13 @@ async def main() -> int:
                   {"name": "crah-1-supply", "address": {"metric": "crah_supply_air_temperature_celsius", "labels": {"unit": "crah-1"}}, "data_type": "float", "unit": "°C"},
                   {"name": "pdu-b07-total", "address": {"metric": "pdu_outlet_power_watts", "aggregate": "sum"}, "data_type": "float", "unit": "W"},
                   {"name": "node-cpu-busy", "address": {"metric": "node_cpu_seconds_total", "labels": {"mode": "user"}, "aggregate": "sum", "rate": True}, "data_type": "float"}]},
+        *([] if edge_rtr is None else [
         {"type": "netconf", "name": "Edge router 07 (NETCONF)", "description": f"ssh 127.0.0.1:{edge_rtr.port} · netconf / Netconf@2026 · ge-0/0/2 flaps every 4 min",
          "connection": {"devices": [{"id": "edge-rtr-07", "host": "127.0.0.1", "port": edge_rtr.port, "host_key_fingerprint": edge_rtr.fingerprint}],
                         "username": "netconf", "notifications": True}, "secrets": {"password": "Netconf@2026"}, "acquisition": {"default_scan_ms": 10000},
          "tags": [{"name": "uplink-1-in", "address": {"device": "edge-rtr-07", "path": "/ietf-interfaces:interfaces/interface[name='ge-0/0/0']/statistics/in-octets", "rate": True}, "data_type": "float", "unit": "B/s"},
                   {"name": "customer-a-status", "address": {"device": "edge-rtr-07", "path": "/ietf-interfaces:interfaces/interface[name='ge-0/0/2']/oper-status"}, "data_type": "string"},
-                  {"name": "optic-ge0-rx", "address": {"device": "edge-rtr-07", "path": "/opcare-optics:optics/transceiver[port='ge-0/0/0']/rx-power-dbm"}, "data_type": "float", "unit": "dBm"}]},
+                  {"name": "optic-ge0-rx", "address": {"device": "edge-rtr-07", "path": "/opcare-optics:optics/transceiver[port='ge-0/0/0']/rx-power-dbm"}, "data_type": "float", "unit": "dBm"}]}]),
         {"type": "mtconnect", "name": "VMC 07 (MTConnect agent)", "description": f"{vmc.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream",
          "connection": {"url": vmc.url, "device": "VMC-3Axis", "interval_ms": 500},
          "tags": [{"name": "vmc07-execution", "address": {"device": "VMC-3Axis", "data_item": "execution"}, "data_type": "string"},
@@ -1448,7 +1452,8 @@ async def main() -> int:
         hall_task.cancel()
         sky.stop()
         for x in (bmc7, bmc8, ipmi_bmc, row_b, edge_rtr):
-            x.stop()
+            if x is not None:
+                x.stop()
         await hall.stop()
         rtu_task.cancel()
         await rtu.stop()

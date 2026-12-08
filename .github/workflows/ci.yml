@@ -75,7 +75,7 @@ jobs:
           python-version: "3.12"
       - name: Tests
         run: |
-          pip install starlette uvicorn jsonschema referencing pytest cryptography tzdata
+          pip install starlette uvicorn jsonschema referencing pytest cryptography tzdata "asyncssh==2.*"
           python -m pytest connectors platform edge -v -rs -k "not gui"
       - name: Windows launcher self-test
         if: runner.os == 'Windows'
@@ -748,7 +748,9 @@ jobs:
           python-version: "3.13"
       - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q ipmitool openipmi libyang-tools
+          sudo apt-get update -q && sudo apt-get install -y -q ipmitool openipmi
+          sudo apt-get install -y -q libyang-tools || sudo apt-get install -y -q libyang2-tools
+          yanglint --version
           pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" "asyncssh==2.*" prometheus_client ncclient redfish requests grequests multipart
       - name: Independent servers and tools (fetched here only, never committed)
         run: |
