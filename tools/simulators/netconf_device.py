@@ -220,8 +220,13 @@ class NetconfDevice:
                 data = await proc.stdin.read(65536)
                 if not data:
                     break
-                for msg in s.framer.feed(data):
+                msgs = s.framer.feed(data)
+                while msgs:
+                    msg = msgs.pop(0)
+                    was_chunked = s.framer.chunked
                     out = self.handle(s, msg)
+                    if s.framer.chunked != was_chunked:               # after the hello: what followed it in the same read is chunked
+                        msgs += s.framer.feed(b"")
                     if out is not None:
                         proc.stdout.write(P.frame(out, s.framer.chunked))
                         if b"<ok/>" in out and self.rpcs and self.rpcs[-1] == "close-session":

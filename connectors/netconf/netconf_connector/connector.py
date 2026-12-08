@@ -92,6 +92,7 @@ class NcSession:
         self.caps, self.session_id = P.parse_hello(await self._recv())
         if P.BASE11 in self.caps:
             self.framer.chunked = True
+            self.pending += self.framer.feed(b"")                       # anything after the hello in the same read
         elif P.BASE10 not in self.caps:
             raise ConnectorError("PROTOCOL_ERROR", "the device offers neither base:1.0 nor base:1.1")
         self.modules = P.modules(self.caps)

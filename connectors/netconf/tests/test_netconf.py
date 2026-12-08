@@ -48,6 +48,10 @@ def test_framing_paths_and_filters():
     assert f.feed(msg[:7]) == [] and f.feed(msg[7:]) == [b"<a/>"]
     with pytest.raises(P.NetconfError):
         f.feed(b"\nXX3\n")
+    f = P.Framer()                                                     # a hello and a chunked RPC in one read (as on Windows)
+    assert f.feed(P.frame(b"<hello/>", False) + P.frame(b"<rpc/>", True)) == [b"<hello/>"]
+    f.chunked = True
+    assert f.feed(b"") == [b"<rpc/>"]
     caps = [P.BASE11, "urn:ietf:params:xml:ns:yang:ietf-interfaces?module=ietf-interfaces&revision=2018-02-20"]
     got, sid = P.parse_hello(P.hello(caps, 7))
     assert got == caps and sid == 7 and P.modules(got)["ietf-interfaces"] == ("urn:ietf:params:xml:ns:yang:ietf-interfaces", "2018-02-20")
