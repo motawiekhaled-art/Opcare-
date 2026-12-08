@@ -751,7 +751,7 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q ipmitool openipmi
           sudo apt-get install -y -q cmake libpcre2-dev
           git clone -q --depth 1 --branch v2.1.148 https://github.com/CESNET/libyang "$RUNNER_TEMP/libyang"     # yanglint (BSD-3-Clause), built here
-          cmake -S "$RUNNER_TEMP/libyang" -B "$RUNNER_TEMP/libyang/build" -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF > /dev/null
+          cmake -S "$RUNNER_TEMP/libyang" -B "$RUNNER_TEMP/libyang/build" -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > /dev/null
           cmake --build "$RUNNER_TEMP/libyang/build" -j 4 > /dev/null
           sudo cmake --install "$RUNNER_TEMP/libyang/build" > /dev/null && sudo ldconfig
           yanglint --version
