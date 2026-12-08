@@ -773,6 +773,9 @@ jobs:
           docker run -d --name netopeer2 -p 127.0.0.1:8830:830 sysrepo/sysrepo-netopeer2:latest
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/redfish/v1/ > /dev/null && break; sleep 1; done
           sleep 10
+          ipmitool -I lanplus -H 127.0.0.1 -p 9623 -U ipmiusr -P test -C 3 sensor get "CPU Temp" || true
+          ipmitool -I lanplus -H 127.0.0.1 -p 9623 -U ipmiusr -P test -C 3 -v sdr list || true
+          cat "$RUNNER_TEMP/ipmisim.log" || true
       - name: Redfish, IPMI, Prometheus and NETCONF tests (nothing is skipped)
         env:
           OPCARE_PROMETHEUS_CLIENT: "1"
