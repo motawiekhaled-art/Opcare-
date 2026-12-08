@@ -140,28 +140,46 @@ def test_table_matches_published_mibs():
     assert len(objs) > 80
 
 
-@pytest.mark.skipif(not os.environ.get("OPCARE_NTCIP_1202_TEXT"), reason="needs the NTCIP 1202 v02 standard as text (CI)")
-def test_1202_objects_match_the_standard_text():
-    """The NTCIP 1202 v02.19 standard (ntcip.org) as text: rebuild each object's OID from its '::= { parent n }'."""
-    text = re.sub(r"\s+", " ", pathlib.Path(os.environ["OPCARE_NTCIP_1202_TEXT"]).read_text(errors="replace"))
-    reg = {m.group(1): (m.group(2), m.group(3)) for m in
-           re.finditer(r"\b([a-z][A-Za-z0-9]+) (?:OBJECT-TYPE|OBJECT IDENTIFIER)\b(?:(?!OBJECT-TYPE|OBJECT IDENTIFIER).){0,4000}?::= ?\{ ?([a-zA-Z0-9]+) (\d+) ?\}", text)}
+V02_ONLY = {"ringStatus"}            # in NTCIP 1202 v02 and later, not in the openly published v01 MIB nor in IRIS
+
+
+@pytest.mark.skipif(not os.environ.get("OPCARE_NTCIP_1202_SOURCES"), reason="needs NTCIP 1202 object definitions (OPCARE_NTCIP_1202_SOURCES, CI)")
+def test_1202_objects_match_published_definitions():
+    """NTCIP 1202 OIDs rebuilt from independent spellings (CI, never committed): a published NTCIP 1202 v01 MIB file
+    ('name OBJECT-TYPE ... ::= { parent n }'), MnDOT IRIS's MIB1202.java ('name (parent, n),', GPL, test-only) and,
+    when ntcip.org lets the runner download it, the v02.19 standard as text. Every object must be found in at least
+    one source and no two sources may disagree."""
+    reg, standard_text = {}, False
+    for f in os.environ["OPCARE_NTCIP_1202_SOURCES"].split(os.pathsep):
+        raw = pathlib.Path(f).read_text(errors="replace")
+        text = re.sub(r"\s+", " ", raw)
+        if f.endswith(".java"):
+            found = re.findall(r"\b([a-z][A-Za-z0-9]+)\s*\(\s*(?:MIB1201\.)?([a-zA-Z0-9]+)\s*,\s*(\d+)\s*\)", text)
+        else:
+            standard_text |= f.endswith(".txt")
+            found = re.findall(r"\b([a-z][A-Za-z0-9]+) (?:OBJECT-TYPE|OBJECT IDENTIFIER)\b(?:(?!OBJECT-TYPE|OBJECT IDENTIFIER).){0,4000}?::= ?\{ ?([a-zA-Z0-9]+) (\d+) ?\}", text)
+        for name, parent, n in found:
+            if name in reg and reg[name] != (parent, n):
+                raise AssertionError(f"{f}: {name} is {{ {parent} {n} }}, another source says {reg[name]}")
+            reg[name] = (parent, n)
     reg.setdefault("asc", ("devices", "1"))
 
     def oid(name):
         if name == "devices":
             return ntcip.DEVICES
         if name not in reg:
-            i = text.find(f"{name} OBJECT")
-            raise LookupError(f"{name}: no definition found" + (f" near: {text[i:i + 300]!r}" if i >= 0 else ""))
+            raise LookupError(f"{name}: no definition found")
         parent, n = reg[name]
         return f"{oid(parent)}.{n}"
-    problems = []
+    problems, checked = [], 0
     for o, obj in ntcip.OBJECTS.items():
         if obj.profile == "ntcip1202":
             try:
                 if oid(obj.name) != o:
                     problems.append((obj.name, o, oid(obj.name)))
+                checked += 1
             except LookupError as exc:
-                problems.append(str(exc))
+                if obj.name not in V02_ONLY or standard_text:
+                    problems.append(str(exc))
     assert not problems, problems
+    assert checked > 40

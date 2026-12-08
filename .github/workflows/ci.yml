@@ -679,7 +679,7 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q snmp snmp-mibs-downloader poppler-utils
           pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" pyyaml xmlschema gtfs-realtime-bindings "pyModeS>=3,<4" asterix_decoder
-      - name: The ITE NTCIP MIBs, the NTCIP 1202 v02 standard, the DATEX II v2.3 / v3.3 and SIRI 2.x XSDs (fetched here only, never committed)
+      - name: The ITE NTCIP MIBs, NTCIP 1202 definitions (a published v01 MIB, MnDOT IRIS, the v02 standard when ntcip.org allows), the DATEX II v2.3 / v3.3 and SIRI 2.x XSDs (fetched here only, never committed)
         run: |
           set -e
           mkdir -p "$RUNNER_TEMP/ntcip" "$RUNNER_TEMP/datex2/v3" "$RUNNER_TEMP/ite"
@@ -689,13 +689,19 @@ jobs:
             git -C "$RUNNER_TEMP/ite/$1" checkout -q "$2"
           done
           cp "$RUNNER_TEMP/ite/1201/NTCIP1201-Glo.mib" "$RUNNER_TEMP/ite/1203/NTCIP1203-Dms.mib" "$RUNNER_TEMP/ite/1204/NTCIP1204-Ess.mib" "$RUNNER_TEMP/ite/1209/ntcip1209-Tss.mib" "$RUNNER_TEMP/ntcip/"
-          for i in 1 2 3 4 5; do         # the site sometimes answers with an HTML redirect page instead of the PDF
-            curl -fsSL --retry 3 -A "Mozilla/5.0 (X11; Linux x86_64) opcare-ci" -o "$RUNNER_TEMP/1202.pdf" https://www.ntcip.org/wp-content/uploads/2018/11/NTCIP1202v0219f.pdf || true
-            head -c 4 "$RUNNER_TEMP/1202.pdf" | grep -q "%PDF" && break
-            head -c 300 "$RUNNER_TEMP/1202.pdf"; echo; sleep 10
-          done
-          head -c 4 "$RUNNER_TEMP/1202.pdf" | grep -q "%PDF"
-          pdftotext "$RUNNER_TEMP/1202.pdf" "$RUNNER_TEMP/1202.txt"
+          git clone -q https://github.com/igorpopovicz/SnmpGetAPI "$RUNNER_TEMP/v01"
+          git -C "$RUNNER_TEMP/v01" checkout -q 12b57c6f9bed8e18a20aeb4a5fdeb6198a60f01f
+          git clone -q --filter=blob:none --sparse https://github.com/mnit-rtmc/iris "$RUNNER_TEMP/iris"
+          git -C "$RUNNER_TEMP/iris" sparse-checkout set src/us/mn/state/dot/tms/server/comm/ntcip/mib1202
+          git -C "$RUNNER_TEMP/iris" checkout -q c615c408b6346f9751b907c9d1cb83fe6c4c1530
+          SRC="$RUNNER_TEMP/v01/mibs/1202ASC.mib:$RUNNER_TEMP/iris/src/us/mn/state/dot/tms/server/comm/ntcip/mib1202/MIB1202.java"
+          # the standard text too, when ntcip.org serves the PDF (it may answer a CI runner with a CAPTCHA page; that is not bypassed)
+          if curl -fsSL -o "$RUNNER_TEMP/1202.pdf" https://www.ntcip.org/wp-content/uploads/2018/11/NTCIP1202v0219f.pdf && head -c 4 "$RUNNER_TEMP/1202.pdf" | grep -q "%PDF"; then
+            pdftotext "$RUNNER_TEMP/1202.pdf" "$RUNNER_TEMP/1202.txt" && SRC="$SRC:$RUNNER_TEMP/1202.txt"
+          else
+            echo "NTCIP 1202 v02 PDF not served to this runner; checking against the v01 MIB and IRIS"
+          fi
+          echo "OPCARE_NTCIP_1202_SOURCES=$SRC" >> "$GITHUB_ENV"
           curl -fsSL -o "$RUNNER_TEMP/d2v23.zip" https://docs.datex2.eu/_static/data/v2.3/DATEXIISchema_2_2_3_0.zip
           unzip -q -o "$RUNNER_TEMP/d2v23.zip" -d "$RUNNER_TEMP/datex2/v2"
           for m in D2Payload Common LocationReferencing RoadTrafficData Situation Vms Parking Facilities EnergyInfrastructure TrafficRegulation CommonExtension LocationExtension; do
@@ -713,7 +719,7 @@ jobs:
           OPCARE_TRANSIT_LIVE: "1"
         run: |
           set -o pipefail
-          export OPCARE_NTCIP_MIBS="$RUNNER_TEMP/ntcip" OPCARE_NTCIP_1202_TEXT="$RUNNER_TEMP/1202.txt" OPCARE_DATEX2_XSD="$RUNNER_TEMP/datex2" OPCARE_SIRI_XSD="$RUNNER_TEMP/siri"
+          export OPCARE_NTCIP_MIBS="$RUNNER_TEMP/ntcip" OPCARE_DATEX2_XSD="$RUNNER_TEMP/datex2" OPCARE_SIRI_XSD="$RUNNER_TEMP/siri"
           python -m pytest connectors/snmp/tests/test_ntcip.py connectors/datex2/tests connectors/transit/tests connectors/surveillance/tests -v -rs -p no:cacheprovider | tee tr.log
           ! grep -E "^SKIPPED" tr.log
 
