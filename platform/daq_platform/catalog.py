@@ -122,6 +122,14 @@ TRANSIT_SIRI_DEVICES = ["European real-time passenger information servers with S
                         "Bus, tram, metro and rail operators' RTPI and national access points (Entur, Trafiklab, transport.data.gouv)"]
 ADSB_DEVICES = ["ADS-B / Mode S receivers: dump1090, readsb, dump1090-fa, FlightAware / Flightradar24 / ADS-B Exchange feeders, Radarcape, Mode-S Beast",
                 "Beast binary (30005), AVR (30002) or SBS-1 BaseStation (30003) output over TCP"]
+REDFISH_DEVICES = ["Dell iDRAC 8 / 9, HPE iLO 4 / 5 / 6, Lenovo XClarity Controller, Supermicro BMC, Cisco IMC, Fujitsu iRMC",
+                   "OpenBMC (Meta, Google, IBM), Huawei iBMC, Inspur and Gigabyte BMCs; chassis managers and Redfish aggregators"]
+IPMI_DEVICES = ["Servers and appliances with IPMI 2.0 LAN (RMCP+): older iDRAC / iLO / IMM, Supermicro, ASRock Rack, Tyan BMCs",
+                "Storage heads, network appliances and embedded systems with an IPMI BMC; DCMI power readings where offered"]
+PROM_DEVICES = ["Prometheus exporters: node_exporter, windows_exporter, snmp_exporter, redfish / ipmi exporters, nut / apcupsd UPS exporters",
+                "DCIM and cooling systems, PDUs and storage arrays with a /metrics endpoint; Prometheus servers' /federate"]
+NETCONF_DEVICES = ["Routers and switches: Cisco IOS XE / XR / NX-OS, Juniper Junos, Nokia SR OS, Huawei VRP, Arista EOS",
+                   "Optical transport and access (Ciena, Infinera, Adtran, Nokia), RAN and 5G core elements with YANG models (OpenConfig, IETF, vendor)"]
 ASTERIX_DEVICES = ["Air traffic surveillance systems sending EUROCONTROL ASTERIX over UDP: SDPS / ARTAS system tracks (CAT062)",
                    "Secondary and Mode S radars (CAT048) and ADS-B ground stations (CAT021), airport surface movement systems"]
 OPCUA = P("OPC UA", "IEC 62541 (Part 4 services, Part 6 UA-TCP binary, Part 7 security profiles)", "opcua", {}, 4840, OPCUA_DEVICES)
@@ -323,6 +331,19 @@ CATALOG = [
                    P("SIRI real-time passenger information", "CEN/TS 15531 SIRI 2.0 (VM, ET, SM, SX) over HTTP", "transit", {"profile": "siri"}, 443, TRANSIT_SIRI_DEVICES),
                    P("ADS-B / Mode S receiver", "RTCA DO-260B / ICAO Annex 10 Mode S, Beast / AVR / SBS-1 over TCP", "surveillance", {"input": "beast"}, 30005, ADSB_DEVICES),
                    P("ASTERIX surveillance data", "EUROCONTROL ASTERIX CAT021 / CAT048 / CAT062 over UDP", "surveillance", {"input": "asterix"}, 8600, ASTERIX_DEVICES)]},
+    {"id": "dc", "name": "Data Centres & Telecom", "short": "Servers, UPS, cooling, routers",
+     "description": "Server management controllers (Redfish, IPMI), metrics exporters (Prometheus / OpenMetrics), routers, optical and "
+                    "telecom equipment (NETCONF / YANG), and the power and cooling plant (SNMP, Modbus). Read-only throughout: "
+                    "no power actions, no configuration changes.",
+     "standards": ["DMTF Redfish (DSP0266)", "IPMI v2.0 / DCMI 1.5", "OpenMetrics 1.0", "RFC 6241 / 6242 (NETCONF)", "RFC 8343 (ietf-interfaces)",
+                   "RFC 1628 (UPS-MIB)"],
+     "protocols": [P("Redfish (server BMCs)", "DMTF Redfish DSP0266 over HTTPS (sessions, Sensors, Thermal / Power, log services)", "redfish", {}, 443, REDFISH_DEVICES),
+                   P("IPMI over LAN", "IPMI v2.0 RMCP+ (cipher suites 3 / 17), DCMI power reading", "ipmi", {}, 623, IPMI_DEVICES),
+                   P("Prometheus / OpenMetrics", "Prometheus text format 0.0.4, OpenMetrics 1.0", "prometheus", {}, 9100, PROM_DEVICES),
+                   P("NETCONF / YANG", "RFC 6241 over SSH (RFC 6242): get, get-config, notifications (RFC 5277)", "netconf", {}, 830, NETCONF_DEVICES),
+                   P("SNMP (UPS, PDU, cooling)", "RFC 3416, RFC 1628 UPS-MIB", "snmp", {"version": "2c"}, 161,
+                     ["UPSs and PDUs", "Precision cooling (CRAC / CRAH) units", "Environmental monitors (temperature, humidity, leak)"]),
+                   P("Modbus TCP (chillers, UPS, generators)", "Modbus Application Protocol v1.1b3", "modbus", {"transport": "tcp"}, 502)]},
     {"id": "mfg", "name": "Discrete Manufacturing", "short": "CNC machines, moulding, packaging, IO-Link",
      "description": "Machine tools and production machines: MTConnect agents and adapters, IO-Link masters and their sensors "
                     "(decoded with the device's IODD), and OPC UA machines that follow a companion specification. Raw values only: "

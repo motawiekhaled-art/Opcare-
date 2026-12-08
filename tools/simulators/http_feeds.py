@@ -27,6 +27,7 @@ class HttpFeeds:
         self.server = None
         self.port = 0
         self.url = ""
+        self.headers: dict = {}
 
     def _authorised(self, h: dict, query: dict) -> bool:
         if self.basic and h.get("authorization") != "Basic " + base64.b64encode(f"{self.basic[0]}:{self.basic[1]}".encode()).decode():
@@ -54,6 +55,7 @@ class HttpFeeds:
             path, _, qs = target.partition("?")
             query = dict(p.partition("=")[::2] for p in qs.split("&") if p)
             self.requests.append((method, target, h))
+            self.headers = h                                    # the current request's headers, for routes that negotiate
             if self.down:
                 w.close()
                 return

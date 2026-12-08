@@ -44,7 +44,7 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/dlms", "connectors/iec62056", "connectors/mbus", "connectors/wmbus",
           "connectors/hart", "connectors/wits0", "connectors/witsml", "connectors/etp", "connectors/opcda",
           "connectors/can", "connectors/nmea2000", "connectors/ais", "connectors/teltonika", "connectors/ocpp", "connectors/sunspec",
-          "connectors/flow", "connectors/websocket", "connectors/grpc", "connectors/mtconnect", "connectors/iolink", "connectors/datex2", "connectors/transit", "connectors/surveillance", "tools/simulators"):
+          "connectors/flow", "connectors/websocket", "connectors/grpc", "connectors/mtconnect", "connectors/iolink", "connectors/datex2", "connectors/transit", "connectors/surveillance", "connectors/redfish", "connectors/ipmi", "connectors/prometheus", "connectors/netconf", "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
 import uvicorn  # noqa: E402
@@ -150,6 +150,14 @@ import ntcip_devices  # noqa: E402
 import traffic_centre  # noqa: E402
 import transit_operator  # noqa: E402
 import aircraft_sim  # noqa: E402
+from redfish_connector import RedfishConnector  # noqa: E402
+from ipmi_connector import IpmiConnector  # noqa: E402
+from prometheus_connector import PrometheusConnector  # noqa: E402
+from netconf_connector import NetconfConnector  # noqa: E402
+from redfish_bmc import RedfishBmc  # noqa: E402
+from ipmi_bmc import IpmiBmc  # noqa: E402
+import metrics_exporter  # noqa: E402
+from netconf_device import NetconfDevice  # noqa: E402
 from opcua_machines import Machines as UaMachines  # noqa: E402
 from flow_exporter import FlowExporter  # noqa: E402
 from ws_feed import WsFeed  # noqa: E402
@@ -1026,6 +1034,13 @@ async def main() -> int:
     tmc = await traffic_centre.feeds().start("127.0.0.1", pick_port("127.0.0.1", 18090))
     buses = await transit_operator.feeds(api_key=("x-api-key", TRANSIT_DEMO_KEY)).start("127.0.0.1", pick_port("127.0.0.1", 18091))
     asterix_port = pick_port("127.0.0.1", 18600)
+    # data centre row C: two server BMCs (Redfish over HTTPS, one with the Sensors collection), a storage head over IPMI,
+    # a Prometheus exporter for the row (node, UPS, cooling, PDU) and an edge router over NETCONF
+    bmc7 = await RedfishBmc("srv-c07", style="legacy", fan_fails_after=300).start("127.0.0.1", pick_port("127.0.0.1", 18443), tls=True)
+    bmc8 = await RedfishBmc("srv-c08", style="sensors", serial="OPC7R4008").start("127.0.0.1", pick_port("127.0.0.1", 18444), tls=True)
+    ipmi_bmc = await IpmiBmc(fan_fails_after=420).start("127.0.0.1", pick_port("127.0.0.1", 16230))
+    row_b = await metrics_exporter.exporter().start("127.0.0.1", pick_port("127.0.0.1", 19100))
+    edge_rtr = await NetconfDevice(flap_every=240).start("127.0.0.1", pick_port("127.0.0.1", 18300))
     sky = await aircraft_sim.Sky().start(beast=pick_port("127.0.0.1", 30005), avr=None, sbs=pick_port("127.0.0.1", 30003),
                                          asterix=("127.0.0.1", asterix_port), period_s=1.0)
 
@@ -1267,6 +1282,35 @@ async def main() -> int:
          "connection": {"input": "asterix", "bind_host": "127.0.0.1", "port": asterix_port, "radar": {"lat": aircraft_sim.RADAR[0], "lon": aircraft_sim.RADAR[1]}},
          "tags": [{"name": "uae923-altitude", "address": {"callsign": "UAE923", "field": "altitude"}, "data_type": "float", "unit": "ft"},
                   {"name": "tracks", "address": {"summary": "aircraft"}, "data_type": "int"}]},
+        {"type": "redfish", "name": "Row C servers (Redfish BMCs)", "description": f"{bmc7.url} and {bmc8.url} · root / calvin · self-signed certificates · fan 3 of srv-c07 fails after 5 min",
+         "connection": {"devices": [{"id": "srv-c07", "url": bmc7.url, "name": "srv-c07 (Thermal / Power)"}, {"id": "srv-c08", "url": bmc8.url, "name": "srv-c08 (Sensors)"}],
+                        "username": "root", "tls": {"insecure_skip_verify": True}}, "secrets": {"password": "calvin"}, "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "c07-cpu1-temp", "address": {"device": "srv-c07", "sensor": "CPU1 Temp"}, "data_type": "float", "unit": "°C"},
+                  {"name": "c07-inlet-temp", "address": {"device": "srv-c07", "sensor": "System Board Inlet Temp"}, "data_type": "float", "unit": "°C"},
+                  {"name": "c07-fan3", "address": {"device": "srv-c07", "sensor": "Fan 3"}, "data_type": "float", "unit": "rpm"},
+                  {"name": "c07-health", "address": {"device": "srv-c07", "summary": "rollup_health"}, "data_type": "string"},
+                  {"name": "c07-power", "address": {"device": "srv-c07", "summary": "power_watts"}, "data_type": "float", "unit": "W"},
+                  {"name": "c08-cpu1-temp", "address": {"device": "srv-c08", "sensor": "CPU1Temp"}, "data_type": "float", "unit": "°C"}]},
+        {"type": "ipmi", "name": "Storage head 1 (IPMI)", "description": f"udp/{ipmi_bmc.port} on this machine · admin / Ipmi@2026 · fan 3 fails after 7 min",
+         "connection": {"devices": [{"id": "stor-01", "host": "127.0.0.1", "port": ipmi_bmc.port, "name": "Storage head 1"}], "username": "admin"},
+         "secrets": {"password": "Ipmi@2026"}, "acquisition": {"default_scan_ms": 5000},
+         "tags": [{"name": "stor-01-cpu1", "address": {"device": "stor-01", "sensor": "CPU1 Temp"}, "data_type": "float", "unit": "°C"},
+                  {"name": "stor-01-fan3", "address": {"device": "stor-01", "sensor": "Fan3"}, "data_type": "float", "unit": "rpm"},
+                  {"name": "stor-01-fan3-state", "address": {"device": "stor-01", "sensor": "Fan3", "field": "state"}, "data_type": "string"},
+                  {"name": "stor-01-power", "address": {"device": "stor-01", "summary": "power_watts"}, "data_type": "float", "unit": "W"}]},
+        {"type": "prometheus", "name": "Row B exporter (Prometheus)", "description": f"{row_b.url}/metrics · node, UPS, cooling (CRAH), PDU",
+         "connection": {"targets": [{"id": "row-b", "url": f"{row_b.url}/metrics"}]}, "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "ups-a-charge", "address": {"metric": "ups_battery_charge_percent", "labels": {"ups": "ups-a"}}, "data_type": "float", "unit": "%"},
+                  {"name": "ups-a-load", "address": {"metric": "ups_load_percent", "labels": {"ups": "ups-a"}}, "data_type": "float", "unit": "%"},
+                  {"name": "crah-1-supply", "address": {"metric": "crah_supply_air_temperature_celsius", "labels": {"unit": "crah-1"}}, "data_type": "float", "unit": "°C"},
+                  {"name": "pdu-b07-total", "address": {"metric": "pdu_outlet_power_watts", "aggregate": "sum"}, "data_type": "float", "unit": "W"},
+                  {"name": "node-cpu-busy", "address": {"metric": "node_cpu_seconds_total", "labels": {"mode": "user"}, "aggregate": "sum", "rate": True}, "data_type": "float"}]},
+        {"type": "netconf", "name": "Edge router 07 (NETCONF)", "description": f"ssh 127.0.0.1:{edge_rtr.port} · netconf / Netconf@2026 · ge-0/0/2 flaps every 4 min",
+         "connection": {"devices": [{"id": "edge-rtr-07", "host": "127.0.0.1", "port": edge_rtr.port, "host_key_fingerprint": edge_rtr.fingerprint}],
+                        "username": "netconf", "notifications": True}, "secrets": {"password": "Netconf@2026"}, "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "uplink-1-in", "address": {"device": "edge-rtr-07", "path": "/ietf-interfaces:interfaces/interface[name='ge-0/0/0']/statistics/in-octets", "rate": True}, "data_type": "float", "unit": "B/s"},
+                  {"name": "customer-a-status", "address": {"device": "edge-rtr-07", "path": "/ietf-interfaces:interfaces/interface[name='ge-0/0/2']/oper-status"}, "data_type": "string"},
+                  {"name": "optic-ge0-rx", "address": {"device": "edge-rtr-07", "path": "/opcare-optics:optics/transceiver[port='ge-0/0/0']/rx-power-dbm"}, "data_type": "float", "unit": "dBm"}]},
         {"type": "mtconnect", "name": "VMC 07 (MTConnect agent)", "description": f"{vmc.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream",
          "connection": {"url": vmc.url, "device": "VMC-3Axis", "interval_ms": 500},
          "tags": [{"name": "vmc07-execution", "address": {"device": "VMC-3Axis", "data_item": "execution"}, "data_type": "string"},
@@ -1309,7 +1353,7 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
@@ -1323,7 +1367,7 @@ async def main() -> int:
                              "hart": HartConnector, "wits0": Wits0Connector, "witsml": WitsmlConnector, "etp": EtpConnector,
                              "can": CanConnector, "nmea2000": Nmea2000Connector, "ais": AisConnector, "teltonika": TeltonikaConnector,
                              "ocpp": OcppConnector, "sunspec": SunSpecConnector,
-                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector, "mtconnect": MTConnectConnector, "iolink": IoLinkConnector, "datex2": Datex2Connector, "transit": TransitConnector, "surveillance": SurveillanceConnector}, validator,
+                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector, "mtconnect": MTConnectConnector, "iolink": IoLinkConnector, "datex2": Datex2Connector, "transit": TransitConnector, "surveillance": SurveillanceConnector, "redfish": RedfishConnector, "ipmi": IpmiConnector, "prometheus": PrometheusConnector, "netconf": NetconfConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
     # the OPC Classic bridge: a second edge node (spec 6 rule 9) that runs only the sources placed on it
@@ -1403,6 +1447,8 @@ async def main() -> int:
         opcua_task.cancel()
         hall_task.cancel()
         sky.stop()
+        for x in (bmc7, bmc8, ipmi_bmc, row_b, edge_rtr):
+            x.stop()
         await hall.stop()
         rtu_task.cancel()
         await rtu.stop()

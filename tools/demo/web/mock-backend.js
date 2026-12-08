@@ -2604,7 +2604,7 @@
   }
 
   // ------------------------------------------------------------------ oil & gas / process: HART instruments, the rig (WITS0, WITSML, ETP), OPC Classic via the bridge
-  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"];
+  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"];
   const RIG = {user: "opcare", password: "rig-data", wits: {host: "10.50.1.15", port: 5001}, witsml: "https://witsml.rig7.example.com/witsml/store", etp: "wss://etp.rig7.example.com/etp",
     well: "w-zohr-7", wellbore: "wb-zohr-7-st0", timeLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a01)", depthLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a02)"};
   const RIG_CH = [["BITDEP", "m", "Bit depth", "0108"], ["HOLEDEP", "m", "Hole depth", "0110"], ["BLKPOS", "m", "Block position", "0112"], ["ROP", "m/h", "Rate of penetration", "0113"],
@@ -2681,6 +2681,7 @@
     : (c.auth === "bearer" || c.auth === "none") ? {error: {code: "AUTH_FAILED", message: "the store asks for a user name and password"}} : {};
   function ogAccess(cfg, d) {
     if (MF_TYPES.includes(cfg.type)) return mfAccess(cfg, d);
+    if (DC_TYPES.includes(cfg.type)) return dcAccess(cfg, d);
     if (TR_TYPES.includes(cfg.type)) return trAccess(cfg, d);
     if (IT_TYPES.includes(cfg.type)) return itAccess(cfg, d);
     if (VM_TYPES.includes(cfg.type)) return vmAccess(cfg, d);
@@ -2710,6 +2711,7 @@
   }
   function ogValue(cfg, p, ms) {
     if (MF_TYPES.includes(cfg.type)) return mfValue(cfg, p, ms);
+    if (DC_TYPES.includes(cfg.type)) return dcValue(cfg, p, ms);
     if (TR_TYPES.includes(cfg.type)) return trValue(cfg, p, ms);
     if (IT_TYPES.includes(cfg.type)) return itValue(cfg, p, ms);
     if (VM_TYPES.includes(cfg.type)) return vmValue(cfg, p, ms);
@@ -2740,10 +2742,11 @@
     if (!x) return {v: null, q: 4, f: ["NOT_FOUND"]};
     return {v: typeof x[0] === "boolean" ? (p.data_type === "bool" ? x[0] : x[0] ? 1 : 0) : scale(p, x[0]), q: 192};
   }
-  const ogDevices = (cfg) => TR_TYPES.includes(cfg.type) ? trDevices(cfg) : MF_TYPES.includes(cfg.type) ? mfDevices(cfg) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
-  const ogDevOf = (cfg, p) => TR_TYPES.includes(cfg.type) ? trDevOf(cfg, p) : MF_TYPES.includes(cfg.type) ? mfDevOf(cfg, p) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
+  const ogDevices = (cfg) => DC_TYPES.includes(cfg.type) ? dcDevices(cfg) : TR_TYPES.includes(cfg.type) ? trDevices(cfg) : MF_TYPES.includes(cfg.type) ? mfDevices(cfg) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
+  const ogDevOf = (cfg, p) => DC_TYPES.includes(cfg.type) ? dcDevOf(cfg, p) : TR_TYPES.includes(cfg.type) ? trDevOf(cfg, p) : MF_TYPES.includes(cfg.type) ? mfDevOf(cfg, p) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
   async function ogTest(cfg) {
     if (MF_TYPES.includes(cfg.type)) return mfTest(cfg);
+    if (DC_TYPES.includes(cfg.type)) return dcTest(cfg);
     if (TR_TYPES.includes(cfg.type)) return trTest(cfg);
     if (IT_TYPES.includes(cfg.type)) return itTest(cfg);
     if (VM_TYPES.includes(cfg.type)) return vmTest(cfg);
@@ -2769,6 +2772,7 @@
   }
   function ogBrowse(cfg, args) {
     if (MF_TYPES.includes(cfg.type)) return mfBrowse(cfg, args);
+    if (DC_TYPES.includes(cfg.type)) return dcBrowse(cfg, args);
     if (TR_TYPES.includes(cfg.type)) return trBrowse(cfg, args);
     if (IT_TYPES.includes(cfg.type)) return itBrowse(cfg, args);
     if (VM_TYPES.includes(cfg.type)) return vmBrowse(cfg, args);
@@ -2845,6 +2849,7 @@
   }
   function validateOg(cfg, e) {
     if (MF_TYPES.includes(cfg.type)) return validateMf(cfg, e);
+    if (DC_TYPES.includes(cfg.type)) return validateDc(cfg, e);
     if (TR_TYPES.includes(cfg.type)) return validateTr(cfg, e);
     if (IT_TYPES.includes(cfg.type)) return validateIt(cfg, e);
     if (VM_TYPES.includes(cfg.type)) return validateVm(cfg, e);
@@ -3479,7 +3484,7 @@
 
   // ------------------------------------------------------------------ transport & infrastructure: a DATEX II traffic centre, a bus operator's GTFS Realtime and SIRI feeds and
   // aircraft around Cairo airport (ADS-B receiver and ASTERIX), as tools/simulators/traffic_centre.py, transit_operator.py and aircraft_sim.py
-  const TR_TYPES = ["datex2", "transit", "surveillance"];
+  const TR_TYPES = ["datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"];
   const TRSIM = {tmc: "http://10.60.1.10:8090", bus: "https://rt.citybus.example", key: "bus-2026", adsb: {host: "10.62.0.30", ports: {beast: 30005, avr: 30002, sbs: 30003}}, asterix: 8600,
     airport: [30.1219, 31.4056], radar: [30.11, 31.39]};
   const TMC_SITES = [["RR-N-0101", "Ring Road North km 1.0 (clockwise)", 3], ["RR-N-0145", "Ring Road North km 4.5 (clockwise)", 3],
@@ -3729,6 +3734,236 @@
         if (a.site !== undefined && a.quantity === undefined && a.index === undefined) e.push(`points/${i}/address: a site needs 'quantity' or 'index'`); }
       else { const n = ["vehicle", "trip", "route", "stop", "alerts", "summary"].filter((k) => a[k] !== undefined && !(k === "route" && (a.stop !== undefined || a.alerts)) && !(k === "stop" && a.trip !== undefined)).length;
         if (n !== 1) e.push(`points/${i}/address: give one of vehicle, trip, route, stop, alerts or summary`); } });
+  }
+
+  // ------------------------------------------------------------------ data centres & telecom: row C server BMCs (Redfish), a storage head (IPMI), the row B
+  // exporter (Prometheus: node, UPS, cooling, PDU) and edge router 07 (NETCONF), as tools/simulators/redfish_bmc.py, ipmi_bmc.py, metrics_exporter.py and netconf_device.py
+  const DC_TYPES = ["redfish", "ipmi", "prometheus", "netconf"];
+  const DCSIM = {bmcs: {"https://10.40.7.11": "legacy", "https://10.40.7.12": "sensors"}, rf: ["root", "calvin"], ipmi: {host: "10.40.9.21", port: 623, user: "admin", password: "Ipmi@2026"},
+    prom: "http://10.40.8.7:9100/metrics", nc: {host: "10.40.1.7", port: 830, user: "netconf", password: "Netconf@2026", fp: "SHA256:Op7c4reSimuLatedEdgeR0uter07HostKeyFingerpr"}};
+  const dct = (ms) => (ms - t0) / 1000;
+  function rfSensors(style, ms) {
+    const t = dct(ms), fail = t % 900 > 300 && style === "legacy";
+    const temps = [["CPU1 Temp", "CPU1Temp", r(52 + 6 * Math.sin(t / 30), 1), 95], ["CPU2 Temp", "CPU2Temp", r(49 + 5 * Math.sin(t / 33), 1), 95],
+      ["System Board Inlet Temp", "InletTemp", r(23.5 + 0.8 * Math.sin(t / 90), 1), 42], ["System Board Exhaust Temp", "ExhaustTemp", r(38 + 2 * Math.sin(t / 40), 1), 75]];
+    const fans = [0, 1, 2, 3].map((i) => [`Fan ${i + 1}`, `Fan${i + 1}`, i === 2 && fail ? 1800 : 7440 + Math.round(150 * Math.sin(t / 5 + i)), i === 2 && fail ? "Warning" : "OK"]);
+    const out = [...temps.map(([n, id, v, c]) => ({name: style === "legacy" ? n : id, label: n, id, v, unit: "°C", health: "OK", crit: c, type: "Temperature"})),
+      ...fans.map(([n, id, v, hh]) => ({name: style === "legacy" ? n : id, label: n, id, v, unit: "rpm", health: hh, type: "Fan"}))];
+    if (style === "legacy") out.push({name: "PS1 Status", id: "0", v: r(212 + 15 * Math.sin(t / 20), 1), unit: "W", health: "OK", type: "Power"}, {name: "PS1 Voltage 12V", id: "0", v: r(12.08 + 0.03 * Math.sin(t / 9), 2), unit: "V", health: "OK", type: "Voltage"});
+    else out.push({name: "TotalPower", label: "Total Power", id: "TotalPower", v: Math.round(420 + 30 * Math.sin(t / 20)), unit: "W", health: "OK", type: "Power"});
+    return {sensors: out, fail, power: Math.round(420 + 30 * Math.sin(t / 20))};
+  }
+  function ipmiSensors(ms) {
+    const t = dct(ms), fail = t % 900 > 420;
+    return [["CPU1 Temp", "°C", Math.trunc(52 + 6 * Math.sin(t / 30)), {upper_non_critical: 85, upper_critical: 95, upper_non_recoverable: 100}],
+      ["Inlet Temp", "°C", Math.trunc(23 + Math.sin(t / 90)), {upper_non_critical: 38, upper_critical: 42}],
+      ["Fan1", "RPM", (124 + Math.trunc(3 * Math.sin(t / 5))) * 60, {lower_non_critical: 2400, lower_critical: 1500}],
+      ["Fan2", "RPM", (122 + Math.trunc(3 * Math.sin(t / 5 + 1))) * 60, {lower_non_critical: 2400, lower_critical: 1500}],
+      ["Fan3", "RPM", fail ? 1200 : (120 + Math.trunc(3 * Math.sin(t / 5 + 2))) * 60, {lower_non_critical: 2400, lower_critical: 1500}, fail ? "lower_critical" : "ok"],
+      ["PSU1 Power", "W", Math.trunc(53 + 4 * Math.sin(t / 20)) * 4, {upper_non_critical: 760, upper_critical: 800}],
+      ["12V", "V", r(Math.trunc(201 + Math.sin(t / 9)) * 0.06, 2), {lower_critical: 11.1, lower_non_critical: 11.4, upper_non_critical: 12.6, upper_critical: 12.9}],
+      ["Intrusion", null, 0, null], ["PS1 Status", null, 1, null]].map(([name, unit, v, th, state]) => ({name, unit, v, th, state: th ? state || "ok" : null}));
+  }
+  function promSeries(ms) {
+    const t = dct(ms), s = [];
+    const add = (fam, type, name, labels, v, help) => s.push({fam, type, name, labels, v, help});
+    for (const c of [0, 1]) for (const [m, b] of [["idle", 0.7], ["user", 0.2], ["system", 0.08], ["iowait", 0.02]]) add("node_cpu_seconds", "counter", "node_cpu_seconds_total", {cpu: String(c), mode: m}, r(b * (t + 5000) * (1 + 0.1 * c), 2), "Seconds the CPUs spent in each mode.");
+    add("node_load1", "gauge", "node_load1", {}, r(1.8 + 0.6 * Math.sin(t / 20), 2), "1m load average.");
+    add("node_memory_available_bytes", "gauge", "node_memory_available_bytes", {}, Math.round(41231686041 + 2e9 * Math.sin(t / 60)), "Available memory in bytes.");
+    add("ups_battery_charge_percent", "gauge", "ups_battery_charge_percent", {ups: "ups-a"}, 100, "Battery charge.");
+    add("ups_load_percent", "gauge", "ups_load_percent", {ups: "ups-a"}, r(41 + 3 * Math.sin(t / 30), 1), "Output load.");
+    add("ups_battery_runtime_seconds", "gauge", "ups_battery_runtime_seconds", {ups: "ups-a"}, 1860, "Estimated runtime on battery.");
+    for (const [u, a, b] of [["crah-1", 18.5, 27], ["crah-2", 18.9, 28.1]]) { add("crah_supply_air_temperature_celsius", "gauge", "crah_supply_air_temperature_celsius", {unit: u, row: "B"}, r(a + 0.4 * Math.sin(t / 40), 2), "Supply air temperature.");
+      add("crah_return_air_temperature_celsius", "gauge", "crah_return_air_temperature_celsius", {unit: u, row: "B"}, r(b + 0.8 * Math.sin(t / 45), 2), "Return air temperature."); }
+    for (let o = 1; o <= 8; o++) add("pdu_outlet_power_watts", "gauge", "pdu_outlet_power_watts", {pdu: "pdu-b07-a", outlet: String(o)}, r(120 + 35 * o + 10 * Math.sin(t / 25 + o), 1), "Active power per outlet.");
+    add("pdu_energy_kilowatthours", "counter", "pdu_energy_kilowatthours_total", {pdu: "pdu-b07-a"}, r(18234.5 + 0.0018 * t, 3), "Energy delivered by the PDU.");
+    return s;
+  }
+  function ncTree(ms) {
+    const t = dct(ms), flap = t % 240 > 236;
+    const ifs = [["ge-0/0/0", "Uplink to core-1", 180e6], ["ge-0/0/1", "Uplink to core-2", 95e6], ["ge-0/0/2", "Customer A", 12e6], ["ge-0/0/3", "Customer B (spare)", 0]];
+    return {"ietf-interfaces": {interfaces: {interface: ifs.map(([name, d, rate], i) => ({name, description: d, enabled: i === 3 ? "false" : "true", "admin-status": i === 3 ? "down" : "up",
+        "oper-status": i === 3 || (i === 2 && flap) ? "down" : "up", "if-index": String(500 + i), speed: String(i < 2 ? 1e10 : 1e9),
+        statistics: {"in-octets": String(Math.round(1e12 * (i + 1) + rate * t)), "out-octets": String(Math.round(7e11 * (i + 1) + rate * 0.6 * t)), "in-errors": String(i === 2 ? Math.trunc(t / 600) : 0)}}))}},
+      "ietf-system": {system: {hostname: "edge-rtr-07", location: "Cairo DC1, row C, rack 07"}, "system-state": {platform: {"os-name": "OpcareOS", "os-release": "24.4R1"}, clock: {"current-datetime": iso(ms)}}},
+      "opcare-optics": {optics: {transceiver: [0, 1, 2].map((i) => ({port: `ge-0/0/${i}`, "rx-power-dbm": (-3.1 - 0.7 * i + 0.1 * Math.sin(t / 30 + i)).toFixed(2), "tx-power-dbm": (-1.9 - 0.2 * i).toFixed(2), "temperature-celsius": (38.5 + 2 * i).toFixed(1)}))}}};
+  }
+  function ncSelect(ms, path) {
+    const m = String(path || "").match(/^\/([A-Za-z_][\w.-]*):(.*)$/);
+    if (!m) return {error: "ADDR_INVALID"};
+    const tree = ncTree(ms)[m[1]];
+    if (!tree) return {error: "UNKNOWN_MODULE"};
+    let cur = [tree];
+    for (const step of m[2].split(/\/(?![^[]*\])/)) {
+      const sm = step.replace(/^[\w.-]+:/, "").match(/^([\w.-]+)((?:\[[^\]]+\])*)$/);
+      if (!sm) return {error: "ADDR_INVALID"};
+      const preds = [...sm[2].matchAll(/\[\s*([\w.-]+)\s*=\s*['"]([^'"]*)['"]\s*\]/g)].map((x) => [x[1], x[2]]);
+      cur = cur.flatMap((n) => { const v = n?.[sm[1]]; return v === undefined ? [] : Array.isArray(v) ? v : [v]; }).filter((n) => preds.every(([k, val]) => n && n[k] === val));
+      if (!cur.length) return {nodes: []};
+    }
+    return {nodes: cur};
+  }
+  function dcAccess(cfg, d) {
+    const c = cfg.connection || {}, t = cfg.type;
+    if (t === "prometheus") {
+      const tg = d ? (c.targets || []).find((x) => x.id === d.id) : (c.targets || [])[0];
+      if (!tg) return {error: {code: "CFG_INVALID", message: "no targets"}};
+      if (String(tg.url).replace(/\/$/, "") !== DCSIM.prom) return {error: {code: "CONN_REFUSED", message: `${tg.url}: connection refused (in this demo the row B exporter is ${DCSIM.prom})`}};
+      return {};
+    }
+    const dev = d ? (c.devices || []).find((x) => x.id === d.id) : (c.devices || [])[0];
+    if (!dev) return {error: {code: "CFG_INVALID", message: "no devices"}};
+    const pw = secrets.get(dev.password_ref || c.password_ref), user = dev.username || c.username;
+    if (t === "redfish") {
+      const style = DCSIM.bmcs[String(dev.url).replace(/\/$/, "")];
+      if (!style) return {error: {code: "CONN_REFUSED", message: `${dev.url}: connection refused (in this demo the BMCs are https://10.40.7.11 and https://10.40.7.12)`}};
+      if (!c.tls?.insecure_skip_verify && !c.tls?.ca_cert_ref) return {error: {code: "TLS_FAILED", message: `${dev.url}: certificate verify failed: self-signed certificate (tick "accept the BMCs' self-signed certificates")`}};
+      if (user !== DCSIM.rf[0] || pw !== DCSIM.rf[1]) return {error: {code: "AUTH_FAILED", message: `${dev.id}: session login refused (HTTP 401) — in this demo: root / calvin`}};
+      return {style};
+    }
+    if (t === "ipmi") {
+      if (dev.host !== DCSIM.ipmi.host || Number(dev.port ?? 623) !== 623) return {error: {code: "CONN_TIMEOUT", message: `no answer from ${dev.host}:${dev.port ?? 623} (UDP) — in this demo the storage head's BMC is ${DCSIM.ipmi.host}`}};
+      if (user !== DCSIM.ipmi.user) return {error: {code: "AUTH_FAILED", message: "RAKP 2: status 0x0d (unknown user name or not allowed)"}};
+      if (pw !== DCSIM.ipmi.password) return {error: {code: "AUTH_FAILED", message: "RAKP 2: wrong password (key exchange authentication code mismatch)"}};
+      return {};
+    }
+    if (dev.host !== DCSIM.nc.host || Number(dev.port ?? 830) !== 830) return {error: {code: "CONN_REFUSED", message: `${dev.host}:${dev.port ?? 830} refused the connection (in this demo the router is ${DCSIM.nc.host}:830)`}};
+    if (dev.host_key_fingerprint && dev.host_key_fingerprint !== DCSIM.nc.fp) return {error: {code: "TLS_FAILED", message: `SSH host key ${DCSIM.nc.fp} does not match the pinned ${dev.host_key_fingerprint}`}};
+    if (user !== DCSIM.nc.user || pw !== DCSIM.nc.password) return {error: {code: "AUTH_FAILED", message: `${dev.id}: SSH login refused for ${user || "?"} (in this demo: netconf / Netconf@2026)`}};
+    return {};
+  }
+  const dcDevices = (cfg) => (cfg.connection[cfg.type === "prometheus" ? "targets" : "devices"] || []).map((d) => ({id: d.id}));
+  const dcDevOf = (cfg, p) => cfg.type === "prometheus" ? p.address?.target || (cfg.connection.targets || [])[0]?.id : p.address?.device;
+  const HEALTH_N = {OK: 0, Warning: 1, Critical: 2};
+  function dcValue(cfg, p, ms) {
+    const a = p.address || {}, t = cfg.type, dev = {id: dcDevOf(cfg, p)}, acc = dcAccess(cfg, dev);
+    if (acc.error) return {v: null, q: 24};
+    const typedH = (x) => p.data_type === "string" ? {v: String(x), q: 192} : p.data_type === "bool" ? {v: x === "OK", q: 192} : {v: HEALTH_N[x] ?? x, q: 192};
+    if (t === "redfish") {
+      const rf = rfSensors(acc.style, ms);
+      if (a.summary) { const m = {system_health: "OK", rollup_health: rf.fail ? "Warning" : "OK", chassis_health: rf.fail ? "Warning" : "OK", power_state: "On", power_watts: rf.power, power_capacity_watts: acc.style === "legacy" ? 1100 : null,
+        model: "OPC R740 (simulated)", serial: acc.style === "legacy" ? "OPC7R4007" : "OPC7R4008", bios_version: "2.19.1", firmware_version: "7.10.30.00", manager_health: "OK", log_entries: rf.fail ? 3 : 2}[a.summary];
+        if (m === null || m === undefined) return {v: null, q: 0, f: ["NOT_REPORTED"]};
+        return /health/.test(a.summary) ? typedH(m) : typed(p, m); }
+      if (a.resource) return a.pointer === "/BiosVersion" ? typed(p, "2.19.1") : a.pointer === "/PowerState" ? typed(p, "On") : {v: null, q: 4, f: ["POINTER_NOT_FOUND"]};
+      const s = rf.sensors.find((x) => [x.name, x.id, x.label].filter(Boolean).map((y) => y.toLowerCase()).includes(String(a.sensor).toLowerCase()));
+      if (!s) return {v: null, q: 4, f: ["SENSOR_NOT_FOUND"]};
+      const f = a.field || "reading";
+      if (f === "health") return typedH(s.health);
+      if (f === "state") return typed(p, "Enabled");
+      if (f !== "reading") return s.crit && f === "upper_critical" ? typed(p, s.crit) : {v: null, q: 4, f: ["NOT_REPORTED"]};
+      const out = typed(p, s.v);
+      return s.health === "OK" ? out : {...out, q: 64, f: [`HEALTH_${s.health.toUpperCase()}`]};
+    }
+    if (t === "ipmi") {
+      if (a.chassis) return a.chassis === "restore_policy" ? typed(p, p.data_type === "string" ? "always-on" : 2) : typed(p, a.chassis === "power_on");
+      if (a.summary) return typed(p, {power_watts: Math.round(212 + 15 * Math.sin(dct(ms) / 20)), sel_entries: dct(ms) % 900 > 420 ? 2 : 1, sel_free_bytes: 8176, sdr_records: 9, firmware: "2.47", manufacturer_id: 0, product_id: 4660}[a.summary]);
+      const all = ipmiSensors(ms), s = a.sensor !== undefined ? all.find((x) => x.name.toLowerCase() === String(a.sensor).toLowerCase()) : all[{1: 0, 2: 1, 48: 2, 49: 3, 50: 4, 64: 5, 65: 6, 80: 7, 81: 8}[a.sensor_number]];
+      if (!s) return {v: null, q: 4, f: ["SENSOR_NOT_FOUND"]};
+      const f = a.field || "reading";
+      if (f === "state") return typed(p, p.data_type === "string" ? s.state || "ok" : s.state === "ok" || !s.state ? 0 : 2);
+      if (f === "status") return typed(p, s.state === "ok" || !s.state ? 0 : 2);
+      const out = typed(p, s.v);
+      return s.state && s.state !== "ok" ? {...out, q: 64, f: [s.state.toUpperCase()]} : out;
+    }
+    if (t === "prometheus") {
+      const series = promSeries(ms);
+      if (a.summary) return typed(p, {up: 1, series: series.length, families: new Set(series.map((x) => x.fam)).size, bytes: 4821, scrape_duration_s: 0.004, age_s: 1}[a.summary]);
+      const match = series.filter((x) => (x.name === a.metric || (x.fam === a.metric && x.type === "counter")) && Object.entries(a.labels || {}).every(([k, v]) => x.labels[k] === v));
+      if (!match.length) return {v: null, q: 4, f: ["SERIES_NOT_FOUND"]};
+      if (match.length > 1 && !a.aggregate) return {v: null, q: 4, f: [`AMBIGUOUS_${match.length}_SERIES`]};
+      const vals = match.map((x) => x.v), agg = a.aggregate || "first";
+      let x = agg === "count" ? vals.length : agg === "sum" ? vals.reduce((s, y) => s + y, 0) : agg === "mean" ? vals.reduce((s, y) => s + y, 0) / vals.length : agg === "min" ? Math.min(...vals) : agg === "max" ? Math.max(...vals) : vals[0];
+      if (a.rate) x = r(match.reduce((s, y) => s + ({idle: 0.7, user: 0.2, system: 0.08, iowait: 0.02}[y.labels.mode] || 0) * (1 + 0.1 * Number(y.labels.cpu || 0)), 0) || 0.5, 4);
+      return typed(p, r(x, 4));
+    }
+    const sel_ = ncSelect(ms, a.path);
+    if (sel_.error) return {v: null, q: 4, f: [sel_.error]};
+    if (!sel_.nodes.length) return {v: null, q: 4, f: ["NODE_NOT_FOUND"]};
+    if (a.aggregate === "count") return typed(p, sel_.nodes.length);
+    if (sel_.nodes.some((n) => typeof n === "object")) return {v: null, q: 4, f: ["NOT_A_LEAF"]};
+    if (sel_.nodes.length > 1 && !a.aggregate) return {v: null, q: 4, f: [`AMBIGUOUS_${sel_.nodes.length}_NODES`]};
+    if (a.rate) { const m = String(a.path).match(/interface\[name='ge-0\/0\/(\d)'\]\/statistics\/(in|out)-octets/); return typed(p, m ? [180e6, 95e6, 12e6, 0][m[1]] * (m[2] === "out" ? 0.6 : 1) : 0); }
+    const nums = sel_.nodes.map(Number);
+    const x = !a.aggregate || a.aggregate === "first" ? sel_.nodes[0] : {sum: nums.reduce((s, y) => s + y, 0), mean: nums.reduce((s, y) => s + y, 0) / nums.length, min: Math.min(...nums), max: Math.max(...nums)}[a.aggregate];
+    if (p.data_type === "bool") return {v: ["true", "up", "enabled"].includes(String(x)), q: 192};
+    return typed(p, x);
+  }
+  async function dcTest(cfg) {
+    const t = cfg.type, ms = now(), pts = cfg.points || [];
+    await sleep(t === "ipmi" ? rnd(300, 600) : rnd(400, 900));
+    return {devices: dcDevices(cfg).map((d) => {
+      const acc = dcAccess(cfg, d);
+      if (acc.error) return {id: d.id, ok: false, latency_ms: acc.error.code === "CONN_TIMEOUT" ? 2000 : r(rnd(3, 40), 1), error: acc.error};
+      const mine = pts.filter((p) => dcDevOf(cfg, p) === d.id), pf = mine.length ? {points_found: `${mine.filter((p) => dcValue(cfg, p, ms).q !== 4).length} of ${mine.length}`} : {};
+      if (t === "redfish") { const rf = rfSensors(acc.style, ms);
+        return {id: d.id, ok: true, latency_ms: r(rnd(60, 160), 1), info: {redfish: "1.17.0", vendor: "Opcare (simulated)", product: "Opcare BMC simulator", systems: 1, chassis: 1,
+          sensors: rf.sensors.length, model: "OPC R740 (simulated)", serial: acc.style === "legacy" ? "OPC7R4007" : "OPC7R4008", power_state: "On", health: rf.fail ? "Warning" : "OK", auth: cfg.connection.auth || "session", logs: 1, ...pf}}; }
+      if (t === "ipmi") return {id: d.id, ok: true, latency_ms: r(rnd(8, 30), 1), info: {ipmi: "2.0", firmware: "2.47", manufacturer_id: 0, product_id: 4660, cipher_suite: cfg.connection.cipher_suite || 17,
+        privilege: cfg.connection.privilege || "user", sdr_records: 9, sensors: 9, power: "on", sel_entries: dct(ms) % 900 > 420 ? 2 : 1, ...pf}};
+      if (t === "prometheus") return {id: d.id, ok: true, latency_ms: r(rnd(5, 25), 1), info: {format: "OpenMetrics 1.0", families: new Set(promSeries(ms).map((x) => x.fam)).size, series: promSeries(ms).length, size_kb: 4.7, types: "gauge, counter", ...pf}};
+      return {id: d.id, ok: true, latency_ms: r(rnd(80, 200), 1), info: {session_id: 1 + Math.floor(rnd(1, 90)), netconf: "1.1", modules: 5, notifications: true, host_key: DCSIM.nc.fp, capabilities: 9, ...pf}};
+    })};
+  }
+  function dcBrowse(cfg, args) {
+    const t = cfg.type, path = String(args.path || ""), ms = now(), c = cfg.connection;
+    if (!path) return {items: dcDevices(cfg).map((d) => ({path: d.id, name: d.id, kind: "folder", has_children: true}))};
+    const did = path.split(/[/|]/)[0], acc = dcAccess(cfg, {id: did});
+    if (acc.error) return {error: acc.error};
+    const v = (pth, name, address, dt, info) => ({path: pth, name, kind: "variable", has_children: false, data_type: dt, address, info});
+    if (t === "redfish") {
+      const rf = rfSensors(acc.style, ms);
+      if (path === did) return {items: [...[["system_health", "System health"], ["rollup_health", "Health (rollup)"], ["power_state", "Power state"], ["model", "Model"], ["serial", "Serial number"], ["bios_version", "BIOS version"], ["firmware_version", "BMC firmware"]]
+          .map(([k, n]) => v(`${did}#${k}`, n, {device: did, summary: k}, "string", {sample: dcValue(cfg, {address: {device: did, summary: k}, data_type: "string"}, ms).v})),
+        {path: `${did}/System.Embedded.1`, name: "Chassis System.Embedded.1 · Computer System Chassis", kind: "folder", has_children: true, info: {type: "RackMount", health: rf.fail ? "Warning" : "OK"}}]};
+      return {items: rf.sensors.flatMap((s) => [v(`${path}#${s.id}`, `${s.name} (${s.unit})`, {device: did, sensor: s.name}, "float", {sample: s.v, health: s.health, unit: s.unit, from: acc.style === "legacy" ? (s.type === "Power" || s.type === "Voltage" ? "Power" : "Thermal") : "Sensors"}),
+        v(`${path}#${s.id}:health`, `${s.name} health`, {device: did, sensor: s.name, field: "health"}, "string", {sample: s.health})])};
+    }
+    if (t === "ipmi") return {items: [...ipmiSensors(ms).flatMap((s, i) => [v(`${did}/${i + 1}`, s.unit ? `${s.name} (${s.unit})` : s.name, {device: did, sensor: s.name}, s.unit ? "float" : "int",
+        {sample: s.v, ...(s.unit ? {unit: s.unit} : {}), ...(s.th || {})}), ...(s.th ? [v(`${did}/${i + 1}#state`, `${s.name} state`, {device: did, sensor: s.name, field: "state"}, "string", {sample: s.state})] : [])]),
+      ...["power_on", "intrusion", "power_fault", "cooling_fault", "drive_fault"].map((k) => v(`${did}#chassis-${k}`, `Chassis: ${k.replace(/_/g, " ")}`, {device: did, chassis: k}, "bool", {sample: k === "power_on"})),
+      v(`${did}#power`, "DCMI power reading (W)", {device: did, summary: "power_watts"}, "float", {sample: Math.round(212 + 15 * Math.sin(dct(ms) / 20)), unit: "W"})]};
+    if (t === "prometheus") {
+      const series = promSeries(ms), ta = did === (c.targets || [])[0]?.id ? {} : {target: did};
+      if (path === did) { const fams = [...new Set(series.map((x) => x.fam))].sort();
+        return {items: [...fams.map((f) => { const ss = series.filter((x) => x.fam === f); return {path: `${did}/${f}`, name: `${f} · ${ss[0].type}${ss.length > 1 ? ` · ${ss.length} series` : ""}`, kind: "folder", has_children: true, info: {help: ss[0].help, type: ss[0].type}}; }),
+          v(`${did}#summary-up`, "Scrape: up", {...ta, summary: "up"}, "int", {sample: "1"})]}; }
+      const fam = path.slice(did.length + 1), lab = (l) => Object.keys(l).length ? "{" + Object.entries(l).map(([k, x]) => `${k}="${x}"`).join(", ") + "}" : "";
+      return {items: series.filter((x) => x.fam === fam).flatMap((x, i) => [...(x.type === "counter" ? [v(`${path}#rate${i}`, `rate(${x.name}) ${lab(x.labels)} /s`.replace("  ", " "), {...ta, metric: x.name, ...(Object.keys(x.labels).length ? {labels: x.labels} : {}), rate: true}, "float", {counter: true})] : []),
+        v(`${path}#${i}`, `${x.name} ${lab(x.labels)}`.trim(), {...ta, metric: x.name, ...(Object.keys(x.labels).length ? {labels: x.labels} : {})}, "float", {sample: String(x.v), type: x.type})])};
+    }
+    const sub = path.includes("|") ? path.split("|")[1] : "";
+    const tree = ncTree(ms);
+    if (!sub) return {items: Object.keys(tree).map((m) => ({path: `${did}|/${m}`, name: m, kind: "folder", has_children: true, info: {top_nodes: Object.keys(tree[m]).join(", ")}})), note: "5 modules advertised; those with data are listed"};
+    let node, base;
+    if (/^\/[\w.-]+$/.test(sub)) { node = tree[sub.slice(1)]; base = ""; }
+    else { const s = ncSelect(ms, sub); if (!s.nodes?.length) return {error: {code: "ADDR_INVALID", message: `${sub} selects nothing`}}; node = s.nodes[0]; base = sub; }
+    const mod = sub.match(/^\/([\w.-]+)/)[1], items = [];
+    for (const [k, x] of Object.entries(node)) {
+      const step = base ? k : `${mod}:${k}`;
+      if (Array.isArray(x)) x.forEach((e) => { const key = "name" in e ? "name" : Object.keys(e)[0]; items.push({path: `${did}|${base}/${step}[${key}='${e[key]}']`, name: `${k} ${e[key]}`, kind: "folder", has_children: true}); });
+      else if (typeof x === "object") items.push({path: `${did}|${base}/${step}`, name: k, kind: "folder", has_children: true});
+      else { const num = /^-?\d+(\.\d+)?$/.test(x), addr = {device: did, path: `${base}/${step}`};
+        items.push(v(`${did}|${base}/${step}`, k, addr, num ? "float" : "string", {sample: x}));
+        if (num && /octets|pkts|errors/.test(k)) items.push(v(`${did}|${base}/${step}#rate`, `${k} (rate /s)`, {...addr, rate: true}, "float", {counter: true})); }
+    }
+    return {items};
+  }
+  function validateDc(cfg, e) {
+    const c = cfg.connection || {}, t = cfg.type, key = t === "prometheus" ? "targets" : "devices", ds = c[key] || [], ids = new Set(ds.map((d) => d.id));
+    if (!ds.length) e.push(`connection/${key}: at least one is required`);
+    if (t !== "prometheus") ds.forEach((d, i) => { if (!((d.username || c.username) && (d.password_ref || c.password_ref || d.private_key_ref || c.private_key_ref))) e.push(`connection/devices/${i}: needs username and password_ref (its own or the connection's)`);
+      if (t === "redfish" && !/^https?:\/\/[^\s/?#]+\/?$/.test(d.url || "")) e.push(`connection/devices/${i}/url: '${d.url || ""}' is not a BMC URL (https://host)`);
+      if (t !== "redfish" && !d.host) e.push(`connection/devices/${i}: 'host' is a required property`); });
+    else ds.forEach((d, i) => { if (!/^https?:\/\/[^\s/?#]+(\/\S*)?$/.test(d.url || "")) e.push(`connection/targets/${i}/url: '${d.url || ""}' is not an http(s) URL`); });
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {};
+      if (t === "prometheus") { if (a.target && !ids.has(a.target)) e.push(`points/${i}/address/target: no target '${a.target}'`);
+        if (a.summary === undefined && !/^[a-zA-Z_:][a-zA-Z0-9_:]*$/.test(a.metric || "")) e.push(`points/${i}/address/metric: '${a.metric || ""}' is not a metric name`);
+        if (a.rate && a.quantile !== undefined) e.push(`points/${i}/address: rate and quantile cannot be combined`); return; }
+      if (!ids.has(a.device)) e.push(`${p.tag_id}: unknown device '${a.device}'`);
+      if (t === "netconf" && !/^\/[A-Za-z_][A-Za-z0-9_.-]*:[A-Za-z_]\S*$/.test(a.path || "")) e.push(`points/${i}/address/path: '${a.path || ""}' needs a module name on its first node, e.g. /ietf-interfaces:interfaces/…`);
+      if (t === "redfish" && [a.sensor, a.summary, a.resource].filter((x) => x !== undefined).length !== 1) e.push(`points/${i}/address: give one of sensor, summary or resource`);
+      if (t === "ipmi" && [a.sensor, a.sensor_number, a.chassis, a.summary].filter((x) => x !== undefined).length !== 1) e.push(`points/${i}/address: give one of sensor, sensor_number, chassis or summary`); });
   }
 
   // ------------------------------------------------------------------ vehicles, marine & fleet: a genset CAN bus (J1939, CANopen, DBC signals), a supply vessel's NMEA 2000
@@ -4351,7 +4586,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -4363,10 +4598,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "datex2", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "flow", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "iolink", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "mtconnect", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "surveillance", "teltonika", "transit", "udp", "websocket", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "datex2", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "flow", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "iolink", "ipmi", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "mtconnect", "netconf", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "prometheus", "redfish", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "surveillance", "teltonika", "transit", "udp", "websocket", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -4562,6 +4797,31 @@
       {type: "surveillance", name: "Cairo ACC system tracks (ASTERIX)", description: `ASTERIX CAT021 / 048 / 062 to udp/${TRSIM.asterix} on the edge node`,
         connection: {input: "asterix", port: TRSIM.asterix, radar: {lat: TRSIM.radar[0], lon: TRSIM.radar[1]}},
         tags: [{name: "uae923-altitude", address: {callsign: "UAE923", field: "altitude"}, data_type: "float", unit: "ft"}, {name: "tracks", address: {summary: "aircraft"}, data_type: "int"}]},
+      {type: "redfish", name: "Row C servers (Redfish BMCs)", description: "https://10.40.7.11 and https://10.40.7.12 · root / calvin · self-signed certificates · fan 3 of srv-c07 fails 5 min into every 15",
+        connection: {devices: [{id: "srv-c07", url: "https://10.40.7.11", name: "srv-c07 (Thermal / Power)"}, {id: "srv-c08", url: "https://10.40.7.12", name: "srv-c08 (Sensors)"}],
+          username: "root", tls: {insecure_skip_verify: true}}, secrets: {password: "calvin"}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "c07-cpu1-temp", address: {device: "srv-c07", sensor: "CPU1 Temp"}, data_type: "float", unit: "°C"},
+          {name: "c07-inlet-temp", address: {device: "srv-c07", sensor: "System Board Inlet Temp"}, data_type: "float", unit: "°C"},
+          {name: "c07-fan3", address: {device: "srv-c07", sensor: "Fan 3"}, data_type: "float", unit: "rpm"},
+          {name: "c07-health", address: {device: "srv-c07", summary: "rollup_health"}, data_type: "string"},
+          {name: "c07-power", address: {device: "srv-c07", summary: "power_watts"}, data_type: "float", unit: "W"},
+          {name: "c08-cpu1-temp", address: {device: "srv-c08", sensor: "CPU1Temp"}, data_type: "float", unit: "°C"}]},
+      {type: "ipmi", name: "Storage head 1 (IPMI)", description: "10.40.9.21 (UDP 623) · admin / Ipmi@2026 · fan 3 fails 7 min into every 15",
+        connection: {devices: [{id: "stor-01", host: "10.40.9.21", name: "Storage head 1"}], username: "admin"}, secrets: {password: "Ipmi@2026"}, acquisition: {default_scan_ms: 5000},
+        tags: [{name: "stor-01-cpu1", address: {device: "stor-01", sensor: "CPU1 Temp"}, data_type: "float", unit: "°C"}, {name: "stor-01-fan3", address: {device: "stor-01", sensor: "Fan3"}, data_type: "float", unit: "rpm"},
+          {name: "stor-01-fan3-state", address: {device: "stor-01", sensor: "Fan3", field: "state"}, data_type: "string"}, {name: "stor-01-power", address: {device: "stor-01", summary: "power_watts"}, data_type: "float", unit: "W"}]},
+      {type: "prometheus", name: "Row B exporter (Prometheus)", description: "http://10.40.8.7:9100/metrics · node, UPS, cooling (CRAH), PDU",
+        connection: {targets: [{id: "row-b", url: "http://10.40.8.7:9100/metrics"}]}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "ups-a-charge", address: {metric: "ups_battery_charge_percent", labels: {ups: "ups-a"}}, data_type: "float", unit: "%"},
+          {name: "ups-a-load", address: {metric: "ups_load_percent", labels: {ups: "ups-a"}}, data_type: "float", unit: "%"},
+          {name: "crah-1-supply", address: {metric: "crah_supply_air_temperature_celsius", labels: {unit: "crah-1"}}, data_type: "float", unit: "°C"},
+          {name: "pdu-b07-total", address: {metric: "pdu_outlet_power_watts", aggregate: "sum"}, data_type: "float", unit: "W"},
+          {name: "node-cpu-busy", address: {metric: "node_cpu_seconds_total", labels: {mode: "user"}, aggregate: "sum", rate: true}, data_type: "float"}]},
+      {type: "netconf", name: "Edge router 07 (NETCONF)", description: "10.40.1.7:830 · netconf / Netconf@2026 · ge-0/0/2 flaps every 4 min",
+        connection: {devices: [{id: "edge-rtr-07", host: "10.40.1.7", host_key_fingerprint: DCSIM.nc.fp}], username: "netconf", notifications: true}, secrets: {password: "Netconf@2026"}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "uplink-1-in", address: {device: "edge-rtr-07", path: "/ietf-interfaces:interfaces/interface[name='ge-0/0/0']/statistics/in-octets", rate: true}, data_type: "float", unit: "B/s"},
+          {name: "customer-a-status", address: {device: "edge-rtr-07", path: "/ietf-interfaces:interfaces/interface[name='ge-0/0/2']/oper-status"}, data_type: "string"},
+          {name: "optic-ge0-rx", address: {device: "edge-rtr-07", path: "/opcare-optics:optics/transceiver[port='ge-0/0/0']/rx-power-dbm"}, data_type: "float", unit: "dBm"}]},
       {type: "mtconnect", name: "VMC 07 (MTConnect agent)", description: `${MTCSIM.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream`,
         connection: {url: MTCSIM.url, device: "VMC-3Axis", interval_ms: 500},
         tags: [{name: "vmc07-execution", address: {device: "VMC-3Axis", data_item: "execution"}, data_type: "string"},
@@ -4616,7 +4876,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'datex2', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'iolink', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'mtconnect', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'surveillance', 'teltonika', 'transit', 'udp', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'datex2', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'iolink', 'ipmi', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'mtconnect', 'netconf', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'prometheus', 'redfish', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'surveillance', 'teltonika', 'transit', 'udp', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);

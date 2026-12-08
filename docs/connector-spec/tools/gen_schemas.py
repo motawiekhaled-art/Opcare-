@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -1101,6 +1101,85 @@ protocol("surveillance", "Air traffic surveillance configuration (ADS-B / Mode S
                                 {"required": ["callsign", "field"], "not": {"anyOf": [{"required": ["aircraft"]}, {"required": ["track"]}, {"required": ["summary"]}]}},
                                 {"required": ["track", "field"], "not": {"anyOf": [{"required": ["aircraft"]}, {"required": ["callsign"]}, {"required": ["summary"]}]}},
                                 {"required": ["summary"], "not": {"anyOf": [{"required": ["aircraft"]}, {"required": ["callsign"]}, {"required": ["track"]}, {"required": ["field"]}]}}]}])
+
+# ------------------------------------------------------------------ data centres and telecom (15.51-15.54)
+BMC_CRED = {"username": {"type": "string", "minLength": 1, "maxLength": 64}, "password_ref": SECRET}
+protocol("redfish", "Redfish configuration (server BMCs and chassis managers: DMTF Redfish over HTTPS, read with GET)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj({
+             "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128},
+             "url": {"type": "string", "pattern": r"^https?://[^\s/?#]+/?$", "maxLength": 256}, **BMC_CRED}, ["id", "url"])},
+           **BMC_CRED, "auth": enum(["session", "basic"], "session"),
+           "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}}),
+           "timeout_ms": integer(1000, 120000, 15000), "log_events": {"type": "boolean", "default": True},
+           "health_events": {"type": "boolean", "default": True}, "log_scan_ms": integer(5000, 3600000, 60000),
+           "max_events_per_poll": integer(0, 10000, 100)},
+          ["devices"]),
+         ({"device": DEVICE_ID, "system": {"type": "string", "minLength": 1, "maxLength": 128}, "chassis": {"type": "string", "minLength": 1, "maxLength": 128},
+           "sensor": {"type": "string", "minLength": 1, "maxLength": 256},
+           "field": enum(["reading", "health", "state", "upper_warning", "upper_critical", "upper_fatal", "lower_warning", "lower_critical", "units"]),
+           "summary": enum(["system_health", "rollup_health", "chassis_health", "power_state", "power_watts", "power_capacity_watts", "model",
+                            "serial", "bios_version", "firmware_version", "manager_health", "log_entries"]),
+           "resource": {"type": "string", "pattern": r"^/redfish/v1(/[^\s?#]*)?$", "maxLength": 512}, "pointer": JSON_POINTER},
+          ["device"]),
+         addr_rules=[{"oneOf": [{"required": ["sensor"], "not": {"anyOf": [{"required": ["summary"]}, {"required": ["resource"]}]}},
+                                {"required": ["summary"], "not": {"anyOf": [{"required": ["sensor"]}, {"required": ["resource"]}, {"required": ["field"]}]}},
+                                {"required": ["resource", "pointer"], "not": {"anyOf": [{"required": ["sensor"]}, {"required": ["summary"]}, {"required": ["field"]}]}}]}])
+
+protocol("ipmi", "IPMI configuration (BMCs over IPMI 2.0 RMCP+ on UDP 623; read commands only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj({
+             "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "host": P("host"), "port": {**P("port"), "default": 623},
+             **BMC_CRED, "kg_ref": SECRET}, ["id", "host"])},
+           **BMC_CRED, "kg_ref": SECRET, "privilege": enum(["user", "operator"], "user"), "cipher_suite": {"enum": [3, 17]},
+           "timeout_ms": integer(200, 30000, 2000), "retries": integer(0, 5, 2), "sel_events": {"type": "boolean", "default": True},
+           "sel_scan_ms": integer(5000, 3600000, 30000), "max_events_per_poll": integer(0, 10000, 100)},
+          ["devices"]),
+         ({"device": DEVICE_ID, "sensor": {"type": "string", "minLength": 1, "maxLength": 64}, "sensor_number": integer(0, 255),
+           "owner": integer(0, 255), "lun": integer(0, 3), "field": enum(["reading", "state", "status"]),
+           "chassis": enum(["power_on", "power_overload", "power_interlock", "power_fault", "power_control_fault", "restore_policy",
+                            "last_power_event", "intrusion", "front_panel_lockout", "drive_fault", "cooling_fault"]),
+           "summary": enum(["power_watts", "sel_entries", "sel_free_bytes", "sdr_records", "firmware", "manufacturer_id", "product_id"])},
+          ["device"]),
+         addr_rules=[{"oneOf": [{"required": ["sensor"], "not": {"anyOf": [{"required": k} for k in (["sensor_number"], ["chassis"], ["summary"])]}},
+                                {"required": ["sensor_number"], "not": {"anyOf": [{"required": k} for k in (["sensor"], ["chassis"], ["summary"])]}},
+                                {"required": ["chassis"], "not": {"anyOf": [{"required": k} for k in (["sensor"], ["sensor_number"], ["summary"], ["field"])]}},
+                                {"required": ["summary"], "not": {"anyOf": [{"required": k} for k in (["sensor"], ["sensor_number"], ["chassis"], ["field"])]}}]}])
+
+PROM_NAME = {"type": "string", "pattern": r"^[a-zA-Z_:][a-zA-Z0-9_:]{0,199}$"}
+protocol("prometheus", "Prometheus / OpenMetrics configuration (scraping exporters' metrics endpoints with HTTP GET)",
+         ({"targets": {"type": "array", "minItems": 1, "maxItems": 200, "items": obj({"id": FEED_ID, "url": HTTP_URL,
+                                                                                     "name": {"type": "string", "maxLength": 128}}, ["id", "url"])},
+           **HTTP_AUTH, "timeout_ms": integer(500, 120000, 10000), "max_bytes": integer(1024, 268435456, 16777216)},
+          ["targets"]),
+         ({"target": FEED_ID, "metric": PROM_NAME,
+           "labels": {"type": "object", "maxProperties": 30, "propertyNames": {"pattern": r"^[a-zA-Z_][a-zA-Z0-9_]{0,99}$"},
+                      "additionalProperties": {"type": "string", "maxLength": 1024}},
+           "aggregate": enum(["first", "sum", "mean", "min", "max", "count"]), "rate": {"type": "boolean", "default": False},
+           "quantile": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+           "summary": enum(["up", "series", "families", "bytes", "scrape_duration_s", "age_s"])},
+          []),
+         conn_rules=HTTP_AUTH_RULES,
+         addr_rules=[{"oneOf": [{"required": ["metric"], "not": {"required": ["summary"]}},
+                                {"required": ["summary"], "not": {"anyOf": [{"required": k} for k in (["metric"], ["labels"], ["aggregate"], ["rate"], ["quantile"])]}}]},
+                     {"not": {"required": ["rate", "quantile"]}}])
+
+protocol("netconf", "NETCONF configuration (routers, optical and telecom equipment: RFC 6241 over SSH; get and get-config only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj({
+             "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "host": P("host"), "port": {**P("port"), "default": 830},
+             **BMC_CRED, "private_key_ref": SECRET,
+             "host_key_fingerprint": {"type": "string", "pattern": r"^SHA256:[A-Za-z0-9+/]{43}=?$"}}, ["id", "host"])},
+           **BMC_CRED, "private_key_ref": SECRET,
+           "namespaces": {"type": "object", "maxProperties": 100, "propertyNames": {"pattern": r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$"},
+                          "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 512}},
+           "timeout_ms": integer(1000, 300000, 30000), "max_bytes": integer(1024, 268435456, 33554432),
+           "notifications": {"type": "boolean", "default": False}, "stream": {"type": "string", "minLength": 1, "maxLength": 128, "default": "NETCONF"},
+           "max_events_per_poll": integer(0, 10000, 100)},
+          ["devices"]),
+         ({"device": DEVICE_ID,
+           "path": {"type": "string", "pattern": r"^/[A-Za-z_][A-Za-z0-9_.-]*:[A-Za-z_][^\s]*$", "maxLength": 1024},
+           "datastore": enum(["operational", "running"], "operational"),
+           "aggregate": enum(["first", "sum", "mean", "min", "max", "count"]), "rate": {"type": "boolean", "default": False}},
+          ["device", "path"]),
+         addr_rules=[{"not": {"required": ["rate", "aggregate"], "properties": {"rate": {"const": True}, "aggregate": {"const": "count"}}}}])
 
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",

@@ -737,6 +737,59 @@ jobs:
           path: ${{ runner.temp }}/datex2
           retention-days: 7
 
+  dc-telecom-interop:
+    name: Data centres & telecom · Redfish vs the DMTF mockup server and library, IPMI vs ipmitool and OpenIPMI, Prometheus vs its client, promtool and node_exporter, NETCONF vs ncclient, yanglint and Netopeer2 (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ipmitool openipmi libyang-tools
+          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" "asyncssh==2.*" prometheus_client ncclient redfish requests grequests multipart
+      - name: Independent servers and tools (fetched here only, never committed)
+        run: |
+          set -e
+          curl -fsSL https://github.com/prometheus/node_exporter/releases/download/v1.8.2/node_exporter-1.8.2.linux-amd64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          curl -fsSL https://github.com/prometheus/prometheus/releases/download/v2.53.2/prometheus-2.53.2.linux-amd64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/node_exporter-1.8.2.linux-amd64/node_exporter" --web.listen-address=127.0.0.1:9100 > "$RUNNER_TEMP/node.log" 2>&1 &
+          git clone -q https://github.com/DMTF/Redfish-Mockup-Server "$RUNNER_TEMP/rfms"
+          git -C "$RUNNER_TEMP/rfms" checkout -q 23d21f9a3610f6b6fbb71ffc941296b159a524d2
+          (cd "$RUNNER_TEMP/rfms" && python redfishMockupServer.py -H 127.0.0.1 -p 8000 -S -D public-rackmount1 > "$RUNNER_TEMP/rfms.log" 2>&1 &)
+          ipmi_sim -c connectors/ipmi/tests/openipmi/lan.conf -f connectors/ipmi/tests/openipmi/sim.emu -n -s "$RUNNER_TEMP/ipmisim" < /dev/null > "$RUNNER_TEMP/ipmisim.log" 2>&1 &
+          git clone -q --filter=blob:none --sparse https://github.com/YangModels/yang "$RUNNER_TEMP/yang"
+          git -C "$RUNNER_TEMP/yang" sparse-checkout set standard/ietf/RFC
+          git -C "$RUNNER_TEMP/yang" checkout -q 96d24d44daa1dc61760b5f352487c1bd5d90a6f1
+          docker run -d --name netopeer2 -p 127.0.0.1:8830:830 sysrepo/sysrepo-netopeer2:latest
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/redfish/v1/ > /dev/null && break; sleep 1; done
+          sleep 10
+      - name: Redfish, IPMI, Prometheus and NETCONF tests (nothing is skipped)
+        env:
+          OPCARE_PROMETHEUS_CLIENT: "1"
+          OPCARE_NODE_EXPORTER: "http://127.0.0.1:9100/metrics"
+          OPCARE_REDFISH_MOCKUP: "http://127.0.0.1:8000"
+          OPCARE_REDFISH_LIBRARY: "1"
+          OPCARE_IPMITOOL: "1"
+          OPCARE_IPMI_SIM: "127.0.0.1:9623"
+          OPCARE_IPMI_SIM_PASSWORD: "test"
+          OPCARE_NCCLIENT: "1"
+          OPCARE_NETOPEER2: "127.0.0.1:8830"
+          OPCARE_NETOPEER2_USER: "netconf"
+          OPCARE_NETOPEER2_PASSWORD: "netconf"
+        run: |
+          set -o pipefail
+          export OPCARE_PROMTOOL="$RUNNER_TEMP/prometheus-2.53.2.linux-amd64/promtool" OPCARE_YANG_MODELS="$RUNNER_TEMP/yang/standard/ietf/RFC"
+          python -m pytest connectors/redfish/tests connectors/ipmi/tests connectors/prometheus/tests connectors/netconf/tests -v -rs -p no:cacheprovider | tee dc.log
+          ! grep -E "^SKIPPED" dc.log
+      - name: Server logs
+        if: failure()
+        run: |
+          tail -30 "$RUNNER_TEMP/rfms.log" "$RUNNER_TEMP/ipmisim.log" "$RUNNER_TEMP/node.log" || true
+          docker logs netopeer2 | tail -50 || true
+
   opc-classic:
     name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)
     runs-on: windows-latest
@@ -984,12 +1037,21 @@ jobs:
             docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
               "import importlib.util as u, sys; bad=[m for m in ('pyModeS','asterix','xmlschema','lxml','defusedxml','xmltodict','requests','httpx','aiohttp','urllib3','gtfs_realtime_bindings') if u.find_spec(m)] + (['google.protobuf'] if u.find_spec('google') and u.find_spec('google.protobuf') else []) + (['google.transit'] if u.find_spec('google') and u.find_spec('google.transit') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
           done
+      - name: Redfish, IPMI, Prometheus and NETCONF connector images
+        run: |
+          for c in redfish ipmi prometheus netconf; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Data-centre images hold no Redfish, IPMI, Prometheus, NETCONF, HTTP or XML library (Opcare's own code; asyncssh for SSH only)"
+        run: |
+          for c in redfish ipmi prometheus netconf; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('redfish','sushy','pyghmi','pyipmi','prometheus_client','ncclient','paramiko','lxml','xmltodict','requests','httpx','aiohttp','urllib3') if u.find_spec(m)] + (['asyncssh'] if '$c' != 'netconf' and u.find_spec('asyncssh') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
       - name: Platform image
         run: docker build -f platform/Dockerfile -t opcare/daq-platform:ci .
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec flow websocket grpc mtconnect iolink datex2 transit surveillance; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec flow websocket grpc mtconnect iolink datex2 transit surveillance redfish ipmi prometheus netconf; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"

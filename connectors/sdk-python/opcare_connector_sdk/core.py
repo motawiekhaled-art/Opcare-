@@ -375,6 +375,12 @@ ALLOW = {
     "datex2": frozenset({"GET"}),
     "transit": frozenset({"GET", "SIRI_REQUEST"}),
     "surveillance": frozenset({"CONNECT", "LISTEN"}),
+    "redfish": frozenset({"GET", "SESSION_LOGIN", "SESSION_LOGOUT"}),
+    "ipmi": frozenset({"GET_CHANNEL_AUTH_CAPABILITIES", "OPEN_SESSION", "RAKP", "SET_SESSION_PRIVILEGE", "CLOSE_SESSION", "GET_DEVICE_ID",
+                       "GET_SDR_REPOSITORY_INFO", "RESERVE_SDR_REPOSITORY", "GET_SDR", "GET_SENSOR_READING", "GET_CHASSIS_STATUS",
+                       "GET_SEL_INFO", "GET_SEL_ENTRY", "GET_POWER_READING"}),
+    "prometheus": frozenset({"GET"}),
+    "netconf": frozenset({"CONNECT", "HELLO", "get", "get-config", "get-schema", "create-subscription", "close-session"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),
