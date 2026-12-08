@@ -67,6 +67,11 @@ def text(e: ET.Element | None) -> str | None:
     return e.text.strip() if e is not None and e.text and e.text.strip() else None
 
 
+def when(e: ET.Element | None) -> str | None:
+    """A time stamp: plain (v2 measurementTimeDefault) or a MeasurementOrCalculationTime with timeValue (v3)."""
+    return text(e) or text(find(e, "timeValue")) if e is not None else None
+
+
 def multilingual(e: ET.Element | None, lang: str | None = None) -> str | None:
     """<values><value lang="en">…</value></values> -> the text in `lang`, else the first."""
     if e is None:
@@ -184,7 +189,7 @@ KINDS = {"MeasuredDataPublication": "measured", "ElaboratedDataPublication": "el
 def _values(basic: ET.Element, index: str, default_time: str | None) -> list[Value]:
     """One basicData / physicalQuantity element -> its values."""
     bt = xtype(basic)
-    t = text(find(basic, "measurementOrCalculationTime")) or default_time
+    t = when(find(basic, "measurementOrCalculationTime")) or default_time
     err = any(local(d.tag) == "dataError" and (d.text or "").strip() == "true" for d in basic.iter())
     if bt in TRAFFIC:
         q, leaf, unit = TRAFFIC[bt]
@@ -202,7 +207,7 @@ def _values(basic: ET.Element, index: str, default_time: str | None) -> list[Val
     out = []                                         # weather, pollution, road surface …: every numeric or coded leaf
     for parent in basic.iter():
         for leaf in parent:
-            if len(leaf) or local(leaf.tag) in ("dataError", "measurementOrCalculationTime") or text(leaf) is None:
+            if len(leaf) or local(leaf.tag) in ("dataError", "measurementOrCalculationTime", "timeValue", "timeMeaning") or text(leaf) is None:
                 continue
             name = local(parent.tag) if local(leaf.tag) in GENERIC_LEAVES else local(leaf.tag)
             if name in ("basicData", "physicalQuantity", "measuredValue", "pertinentLocation") and local(leaf.tag) in GENERIC_LEAVES:
@@ -221,7 +226,7 @@ def _measured(pub: ET.Element, p: Publication) -> None:
         ref = kid(sm, "measurementSiteReference")
         if ref is None:
             continue
-        site = Site(ref.get("id", ""), text(kid(sm, "measurementTimeDefault")))
+        site = Site(ref.get("id", ""), when(kid(sm, "measurementTimeDefault")))
         for mv in sm:
             if local(mv.tag) not in ("measuredValue", "physicalQuantity"):
                 continue

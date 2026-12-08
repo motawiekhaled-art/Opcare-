@@ -43,7 +43,7 @@ def test_parse_v2_and_v3_the_same_way():
     for sid in v2.sites:
         a = [(v.index, v.quantity, v.value, v.error) for v in v2.sites[sid].values]
         b = [(v.index, v.quantity, v.value, v.error) for v in v3.sites[sid].values]
-        assert a == b and a
+        assert a == b and a and v2.sites[sid].time == v3.sites[sid].time is not None
     err = {v.quantity: v for v in v2.sites[T.ERROR_SITE].values if v.index in ("4", "5")}
     assert err["flow"].error and err["speed"].error and err["speed"].value == -1
     st = M.parse(T.site_table_v2(now))

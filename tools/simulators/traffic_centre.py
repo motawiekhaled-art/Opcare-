@@ -224,7 +224,7 @@ def measured_v3(tr: Traffic, now: float | None = None) -> bytes:
                                                                               if err else f"<com:speed>{speed}</com:speed>") + "</roa:averageVehicleSpeed>"))
             idx += 1
             out.append(pq(idx, "TrafficConcentration", f"<roa:occupancy><com:percentage>{0 if err else occ}</com:percentage></roa:occupancy>"))
-        out.append(f"<roa:measurementTimeDefault>{iso(t)}</roa:measurementTimeDefault></roa:siteMeasurements>")      # v3: after the values
+        out.append(f"<roa:measurementTimeDefault><roa:timeValue>{iso(t)}</roa:timeValue></roa:measurementTimeDefault></roa:siteMeasurements>")   # v3: after the values
     out.append("</d2:payload>")
     return "".join(out).encode()
 
