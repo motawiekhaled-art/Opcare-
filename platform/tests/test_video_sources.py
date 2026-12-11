@@ -168,16 +168,16 @@ def test_video_sources_through_the_platform():
             st, res = await s.call("POST", f"{s.base}/api/sources-test", "t-eng", dc)
             assert st == 200 and res["result"]["devices"][0]["info"]["studies_today"] == 22, res
             assert (await s.call("POST", f"{s.base}/api/sources", "t-eng", dc))[0] == 201
-            await asyncio.sleep(1.0)
+            before = (await s.good_values("radiology", 3))["studios.radiology.rx-ct"]     # today's count is kept in /data across runs
             assert await dicom_node.send_images("127.0.0.1", rx, "CT01", "OPCARE_RX", count=7, modality="CT") == [0] * 7
             good = await s.good_values("radiology", 3)
             assert good["studios.radiology.ct-today"] == 6 and good["studios.radiology.wl-ct01"] == 5
             for _ in range(50):
                 good = await s.good_values("radiology", 3)
-                if good["studios.radiology.rx-ct"] == 7:
+                if good["studios.radiology.rx-ct"] == before + 7:
                     break
                 await asyncio.sleep(0.2)
-            assert good["studios.radiology.rx-ct"] == 7
+            assert good["studios.radiology.rx-ct"] == before + 7
             _, tags = await s.call("GET", f"{s.base}/api/tags?source=radiology", "t-view")
             assert "PATIENT" not in json.dumps(tags).upper()
 

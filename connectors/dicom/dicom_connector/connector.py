@@ -348,7 +348,7 @@ class DicomConnector(Connector):
 
     # ---------------------------------------------------------------- receiver
     def _state_path(self):
-        return self.state_file("dicom-receiver.json")
+        return self.state_file(f"dicom-receiver-{self.config.get('source_id', 'source')}.json")
 
     def _save_tally(self) -> None:
         if self.tally:
