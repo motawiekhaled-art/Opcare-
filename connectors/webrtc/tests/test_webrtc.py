@@ -294,19 +294,26 @@ def test_mediamtx_whep():
         cfg.write_text(f"logLevel: warn\nrtspAddress: 127.0.0.1:{rtsp}\nrtmp: no\nhls: no\nsrt: no\napi: no\nmetrics: no\n"
                        f"webrtcAddress: 127.0.0.1:{whep}\nwebrtcLocalUDPAddress: 127.0.0.1:{udp}\nwebrtcLocalTCPAddress: ''\n"
                        f"webrtcIPsFromInterfaces: no\nwebrtcAdditionalHosts: [127.0.0.1]\npaths:\n  all_others:\n")
-        mtx = subprocess.Popen([MEDIAMTX, str(cfg)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        mlog = open(pathlib.Path(d, "mediamtx.log"), "w")
+        mtx = subprocess.Popen([MEDIAMTX, str(cfg)], stdout=mlog, stderr=subprocess.STDOUT)
         time.sleep(1.5)
         pub = subprocess.Popen([FFMPEG, "-loglevel", "error", "-re", "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=25", "-f", "lavfi", "-i",
                                 "sine=frequency=440", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-bf", "0", "-g", "25",
                                 "-c:a", "libopus", "-f", "rtsp", f"rtsp://127.0.0.1:{rtsp}/line1"],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                               stdout=subprocess.DEVNULL, stderr=mlog)
         try:
             async def run():
                 await asyncio.sleep(3)
                 eps = [{"id": "mtx", "url": f"http://127.0.0.1:{whep}/line1/whep"}, {"id": "none", "url": f"http://127.0.0.1:{whep}/nothing/whep"}]
                 async with Harness(WebRtcConnector(), site=SITE) as h:
                     h.config(config(eps))
-                    await h.wait_for(lambda: vals(h, "mtx").get("resolution", {}).get("v") == "1280x720", timeout=25, what="MediaMTX stream")
+                    try:
+                        await h.wait_for(lambda: vals(h, "mtx").get("resolution", {}).get("v") == "1280x720", timeout=25, what="MediaMTX stream")
+                    except AssertionError:
+                        mlog.flush()
+                        d_ = (await h.admin("get_diagnostics"))["result"]["connector"]
+                        raise AssertionError(f"values {vals(h, 'mtx')}\ndiagnostics {d_}\nstatus {h.mq.msgs('status')[-1:]}\n"
+                                             f"mediamtx: {pathlib.Path(d, 'mediamtx.log').read_text()[-3000:]}") from None
                     v = {k: x["v"] for k, x in vals(h, "mtx").items()}
                     assert v["video_codec"] == "H264" and v["audio_codec"] == "opus" and 20 < v["video_fps"] < 30 and v["online"] is True
                     t = (await h.admin("test_connection"))["result"]["devices"]
@@ -316,3 +323,4 @@ def test_mediamtx_whep():
             for p in (pub, mtx):
                 p.kill()
                 p.wait()
+            mlog.close()
