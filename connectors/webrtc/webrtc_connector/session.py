@@ -24,6 +24,17 @@ from .rtp import StreamStats, parse_rtp
 from .srtp import Context, SrtpError
 
 
+def udp_socket(host: str, port: int, family: int = socket.AF_INET) -> socket.socket:
+    """A bound UDP socket. On Windows an ICMP 'port unreachable' would otherwise make the socket's next receive fail
+    (WSAECONNRESET) and stop asyncio's reading: that report is switched off (SIO_UDP_CONNRESET)."""
+    s = socket.socket(family, socket.SOCK_DGRAM)
+    if hasattr(socket, "SIO_UDP_CONNRESET"):
+        s.ioctl(socket.SIO_UDP_CONNRESET, False)
+    s.bind((host, port))
+    s.setblocking(False)
+    return s
+
+
 def _local_ip_towards(host: str) -> str:
     try:
         ip = ipaddress.ip_address(host)
@@ -91,7 +102,7 @@ class WhepSession:
         loop = asyncio.get_running_loop()
         local_ip = _local_ip_towards(host)
         fam = socket.AF_INET6 if ":" in local_ip else socket.AF_INET
-        self.transport, _ = await loop.create_datagram_endpoint(lambda: _Proto(self), family=fam, local_addr=(local_ip, 0))
+        self.transport, _ = await loop.create_datagram_endpoint(lambda: _Proto(self), sock=udp_socket(local_ip, 0, fam))
         port = self.transport.get_extra_info("sockname")[1]
         cand = f"a=candidate:1 1 udp {stun.priority()} {local_ip} {port} typ host generation 0"
         offer = SDP.build_offer(self.ufrag, self.pwd, fingerprint(self.cert_der), [cand], self.video, self.audio, self.video_codecs)

@@ -236,9 +236,9 @@ class DicomConnector(Connector):
                                              "max_pdu": link.peer.get("max_pdu")},
                      "accepted": sorted({a for a, _ in link.contexts.values()})}
         try:
-            t0 = time.monotonic()
+            t0 = time.perf_counter()
             st = await c_echo(link)
-            out["echo_ms"] = round((time.monotonic() - t0) * 1000, 2)
+            out["echo_ms"] = round((time.perf_counter() - t0) * 1000, 3)
             self.stats["echoes"] += 1
             if st != 0:
                 raise DimseError("PROTOCOL_ERROR", f"C-ECHO status 0x{st:04X}")

@@ -108,7 +108,7 @@ def test_pacs_through_the_connector():
             await h.wait_for(lambda: len(vals(h)) == len(pts), timeout=8, what="all values")
             v = {k: x["v"] for k, x in vals(h).items()}
             ct = [s for s in pacs.studies if s["date"] == SIM.utcnow().strftime("%Y%m%d") and "CT" in s["modalities"]]
-            assert v["online"] is True and 0 < v["echo"] < 500 and v["studies-today"] == 22 and v["ct-today"] == 6 and v["mr-today"] == 4
+            assert v["online"] is True and 0 <= v["echo"] < 500 and v["studies-today"] == 22 and v["ct-today"] == 6 and v["mr-today"] == 4
             assert v["ct-instances"] == sum(x["instances"] for s in ct for x in s["series"]) and v["week"] == 22 + 18 + 14
             assert v["ct-series"] == sum(len(s["series"]) for s in ct) and v["wl-ct01"] == 5 and v["wl-mr"] == 4 and v["patient-root"] == 18
             assert 0 <= v["newest-age"] < 700

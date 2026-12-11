@@ -15,9 +15,21 @@ import asyncio
 import os
 import pathlib
 import random
+import socket
 import struct
 import sys
 import time
+
+
+def udp_socket(host: str, port: int, family: int = socket.AF_INET) -> socket.socket:
+    """A bound UDP socket. On Windows an ICMP 'port unreachable' would otherwise make the socket's next receive fail
+    (WSAECONNRESET) and stop asyncio's reading: that report is switched off (SIO_UDP_CONNRESET)."""
+    s = socket.socket(family, socket.SOCK_DGRAM)
+    if hasattr(socket, "SIO_UDP_CONNRESET"):
+        s.ioctl(socket.SIO_UDP_CONNRESET, False)
+    s.bind((host, port))
+    s.setblocking(False)
+    return s
 
 HERE = pathlib.Path(__file__).resolve().parent
 for p in (HERE, HERE.parents[1] / "connectors" / "srt", HERE.parents[1] / "connectors" / "sdk-python"):
@@ -153,7 +165,7 @@ class SrtSource(asyncio.DatagramProtocol):
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> "SrtSource":
         loop = asyncio.get_running_loop()
-        self.transport, _ = await loop.create_datagram_endpoint(lambda: self, local_addr=(self.host, self.port))
+        self.transport, _ = await loop.create_datagram_endpoint(lambda: self, sock=udp_socket(self.host, self.port))
         self.port = self.transport.get_extra_info("sockname")[1]
         if self.mode == "caller":
             self.task = asyncio.create_task(self._caller())

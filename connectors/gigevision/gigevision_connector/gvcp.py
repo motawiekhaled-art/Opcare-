@@ -13,6 +13,17 @@ import socket
 import struct
 import zipfile
 
+
+def udp_socket(host: str, port: int, family: int = socket.AF_INET) -> socket.socket:
+    """A bound UDP socket. On Windows an ICMP 'port unreachable' would otherwise make the socket's next receive fail
+    (WSAECONNRESET) and stop asyncio's reading: that report is switched off (SIO_UDP_CONNRESET)."""
+    s = socket.socket(family, socket.SOCK_DGRAM)
+    if hasattr(socket, "SIO_UDP_CONNRESET"):
+        s.ioctl(socket.SIO_UDP_CONNRESET, False)
+    s.bind((host, port))
+    s.setblocking(False)
+    return s
+
 PORT = 3956
 DISCOVERY, READREG, READMEM, PENDING_ACK = 0x0002, 0x0080, 0x0084, 0x0089
 ACK_OF = {DISCOVERY: 0x0003, READREG: 0x0081, READMEM: 0x0085}
@@ -81,7 +92,7 @@ class GvcpClient:
 
     async def open(self) -> "GvcpClient":
         loop = asyncio.get_running_loop()
-        self.transport, _ = await loop.create_datagram_endpoint(lambda: _Proto(self), local_addr=("0.0.0.0", 0))
+        self.transport, _ = await loop.create_datagram_endpoint(lambda: _Proto(self), sock=udp_socket("0.0.0.0", 0))
         return self
 
     def close(self) -> None:

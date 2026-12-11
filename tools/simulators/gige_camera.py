@@ -14,9 +14,21 @@ import asyncio
 import io
 import math
 import random
+import socket
 import struct
 import time
 import zipfile
+
+
+def udp_socket(host: str, port: int, family: int = socket.AF_INET) -> socket.socket:
+    """A bound UDP socket. On Windows an ICMP 'port unreachable' would otherwise make the socket's next receive fail
+    (WSAECONNRESET) and stop asyncio's reading: that report is switched off (SIO_UDP_CONNRESET)."""
+    s = socket.socket(family, socket.SOCK_DGRAM)
+    if hasattr(socket, "SIO_UDP_CONNRESET"):
+        s.ioctl(socket.SIO_UDP_CONNRESET, False)
+    s.bind((host, port))
+    s.setblocking(False)
+    return s
 
 GVCP_PORT = 3956
 MONO8, BAYER_RG8, RGB8 = 0x01080001, 0x01080009, 0x02180014
@@ -179,7 +191,7 @@ class GigeCamera(asyncio.DatagramProtocol):
     # ------------------------------------------------------------------ lifecycle
     async def start(self) -> "GigeCamera":
         loop = asyncio.get_running_loop()
-        self.transport, _ = await loop.create_datagram_endpoint(lambda: self, local_addr=(self.host, self.port))
+        self.transport, _ = await loop.create_datagram_endpoint(lambda: self, sock=udp_socket(self.host, self.port))
         self.port = self.transport.get_extra_info("sockname")[1]
         self.hb_task = asyncio.create_task(self._heartbeat_watch())
         return self

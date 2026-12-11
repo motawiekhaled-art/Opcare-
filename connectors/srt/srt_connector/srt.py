@@ -16,6 +16,17 @@ import struct
 import time
 from dataclasses import dataclass, field
 
+
+def udp_socket(host: str, port: int, family: int = socket.AF_INET) -> socket.socket:
+    """A bound UDP socket. On Windows an ICMP 'port unreachable' would otherwise make the socket's next receive fail
+    (WSAECONNRESET) and stop asyncio's reading: that report is switched off (SIO_UDP_CONNRESET)."""
+    s = socket.socket(family, socket.SOCK_DGRAM)
+    if hasattr(socket, "SIO_UDP_CONNRESET"):
+        s.ioctl(socket.SIO_UDP_CONNRESET, False)
+    s.bind((host, port))
+    s.setblocking(False)
+    return s
+
 HS, KEEPALIVE, ACK, NAK, SHUTDOWN, ACKACK = 0, 1, 2, 3, 5, 6
 HS_INDUCTION, HS_CONCLUSION, HS_WAVEAHAND = 1, 0xFFFFFFFF, 0
 SRT_MAGIC = 0x4A17
@@ -246,7 +257,7 @@ class Receiver(asyncio.DatagramProtocol):
         if not infos:
             raise SrtError("ADDR_INVALID", f"cannot resolve {host}")
         fam, _, _, _, sa = infos[0]
-        self.transport, _ = await loop.create_datagram_endpoint(lambda: self, family=fam, remote_addr=None, local_addr=("::" if fam == socket.AF_INET6 else "0.0.0.0", 0))
+        self.transport, _ = await loop.create_datagram_endpoint(lambda: self, sock=udp_socket("::" if fam == socket.AF_INET6 else "0.0.0.0", 0, fam))
         self.addr = sa[:2]
         self.state = "caller-hs"
         isn = int.from_bytes(os.urandom(4), "big") & 0x7FFFFFFF
@@ -352,7 +363,7 @@ class Receiver(asyncio.DatagramProtocol):
         if self.guard is not None:
             self.guard.check("LISTEN")
         self.listener = True
-        self.transport, _ = await loop.create_datagram_endpoint(lambda: self, local_addr=(host, port))
+        self.transport, _ = await loop.create_datagram_endpoint(lambda: self, sock=udp_socket(host, port, socket.AF_INET6 if ":" in host else socket.AF_INET))
 
     # ---------------------------------------------------------- connected
     def _connected(self) -> None:
