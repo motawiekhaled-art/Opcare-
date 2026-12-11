@@ -34,7 +34,7 @@ def build_offer(ufrag: str, pwd: str, fp: str, candidates: list[str], video: boo
         if not on:
             continue
         lines += [f"m={kind} 9 UDP/TLS/RTP/SAVPF {' '.join(str(c[0]) for c in codecs)}", "c=IN IP4 0.0.0.0", "a=rtcp:9 IN IP4 0.0.0.0",
-                  f"a=ice-ufrag:{ufrag}", f"a=ice-pwd:{pwd}", "a=ice-options:trickle", f"a=fingerprint:sha-256 {fp}", "a=setup:active",
+                  f"a=ice-ufrag:{ufrag}", f"a=ice-pwd:{pwd}", "a=ice-options:trickle", f"a=fingerprint:sha-256 {fp}", "a=setup:actpass",
                   f"a=mid:{mid}", "a=recvonly", "a=rtcp-mux", "a=rtcp-rsize"]
         for pt, name, clock, ch, fmtp in codecs:
             lines.append(f"a=rtpmap:{pt} {name}/{clock}" + (f"/{ch}" if ch else ""))

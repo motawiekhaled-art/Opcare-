@@ -77,7 +77,7 @@ def test_stun_sdp_srtp():
     assert stun.check_integrity(stun.parse(sample), b"VOkJxbRl1RmTxUk/WvJxBt")
     offer = SDP.build_offer("uf", "pw" * 6, "AA:BB", ["a=candidate:1 1 udp 2130706431 127.0.0.1 5000 typ host"], video_codecs=["VP8", "H264"])
     o = SDP.parse(offer)
-    assert o["ice_ufrag"] == "uf" and o["fingerprint"] == "AA:BB" and o["setup"] == "active" and o["candidates"][0]["port"] == 5000
+    assert o["ice_ufrag"] == "uf" and o["fingerprint"] == "AA:BB" and o["setup"] == "actpass" and o["candidates"][0]["port"] == 5000
     assert [m["kind"] for m in o["media"]] == ["video", "audio"] and o["media"][0]["pts"][0] == 98 and o["media"][0]["direction"] == "recvonly"
     with pytest.raises(SDP.SdpError):
         SDP.parse("v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n")
@@ -209,6 +209,10 @@ def test_errors_auth_and_sample_mode():
                                                   {"id": "b", "url": f"http://127.0.0.1:{free_tcp()}/whep/x"}], []))
         assert [x["error"]["code"] for x in res["devices"]] == ["AUTH_FAILED", "CONN_REFUSED"]
         srv.token = None
+        srv.dtls_role = "client"                                     # an answer with a=setup:active: the connector is the DTLS server
+        res = await c.test_connection(config([{"id": "a", "url": f"{srv.url}/whep/cam"}], []))
+        assert res["devices"][0]["ok"] and res["devices"][0]["info"]["resolution"] == "320x240", res
+        srv.dtls_role = "server"
         async with Harness(WebRtcConnector(), site=SITE) as h:
             h.config(config([{"id": "s", "url": f"{srv.url}/whep/cam", "monitor": "sample", "audio": False}],
                             ["online", "resolution", "video_fps"], scan=1000, sample_s=2))

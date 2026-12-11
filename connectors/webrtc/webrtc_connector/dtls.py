@@ -436,6 +436,7 @@ class Dtls:
                 raise DtlsError("TLS_FAILED", "no common SRTP profile")
             self.transcript = full
             self.msg_seq = 0
+            self._check("SERVER_HELLO")
             self.server_random = os.urandom(32)
             exts = struct.pack(">H", EXT_USE_SRTP) + _vec(_vec(struct.pack(">H", self.srtp_profile), 2) + b"\x00", 2)
             if self.ems:

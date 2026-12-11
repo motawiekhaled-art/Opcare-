@@ -1,6 +1,6 @@
 """Simulated WHEP endpoint for tests and the demo: a media server that plays out a live stream to WebRTC viewers.
 
-POST /whep/<stream> with an SDP offer -> 201 with the answer (ICE-lite, DTLS server, a=setup:passive) and a Location;
+POST /whep/<stream> with an SDP offer -> 201 with the answer (ICE-lite, DTLS server with a=setup:passive, or client with a=setup:active) and a Location;
 DELETE that location ends the session. Each session gets its own UDP port and receives H.264 (SPS / PPS / IDR in a
 STAP-A, slices in FU-A, at the configured size and frame rate) and Opus-like audio over SRTP. Options: bearer token,
 packet loss, stopping the stream, unknown streams (404). Every HTTP request and every non-STUN, non-DTLS datagram a
@@ -42,6 +42,7 @@ class Viewer(asyncio.DatagramProtocol):
         self.srtp: Context | None = None
         self.task: asyncio.Task | None = None
         self.id = secrets.token_hex(6)
+        self.role = server.dtls_role
         self.vssrc, self.assrc = random.getrandbits(32), random.getrandbits(32)
         self.vseq, self.aseq = random.getrandbits(16), random.getrandbits(16)
         self.received_media = 0                       # RTP / RTCP from the viewer: must stay 0
@@ -70,7 +71,7 @@ class Viewer(asyncio.DatagramProtocol):
             c = m["payloads"][pt]
             lines += [f"m={m['kind']} {port} UDP/TLS/RTP/SAVPF {pt}", f"c=IN IP4 {self.server.host}", f"a=mid:{m['mid']}", "a=sendonly",
                       "a=rtcp-mux", f"a=ice-ufrag:{self.ufrag}", f"a=ice-pwd:{self.pwd}",
-                      f"a=fingerprint:sha-256 {fingerprint(self.server.cert_der)}", "a=setup:passive",
+                      f"a=fingerprint:sha-256 {fingerprint(self.server.cert_der)}", f"a=setup:{'active' if self.role == 'client' else 'passive'}",
                       f"a=rtpmap:{pt} {c['codec']}/{c['clock']}" + (f"/{c['channels']}" if c["channels"] else "")]
             if c["fmtp"]:
                 lines.append(f"a=fmtp:{pt} {c['fmtp']}")
@@ -94,9 +95,11 @@ class Viewer(asyncio.DatagramProtocol):
             self.transport.sendto(stun.build(stun.BINDING_SUCCESS, msg["tid"], [(stun.XOR_MAPPED_ADDRESS, stun.xor_address(addr[0], addr[1], msg["tid"]))],
                                              self.pwd.encode()), addr)
             if self.dtls is None:
-                self.dtls = Dtls("server", lambda d: self.transport.sendto(d, self.peer), self.server.key, self.server.cert_der,
+                self.dtls = Dtls(self.role, lambda d: self.transport.sendto(d, self.peer), self.server.key, self.server.cert_der,
                                  self.offer["fingerprint"])
                 self.dtls.done.add_done_callback(self._dtls_done)
+                if self.role == "client":
+                    self.dtls.start()
             return
         if 20 <= data[0] <= 63 and self.dtls is not None:
             self.dtls.feed(data)
@@ -169,6 +172,7 @@ class WhepServer:
         self.streams: dict[str, dict] = {}
         self.viewers: dict[str, Viewer] = {}
         self.requests: list[tuple[str, str]] = []
+        self.dtls_role = "server"                     # "client": answer a=setup:active and start the DTLS handshake
         self.server = None
         self.t0 = time.monotonic()
 

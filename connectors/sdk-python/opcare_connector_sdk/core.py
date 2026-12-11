@@ -391,7 +391,7 @@ ALLOW = {
                         "C-STORE-RSP", "DIMSE-RSP"}),
     # webrtc: the WHEP offer and the DELETE of that session; STUN checks / answers and the DTLS handshake. No RTP or
     # RTCP is ever sent (12 rule 20)
-    "webrtc": frozenset({"POST_OFFER", "DELETE_SESSION", "STUN_BINDING", "STUN_RESPONSE", "CLIENT_HELLO", "CLIENT_KEY_EXCHANGE", "ALERT"}),
+    "webrtc": frozenset({"POST_OFFER", "DELETE_SESSION", "STUN_BINDING", "STUN_RESPONSE", "CLIENT_HELLO", "CLIENT_KEY_EXCHANGE", "SERVER_HELLO", "ALERT"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),

@@ -134,9 +134,10 @@ class WhepSession:
         try:
             await self._ice(cands)
             self.timings["ice_ms"] = round((time.monotonic() - self.t0) * 1000, 1)
-            if (self.answer.get("setup") or "passive") == "active":
-                raise ConnectorError("PROTOCOL_ERROR", "the endpoint wants to be the DTLS client (setup:active) too")
-            self.dtls = Dtls("client", self._send_dtls, self.key, self.cert_der, self.answer["fingerprint"], guard=self.guard)
+            # we offer actpass: the answer decides (passive, the usual WHEP answer: we are the DTLS client; active: the server)
+            role = "server" if (self.answer.get("setup") or "passive") == "active" else "client"
+            self.dtls = Dtls(role, self._send_dtls, self.key, self.cert_der, self.answer["fingerprint"], guard=self.guard)
+            self.dtls_role = role
             await self.dtls.handshake(self.timeout)
             lk, ls, rk, rs = self.dtls.srtp_keys()
             self.srtp = Context(rk, rs)
