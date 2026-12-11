@@ -125,8 +125,8 @@ async def listen(group: str, port: int, source_ip: str | None, interface: str = 
     if guard is not None:
         guard.check("LISTEN")
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    if hasattr(socket, "SIO_UDP_CONNRESET"):                  # Windows: ignore ICMP port-unreachable reports
-        sock.ioctl(socket.SIO_UDP_CONNRESET, False)
+    from .gvcp import no_connreset
+    no_connreset(sock)                                          # Windows: ignore ICMP port-unreachable reports
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     if hasattr(socket, "SO_REUSEPORT"):
         try:

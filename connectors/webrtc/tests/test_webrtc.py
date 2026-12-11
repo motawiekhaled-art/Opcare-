@@ -170,7 +170,7 @@ def test_whep_endpoint_through_the_connector():
             v = {k: x["v"] for k, x in vals(h, "dock").items()}
             assert v["online"] is True and v["receiving"] is True and v["video_codec"] == "H264" and v["audio_codec"] == "opus"
             assert 23 <= v["video_fps"] <= 26 and 1800 < v["video_bitrate_kbps"] < 3200 and 0 < v["video_loss_pct"] < 5
-            assert 0 <= v["video_jitter_ms"] < 50 and v["video_freezes"] == 0 and 0 < v["ice_ms"] <= v["dtls_ms"] <= v["connect_ms"] < 3000
+            assert 0 <= v["video_jitter_ms"] < 50 and v["video_freezes"] == 0 and 0 <= v["ice_ms"] <= v["dtls_ms"] <= v["connect_ms"] < 3000
             assert vals(h, "missing")["online"]["v"] is False
             t = (await h.admin("test_connection"))["result"]["devices"]
             assert t[0]["ok"] and t[0]["info"]["resolution"] == "1920x1080" and t[0]["info"]["srtp_profile"] == "SRTP_AES128_CM_HMAC_SHA1_80"

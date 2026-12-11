@@ -14,12 +14,25 @@ import struct
 import zipfile
 
 
+def no_connreset(s: socket.socket) -> None:
+    """Windows only: WSAIoctl(SIO_UDP_CONNRESET, FALSE) — Python's socket.ioctl does not offer that control."""
+    import sys
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        flag, returned = ctypes.c_uint32(0), ctypes.c_uint32(0)
+        ctypes.windll.ws2_32.WSAIoctl(ctypes.c_size_t(s.fileno()), ctypes.c_uint32(0x9800000C), ctypes.byref(flag), 4, None, 0,
+                                      ctypes.byref(returned), None, None)
+    except Exception:                                              # noqa: BLE001 - best effort
+        pass
+
+
 def udp_socket(host: str, port: int, family: int = socket.AF_INET) -> socket.socket:
     """A bound UDP socket. On Windows an ICMP 'port unreachable' would otherwise make the socket's next receive fail
     (WSAECONNRESET) and stop asyncio's reading: that report is switched off (SIO_UDP_CONNRESET)."""
     s = socket.socket(family, socket.SOCK_DGRAM)
-    if hasattr(socket, "SIO_UDP_CONNRESET"):
-        s.ioctl(socket.SIO_UDP_CONNRESET, False)
+    no_connreset(s)
     s.bind((host, port))
     s.setblocking(False)
     return s
