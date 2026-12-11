@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -1180,6 +1180,96 @@ protocol("netconf", "NETCONF configuration (routers, optical and telecom equipme
            "aggregate": enum(["first", "sum", "mean", "min", "max", "count"]), "rate": {"type": "boolean", "default": False}},
           ["device", "path"]),
          addr_rules=[{"not": {"required": ["rate", "aggregate"], "properties": {"rate": {"const": True}, "aggregate": {"const": "count"}}}}])
+
+# ------------------------------------------------------------------ video and imaging (15.55-15.58)
+NETWORK = {"type": "string", "minLength": 2, "maxLength": 64, "pattern": r"^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$"}
+SRT_METRICS = ["online", "bitrate_kbps", "packets_received", "packets_lost", "packets_dropped", "packets_retransmitted", "loss_pct", "rtt_ms",
+               "latency_ms", "codec", "resolution", "width", "height", "fps", "audio_codec", "programs", "cc_errors", "encrypted",
+               "peer_version", "stream_id", "uptime_s"]
+SRT_STREAM = obj({
+    "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128},
+    "mode": enum(["caller", "listener"], "caller"), "host": P("host"), "port": {**P("port"), "default": 9000},
+    "bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64},
+    "allowed_senders": {"type": "array", "minItems": 1, "maxItems": 16, "items": NETWORK},
+    "stream_id": {"type": "string", "minLength": 1, "maxLength": 512},
+    "passphrase_ref": SECRET, "key_length": {"enum": [16, 24, 32], "default": 16},
+    "latency_ms": integer(20, 8000, 120), "monitor": enum(["continuous", "sample"], "continuous")}, ["id"])
+SRT_STREAM["allOf"] = [{"if": {"properties": {"mode": {"const": "listener"}}, "required": ["mode"]},
+                        "then": {"required": ["port", "allowed_senders"], "properties": {"monitor": {"const": "continuous"}}},
+                        "else": {"required": ["host"]}}]
+protocol("srt", "SRT stream configuration (contribution and distribution streams: an SRT receiver that measures the stream, no decoding)",
+         ({"streams": {"type": "array", "minItems": 1, "maxItems": 64, "items": SRT_STREAM}}, ["streams"]),
+         ({"stream": DEVICE_ID, "metric": enum(SRT_METRICS)}, ["stream", "metric"]),
+         acq_extra={"sample_s": integer(1, 60, 5)})
+
+GIGE_INFO = ["online", "manufacturer", "model", "device_version", "serial", "user_name", "mac", "ip", "spec_version", "control",
+             "controller_ip", "heartbeat_timeout_ms", "stream_destination", "stream_packet_size", "xml_url"]
+GIGE_STREAM = ["streaming", "fps", "frames", "frames_incomplete", "frames_skipped", "packets_lost", "bandwidth_mbps", "width", "height",
+               "pixel_format", "payload_type"]
+protocol("gigevision", "GigE Vision configuration (machine vision cameras: GVCP reads with monitor access and the multicast GVSP stream)",
+         ({"cameras": {"type": "array", "minItems": 1, "maxItems": 64, "items": obj({
+             "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "host": P("host"), "port": {**P("port"), "default": 3956},
+             "stream": obj({"group": {"type": "string", "pattern": r"^[0-9]{1,3}(\.[0-9]{1,3}){3}$"}, "port": integer(1024, 65535),
+                            "interface": {"type": "string", "default": "0.0.0.0", "pattern": r"^[0-9]{1,3}(\.[0-9]{1,3}){3}$"}}, ["group", "port"])},
+             ["id", "host"])},
+           "timeout_ms": integer(100, 10000, 1000), "retries": integer(0, 5, 2), "xml_cache": {"type": "boolean", "default": True}},
+          ["cameras"]),
+         ({"camera": DEVICE_ID, "feature": {"type": "string", "pattern": r"^[A-Za-z_][A-Za-z0-9_]{0,127}$"},
+           "info": enum(GIGE_INFO), "stream": enum(GIGE_STREAM), "register": integer(0, 0xFFFFFFFC)},
+          ["camera"]),
+         acq_extra={"stream_window_s": integer(1, 60, 5)},
+         addr_rules=[{"oneOf": [{"required": [k], "not": {"anyOf": [{"required": [o]} for o in ("feature", "info", "stream", "register") if o != k]}}
+                                for k in ("feature", "info", "stream", "register")]}])
+
+AE_TITLE = {"type": "string", "pattern": r"^[ -\[\]-~]{0,15}[!-\[\]-~]$"}
+DICOM_MATCH = ["Modality", "ModalitiesInStudy", "StudyDate", "StudyTime", "SeriesDate", "StationName", "InstitutionName", "StudyDescription",
+               "SeriesDescription", "BodyPartExamined", "ScheduledStationAETitle", "ScheduledProcedureStepStartDate", "ScheduledProcedureStepStartTime",
+               "ScheduledProcedureStepStatus", "ScheduledStationName", "ScheduledProcedureStepDescription"]
+protocol("dicom", "DICOM configuration (PACS, modalities and worklists: C-ECHO and C-FIND counts, and a counting storage receiver)",
+         ({"ae_title": {**AE_TITLE, "default": "OPCARE_DAQ"},
+           "nodes": {"type": "array", "maxItems": 100, "items": obj({
+               "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "host": P("host"), "port": {**P("port"), "default": 104},
+               "called_ae": AE_TITLE,
+               "tls": obj({"enabled": {"type": "boolean", "default": False}, "ca_cert_ref": SECRET, "client_cert_ref": SECRET,
+                           "client_key_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}})},
+               ["id", "host", "called_ae"])},
+           "timeout_ms": integer(1000, 120000, 10000), "max_pdu": integer(4096, 1048576, 16384),
+           "time_zone": {"type": "string", "default": "UTC", "maxLength": 64, "pattern": r"^[A-Za-z0-9_+\-/]+$"},
+           "receiver": obj({"bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64}, "port": {**P("port"), "default": 11112},
+                            "ae_title": AE_TITLE, "max_pdu": integer(4096, 1048576, 65536),
+                            "allowed_callers": {"type": "array", "minItems": 1, "maxItems": 100,
+                                                "items": obj({"host": NETWORK, "ae_title": AE_TITLE}, ["host"])}},
+                           ["allowed_callers"])},
+          []),
+         ({"node": DEVICE_ID, "metric": enum(["online", "echo_ms"]),
+           "query": obj({"model": enum(["study", "patient", "worklist"], "study"), "level": enum(["STUDY", "SERIES"]),
+                         "match": {"type": "object", "maxProperties": 10, "propertyNames": {"enum": DICOM_MATCH},
+                                   "additionalProperties": {"type": "string", "maxLength": 64, "pattern": r"^[^\\]*$"}}}),
+           "result": enum(["count", "instances", "newest_age_min"], "count"),
+           "receiver": enum(["images", "studies", "series", "images_today", "studies_today", "bytes", "images_per_min", "last_age_s",
+                             "associations", "rejected"]),
+           "modality": {"type": "string", "pattern": r"^[A-Z0-9 _]{0,16}$"}, "calling_ae": AE_TITLE,
+           "station": {"type": "string", "maxLength": 16}},
+          []),
+         acq_extra={"max_matches": integer(1, 100000, 5000), "receiver_publish_ms": integer(1000, 3600000, 5000)},
+         addr_rules=[{"oneOf": [{"required": ["node", "metric"], "not": {"anyOf": [{"required": [k]} for k in ("query", "result", "receiver", "modality", "calling_ae", "station")]}},
+                                {"required": ["node", "query"], "not": {"anyOf": [{"required": [k]} for k in ("metric", "receiver", "modality", "calling_ae", "station")]}},
+                                {"required": ["receiver"], "not": {"anyOf": [{"required": [k]} for k in ("node", "metric", "query", "result")]}}]}])
+
+WEBRTC_METRICS = ["online", "receiving", "resolution", "video_codec", "video_width", "video_height", "video_fps", "video_bitrate_kbps",
+                  "video_packets_lost", "video_loss_pct", "video_jitter_ms", "video_freezes", "audio_codec", "audio_bitrate_kbps",
+                  "audio_packets_lost", "audio_loss_pct", "audio_jitter_ms", "connect_ms", "ice_ms", "dtls_ms", "uptime_s"]
+protocol("webrtc", "WebRTC configuration (live streams by WHEP: a receive-only viewer that measures the session and its media)",
+         ({"endpoints": {"type": "array", "minItems": 1, "maxItems": 64, "items": obj({
+             "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "url": HTTP_URL, "token_ref": SECRET,
+             "video": {"type": "boolean", "default": True}, "audio": {"type": "boolean", "default": True},
+             "video_codecs": {"type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": True, "items": {"enum": ["H264", "VP8", "VP9", "H265", "AV1"]}},
+             "monitor": enum(["continuous", "sample"], "continuous")}, ["id", "url"])},
+           "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}}),
+           "timeout_ms": integer(1000, 60000, 10000)},
+          ["endpoints"]),
+         ({"endpoint": DEVICE_ID, "metric": enum(WEBRTC_METRICS)}, ["endpoint", "metric"]),
+         acq_extra={"sample_s": integer(1, 60, 5), "stream_window_s": integer(1, 60, 5)})
 
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",

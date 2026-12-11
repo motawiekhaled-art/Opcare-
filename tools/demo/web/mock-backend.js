@@ -2604,7 +2604,7 @@
   }
 
   // ------------------------------------------------------------------ oil & gas / process: HART instruments, the rig (WITS0, WITSML, ETP), OPC Classic via the bridge
-  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"];
+  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc"];
   const RIG = {user: "opcare", password: "rig-data", wits: {host: "10.50.1.15", port: 5001}, witsml: "https://witsml.rig7.example.com/witsml/store", etp: "wss://etp.rig7.example.com/etp",
     well: "w-zohr-7", wellbore: "wb-zohr-7-st0", timeLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a01)", depthLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a02)"};
   const RIG_CH = [["BITDEP", "m", "Bit depth", "0108"], ["HOLEDEP", "m", "Hole depth", "0110"], ["BLKPOS", "m", "Block position", "0112"], ["ROP", "m/h", "Rate of penetration", "0113"],
@@ -2682,6 +2682,7 @@
   function ogAccess(cfg, d) {
     if (MF_TYPES.includes(cfg.type)) return mfAccess(cfg, d);
     if (DC_TYPES.includes(cfg.type)) return dcAccess(cfg, d);
+    if (VI_TYPES.includes(cfg.type)) return viAccess(cfg, d);
     if (TR_TYPES.includes(cfg.type)) return trAccess(cfg, d);
     if (IT_TYPES.includes(cfg.type)) return itAccess(cfg, d);
     if (VM_TYPES.includes(cfg.type)) return vmAccess(cfg, d);
@@ -2712,6 +2713,7 @@
   function ogValue(cfg, p, ms) {
     if (MF_TYPES.includes(cfg.type)) return mfValue(cfg, p, ms);
     if (DC_TYPES.includes(cfg.type)) return dcValue(cfg, p, ms);
+    if (VI_TYPES.includes(cfg.type)) return viValue(cfg, p, ms);
     if (TR_TYPES.includes(cfg.type)) return trValue(cfg, p, ms);
     if (IT_TYPES.includes(cfg.type)) return itValue(cfg, p, ms);
     if (VM_TYPES.includes(cfg.type)) return vmValue(cfg, p, ms);
@@ -2742,11 +2744,12 @@
     if (!x) return {v: null, q: 4, f: ["NOT_FOUND"]};
     return {v: typeof x[0] === "boolean" ? (p.data_type === "bool" ? x[0] : x[0] ? 1 : 0) : scale(p, x[0]), q: 192};
   }
-  const ogDevices = (cfg) => DC_TYPES.includes(cfg.type) ? dcDevices(cfg) : TR_TYPES.includes(cfg.type) ? trDevices(cfg) : MF_TYPES.includes(cfg.type) ? mfDevices(cfg) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
-  const ogDevOf = (cfg, p) => DC_TYPES.includes(cfg.type) ? dcDevOf(cfg, p) : TR_TYPES.includes(cfg.type) ? trDevOf(cfg, p) : MF_TYPES.includes(cfg.type) ? mfDevOf(cfg, p) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
+  const ogDevices = (cfg) => VI_TYPES.includes(cfg.type) ? viDevices(cfg) : DC_TYPES.includes(cfg.type) ? dcDevices(cfg) : TR_TYPES.includes(cfg.type) ? trDevices(cfg) : MF_TYPES.includes(cfg.type) ? mfDevices(cfg) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
+  const ogDevOf = (cfg, p) => VI_TYPES.includes(cfg.type) ? viDevOf(cfg, p) : DC_TYPES.includes(cfg.type) ? dcDevOf(cfg, p) : TR_TYPES.includes(cfg.type) ? trDevOf(cfg, p) : MF_TYPES.includes(cfg.type) ? mfDevOf(cfg, p) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
   async function ogTest(cfg) {
     if (MF_TYPES.includes(cfg.type)) return mfTest(cfg);
     if (DC_TYPES.includes(cfg.type)) return dcTest(cfg);
+    if (VI_TYPES.includes(cfg.type)) return viTest(cfg);
     if (TR_TYPES.includes(cfg.type)) return trTest(cfg);
     if (IT_TYPES.includes(cfg.type)) return itTest(cfg);
     if (VM_TYPES.includes(cfg.type)) return vmTest(cfg);
@@ -2773,6 +2776,7 @@
   function ogBrowse(cfg, args) {
     if (MF_TYPES.includes(cfg.type)) return mfBrowse(cfg, args);
     if (DC_TYPES.includes(cfg.type)) return dcBrowse(cfg, args);
+    if (VI_TYPES.includes(cfg.type)) return viBrowse(cfg, args);
     if (TR_TYPES.includes(cfg.type)) return trBrowse(cfg, args);
     if (IT_TYPES.includes(cfg.type)) return itBrowse(cfg, args);
     if (VM_TYPES.includes(cfg.type)) return vmBrowse(cfg, args);
@@ -2850,6 +2854,7 @@
   function validateOg(cfg, e) {
     if (MF_TYPES.includes(cfg.type)) return validateMf(cfg, e);
     if (DC_TYPES.includes(cfg.type)) return validateDc(cfg, e);
+    if (VI_TYPES.includes(cfg.type)) return validateVi(cfg, e);
     if (TR_TYPES.includes(cfg.type)) return validateTr(cfg, e);
     if (IT_TYPES.includes(cfg.type)) return validateIt(cfg, e);
     if (VM_TYPES.includes(cfg.type)) return validateVm(cfg, e);
@@ -3966,6 +3971,210 @@
       if (t === "ipmi" && [a.sensor, a.sensor_number, a.chassis, a.summary].filter((x) => x !== undefined).length !== 1) e.push(`points/${i}/address: give one of sensor, sensor_number, chassis or summary`); });
   }
 
+  // ------------------------------------------------------------------ video & imaging: studio A's SRT encoder and the OB van pushing to the edge node, the line 3 machine
+  // vision cameras (GigE Vision), the radiology PACS / RIS and its storage receiver (DICOM) and the port's gate camera streams (WebRTC / WHEP), as
+  // tools/simulators/srt_source.py, gige_camera.py, dicom_node.py and whep_server.py
+  const VI_TYPES = ["srt", "gigevision", "dicom", "webrtc"];
+  const VISIM = {srt: {host: "10.20.1.15", port: 9000, pass: "Studio-A-2026", obPort: 9001, obFrom: "196.218.40.7"},
+    gige: {"192.168.50.11": {model: "OV-GE1300", serial: "OV21A0042", user: "line3-top", group: "239.192.50.11", w: 1280, h: 1024, fps: 30, fmt: "Mono8"},
+      "192.168.50.12": {model: "OV-GE500C", serial: "OV21A0057", user: "line3-side", group: "239.192.50.12", w: 2448, h: 2048, fps: 12, fmt: "BayerRG8"}},
+    pacs: {host: "10.30.0.20", port: 104, ae: "PACS_MAIN"}, ris: {host: "10.30.0.25", port: 104, ae: "RIS_MWL"},
+    whep: {"https://media.port.example/gate1/whep": {w: 1920, h: 1080, fps: 25, kbps: 2500, codec: "H264"}, "https://media.port.example/quay3/whep": {w: 1280, h: 720, fps: 15, kbps: 900, codec: "VP8"}},
+    token: "whep-2026"};
+  const vit = (ms) => (ms - t0) / 1000;
+  const viDevices = (cfg) => {
+    const c = cfg.connection, k = {srt: "streams", gigevision: "cameras", dicom: "nodes", webrtc: "endpoints"}[cfg.type];
+    return [...(c[k] || []).map((d) => ({id: d.id})), ...(cfg.type === "dicom" && c.receiver ? [{id: "receiver"}] : [])];
+  };
+  const viDevOf = (cfg, p) => cfg.type === "dicom" ? ("receiver" in (p.address || {}) ? "receiver" : p.address?.node) : p.address?.[{srt: "stream", gigevision: "camera", webrtc: "endpoint"}[cfg.type]];
+  function viFind(cfg, id) {
+    const c = cfg.connection, k = {srt: "streams", gigevision: "cameras", dicom: "nodes", webrtc: "endpoints"}[cfg.type];
+    return (c[k] || []).find((d) => d.id === id) || (id === "receiver" ? {id} : null);
+  }
+  function viAccess(cfg, d) {
+    const t = cfg.type, dev = viFind(cfg, d.id) || d, c = cfg.connection, ms = now();
+    if (t === "srt") {
+      if (dev.mode === "listener") {
+        if (Number(dev.port) !== VISIM.srt.obPort) return {error: {code: "CONN_TIMEOUT", message: `nobody calls udp/${dev.port} (in this demo the OB van calls the edge node on ${VISIM.srt.obPort})`}};
+        if (!(dev.allowed_senders || []).some((n) => n === VISIM.srt.obFrom || (n.includes("/") && VISIM.srt.obFrom.startsWith(n.split("/")[0].split(".").slice(0, Number(n.split("/")[1]) / 8).join("."))))) return {error: {code: "CONN_TIMEOUT", message: `handshakes from ${VISIM.srt.obFrom} are dropped: not in the allowed senders`}};
+        if (vit(ms) % 600 > 540) return {error: {code: "CONN_CLOSED", message: "the OB van stopped sending (it comes back within a minute)"}};
+        return {ob: true};
+      }
+      if (dev.host !== VISIM.srt.host || Number(dev.port ?? 9000) !== VISIM.srt.port) return {error: {code: "CONN_TIMEOUT", message: `no SRT handshake answer from ${dev.host}:${dev.port ?? 9000} (in this demo studio A's encoder is ${VISIM.srt.host}:9000)`}};
+      if (dev.passphrase_ref === undefined) return {error: {code: "AUTH_FAILED", message: "the peer rejected the connection: encryption required (no passphrase given)"}};
+      if (secrets.get(dev.passphrase_ref) !== VISIM.srt.pass) return {error: {code: "AUTH_FAILED", message: "the peer rejected the connection: bad passphrase"}};
+      return {ob: false};
+    }
+    if (t === "gigevision") {
+      const cam = VISIM.gige[dev.host];
+      if (!cam) return {error: {code: "CONN_TIMEOUT", message: `no GVCP answer from ${dev.host}:3956 (in this demo the cameras are 192.168.50.11 and .12)`}};
+      return {cam};
+    }
+    if (t === "dicom") {
+      if (d.id === "receiver") return c.receiver ? {} : {error: {code: "CONN_REFUSED", message: "no receiver"}};
+      const node = [VISIM.pacs, VISIM.ris].find((n) => n.host === dev.host && Number(dev.port ?? 104) === n.port);
+      if (!node) return {error: {code: "CONN_REFUSED", message: `${dev.host}:${dev.port ?? 104} refused the connection (in this demo: PACS ${VISIM.pacs.host}, RIS ${VISIM.ris.host})`}};
+      if (dev.called_ae !== node.ae) return {error: {code: "AUTH_FAILED", message: `association rejected (permanent): called AE title not recognised (it is ${node.ae})`}};
+      return {node};
+    }
+    const s = VISIM.whep[String(dev.url || "").replace(/\/$/, "")];
+    if (!s) return {error: {code: String(dev.url || "").startsWith("https://media.port.example/") ? "POINT_NOT_FOUND" : "CONN_REFUSED",
+      message: String(dev.url || "").startsWith("https://media.port.example/") ? "the WHEP endpoint has no such stream (HTTP 404)" : `cannot connect to ${dev.url} (in this demo: https://media.port.example/gate1/whep and /quay3/whep)`}};
+    if (dev.token_ref === undefined || secrets.get(dev.token_ref) !== VISIM.token) return {error: {code: "AUTH_FAILED", message: "the WHEP endpoint refused the session (HTTP 401) — the token is whep-2026"}};
+    return {s};
+  }
+  function srtStats(ob, ms) {
+    const t = vit(ms), loss = ob ? 0.6 + 0.5 * Math.sin(t / 40) : 0.02;
+    return {online: true, bitrate_kbps: r((ob ? 4800 : 8000) + 300 * Math.sin(t / 15), 1), packets_received: Math.round(t * (ob ? 450 : 750)), packets_lost: Math.round(t * (ob ? 3 : 0.1)),
+      packets_dropped: ob ? Math.round(t / 90) : 0, packets_retransmitted: Math.round(t * (ob ? 2.9 : 0.1)), loss_pct: r(Math.max(0, loss), 3), rtt_ms: r(ob ? 62 + 8 * Math.sin(t / 7) : 1.8 + 0.3 * Math.sin(t / 5), 2),
+      latency_ms: ob ? 500 : 200, codec: ob ? "H.265" : "H.264", resolution: "1920x1080", width: 1920, height: 1080, fps: ob ? 50 : 25, audio_codec: "AAC", programs: 1,
+      cc_errors: ob ? Math.round(t / 120) : 0, encrypted: !ob, peer_version: ob ? "1.5.2" : "1.5.3", stream_id: ob ? "#!::r=live/ob-van" : "none", uptime_s: r(t % 600, 1)};
+  }
+  function gigeVals(cam, a, ms) {
+    const t = vit(ms), ctl = t % 300 < 280;
+    const feats = {DeviceTemperature: r(41.5 + 2 * Math.sin(t / 30), 1), DeviceStatusOverTemperature: 0, DeviceVendorName: "Opcare Vision", DeviceModelName: cam.model, DeviceID: cam.serial,
+      DeviceUserID: cam.user, Width: cam.w, Height: cam.h, PixelFormat: cam.fmt, PayloadSize: cam.w * cam.h * (cam.fmt === "RGB8" ? 3 : 1), AcquisitionMode: "Continuous",
+      AcquisitionStatus: ctl, AcquisitionFrameRate: cam.fps, ExposureTime: 8000, Gain: 3.5, TriggerMode: "Off", FrameCounter: Math.round(t * cam.fps), LineStatus0: false, LineStatus1: true,
+      GevSCPSPacketSize: 8164, GevHeartbeatTimeout: 3000, GevTimestampTickFrequency: 1e9, GevCCP: ctl ? "ControlAccess" : "OpenAccess"};
+    const info = {online: true, manufacturer: "Opcare Vision", model: cam.model, device_version: "1.2.0", serial: cam.serial, user_name: cam.user, mac: "00:0c:df:04:21:2a", spec_version: "2.1",
+      control: ctl ? "controlled" : "free", controller_ip: ctl ? "192.168.50.2" : "", heartbeat_timeout_ms: 3000, stream_destination: ctl ? `${cam.group}:50011` : "", stream_packet_size: 8164,
+      xml_url: "Local:opcare_OV-GE1300.zip;100000;8e5", ip: "192.168.50.11"};
+    const streaming = ctl, stream = {streaming, fps: streaming ? r(cam.fps - 0.05 + 0.1 * Math.random(), 2) : 0, frames: Math.round(t * cam.fps), frames_incomplete: Math.round(t / 70),
+      frames_skipped: Math.round(t / 400), packets_lost: Math.round(t / 25), bandwidth_mbps: streaming ? r(cam.w * cam.h * cam.fps * 8 / 1e6 * 1.01, 1) : 0, width: cam.w, height: cam.h,
+      pixel_format: cam.fmt, payload_type: "image"};
+    return {feats, info, stream};
+  }
+  function dicomVals(ms) {
+    const t = vit(ms), day = Math.floor(t / 86400), hourOfDay = new Date(ms).getHours();
+    const per = {CT: 6 + Math.floor(t / 600) % 4, MR: 4 + Math.floor(t / 1200) % 2, CR: 9 + Math.floor(t / 300) % 5, US: 3};
+    return {per, studies: Object.values(per).reduce((s, x) => s + x, 0), newest: r((t % 600) / 60 + 2, 1), worklist: {CT01: 5, CT02: 3, MR01: 4, US01: 2}, day, hourOfDay,
+      rx: {CT: Math.round(t * 1.6), MR: Math.round(t * 0.9), CR: Math.round(t * 0.2)}};
+  }
+  function viValue(cfg, p, ms) {
+    const a = p.address || {}, t = cfg.type, dev = {id: viDevOf(cfg, p)}, acc = viAccess(cfg, dev);
+    if (acc.error) {
+      if (["online", "receiving"].includes(a.metric) || a.info === "online") return acc.error.code === "AUTH_FAILED" ? {v: null, q: 0, f: ["AUTH"]} : typed(p, false);
+      return {v: null, q: acc.error.code === "AUTH_FAILED" ? 0 : 24, ...(acc.error.code === "AUTH_FAILED" ? {f: ["AUTH"]} : {})};
+    }
+    if (t === "srt") return typed(p, srtStats(acc.ob, ms)[a.metric]);
+    if (t === "gigevision") {
+      const g = gigeVals(acc.cam, a, ms);
+      if ("feature" in a) { const v = g.feats[a.feature]; return v === undefined ? {v: null, q: 4, f: ["NODE_NOT_FOUND"]} : typed(p, typeof v === "string" && p.data_type === "int" && a.feature === "PixelFormat" ? 0x01080001 : v); }
+      if ("info" in a) return typed(p, g.info[a.info]);
+      if ("stream" in a) { const s = viFind(cfg, dev.id); return s?.stream ? typed(p, g.stream[a.stream]) : {v: null, q: 4, f: ["NO_STREAM"]}; }
+      return typed(p, {2560: g.info.control === "free" ? 0 : 2, 3332: 8164, 2360: 3000}[a.register] ?? 0);
+    }
+    if (t === "dicom") {
+      const d = dicomVals(ms);
+      if ("receiver" in a) {
+        const k = a.receiver, mods = a.modality ? [a.modality] : Object.keys(d.rx), imgs = mods.reduce((s, m) => s + (d.rx[m] || 0), 0);
+        return typed(p, {images: imgs, images_today: imgs, studies: Math.round(imgs / 180), studies_today: Math.round(imgs / 180), series: Math.round(imgs / 60), bytes: imgs * 524288,
+          images_per_min: r(mods.reduce((s, m) => s + ({CT: 96, MR: 54, CR: 12}[m] || 0), 0) * (0.8 + 0.4 * Math.random()), 1), last_age_s: r(rnd(0, 4), 1), associations: Math.round(vit(ms) / 20), rejected: 1}[k]);
+      }
+      if (a.metric) return typed(p, a.metric === "online" ? true : r(rnd(3, 9), 2));
+      const q = a.query || {}, m = q.match || {};
+      if (acc.node.ae === "RIS_MWL" && (q.model || "study") !== "worklist") return {v: null, q: 4, f: ["NOT_SUPPORTED"]};
+      if (acc.node.ae === "PACS_MAIN" && q.model === "worklist") return {v: null, q: 4, f: ["NOT_SUPPORTED"]};
+      if (q.model === "worklist") {
+        const st = m.ScheduledStationAETitle, mod = m.Modality;
+        const n = st ? d.worklist[st] || 0 : mod ? Object.entries(d.worklist).filter(([s]) => s.startsWith(mod)).reduce((s, [, x]) => s + x, 0) : Object.values(d.worklist).reduce((s, x) => s + x, 0);
+        return typed(p, a.result === "newest_age_min" ? r(rnd(-120, 30), 1) : n);
+      }
+      const mod = m.ModalitiesInStudy || m.Modality, n = mod ? d.per[mod] || 0 : d.studies;
+      if (m.StudyDate && !["today", "yesterday", "last_7_days", "this_month"].includes(m.StudyDate) && !/^\d{8}(-\d{8})?$/.test(m.StudyDate)) return {v: null, q: 4, f: ["QUERY_FAILED"]};
+      const scale = {yesterday: 0.9, last_7_days: 6.2, this_month: 18}[m.StudyDate] || 1;
+      if (a.result === "newest_age_min") return typed(p, d.newest);
+      if (a.result === "instances") return typed(p, Math.round(n * scale * 160));
+      return typed(p, Math.round(n * scale));
+    }
+    const s = acc.s, tt = vit(ms), dev2 = viFind(cfg, dev.id), loss = 0.4 + 0.3 * Math.sin(tt / 50);
+    const m = {online: true, receiving: true, resolution: `${s.w}x${s.h}`, video_codec: s.codec, video_width: s.w, video_height: s.h, video_fps: r(s.fps - 0.1 + 0.2 * Math.random(), 2),
+      video_bitrate_kbps: r(s.kbps + 120 * Math.sin(tt / 9), 1), video_packets_lost: Math.round(tt * 1.3), video_loss_pct: r(loss, 3), video_jitter_ms: r(2.5 + Math.random(), 3),
+      video_freezes: Math.floor(tt / 900), audio_codec: "opus", audio_bitrate_kbps: r(31 + Math.random(), 1), audio_packets_lost: Math.round(tt * 0.2), audio_loss_pct: r(loss / 2, 3),
+      audio_jitter_ms: r(1.5 + Math.random(), 3), connect_ms: 182, ice_ms: 41, dtls_ms: 97, uptime_s: r(tt, 1)};
+    if (dev2?.audio === false && /^audio_/.test(a.metric)) return {v: null, q: 64, f: ["NO_AUDIO"]};
+    return typed(p, m[a.metric]);
+  }
+  async function viTest(cfg) {
+    const t = cfg.type, ms = now();
+    await sleep(t === "dicom" ? rnd(300, 700) : t === "gigevision" ? rnd(200, 500) : rnd(1200, 2500));
+    return {devices: viDevices(cfg).map((d) => {
+      const acc = viAccess(cfg, d);
+      if (acc.error) return {id: d.id, ok: false, latency_ms: acc.error.code === "CONN_TIMEOUT" ? 5000 : r(rnd(5, 60), 1), error: acc.error};
+      if (t === "srt") { const s = srtStats(acc.ob, ms);
+        return {id: d.id, ok: true, latency_ms: r(rnd(3000, 3100), 1), info: {bitrate_kbps: s.bitrate_kbps, rtt_ms: s.rtt_ms, latency_ms: s.latency_ms, codec: s.codec, resolution: s.resolution, fps: s.fps,
+          audio_codec: s.audio_codec, encrypted: s.encrypted, peer_version: s.peer_version, stream_id: s.stream_id, streams: `${s.codec} (PID 256), AAC (PID 257)`, loss_pct: s.loss_pct}}; }
+      if (t === "gigevision") { const g = gigeVals(acc.cam, {}, ms), feats = (cfg.points || []).filter((p) => p.address.camera === d.id && "feature" in p.address);
+        return {id: d.id, ok: true, latency_ms: r(rnd(40, 120), 1), info: {manufacturer: g.info.manufacturer, model: g.info.model, serial: g.info.serial, device_version: g.info.device_version, user_name: g.info.user_name,
+          mac: g.info.mac, spec_version: "2.1", control: g.info.control, ...(g.info.controller_ip ? {controller_ip: g.info.controller_ip} : {}), stream_destination: g.info.stream_destination,
+          genicam: `Opcare Vision ${g.info.model} 1.2.0 (schema 1.1)`, features: 41, xml_url: g.info.xml_url, ...(feats.length ? {features_found: `${feats.filter((p) => g.feats[p.address.feature] !== undefined).length} of ${feats.length}`} : {})}}; }
+      if (t === "dicom") {
+        if (d.id === "receiver") return {id: d.id, ok: true, info: {port: cfg.connection.receiver.port || 11112, ae_title: cfg.connection.receiver.ae_title, associations: Math.round(vit(ms) / 20), objects: dicomVals(ms).rx.CT + dicomVals(ms).rx.MR + dicomVals(ms).rx.CR, rejected: 1}};
+        const dv = dicomVals(ms), pacs = acc.node.ae === "PACS_MAIN";
+        return {id: d.id, ok: true, latency_ms: r(rnd(20, 80), 1), info: {echo_ms: r(rnd(3, 9), 2), services: pacs ? "Verification, Study Root Query (FIND), Patient Root Query (FIND)" : "Verification, Modality Worklist (FIND)",
+          implementation: pacs ? "OPCARE_PACS_SIM" : "OPCARE_RIS_SIM", max_pdu: 32768, ...(pacs ? {studies_today: dv.studies} : {worklist_today: Object.values(dv.worklist).reduce((s, x) => s + x, 0)})}};
+      }
+      const s = acc.s;
+      return {id: d.id, ok: true, latency_ms: r(rnd(3200, 3400), 1), info: {server: "opcare-whep-sim", srtp_profile: "SRTP_AES128_CM_HMAC_SHA1_80", answer_ms: 38, ice_ms: 41, dtls_ms: 97, first_media_ms: 182,
+        video_codec: s.codec, video_fps: s.fps, video_bitrate_kbps: s.kbps, audio_codec: "opus", resolution: `${s.w}x${s.h}`}};
+    })};
+  }
+  function viBrowse(cfg, args) {
+    const t = cfg.type, path = String(args.path || ""), ms = now(), c = cfg.connection;
+    const v = (pth, name, address, dt, info) => ({path: pth, name, kind: "variable", has_children: false, data_type: dt, address, info});
+    const smp = (x) => x === null || x === undefined ? "" : String(x).toLowerCase() === String(x) || typeof x !== "boolean" ? String(x) : String(x);
+    if (!path) {
+      const items = viDevices(cfg).map((d) => ({path: d.id, name: d.id, kind: "folder", has_children: true}));
+      if (t === "gigevision") Object.entries(VISIM.gige).filter(([h]) => !(c.cameras || []).some((x) => x.host === h)).forEach(([h, cam]) => items.push({path: `discovered/${h}`,
+        name: `Opcare Vision ${cam.model} (${h}, not configured)`, kind: "object", has_children: false, info: {manufacturer: "Opcare Vision", model: cam.model, serial: cam.serial, user_name: cam.user},
+        device_entry: {id: cam.user, host: h, name: `Opcare Vision ${cam.model}`}}));
+      return {items};
+    }
+    const did = path.split("/")[0], acc = viAccess(cfg, {id: did});
+    if (acc.error) return {error: acc.error};
+    if (t === "srt") { const s = srtStats(acc.ob, ms); return {items: Object.keys(s).map((k) => v(`${did}/${k}`, k, {stream: did, metric: k}, typeof s[k] === "boolean" ? "bool" : typeof s[k] === "string" ? "string" : Number.isInteger(s[k]) ? "int" : "float", {sample: smp(s[k])}))}; }
+    if (t === "webrtc") { const items = ["online", "receiving", "resolution", "video_codec", "video_fps", "video_bitrate_kbps", "video_loss_pct", "video_jitter_ms", "video_freezes", "audio_codec", "audio_bitrate_kbps", "audio_loss_pct", "connect_ms"];
+      return {items: items.map((k) => { const x = viValue(cfg, {address: {endpoint: did, metric: k}, data_type: "string"}, ms); return v(`${did}/${k}`, k, {endpoint: did, metric: k}, ["online", "receiving"].includes(k) ? "bool" : /codec|resolution/.test(k) ? "string" : /freezes/.test(k) ? "int" : "float", {sample: x.v ?? ""}); })}; }
+    if (t === "dicom") {
+      if (did === "receiver") return {items: [...["images", "studies", "images_today", "studies_today", "images_per_min", "last_age_s", "rejected"].map((k) => v(`receiver/${k}`, k, {receiver: k}, /per_min|age/.test(k) ? "float" : "int", {sample: String(viValue(cfg, {address: {receiver: k}, data_type: "float"}, ms).v)})),
+        ...[["CT", "CT01", "CT01"], ["MR", "MR_SCANNER", "MR01"], ["CR", "ROUTER", "CR02"]].map(([m, ae, s]) => v(`receiver/${ae}/${m}`, `${m} from ${ae} (${s})`, {receiver: "images_today", calling_ae: ae, modality: m, station: s}, "int", {images: dicomVals(ms).rx[m]}))]};
+      const dv = dicomVals(ms), dev = viFind(cfg, did), items = [v(`${did}/online`, "Online (C-ECHO)", {node: did, metric: "online"}, "bool", {}), v(`${did}/echo_ms`, "C-ECHO round trip (ms)", {node: did, metric: "echo_ms"}, "float", {})];
+      if (acc.node.ae === "PACS_MAIN") {
+        items.push(v(`${did}/studies_today`, "Studies today", {node: did, query: {model: "study", match: {StudyDate: "today"}}, result: "count"}, "int", {sample: String(dv.studies)}),
+          v(`${did}/last_study_age`, "Minutes since the newest study today", {node: did, query: {model: "study", match: {StudyDate: "today"}}, result: "newest_age_min"}, "float", {sample: String(dv.newest)}),
+          ...Object.entries(dv.per).map(([m, n]) => v(`${did}/studies_today/${m}`, `${m} studies today`, {node: did, query: {model: "study", match: {StudyDate: "today", ModalitiesInStudy: m}}, result: "count"}, "int", {sample: String(n)})));
+      } else items.push(v(`${did}/worklist_today`, "Worklist entries today", {node: did, query: {model: "worklist", match: {ScheduledProcedureStepStartDate: "today"}}, result: "count"}, "int", {sample: String(Object.values(dv.worklist).reduce((s, x) => s + x, 0))}));
+      void dev;
+      return {items};
+    }
+    const g = gigeVals(acc.cam, {}, ms), sub = path.slice(did.length + 1), cam = viFind(cfg, did);
+    if (!sub) return {items: [{path: `${did}/_info`, name: "Camera (bootstrap registers)", kind: "folder", has_children: true}, ...(cam?.stream ? [{path: `${did}/_stream`, name: "Image stream", kind: "folder", has_children: true}] : []),
+      ...["DeviceControl", "ImageFormatControl", "AcquisitionControl", "AnalogControl", "DigitalIOControl", "TransportLayerControl"].map((n) => ({path: `${did}/${n}`, name: n, kind: "folder", has_children: true}))]};
+    if (sub === "_info") return {items: Object.entries(g.info).map(([k, x]) => v(`${did}/_info/${k}`, k, {camera: did, info: k}, k === "online" ? "bool" : /_ms$|packet_size/.test(k) ? "int" : "string", {sample: String(x)}))};
+    if (sub === "_stream") return {items: Object.entries(g.stream).map(([k, x]) => v(`${did}/_stream/${k}`, k, {camera: did, stream: k}, typeof x === "boolean" ? "bool" : typeof x === "string" ? "string" : Number.isInteger(x) && !/fps|mbps/.test(k) ? "int" : "float", {sample: String(x)}))};
+    const cats = {DeviceControl: [["DeviceVendorName", "Vendor Name"], ["DeviceModelName"], ["DeviceID", "Serial number"], ["DeviceUserID"], ["DeviceTemperature", "Device temperature", "C"], ["DeviceStatusOverTemperature"]],
+      ImageFormatControl: [["Width"], ["Height"], ["PixelFormat", "Pixel format"], ["PayloadSize"]], AcquisitionControl: [["AcquisitionMode"], ["AcquisitionStatus"], ["AcquisitionFrameRate", null, "Hz"], ["ExposureTime", null, "us"], ["TriggerMode"], ["FrameCounter"]],
+      AnalogControl: [["Gain", null, "dB"]], DigitalIOControl: [["LineStatus0"], ["LineStatus1"]], TransportLayerControl: [["GevSCPSPacketSize"], ["GevHeartbeatTimeout"], ["GevTimestampTickFrequency"], ["GevCCP"]]}[sub] || [];
+    return {items: cats.map(([f, n, unit]) => { const x = g.feats[f]; return v(`${did}/${sub}/${f}`, n || f, {camera: did, feature: f}, typeof x === "boolean" ? "bool" : typeof x === "string" ? "string" : Number.isInteger(x) ? "int" : "float",
+      {sample: String(x).toLowerCase() === "true" || String(x) === "false" ? String(x) : String(x), ...(unit ? {unit} : {})}); })};
+  }
+  function validateVi(cfg, e) {
+    const c = cfg.connection || {}, t = cfg.type, key = {srt: "streams", gigevision: "cameras", dicom: "nodes", webrtc: "endpoints"}[t], ds = c[key] || [], ids = new Set(ds.map((d) => d.id));
+    if (!ds.length && !(t === "dicom" && c.receiver)) e.push(`connection/${key}: at least one is required`);
+    if (t === "srt") ds.forEach((d, i) => { if (d.mode === "listener" && !(d.allowed_senders || []).length) e.push(`connection/streams/${i}: a listener needs allowed_senders (spec 2 rule 4)`);
+      if (d.mode !== "listener" && !d.host) e.push(`connection/streams/${i}: 'host' is a required property`); });
+    if (t === "webrtc") ds.forEach((d, i) => { if (!/^https?:\/\/[^\s/?#]+(\/\S*)?$/.test(d.url || "")) e.push(`connection/endpoints/${i}/url: '${d.url || ""}' is not an http(s) URL`); });
+    if (t === "dicom") { ds.forEach((d, i) => { if (!/^[ -[\]-~]{0,15}[!-[\]-~]$/.test(d.called_ae || "")) e.push(`connection/nodes/${i}/called_ae: '${d.called_ae || ""}' is not an AE title (1–16 characters)`); });
+      if (c.receiver && !(c.receiver.allowed_callers || []).length) e.push("connection/receiver/allowed_callers: at least one caller is required"); }
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {}, k = {srt: "stream", gigevision: "camera", webrtc: "endpoint", dicom: "node"}[t];
+      if (t === "dicom" && "receiver" in a) { if (!c.receiver) e.push(`${p.tag_id}: receiver metrics need connection.receiver`); return; }
+      if (!ids.has(a[k])) e.push(`${p.tag_id}: unknown ${k} '${a[k]}'`);
+      if (t === "dicom" && a.query) { const bad = Object.keys(a.query.match || {}).filter((x) => !DICOM_MATCH_KEYS.includes(x)); if (bad.length) e.push(`${p.tag_id}: cannot match on ${bad.join(", ")} (spec 14a: no patient or person keys)`); }
+      if (t === "gigevision" && ["feature", "info", "stream", "register"].filter((x) => x in a).length !== 1) e.push(`points/${i}/address: give one of feature, info, stream or register`); });
+  }
+  const DICOM_MATCH_KEYS = ["Modality", "ModalitiesInStudy", "StudyDate", "StudyTime", "SeriesDate", "StationName", "InstitutionName", "StudyDescription", "SeriesDescription", "BodyPartExamined",
+    "ScheduledStationAETitle", "ScheduledProcedureStepStartDate", "ScheduledProcedureStepStartTime", "ScheduledProcedureStepStatus", "ScheduledStationName", "ScheduledProcedureStepDescription"];
+
   // ------------------------------------------------------------------ vehicles, marine & fleet: a genset CAN bus (J1939, CANopen, DBC signals), a supply vessel's NMEA 2000
   // network, an AIS receiver at Port Said and two Teltonika trackers in Cairo (same devices as run_demo.py)
   const VM_TYPES = ["can", "nmea2000", "ais", "teltonika"];
@@ -4586,7 +4795,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -4598,10 +4807,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "datex2", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "flow", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "iolink", "ipmi", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "mtconnect", "netconf", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "prometheus", "redfish", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "surveillance", "teltonika", "transit", "udp", "websocket", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "datex2", "dicom", "dlms", "dnp3", "enip", "etp", "fhir", "file", "gigevision", "fins", "flow", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "iolink", "ipmi", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "mtconnect", "netconf", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "prometheus", "redfish", "rest", "s7", "sdc", "snmp", "sql", "srt", "sunspec", "surveillance", "teltonika", "transit", "udp", "webrtc", "websocket", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -4822,6 +5031,29 @@
         tags: [{name: "uplink-1-in", address: {device: "edge-rtr-07", path: "/ietf-interfaces:interfaces/interface[name='ge-0/0/0']/statistics/in-octets", rate: true}, data_type: "float", unit: "B/s"},
           {name: "customer-a-status", address: {device: "edge-rtr-07", path: "/ietf-interfaces:interfaces/interface[name='ge-0/0/2']/oper-status"}, data_type: "string"},
           {name: "optic-ge0-rx", address: {device: "edge-rtr-07", path: "/opcare-optics:optics/transceiver[port='ge-0/0/0']/rx-power-dbm"}, data_type: "float", unit: "dBm"}]},
+      {type: "srt", name: "Studio A and OB van (SRT)", description: "studio A encoder 10.20.1.15:9000 (passphrase Studio-A-2026, AES-256) · the OB van calls the edge node on udp/9001 from 196.218.40.7",
+        connection: {streams: [{id: "studio-a", name: "Studio A encoder", host: "10.20.1.15", port: 9000, passphrase_ref: "", key_length: 32, latency_ms: 200},
+          {id: "ob-van", name: "OB van uplink", mode: "listener", port: 9001, allowed_senders: ["196.218.0.0/16"], latency_ms: 500}]}, secrets: {"srt-passphrase": "Studio-A-2026"}, acquisition: {default_scan_ms: 5000},
+        tags: [{name: "studio-a-bitrate", address: {stream: "studio-a", metric: "bitrate_kbps"}, data_type: "float", unit: "kbit/s"}, {name: "studio-a-rtt", address: {stream: "studio-a", metric: "rtt_ms"}, data_type: "float", unit: "ms"},
+          {name: "studio-a-resolution", address: {stream: "studio-a", metric: "resolution"}, data_type: "string"}, {name: "ob-van-online", address: {stream: "ob-van", metric: "online"}, data_type: "bool"},
+          {name: "ob-van-loss", address: {stream: "ob-van", metric: "loss_pct"}, data_type: "float", unit: "%"}]},
+      {type: "gigevision", name: "Line 3 vision cameras (GigE Vision)", description: "192.168.50.11 (top, Mono8, streams to 239.192.50.11:50011) and 192.168.50.12 (side, BayerRG8) · controlled by the inspection PC",
+        connection: {cameras: [{id: "cam-top", name: "Top inspection", host: "192.168.50.11", stream: {group: "239.192.50.11", port: 50011}}, {id: "cam-side", host: "192.168.50.12"}]}, acquisition: {default_scan_ms: 5000},
+        tags: [{name: "cam-top-temp", address: {camera: "cam-top", feature: "DeviceTemperature"}, data_type: "float", unit: "°C"}, {name: "cam-top-fps", address: {camera: "cam-top", stream: "fps"}, data_type: "float", unit: "fps"},
+          {name: "cam-top-incomplete", address: {camera: "cam-top", stream: "frames_incomplete"}, data_type: "int"}, {name: "cam-top-control", address: {camera: "cam-top", info: "control"}, data_type: "string"},
+          {name: "cam-side-pixfmt", address: {camera: "cam-side", feature: "PixelFormat"}, data_type: "string"}]},
+      {type: "dicom", name: "Radiology (DICOM)", description: "PACS_MAIN @ 10.30.0.20:104 (studies) · RIS_MWL @ 10.30.0.25:104 (worklist) · receiver on 11112 for copies from CT01, MR_SCANNER and the router",
+        connection: {ae_title: "OPCARE_DAQ", nodes: [{id: "pacs", name: "Main PACS", host: "10.30.0.20", port: 104, called_ae: "PACS_MAIN"}, {id: "ris", host: "10.30.0.25", port: 104, called_ae: "RIS_MWL"}],
+          time_zone: "Africa/Cairo", receiver: {port: 11112, ae_title: "OPCARE_RX", allowed_callers: [{host: "10.30.10.0/24"}, {host: "10.30.0.30", ae_title: "ROUTER"}]}}, acquisition: {default_scan_ms: 60000},
+        tags: [{name: "pacs-online", address: {node: "pacs", metric: "online"}, data_type: "bool"}, {name: "ct-studies-today", address: {node: "pacs", query: {model: "study", match: {StudyDate: "today", ModalitiesInStudy: "CT"}}}, data_type: "int"},
+          {name: "last-study-age", address: {node: "pacs", query: {model: "study", match: {StudyDate: "today"}}, result: "newest_age_min"}, data_type: "float", unit: "min"},
+          {name: "ct01-worklist", address: {node: "ris", query: {model: "worklist", match: {ScheduledStationAETitle: "CT01", ScheduledProcedureStepStartDate: "today"}}}, data_type: "int"},
+          {name: "rx-ct-images-today", address: {receiver: "images_today", modality: "CT"}, data_type: "int"}]},
+      {type: "webrtc", name: "Port gate cameras (WebRTC / WHEP)", description: "https://media.port.example/gate1/whep (H.264 1080p) and /quay3/whep (VP8 720p) · bearer token whep-2026",
+        connection: {endpoints: [{id: "gate-1", name: "Gate 1", url: "https://media.port.example/gate1/whep", token_ref: ""}, {id: "quay-3", url: "https://media.port.example/quay3/whep", token_ref: "", audio: false}]},
+        secrets: {token: "whep-2026"}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "gate-1-online", address: {endpoint: "gate-1", metric: "online"}, data_type: "bool"}, {name: "gate-1-fps", address: {endpoint: "gate-1", metric: "video_fps"}, data_type: "float", unit: "fps"},
+          {name: "gate-1-resolution", address: {endpoint: "gate-1", metric: "resolution"}, data_type: "string"}, {name: "quay-3-bitrate", address: {endpoint: "quay-3", metric: "video_bitrate_kbps"}, data_type: "float", unit: "kbit/s"}]},
       {type: "mtconnect", name: "VMC 07 (MTConnect agent)", description: `${MTCSIM.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream`,
         connection: {url: MTCSIM.url, device: "VMC-3Axis", interval_ms: 500},
         tags: [{name: "vmc07-execution", address: {device: "VMC-3Axis", data_item: "execution"}, data_type: "string"},
@@ -4876,7 +5108,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'datex2', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'iolink', 'ipmi', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'mtconnect', 'netconf', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'prometheus', 'redfish', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'surveillance', 'teltonika', 'transit', 'udp', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'datex2', 'dicom', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'gigevision', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'iolink', 'ipmi', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'mtconnect', 'netconf', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'prometheus', 'redfish', 'rest', 's7', 'sdc', 'snmp', 'sql', 'srt', 'sunspec', 'surveillance', 'teltonika', 'transit', 'udp', 'webrtc', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);

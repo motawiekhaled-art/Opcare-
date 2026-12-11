@@ -1,0 +1,127 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-hospital",
+  "source_id": "radiology",
+  "type": "dicom",
+  "name": "Radiology department",
+  "enabled": true,
+  "connection": {
+    "ae_title": "OPCARE_DAQ",
+    "nodes": [
+      {
+        "id": "pacs",
+        "name": "Main PACS",
+        "host": "10.30.0.20",
+        "port": 104,
+        "called_ae": "PACS_MAIN_ARCHIVE_1"
+      },
+      {
+        "id": "ris",
+        "host": "10.30.0.25",
+        "port": 4006,
+        "called_ae": "RIS_MWL",
+        "tls": {
+          "enabled": true,
+          "ca_cert_ref": "hospital-ca"
+        }
+      }
+    ],
+    "time_zone": "Africa/Cairo",
+    "receiver": {
+      "port": 11112,
+      "ae_title": "OPCARE_RX",
+      "allowed_callers": [
+        {
+          "host": "10.30.10.0/24"
+        },
+        {
+          "host": "10.30.0.30",
+          "ae_title": "ROUTER"
+        }
+      ]
+    }
+  },
+  "acquisition": {
+    "default_scan_ms": 60000,
+    "max_matches": 5000
+  },
+  "points": [
+    {
+      "tag_id": "cairo-hospital.radiology.pacs-online",
+      "address": {
+        "node": "pacs",
+        "metric": "online"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "cairo-hospital.radiology.pacs-echo",
+      "address": {
+        "node": "pacs",
+        "metric": "echo_ms"
+      },
+      "data_type": "float",
+      "unit": "ms"
+    },
+    {
+      "tag_id": "cairo-hospital.radiology.ct-studies-today",
+      "address": {
+        "node": "pacs",
+        "query": {
+          "model": "study",
+          "match": {
+            "StudyDate": "today",
+            "ModalitiesInStudy": "CT"
+          }
+        }
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "cairo-hospital.radiology.last-study-age",
+      "address": {
+        "node": "pacs",
+        "query": {
+          "model": "study",
+          "match": {
+            "StudyDate": "today"
+          }
+        },
+        "result": "newest_age_min"
+      },
+      "data_type": "float",
+      "unit": "min"
+    },
+    {
+      "tag_id": "cairo-hospital.radiology.ct01-worklist",
+      "address": {
+        "node": "ris",
+        "query": {
+          "model": "worklist",
+          "match": {
+            "ScheduledStationAETitle": "CT01",
+            "ScheduledProcedureStepStartDate": "today"
+          }
+        }
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "cairo-hospital.radiology.mr-images-today",
+      "address": {
+        "receiver": "images_today",
+        "modality": "MR"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "cairo-hospital.radiology.rx-images-per-min",
+      "address": {
+        "receiver": "images_per_min"
+      },
+      "data_type": "float",
+      "unit": "1/min"
+    }
+  ]
+}

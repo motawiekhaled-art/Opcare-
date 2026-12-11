@@ -44,7 +44,7 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/dlms", "connectors/iec62056", "connectors/mbus", "connectors/wmbus",
           "connectors/hart", "connectors/wits0", "connectors/witsml", "connectors/etp", "connectors/opcda",
           "connectors/can", "connectors/nmea2000", "connectors/ais", "connectors/teltonika", "connectors/ocpp", "connectors/sunspec",
-          "connectors/flow", "connectors/websocket", "connectors/grpc", "connectors/mtconnect", "connectors/iolink", "connectors/datex2", "connectors/transit", "connectors/surveillance", "connectors/redfish", "connectors/ipmi", "connectors/prometheus", "connectors/netconf", "tools/simulators"):
+          "connectors/flow", "connectors/websocket", "connectors/grpc", "connectors/mtconnect", "connectors/iolink", "connectors/datex2", "connectors/transit", "connectors/surveillance", "connectors/redfish", "connectors/ipmi", "connectors/prometheus", "connectors/netconf", "connectors/srt", "connectors/gigevision", "connectors/dicom", "connectors/webrtc", "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
 import uvicorn  # noqa: E402
@@ -158,6 +158,14 @@ from redfish_bmc import RedfishBmc  # noqa: E402
 from ipmi_bmc import IpmiBmc  # noqa: E402
 import metrics_exporter  # noqa: E402
 from netconf_device import NetconfDevice  # noqa: E402
+from srt_connector import SrtConnector  # noqa: E402
+from gigevision_connector import GigEVisionConnector  # noqa: E402
+from dicom_connector import DicomConnector  # noqa: E402
+from webrtc_connector import WebRtcConnector  # noqa: E402
+from srt_source import SrtSource  # noqa: E402
+from gige_camera import GigeCamera  # noqa: E402
+from dicom_node import Pacs, send_images  # noqa: E402
+from whep_server import WhepServer  # noqa: E402
 from opcua_machines import Machines as UaMachines  # noqa: E402
 from flow_exporter import FlowExporter  # noqa: E402
 from ws_feed import WsFeed  # noqa: E402
@@ -1044,6 +1052,31 @@ async def main() -> int:
         edge_rtr = await NetconfDevice(flap_every=240).start("127.0.0.1", pick_port("127.0.0.1", 18300))
     except ImportError:                                         # asyncssh missing (an old demo environment): no NETCONF router
         edge_rtr = None
+    # video & imaging: studio A's SRT encoder (encrypted) and an OB van that calls the edge node, line 3's GigE Vision camera
+    # streaming to the multicast group its inspection PC set up, the radiology PACS / RIS with a CT scanner sending copies to
+    # the DICOM receiver, and the port's WHEP media server
+    studio_a = await SrtSource("127.0.0.1", pick_port("127.0.0.1", 19000), passphrase="Studio-A-2026", key_length=32, width=1920, height=1080,
+                               fps=25, kbps=4000).start()
+    ob_port = pick_port("127.0.0.1", 19001)
+    ob_van = await SrtSource(mode="caller", peer=("127.0.0.1", ob_port), width=1280, height=720, fps=50, kbps=2500, loss=0.005,
+                             stream_id="#!::r=live/ob-van").start()
+    cam3 = await GigeCamera("127.0.0.1", pick_port("127.0.0.1", 13956), width=640, height=480, fps=15).start()
+    gv_port = pick_port("127.0.0.1", 50011)
+    cam3.start_streaming(("127.0.0.1", gv_port), controller_ip="10.0.50.2")     # to the edge node itself (loopback has no multicast everywhere)
+    pacs = await Pacs("127.0.0.1", pick_port("127.0.0.1", 11104), "PACS_MAIN").start()
+    dicom_rx = pick_port("127.0.0.1", 11112)
+
+    async def ct_scanner() -> None:                             # a CT scanner that sends a copy of each study to the receiver
+        while True:
+            await asyncio.sleep(30)
+            try:
+                await send_images("127.0.0.1", dicom_rx, "CT01", "OPCARE_RX", count=random.randint(4, 16), modality="CT", station="CT01")
+            except Exception:                                   # noqa: BLE001 - the receiver is not configured (yet)
+                pass
+    ct_task = asyncio.create_task(ct_scanner())
+    media = await WhepServer("127.0.0.1", pick_port("127.0.0.1", 18889), token="whep-2026").start()
+    media.add_stream("gate1", 1280, 720, 25, 1500, loss=0.003)
+    media.add_stream("quay3", 640, 360, 15, 600)
     sky = await aircraft_sim.Sky().start(beast=pick_port("127.0.0.1", 30005), avr=None, sbs=pick_port("127.0.0.1", 30003),
                                          asterix=("127.0.0.1", asterix_port), period_s=1.0)
 
@@ -1315,6 +1348,39 @@ async def main() -> int:
          "tags": [{"name": "uplink-1-in", "address": {"device": "edge-rtr-07", "path": "/ietf-interfaces:interfaces/interface[name='ge-0/0/0']/statistics/in-octets", "rate": True}, "data_type": "float", "unit": "B/s"},
                   {"name": "customer-a-status", "address": {"device": "edge-rtr-07", "path": "/ietf-interfaces:interfaces/interface[name='ge-0/0/2']/oper-status"}, "data_type": "string"},
                   {"name": "optic-ge0-rx", "address": {"device": "edge-rtr-07", "path": "/opcare-optics:optics/transceiver[port='ge-0/0/0']/rx-power-dbm"}, "data_type": "float", "unit": "dBm"}]}]),
+        {"type": "srt", "name": "Studio A and OB van (SRT)", "description": f"studio A encoder 127.0.0.1:{studio_a.port} (passphrase Studio-A-2026, AES-256) · the OB van calls udp/{ob_port}",
+         "connection": {"streams": [{"id": "studio-a", "name": "Studio A encoder", "host": "127.0.0.1", "port": studio_a.port, "passphrase_ref": "", "key_length": 32, "latency_ms": 200},
+                                    {"id": "ob-van", "name": "OB van uplink", "mode": "listener", "bind_host": "127.0.0.1", "port": ob_port, "allowed_senders": ["127.0.0.1/32"], "latency_ms": 500}]},
+         "secrets": {"srt-passphrase": "Studio-A-2026"}, "acquisition": {"default_scan_ms": 5000},
+         "tags": [{"name": "studio-a-bitrate", "address": {"stream": "studio-a", "metric": "bitrate_kbps"}, "data_type": "float", "unit": "kbit/s"},
+                  {"name": "studio-a-rtt", "address": {"stream": "studio-a", "metric": "rtt_ms"}, "data_type": "float", "unit": "ms"},
+                  {"name": "studio-a-resolution", "address": {"stream": "studio-a", "metric": "resolution"}, "data_type": "string"},
+                  {"name": "ob-van-online", "address": {"stream": "ob-van", "metric": "online"}, "data_type": "bool"},
+                  {"name": "ob-van-loss", "address": {"stream": "ob-van", "metric": "loss_pct"}, "data_type": "float", "unit": "%"}]},
+        {"type": "gigevision", "name": "Line 3 vision camera (GigE Vision)", "description": f"127.0.0.1:{cam3.port} · controlled by the inspection PC, streaming to the edge node on udp/{gv_port}",
+         "connection": {"cameras": [{"id": "cam-top", "name": "Top inspection", "host": "127.0.0.1", "port": cam3.port,
+                                     "stream": {"group": "127.0.0.1", "port": gv_port}}]}, "acquisition": {"default_scan_ms": 5000},
+         "tags": [{"name": "cam-top-temp", "address": {"camera": "cam-top", "feature": "DeviceTemperature"}, "data_type": "float", "unit": "°C"},
+                  {"name": "cam-top-fps", "address": {"camera": "cam-top", "stream": "fps"}, "data_type": "float", "unit": "fps"},
+                  {"name": "cam-top-incomplete", "address": {"camera": "cam-top", "stream": "frames_incomplete"}, "data_type": "int"},
+                  {"name": "cam-top-control", "address": {"camera": "cam-top", "info": "control"}, "data_type": "string"}]},
+        {"type": "dicom", "name": "Radiology (DICOM)", "description": f"PACS_MAIN @ 127.0.0.1:{pacs.port} (studies and worklist) · receiver on {dicom_rx}: CT01 sends a study every 30 s",
+         "connection": {"ae_title": "OPCARE_DAQ", "nodes": [{"id": "pacs", "name": "Main PACS", "host": "127.0.0.1", "port": pacs.port, "called_ae": "PACS_MAIN"}],
+                        "receiver": {"bind_host": "127.0.0.1", "port": dicom_rx, "ae_title": "OPCARE_RX", "allowed_callers": [{"host": "127.0.0.1", "ae_title": "CT01"}]}},
+         "acquisition": {"default_scan_ms": 30000},
+         "tags": [{"name": "pacs-online", "address": {"node": "pacs", "metric": "online"}, "data_type": "bool"},
+                  {"name": "ct-studies-today", "address": {"node": "pacs", "query": {"model": "study", "match": {"StudyDate": "today", "ModalitiesInStudy": "CT"}}}, "data_type": "int"},
+                  {"name": "last-study-age", "address": {"node": "pacs", "query": {"model": "study", "match": {"StudyDate": "today"}}, "result": "newest_age_min"}, "data_type": "float", "unit": "min"},
+                  {"name": "ct01-worklist", "address": {"node": "pacs", "query": {"model": "worklist", "match": {"ScheduledStationAETitle": "CT01"}}}, "data_type": "int"},
+                  {"name": "rx-ct-images-today", "address": {"receiver": "images_today", "modality": "CT"}, "data_type": "int"}]},
+        {"type": "webrtc", "name": "Port gate cameras (WebRTC / WHEP)", "description": f"{media.url}/whep/gate1 and /whep/quay3 · bearer token whep-2026",
+         "connection": {"endpoints": [{"id": "gate-1", "name": "Gate 1", "url": f"{media.url}/whep/gate1", "token_ref": ""},
+                                      {"id": "quay-3", "url": f"{media.url}/whep/quay3", "token_ref": "", "audio": False}]},
+         "secrets": {"token": "whep-2026"}, "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "gate-1-online", "address": {"endpoint": "gate-1", "metric": "online"}, "data_type": "bool"},
+                  {"name": "gate-1-fps", "address": {"endpoint": "gate-1", "metric": "video_fps"}, "data_type": "float", "unit": "fps"},
+                  {"name": "gate-1-resolution", "address": {"endpoint": "gate-1", "metric": "resolution"}, "data_type": "string"},
+                  {"name": "quay-3-bitrate", "address": {"endpoint": "quay-3", "metric": "video_bitrate_kbps"}, "data_type": "float", "unit": "kbit/s"}]},
         {"type": "mtconnect", "name": "VMC 07 (MTConnect agent)", "description": f"{vmc.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream",
          "connection": {"url": vmc.url, "device": "VMC-3Axis", "interval_ms": 500},
          "tags": [{"name": "vmc07-execution", "address": {"device": "VMC-3Axis", "data_item": "execution"}, "data_type": "string"},
@@ -1357,7 +1423,7 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
@@ -1371,7 +1437,7 @@ async def main() -> int:
                              "hart": HartConnector, "wits0": Wits0Connector, "witsml": WitsmlConnector, "etp": EtpConnector,
                              "can": CanConnector, "nmea2000": Nmea2000Connector, "ais": AisConnector, "teltonika": TeltonikaConnector,
                              "ocpp": OcppConnector, "sunspec": SunSpecConnector,
-                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector, "mtconnect": MTConnectConnector, "iolink": IoLinkConnector, "datex2": Datex2Connector, "transit": TransitConnector, "surveillance": SurveillanceConnector, "redfish": RedfishConnector, "ipmi": IpmiConnector, "prometheus": PrometheusConnector, "netconf": NetconfConnector}, validator,
+                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector, "mtconnect": MTConnectConnector, "iolink": IoLinkConnector, "datex2": Datex2Connector, "transit": TransitConnector, "surveillance": SurveillanceConnector, "redfish": RedfishConnector, "ipmi": IpmiConnector, "prometheus": PrometheusConnector, "netconf": NetconfConnector, "srt": SrtConnector, "gigevision": GigEVisionConnector, "dicom": DicomConnector, "webrtc": WebRtcConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
     # the OPC Classic bridge: a second edge node (spec 6 rule 9) that runs only the sources placed on it
@@ -1454,6 +1520,9 @@ async def main() -> int:
         for x in (bmc7, bmc8, ipmi_bmc, row_b, edge_rtr):
             if x is not None:
                 x.stop()
+        ct_task.cancel()
+        for x in (studio_a, ob_van, cam3, pacs, media):
+            await x.stop()
         await hall.stop()
         rtu_task.cancel()
         await rtu.stop()

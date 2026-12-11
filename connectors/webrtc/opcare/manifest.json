@@ -1,0 +1,10 @@
+{
+  "spec": "1.0",
+  "type": "webrtc",
+  "name": "WebRTC (WHEP) stream health as a receive-only viewer (Opcare stack)",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": { "modes": ["poll", "subscribe"], "browse": true, "read_now": true, "device_timestamps": false, "tls": true },
+  "limits": { "max_points": 1500, "min_scan_ms": 1000 }
+}

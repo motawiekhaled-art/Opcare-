@@ -130,6 +130,14 @@ PROM_DEVICES = ["Prometheus exporters: node_exporter, windows_exporter, snmp_exp
                 "DCIM and cooling systems, PDUs and storage arrays with a /metrics endpoint; Prometheus servers' /federate"]
 NETCONF_DEVICES = ["Routers and switches: Cisco IOS XE / XR / NX-OS, Juniper Junos, Nokia SR OS, Huawei VRP, Arista EOS",
                    "Optical transport and access (Ciena, Infinera, Adtran, Nokia), RAN and 5G core elements with YANG models (OpenConfig, IETF, vendor)"]
+SRT_DEVICES = ["Contribution encoders and decoders: Haivision Makito, Kiloview, Matrox Monarch, AJA, Teradek, Magewell, Blackmagic",
+               "Broadcast gateways and cloud ingest: Haivision SRT Gateway, Zixi, AWS MediaConnect / Elemental, Wowza, vMix, OBS, ffmpeg"]
+GIGE_DEVICES = ["GigE Vision 2.x area and line-scan cameras: Basler ace / boost, Teledyne DALSA / FLIR (Blackfly S GigE), Allied Vision,",
+                "Baumer, JAI, Hikrobot, Daheng, IDS (GigE models) and smart cameras / 3D sensors with a GigE Vision interface"]
+DICOM_DEVICES = ["PACS and vendor-neutral archives (Sectra, Agfa, GE Centricity, Philips, Fujifilm Synapse, Orthanc, dcm4chee)",
+                 "RIS / modality worklist servers; CT, MR, CR / DR, US, mammography and nuclear medicine modalities; DICOM routers"]
+WHEP_DEVICES = ["Media servers with WHEP: MediaMTX, Janus, Wowza, OvenMediaEngine, Red5, Millicast / Dolby.io, Cloudflare Stream, LiveKit",
+                "Camera gateways and encoders that play out live video over WebRTC (WHEP)"]
 ASTERIX_DEVICES = ["Air traffic surveillance systems sending EUROCONTROL ASTERIX over UDP: SDPS / ARTAS system tracks (CAT062)",
                    "Secondary and Mode S radars (CAT048) and ADS-B ground stations (CAT021), airport surface movement systems"]
 OPCUA = P("OPC UA", "IEC 62541 (Part 4 services, Part 6 UA-TCP binary, Part 7 security profiles)", "opcua", {}, 4840, OPCUA_DEVICES)
@@ -403,12 +411,17 @@ CATALOG = [
                    P("M-Bus (wired)", "EN 13757-2 / -3 (Meter-Bus)", "mbus", {}, None, MBUS_DEVICES),
                    P("Wireless M-Bus (OMS)", "EN 13757-4, OMS 4 (modes T1, C1, S1; AES modes 5 and 7)", "wmbus", {}, None, WMBUS_DEVICES),
                    MODBUS_METER]},
-    {"id": "cam", "name": "Video & Cameras", "short": "IP, PTZ, thermal cameras",
-     "description": "IP and thermal cameras and NVRs, for live video and AI video analytics.",
-     "standards": ["ONVIF Profile S / T", "RFC 7826 (RTSP 2.0)", "RFC 3550 (RTP)", "ITU-T H.264 / H.265"],
+    {"id": "cam", "name": "Video & Cameras", "short": "IP, PTZ, thermal, machine vision, live streams",
+     "description": "IP and thermal cameras and NVRs, machine vision cameras on production lines, SRT contribution feeds and "
+                    "WebRTC live streams: stream health and camera state, for live video and AI video analytics. No video "
+                    "is decoded or stored, and nothing is changed on a camera or stream.",
+     "standards": ["ONVIF Profile S / T", "RFC 7826 (RTSP 2.0)", "RFC 3550 (RTP)", "ITU-T H.264 / H.265", "SRT (draft-sharabayko-srt)",
+                   "ISO/IEC 13818-1 (MPEG-TS)", "GigE Vision 2.x / GenICam GenApi", "RFC 9725 (WHEP)", "RFC 5764 (DTLS-SRTP)"],
      "protocols": [P("ONVIF", "ONVIF Profile S, T", "camera", {"onvif": True}, 80, CAMERA_ONVIF),
                    P("RTSP / RTP", "RFC 2326 / 7826, RFC 3550", "camera", {"onvif": False}, 554, CAMERA_RTSP),
-                   P("SRT", "SRT Protocol"), P("WebRTC", "W3C WebRTC"), P("GigE Vision", "GigE Vision 2.x")]},
+                   P("SRT streams", "SRT HSv5 (caller / listener, AES passphrase), MPEG-TS", "srt", {}, 9000, SRT_DEVICES),
+                   P("GigE Vision (machine vision)", "GigE Vision 2.x GVCP / GVSP, GenICam GenApi (monitor access)", "gigevision", {}, 3956, GIGE_DEVICES),
+                   P("WebRTC (WHEP)", "RFC 9725 WHEP, ICE (RFC 8445), DTLS-SRTP (RFC 5764), RTP (RFC 3550)", "webrtc", {}, 443, WHEP_DEVICES)]},
     {"id": "iot", "name": "IoT Sensors & Gateways", "short": "Edge devices, smart meters",
      "description": "Sensors, smart meters and gateways that publish telemetry over lightweight messaging.",
      "standards": ["ISO/IEC 20922 (MQTT)", "Sparkplug B", "RFC 7252 (CoAP)", "RFC 6347 (DTLS 1.2)", "OMA LwM2M 1.2",
@@ -466,12 +479,14 @@ CATALOG = [
     {"id": "med", "name": "Medical & Clinical Devices", "short": "Monitors, LIS, imaging",
      "description": "Patient monitors, ventilators, laboratory analyzers and clinical systems. Patient identifiers are "
                     "pseudonymised in the connector; names and birth dates never reach the platform.",
-     "standards": ["HL7 v2.x (IHE PCD-01 / PCD-04)", "ISO/IEEE 11073 SDC", "ASTM E1394 / CLSI LIS2-A2", "HL7 FHIR R4", "DICOM"],
+     "standards": ["HL7 v2.x (IHE PCD-01 / PCD-04)", "ISO/IEEE 11073 SDC", "ASTM E1394 / CLSI LIS2-A2", "HL7 FHIR R4",
+                   "DICOM PS3.4 / PS3.7 / PS3.8 (C-ECHO, C-FIND, Storage, Modality Worklist)"],
      "protocols": [P("HL7 v2 (MLLP)", "HL7 v2.3 to v2.8, IHE PCD-01 / PCD-04, MLLP", "hl7", {}, 2575, HL7_DEVICES),
                    P("IEEE 11073 SDC", "IEEE 11073-20701 / -10207 (BICEPS) / -20702 (MDPWS)", "sdc", {}, None, SDC_DEVICES),
                    P("ASTM / LIS2-A2 (laboratory analyzers)", "ASTM E1381 / E1394, CLSI LIS1-A / LIS2-A2", "astm", {}, 5001, ASTM_DEVICES),
                    P("HL7 FHIR R4 (REST)", "HL7 FHIR R4 (4.0.1), SMART Backend Services", "fhir", {}, 443, FHIR_DEVICES),
-                   P("DICOM", "DICOM PS3")]},
+                   P("DICOM (PACS, modalities, worklists)", "DICOM PS3.7 / PS3.8: C-ECHO, C-FIND (Study / Patient Root, Modality Worklist), Storage SCP",
+                     "dicom", {}, 104, DICOM_DEVICES)]},
 ]
 
 

@@ -115,7 +115,11 @@
         "redfish",
         "ipmi",
         "prometheus",
-        "netconf"
+        "netconf",
+        "srt",
+        "gigevision",
+        "dicom",
+        "webrtc"
       ]
     },
     "errorCode": {

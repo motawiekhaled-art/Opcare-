@@ -797,6 +797,38 @@ jobs:
           tail -30 "$RUNNER_TEMP/rfms.log" "$RUNNER_TEMP/ipmisim.log" "$RUNNER_TEMP/node.log" || true
           docker logs netopeer2 | tail -50 || true
 
+  video-imaging-interop:
+    name: Video & imaging · SRT vs libsrt (ffmpeg, ffprobe, srt-live-transmit), GigE Vision vs Aravis, DICOM vs pynetdicom and DCMTK, WebRTC vs aiortc and MediaMTX (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg srt-tools aravis-tools dcmtk
+          ffmpeg -hide_banner -protocols | grep -qw srt
+          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" pynetdicom pydicom aiortc numpy
+          sudo ip link set lo multicast on
+      - name: MediaMTX (MIT; fetched here only, never committed)
+        run: |
+          curl -fsSL https://github.com/bluenviron/mediamtx/releases/download/v1.9.3/mediamtx_v1.9.3_linux_amd64.tar.gz | tar xz -C "$RUNNER_TEMP" mediamtx
+          "$RUNNER_TEMP/mediamtx" --help > /dev/null 2>&1 || "$RUNNER_TEMP/mediamtx" --version || true
+      - name: SRT, GigE Vision, DICOM and WebRTC tests (nothing is skipped)
+        env:
+          OPCARE_PYNETDICOM: "1"
+          OPCARE_DCMTK: "1"
+          OPCARE_AIORTC: "1"
+          OPCARE_MULTICAST: "1"
+        run: |
+          set -o pipefail
+          export OPCARE_FFMPEG="$(command -v ffmpeg)" OPCARE_FFPROBE="$(command -v ffprobe)" OPCARE_SRT_LIVE_TRANSMIT="$(command -v srt-live-transmit)"
+          export OPCARE_ARAVIS_FAKE="$(command -v arv-fake-gv-camera-0.8)" OPCARE_ARAVIS_TEST="$(command -v arv-camera-test-0.8)" OPCARE_MEDIAMTX="$RUNNER_TEMP/mediamtx"
+          python -m pytest connectors/srt/tests connectors/gigevision/tests connectors/dicom/tests connectors/webrtc/tests -v -rs -p no:cacheprovider | tee video.log
+          ! grep -E "^SKIPPED" video.log
+
   opc-classic:
     name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)
     runs-on: windows-latest
@@ -1053,12 +1085,22 @@ jobs:
             docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
               "import importlib.util as u, sys; bad=[m for m in ('redfish','sushy','pyghmi','pyipmi','prometheus_client','ncclient','paramiko','lxml','xmltodict','requests','httpx','aiohttp','urllib3') if u.find_spec(m)] + (['asyncssh'] if '$c' != 'netconf' and u.find_spec('asyncssh') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
           done
+      - name: SRT, GigE Vision, DICOM and WebRTC connector images
+        run: |
+          for c in srt gigevision dicom webrtc; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Video and imaging images hold no SRT, video, GenICam, DICOM or WebRTC library (Opcare's own code; cryptography for AES only)"
+        run: |
+          for c in srt gigevision dicom webrtc; do
+            docker run --rm --entrypoint sh "opcare/connector-$c:ci" -c "! command -v ffmpeg && ! command -v ffprobe && ! command -v srt-live-transmit && ! command -v gst-launch-1.0 && ! command -v storescu" > /dev/null || exit 1
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('srt','av','cv2','gi','aravis','harvesters','genicam','pypylon','PySpin','pynetdicom','pydicom','dicomweb_client','aiortc','pylibsrtp','aioice','OpenSSL','numpy','requests','httpx','aiohttp','urllib3') if u.find_spec(m)] + (['cryptography'] if '$c' in ('gigevision', 'dicom') and u.find_spec('cryptography') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
       - name: Platform image
         run: docker build -f platform/Dockerfile -t opcare/daq-platform:ci .
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec flow websocket grpc mtconnect iolink datex2 transit surveillance redfish ipmi prometheus netconf; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec flow websocket grpc mtconnect iolink datex2 transit surveillance redfish ipmi prometheus netconf srt gigevision dicom webrtc; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"
