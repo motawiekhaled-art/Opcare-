@@ -12,6 +12,7 @@ import csv
 import io
 import re
 
+from . import templates as tpl
 from .services import ApiError
 from .store import Store
 
@@ -30,8 +31,9 @@ def slug(text: str) -> str:
 
 
 class AssetService:
-    def __init__(self, store: Store):
+    def __init__(self, store: Store, templates: "tpl.TemplateService | None" = None):
         self.store = store
+        self.templates = templates or tpl.TemplateService(store)
 
     # ------------------------------------------------------------------ reading
     async def tree(self) -> dict:
@@ -51,8 +53,17 @@ class AssetService:
         children = [{"asset_id": c["asset_id"], "name": c["name"], "kind": c["kind"], "tags": c["tags"]}
                     for c in assets.values() if c["parent_id"] == asset_id]
         tags = (await self.store.run(self.store.asset_tags, [asset_id])).get(asset_id, [])
-        return {**a, "path": path, "children": sorted(children, key=lambda c: c["name"].lower()), "tag_bindings": tags,
-                "allowed_children": [k for k in KINDS if a["kind"] in PARENTS[k]]}
+        out = {**a, "path": path, "children": sorted(children, key=lambda c: c["name"].lower()), "tag_bindings": tags,
+               "allowed_children": [k for k in KINDS if a["kind"] in PARENTS[k]]}
+        if a.get("template"):
+            t = (await self.templates.all()).get(a["template"])
+            if t is None:
+                out["template_info"] = {"template_id": a["template"], "name": a["template"], "missing": True}
+            else:
+                out["template_info"] = {"template_id": t["template_id"], "name": t["name"], "version": t.get("version", 1),
+                                        "industry": t["industry"], "builtin": t.get("builtin", False), "attributes": t["attributes"]}
+                out["conformance"] = tpl.conformance(t, a.get("attrs") or {}, tags)
+        return out
 
     async def export(self) -> dict:
         assets = await self.store.run(self.store.list_assets)
@@ -135,6 +146,17 @@ class AssetService:
         orphans = [k for k, v in after.items() if v.get("parent_id") in deleted]
         if orphans:
             errors.append(f"assets still under a deleted asset: {', '.join(sorted(orphans)[:10])}")
+        used = {a["template"] for a in changed.values() if a.get("template")}
+        if used:
+            known_t = await self.templates.all()
+            for aid, a in changed.items():
+                t = known_t.get(a.get("template") or "")
+                if a.get("template") and t is None:
+                    errors.append(f"{aid}: template '{a['template']}' does not exist")
+                elif t is not None:
+                    if t["kind"] != a["kind"]:
+                        errors.append(f"{aid}: template {t['name']} is for a {t['kind']}, not a {a['kind']}")
+                    errors.extend(f"{aid}: {e}" for e in tpl.check_attrs(t, a.get("attrs") or {}))
         bound = [b["tag_id"] for a in changed.values() for b in a.get("tags", [])]
         if len(bound) != len(set(bound)):
             dup = sorted({t for t in bound if bound.count(t) > 1})
@@ -167,6 +189,7 @@ class AssetService:
         a = self._clean(doc, "asset", errors)
         if errors:
             raise ApiError(422, "ASSET_INVALID", errors[0], details=errors)
+        await self._apply_template(a, fill_defaults=True)
         if await self.store.run(self.store.get_asset, a["asset_id"]):
             raise ApiError(409, "EXISTS", f"asset {a['asset_id']} already exists")
         await self._check({a["asset_id"]: a}, set())
@@ -186,6 +209,7 @@ class AssetService:
         a = self._clean(merged, asset_id, errors)
         if errors:
             raise ApiError(422, "ASSET_INVALID", errors[0], details=errors)
+        await self._apply_template(a, fill_defaults=a.get("template") != old.get("template"))
         if a["kind"] != old["kind"]:                              # children must still fit under the new kind
             kids = [c for c in await self.store.run(self.store.list_assets) if c["parent_id"] == asset_id]
             bad = [c["asset_id"] for c in kids if a["kind"] not in PARENTS[c["kind"]]]
@@ -214,6 +238,104 @@ class AssetService:
             todo.extend(kids.get(x, []))
         await self._write({}, user, gone)
         return len(gone)
+
+    # ------------------------------------------------------------------ templates (roadmap 1.2)
+    async def _apply_template(self, a: dict, fill_defaults: bool) -> None:
+        """Type the attribute values the template defines ("132" -> 132 for a number) and, when the template is newly
+        set, add its defaults for attributes the asset does not have."""
+        t = (await self.templates.all()).get(a.get("template") or "")
+        if t is None:
+            return
+        attrs = dict(a.get("attrs") or {})
+        for d in t["attributes"]:
+            v = attrs.get(d["name"])
+            if v in (None, ""):
+                if fill_defaults and d.get("default") not in (None, ""):
+                    attrs[d["name"]] = d["default"]
+                continue
+            if d["type"] == "number" and isinstance(v, str):
+                try:
+                    f = float(v.strip())
+                    attrs[d["name"]] = int(f) if f.is_integer() and "." not in v else f
+                except ValueError:
+                    pass
+            elif d["type"] == "bool" and isinstance(v, str) and v.strip().lower() in ("true", "false", "yes", "no", "1", "0"):
+                attrs[d["name"]] = v.strip().lower() in ("true", "yes", "1")
+        a["attrs"] = attrs
+
+    async def auto_bind(self, asset_id: str, body: dict, user: str) -> dict:
+        """Propose (and with apply=true save) bindings of the asset's template roles to tags under a prefix / in a
+        source. Body: {prefix?, source_id?, template_id?, apply?, bindings?}. With apply and `bindings` (the proposal as
+        the engineer edited it) those are saved; without `bindings` the proposal is saved as it is."""
+        old = await self.store.run(self.store.get_asset, asset_id)
+        if old is None:
+            raise ApiError(404, "NOT_FOUND", f"asset {asset_id} not found")
+        body = body if isinstance(body, dict) else {}
+        tid = body.get("template_id") or old.get("template")
+        if not tid:
+            raise ApiError(422, "BIND_INVALID", "the asset has no template: choose one first")
+        t = await self.templates.get(tid)
+        prefix = str(body.get("prefix") or "").strip()
+        free, elsewhere = await self.templates.candidates(prefix, body.get("source_id"), own={asset_id})
+        proposal = tpl.propose(t, free, prefix or None)
+        proposal["bound_elsewhere"] = elsewhere[:200]
+        if not body.get("apply"):
+            return {"proposal": proposal}
+        chosen = body.get("bindings") if isinstance(body.get("bindings"), list) else proposal["bindings"]
+        current = (await self.store.run(self.store.asset_tags, [asset_id])).get(asset_id, [])
+        roles = {b.get("role") for b in chosen if isinstance(b, dict)}
+        tags = {b.get("tag_id") for b in chosen if isinstance(b, dict)}
+        keep = [{"role": b["role"], "tag_id": b["tag_id"]} for b in current if b["role"] not in roles and b["tag_id"] not in tags]
+        new = keep + [{"role": b.get("role"), "tag_id": b.get("tag_id")} for b in chosen if isinstance(b, dict) and b.get("tag_id")]
+        asset = await self.update(asset_id, {"tags": new, "template": tid}, user)
+        return {"proposal": proposal, "asset": asset}
+
+    async def instantiate(self, template_id: str, body: dict, user: str) -> dict:
+        """Create assets from a template, each auto-bound: {parent_id, items: [{name, asset_id?, prefix?, source_id?,
+        attrs?, description?}], require_complete?}. All or nothing, in one transaction."""
+        t = await self.templates.get(template_id)
+        body = body if isinstance(body, dict) else {}
+        items = body.get("items")
+        if not isinstance(items, list) or not items or len(items) > 1000:
+            raise ApiError(400, "BAD_REQUEST", "items: a list of 1-1000 {name, prefix | source_id, …}")
+        existing = {a["asset_id"] for a in await self.store.run(self.store.list_assets)}
+        changed: dict[str, dict] = {}
+        report, errors, used_tags = [], [], set()
+        for i, it in enumerate(items):
+            if not isinstance(it, dict) or not it.get("name"):
+                errors.append(f"items/{i}: a name is required")
+                continue
+            aid = it.get("asset_id")
+            if not aid:
+                base, n = slug(it["name"]), 2
+                aid = base
+                while aid in existing or aid in changed:
+                    aid, n = f"{base}-{n}", n + 1
+            doc = {"asset_id": aid, "parent_id": body.get("parent_id") or it.get("parent_id"), "kind": t["kind"], "name": it["name"],
+                   "description": it.get("description") or "", "attrs": it.get("attrs") or {}, "template": template_id}
+            a = self._clean(doc, f"items/{i}", errors)
+            if not a:
+                continue
+            if aid in existing or aid in changed:
+                errors.append(f"items/{i}: asset {aid} already exists")
+            await self._apply_template(a, fill_defaults=True)
+            proposal = None
+            if it.get("prefix") or it.get("source_id"):
+                free, _ = await self.templates.candidates(it.get("prefix"), it.get("source_id"), exclude=used_tags)
+                proposal = tpl.propose(t, free, it.get("prefix") or None)
+                a["tags"] = [{"role": b["role"], "tag_id": b["tag_id"]} for b in proposal["bindings"]]
+                used_tags |= {b["tag_id"] for b in a["tags"]}
+            missing = proposal["missing_required"] if proposal else [r["role"] for r in t["roles"] if r.get("required")]
+            if body.get("require_complete") and missing:
+                errors.append(f"items/{i} ({it['name']}): no tag found for {', '.join(missing)}")
+            changed[aid] = a
+            report.append({"asset_id": aid, "name": a["name"], "bound": len(a.get("tags", [])), "missing_required": missing,
+                           "ambiguous": proposal["ambiguous"] if proposal else []})
+        if errors:
+            raise ApiError(422, "ASSET_INVALID", f"{len(errors)} problem(s): {errors[0]}", details=errors[:200])
+        await self._check(changed, set())
+        await self._write(changed, user)
+        return {"created": report}
 
     async def import_(self, doc: dict, user: str) -> dict:
         """{"assets": [...]} (the export format) or {"csv": "<text>"}; mode "merge" (default) or "replace" (the import

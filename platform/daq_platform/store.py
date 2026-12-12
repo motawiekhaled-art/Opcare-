@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def iso_to_ms(ts: str) -> int:
@@ -361,6 +361,39 @@ class Store:
                                             "v": json.loads(v) if v is not None else None, "q": q, "ts": ms_to_iso(ts) if ts else None,
                                             "known": dt is not None})
         return out
+
+    # ------------------------------------------------------------------ asset templates (roadmap 1.2)
+    def list_templates(self) -> list[dict]:
+        return [{**(self._json(doc) or {}), "updated": ms_to_iso(ums), "updated_by": uby}
+                for doc, ums, uby in self._q("SELECT doc, updated_ms, updated_by FROM asset_templates ORDER BY template_id")]
+
+    def save_template(self, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO asset_templates (template_id, doc, updated_ms, updated_by) VALUES (?, {J}, ?, ?)
+                   ON CONFLICT (template_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms,
+                     updated_by = excluded.updated_by""", (doc["template_id"], json.dumps(doc), now_ms(), user))
+
+    def delete_template(self, template_id: str) -> None:
+        self._x("DELETE FROM asset_templates WHERE template_id = ?", (template_id,))
+
+    def template_usage(self) -> dict[str, int]:
+        return dict(self._q("SELECT template, COUNT(*) FROM assets WHERE template IS NOT NULL GROUP BY template"))
+
+    def bound_tags(self) -> dict[str, str]:
+        """{tag_id: asset_id} for every bound tag."""
+        return dict(self._q("SELECT tag_id, asset_id FROM asset_tags"))
+
+    def candidate_tags(self, prefix: str | None, source_id: str | None, limit: int = 5000) -> list[dict]:
+        """Configured tags (with their point names) under a tag-id prefix and / or in one source, for auto-binding."""
+        sql, params = "SELECT tag_id, source_id, data_type, unit, name FROM tags WHERE 1 = 1", []
+        if prefix:
+            sql += " AND tag_id LIKE ?"
+            params.append(prefix + "%")
+        if source_id:
+            sql += " AND source_id = ?"
+            params.append(source_id)
+        sql += " ORDER BY tag_id LIMIT ?"
+        params.append(limit)
+        return [{"tag_id": t, "source_id": s, "data_type": d, "unit": u, "name": n} for t, s, d, u, n in self._q(sql, tuple(params))]
 
     def known_tags(self, tag_ids: list[str]) -> set[str]:
         found: set[str] = set()

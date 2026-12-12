@@ -29,7 +29,10 @@
    "kind": "equipment",
    "name": "Incomer",
    "attrs": {
-    "Meter": "Schneider PM5560",
+    "Manufacturer": "Schneider Electric",
+    "Model": "PM5560",
+    "Nominal voltage": 22000,
+    "CT ratio": "1600/5",
     "Rated current A": 1600
    },
    "tags": [
@@ -69,7 +72,8 @@
      "role": "breaker_closed",
      "tag_id": "ss-giza.mcc01.incomer.breaker-closed"
     }
-   ]
+   ],
+   "template": "power-meter"
   },
   {
    "asset_id": "giza-feeder-2",
@@ -85,7 +89,12 @@
      "role": "current_l1",
      "tag_id": "ss-giza.mcc01.feeder-2.current-l1"
     }
-   ]
+   ],
+   "template": "power-meter",
+   "attrs": {
+    "Manufacturer": "Schneider Electric",
+    "Model": "PM5340"
+   }
   },
   {
    "asset_id": "giza-tr1",
@@ -93,8 +102,11 @@
    "kind": "equipment",
    "name": "Transformer 1",
    "attrs": {
-    "Rating MVA": 40,
-    "Cooling": "ONAN/ONAF"
+    "Rated power": 40000,
+    "Primary voltage": 220,
+    "Secondary voltage": 22,
+    "Vector group": "YNd11",
+    "Cooling": "ONAF"
    },
    "tags": [
     {
@@ -105,14 +117,15 @@
      "role": "winding_temperature",
      "tag_id": "ss-giza.mcc01.tr1.winding-temp"
     }
-   ]
+   ],
+   "template": "power-transformer"
   },
   {
    "asset_id": "ps-west",
    "parent_id": "opcare-demo",
    "kind": "site",
    "name": "Pump Station West",
-   "description": "Configure its Modbus source (New source \u2192 Industrial PLC / SCADA \u2192 Modbus TCP \u2192 Pump Station West), then bind its tags here.",
+   "description": "Configure its Modbus source (New source → Industrial PLC / SCADA → Modbus TCP → Pump Station West), then bind its tags here.",
    "attrs": {
     "Location": "6th of October City"
    }
@@ -137,8 +150,11 @@
    "attrs": {
     "Manufacturer": "Grundfos",
     "Model": "NK 150-400",
-    "Rated power kW": 132
-   }
+    "Rated power": 132,
+    "Rated flow": 340,
+    "Drive": "Star-delta"
+   },
+   "template": "centrifugal-pump"
   },
   {
    "asset_id": "ps-west-p102",
@@ -148,8 +164,11 @@
    "attrs": {
     "Manufacturer": "Grundfos",
     "Model": "NK 150-400",
-    "Rated power kW": 132
-   }
+    "Rated power": 132,
+    "Rated flow": 340,
+    "Drive": "Star-delta"
+   },
+   "template": "centrifugal-pump"
   },
   {
    "asset_id": "ps-west-reservoir",

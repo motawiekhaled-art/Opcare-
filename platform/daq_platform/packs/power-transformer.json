@@ -1,0 +1,205 @@
+{
+ "template_id": "power-transformer",
+ "name": "Power transformer",
+ "kind": "equipment",
+ "industry": "Energy & electrical",
+ "description": "Oil-immersed or dry-type power / distribution transformer with its protection and monitoring.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Rated power",
+   "type": "number",
+   "unit": "kVA",
+   "required": true
+  },
+  {
+   "name": "Primary voltage",
+   "type": "number",
+   "unit": "kV"
+  },
+  {
+   "name": "Secondary voltage",
+   "type": "number",
+   "unit": "kV"
+  },
+  {
+   "name": "Vector group",
+   "type": "text"
+  },
+  {
+   "name": "Cooling",
+   "type": "choice",
+   "choices": [
+    "ONAN",
+    "ONAF",
+    "OFAF",
+    "ODAF",
+    "Dry type (AN)",
+    "Dry type (AF)"
+   ]
+  },
+  {
+   "name": "Year",
+   "type": "number"
+  }
+ ],
+ "roles": [
+  {
+   "role": "oil_temperature",
+   "label": "Top-oil temperature",
+   "data_type": "number",
+   "match": [
+    "oil temperature",
+    "top oil temperature",
+    "oti"
+   ],
+   "required": true,
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "winding_temperature",
+   "label": "Winding temperature",
+   "data_type": "number",
+   "match": [
+    "winding temperature",
+    "hot spot temperature",
+    "wti"
+   ],
+   "required": true,
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "load_current",
+   "label": "Load current",
+   "data_type": "number",
+   "match": [
+    "load current",
+    "current",
+    "lv current",
+    "secondary current"
+   ],
+   "units": [
+    "A",
+    "kA"
+   ]
+  },
+  {
+   "role": "load",
+   "label": "Load",
+   "data_type": "number",
+   "match": [
+    "load",
+    "loading",
+    "apparent power",
+    "kva"
+   ],
+   "units": [
+    "%",
+    "kVA",
+    "MVA",
+    "kW",
+    "MW"
+   ]
+  },
+  {
+   "role": "tap_position",
+   "label": "Tap position",
+   "data_type": "number",
+   "match": [
+    "tap position",
+    "tap",
+    "oltc position",
+    "tap changer position"
+   ]
+  },
+  {
+   "role": "buchholz_alarm",
+   "label": "Buchholz alarm",
+   "data_type": "bool",
+   "match": [
+    "buchholz alarm",
+    "buchholz",
+    "gas alarm"
+   ]
+  },
+  {
+   "role": "buchholz_trip",
+   "label": "Buchholz trip",
+   "data_type": "bool",
+   "match": [
+    "buchholz trip",
+    "gas trip"
+   ]
+  },
+  {
+   "role": "oil_temperature_alarm",
+   "label": "Oil temperature alarm",
+   "data_type": "bool",
+   "match": [
+    "oil temperature alarm",
+    "oti alarm"
+   ]
+  },
+  {
+   "role": "winding_temperature_trip",
+   "label": "Winding temperature trip",
+   "data_type": "bool",
+   "match": [
+    "winding temperature trip",
+    "wti trip"
+   ]
+  },
+  {
+   "role": "oil_level_low",
+   "label": "Oil level low",
+   "data_type": "bool",
+   "match": [
+    "oil level low",
+    "low oil level",
+    "oil level alarm",
+    "oil level"
+   ]
+  },
+  {
+   "role": "pressure_relief",
+   "label": "Pressure relief",
+   "data_type": "bool",
+   "match": [
+    "pressure relief",
+    "pressure relief device",
+    "prd"
+   ]
+  },
+  {
+   "role": "cooling_fans",
+   "label": "Cooling fans running",
+   "data_type": "bool",
+   "match": [
+    "cooling fans",
+    "fans running",
+    "fan running",
+    "fans"
+   ]
+  }
+ ],
+ "version": 1
+}

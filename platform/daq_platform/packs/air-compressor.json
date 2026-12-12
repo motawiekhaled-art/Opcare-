@@ -1,0 +1,258 @@
+{
+ "template_id": "air-compressor",
+ "name": "Air compressor",
+ "kind": "equipment",
+ "industry": "Industrial utilities",
+ "description": "Rotary screw, piston or centrifugal compressor supplying a compressed-air network.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Rated power",
+   "type": "number",
+   "unit": "kW",
+   "required": true
+  },
+  {
+   "name": "Rated free air delivery",
+   "type": "number",
+   "unit": "m3/min"
+  },
+  {
+   "name": "Maximum pressure",
+   "type": "number",
+   "unit": "bar"
+  },
+  {
+   "name": "Type",
+   "type": "choice",
+   "choices": [
+    "Rotary screw",
+    "Piston",
+    "Centrifugal",
+    "Scroll"
+   ]
+  },
+  {
+   "name": "Drive",
+   "type": "choice",
+   "choices": [
+    "Fixed speed",
+    "Variable speed"
+   ]
+  },
+  {
+   "name": "Commissioned",
+   "type": "date"
+  }
+ ],
+ "roles": [
+  {
+   "role": "running",
+   "label": "Running",
+   "data_type": "bool",
+   "match": [
+    "running",
+    "run",
+    "run status",
+    "compressor running",
+    "on",
+    "is running"
+   ],
+   "required": true
+  },
+  {
+   "role": "loaded",
+   "label": "Loaded",
+   "data_type": "bool",
+   "match": [
+    "loaded",
+    "load status",
+    "on load",
+    "load"
+   ]
+  },
+  {
+   "role": "fault",
+   "label": "Fault / trip",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "trip",
+    "alarm",
+    "shutdown",
+    "general alarm"
+   ]
+  },
+  {
+   "role": "discharge_pressure",
+   "label": "Discharge pressure",
+   "data_type": "number",
+   "match": [
+    "discharge pressure",
+    "outlet pressure",
+    "net pressure",
+    "line pressure",
+    "pressure"
+   ],
+   "required": true,
+   "units": [
+    "bar",
+    "kPa",
+    "MPa",
+    "psi",
+    "mbar"
+   ]
+  },
+  {
+   "role": "discharge_temperature",
+   "label": "Discharge temperature",
+   "data_type": "number",
+   "match": [
+    "discharge temperature",
+    "element outlet temperature",
+    "airend temperature",
+    "outlet temperature",
+    "temperature"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "flow",
+   "label": "Air flow",
+   "data_type": "number",
+   "match": [
+    "flow",
+    "air flow",
+    "free air delivery",
+    "fad"
+   ],
+   "units": [
+    "m3/h",
+    "l/s",
+    "l/min",
+    "m3/s",
+    "gpm",
+    "m3/min",
+    "Nm3/h",
+    "cfm"
+   ]
+  },
+  {
+   "role": "power",
+   "label": "Motor power",
+   "data_type": "number",
+   "match": [
+    "power",
+    "motor power",
+    "active power",
+    "kw"
+   ],
+   "units": [
+    "kW",
+    "W",
+    "MW"
+   ]
+  },
+  {
+   "role": "motor_current",
+   "label": "Motor current",
+   "data_type": "number",
+   "match": [
+    "motor current",
+    "current",
+    "amps"
+   ],
+   "units": [
+    "A"
+   ]
+  },
+  {
+   "role": "speed",
+   "label": "Speed",
+   "data_type": "number",
+   "match": [
+    "speed",
+    "motor speed",
+    "frequency",
+    "rpm"
+   ],
+   "units": [
+    "rpm",
+    "Hz",
+    "%"
+   ]
+  },
+  {
+   "role": "run_hours",
+   "label": "Running hours",
+   "data_type": "number",
+   "match": [
+    "running hours",
+    "run hours",
+    "operating hours"
+   ],
+   "units": [
+    "h"
+   ]
+  },
+  {
+   "role": "load_hours",
+   "label": "Loaded hours",
+   "data_type": "number",
+   "match": [
+    "loaded hours",
+    "load hours"
+   ],
+   "units": [
+    "h"
+   ]
+  },
+  {
+   "role": "dew_point",
+   "label": "Pressure dew point",
+   "data_type": "number",
+   "match": [
+    "dew point",
+    "pressure dew point",
+    "pdp"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "energy",
+   "label": "Energy",
+   "data_type": "number",
+   "match": [
+    "energy",
+    "kwh",
+    "active energy"
+   ],
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  }
+ ],
+ "version": 1
+}

@@ -5592,7 +5592,10 @@
       (path.startsWith("/api/sources") && method !== "GET" && !/\/admin\/(ping|get_diagnostics)$/.test(path))) return "engineer";
     if (path === "/api/audit") return "admin";
     if (path.startsWith("/api/assets/") && method === "DELETE") return "admin";
+    if (path.startsWith("/api/assets") && path.endsWith("/auto-bind")) return "viewer";
     if (path.startsWith("/api/assets") && method !== "GET") return "engineer";
+    if (path.startsWith("/api/templates/") && method === "DELETE") return "admin";
+    if (path.startsWith("/api/templates") && method !== "GET") return "engineer";
     return "viewer";
   }
   async function accountsApi(method, p, body, who, token) {
@@ -5676,7 +5679,7 @@
   function aSeed() {
     for (const a of (window.__DEMO_ASSETS__?.assets || [])) {
       assetsDb.set(a.asset_id, {asset_id: a.asset_id, parent_id: a.parent_id || null, kind: a.kind, name: a.name, description: a.description || "",
-        attrs: a.attrs || {}, sort: a.sort || 0, template: null, updated: iso(now()), updated_by: "khaled"});
+        attrs: a.attrs || {}, sort: a.sort || 0, template: a.template || null, updated: iso(now()), updated_by: "khaled"});
       if (a.tags?.length) assetTags.set(a.asset_id, a.tags.map((t) => ({role: t.role, tag_id: t.tag_id})));
     }
   }
@@ -5694,12 +5697,20 @@
       return {...b, known: !!t, source_id: t?.s.config.source_id || null, data_type: t?.pt.data_type || null, unit: t?.pt.unit || null,
         v: l ? l.v : null, q: l ? l.q : null, ts: l?.ts || null}; });
     const children = [...assetsDb.values()].filter((c) => c.parent_id === id).sort((x, y) => x.name.localeCompare(y.name)).map(aBrief);
-    return json({...a, path: aPath(id), children, tag_bindings, allowed_children: aAllowed(a.kind)});
+    const out = {...a, path: aPath(id), children, tag_bindings, allowed_children: aAllowed(a.kind)};
+    if (a.template) { const t = allTpl().get(a.template);
+      if (!t) out.template_info = {template_id: a.template, name: a.template, missing: true};
+      else { out.template_info = {template_id: t.template_id, name: t.name, version: t.version || 1, industry: t.industry, builtin: t.builtin, attributes: t.attributes};
+        out.conformance = conformance(t, a.attrs || {}, tag_bindings); } }
+    return json(out);
   }
   function aCheck(next, tags) {
-    const errs = [], k = knownTags(), seen = new Map();
+    const errs = [], k = knownTags(), seen = new Map(), tpls = allTpl();
     next.forEach((a, id) => {
       if (!A_KINDS.includes(a.kind)) { errs.push(`${id}/kind: '${a.kind}' is not one of ${A_KINDS.join(", ")}`); return; }
+      if (a.template) { const t = tpls.get(a.template);
+        if (!t) errs.push(`${id}: template '${a.template}' does not exist`);
+        else { if (t.kind !== a.kind) errs.push(`${id}: template ${t.name} is for a ${t.kind}, not a ${a.kind}`); checkAttrs(t, a.attrs || {}).forEach((x) => errs.push(`${id}: ${x}`)); } }
       const par = a.parent_id ? next.get(a.parent_id) : null;
       if (a.parent_id && !par) errs.push(`${id}/parent_id: no asset '${a.parent_id}'`);
       else if (!A_PARENTS[a.kind].includes(par ? par.kind : null)) errs.push(`${id}: a ${a.kind} belongs under ${A_PARENTS[a.kind].map((x) => x || "the top level").join(" or ")}, not ${par ? "a " + par.kind : "the top level"}`);
@@ -5715,7 +5726,7 @@
   }
   function aClean(b, old) {
     const a = {...(old || {}), ...b}; a.name = String(a.name || "").trim(); a.description = String(a.description || "");
-    a.attrs = (a.attrs && typeof a.attrs === "object") ? a.attrs : {}; a.parent_id = a.parent_id || null; a.sort = Number(a.sort || 0);
+    a.attrs = (a.attrs && typeof a.attrs === "object") ? a.attrs : {}; a.parent_id = a.parent_id || null; a.sort = Number(a.sort || 0); a.template = a.template || null;
     if (!a.name) return [null, err(422, "ASSET_INVALID", "name is required")];
     if (!A_ID.test(a.asset_id || "")) return [null, err(422, "ASSET_INVALID", "asset_id: lower case letters, digits, '.', '_' or '-', up to 100")];
     return [a, null];
@@ -5750,7 +5761,8 @@
     if (p === "/api/assets" && method === "POST") {
       const [a, e] = aClean({...body, asset_id: body?.asset_id || aSlug(String(body?.name || ""))}); if (e) return e;
       if (assetsDb.has(a.asset_id)) return err(409, "EXISTS", `asset '${a.asset_id}' already exists`);
-      const next = new Map(assetsDb); next.set(a.asset_id, {...a, template: null, updated: iso(now()), updated_by: who.username});
+      applyTpl(a, true);
+      const next = new Map(assetsDb); next.set(a.asset_id, {...a, updated: iso(now()), updated_by: who.username});
       const e2 = aCommit(next, new Map(assetTags), who, a.asset_id); if (e2) return e2;
       const d = aDetail(a.asset_id); return json(await d.json(), 201);
     }
@@ -5773,6 +5785,7 @@
       if (method === "GET") return aDetail(id);
       if (!old) return err(404, "NOT_FOUND", `no asset '${id}'`);
       if (method === "PUT") { const [a, e] = aClean({...body, asset_id: id}, old); if (e) return e;
+        applyTpl(a, a.template !== old.template);
         const next = new Map(assetsDb); next.set(id, {...a, updated: iso(now()), updated_by: who.username});
         const e2 = aCommit(next, new Map(assetTags), who, id); return e2 || aDetail(id); }
       if (method === "DELETE") {
@@ -5782,6 +5795,195 @@
         const next = new Map(assetsDb), tags = new Map(assetTags); gone.forEach((x) => { next.delete(x); tags.delete(x); });
         const e = aCommit(next, tags, who, `delete ${id}`); return e || json({deleted: gone.length});
       }
+    }
+    return null;
+  }
+
+
+  // ------------------------------------------------------------------ asset templates (as daq_platform/templates.py; word lists from it)
+  const AT = window.__DEMO_ASSET_TEMPLATES__ || {packs: [], synonyms: {}, noise: [], units: {}, address_skip: [], type_ok: {}};
+  const AT_NOISE = new Set(AT.noise), AT_SKIP = new Set(AT.address_skip);
+  const customTpl = new Map();
+  const allTpl = () => { const m = new Map(); customTpl.forEach((t, k) => m.set(k, {...t, builtin: false})); AT.packs.forEach((t) => m.set(t.template_id, {...t, builtin: true})); return m; };
+  const splitW = (t) => String(t).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9%]+/).filter(Boolean);
+  const expandW = (ws) => ws.flatMap((w) => (AT.synonyms[w] || w).split(" ")).filter((w) => !AT_NOISE.has(w));
+  function segmentW(word, vocab) {
+    const n = word.length, best = new Array(n + 1).fill(null); best[0] = [];
+    for (let i = 0; i < n; i++) { if (!best[i]) continue; for (let j = i + 2; j <= n; j++) { const pc = word.slice(i, j);
+      if (vocab.has(pc) && (!best[j] || best[j].length > best[i].length + 1)) best[j] = [...best[i], pc]; } }
+    return best[n] && best[n].length > 1 ? best[n] : null;
+  }
+  function wordsOf(text, vocab) {
+    const raw = [];
+    for (const w of splitW(text)) { if (!vocab.has(w) && !(w in AT.synonyms) && w.length >= 5) raw.push(...(segmentW(w, vocab) || [w])); else raw.push(w); }
+    return [...new Set(expandW(raw))];
+  }
+  const unitKey = (u) => { const k = String(u || "").trim().toLowerCase().replace("³", "3").replace(/\^| /g, ""); return AT.units[k] || k; };
+  const typeOk = (role, dt) => (AT.type_ok[role.data_type || "any"] || AT.type_ok.any || []).includes(dt);
+  const unitOk = (role, u) => !role.units?.length || !u || role.units.map(unitKey).includes(unitKey(u));
+  function addressNames(a) {
+    const out = [];
+    if (!a || typeof a !== "object") return out;
+    for (const [k, v0] of Object.entries(a)) {
+      if (AT_SKIP.has(k)) continue;
+      if (v0 && typeof v0 === "object") { out.push(...addressNames(v0)); continue; }
+      if (typeof v0 !== "string" || !v0) continue;
+      let v = v0.includes(";s=") ? v0.split(";s=").pop() : v0.startsWith("s=") ? v0.slice(2) : v0;
+      if (/^(ns[iu]?=[^;]*;)?[ig]=[0-9a-fA-F-]+$/.test(v)) continue;
+      const last = v.replace(/^\/+|\/+$/g, "").split(/[./\\:]/).pop();
+      if (last && !/^\d+$/.test(last)) out.push(last);
+    }
+    return out.slice(0, 4);
+  }
+  function propose(t, tags, prefix) {
+    const phr = (r) => [...(r.match || []), r.label || "", r.role.replace(/_/g, " ")].filter(Boolean);
+    const vocab = new Set([...t.roles.flatMap((r) => phr(r).flatMap((p) => expandW(splitW(p)))), ...Object.keys(AT.synonyms), ...AT.noise].filter((w) => w.length >= 2));
+    const phrases = new Map(t.roles.map((r) => [r.role, phr(r).map((p) => [p, new Set(wordsOf(p, vocab))])]));
+    const best = new Map(), rejected = [];
+    for (const tg of tags) {
+      const texts = [["tag", wordsOf(tg.tag_id.split(".").pop(), vocab)]];
+      if (prefix && tg.tag_id.startsWith(prefix) && tg.tag_id.slice(prefix.length).replace(/^[.-]+|[.-]+$/g, "")) texts.push(["tag", wordsOf(tg.tag_id.slice(prefix.length), vocab)]);
+      for (const n of tg.names || []) texts.push(["name", wordsOf(n, vocab)]);
+      for (const r of t.roles) {
+        let top = null;
+        for (const [via, tw] of texts) { if (!tw.length) continue; const ts = new Set(tw);
+          for (const [p, pw] of phrases.get(r.role)) { if (!pw.size || ![...pw].every((w) => ts.has(w)) || pw.size / ts.size < 0.5) continue;
+            const score = 10 * pw.size - 2 * (ts.size - pw.size) + (via === "name" ? 1 : 0); if (!top || score > top[0]) top = [score, p, via]; } }
+        if (!top) continue;
+        const why = !typeOk(r, tg.data_type) ? `data type ${tg.data_type} does not suit ${r.data_type}` : !unitOk(r, tg.unit) ? `unit ${tg.unit} is not one of ${r.units.join(", ")}` : null;
+        if (why) rejected.push({tag_id: tg.tag_id, role: r.role, reason: why}); else best.set(`${r.role}\u0000${tg.tag_id}`, top);
+      }
+    }
+    const ranked = [...best.entries()].map(([k, v]) => [...k.split("\u0000"), ...v]).sort((a, b) => (b[2] - a[2]) || a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+    const byTag = new Map(tags.map((x) => [x.tag_id, x])), takenR = new Map(), takenT = new Set();
+    for (const [role, tid, score, p, via] of ranked) {
+      if (takenR.has(role) || takenT.has(tid)) continue;
+      const alts = ranked.filter((x) => x[0] === role && x[2] === score && x[1] !== tid && !takenT.has(x[1])).map((x) => x[1]).sort().slice(0, 10);
+      const r = t.roles.find((x) => x.role === role);
+      takenR.set(role, {role, label: r.label || role, tag_id: tid, score, matched: p, via, data_type: byTag.get(tid).data_type, unit: byTag.get(tid).unit || null, alternatives: alts});
+      takenT.add(tid);
+    }
+    return {template_id: t.template_id, candidates: tags.length, bindings: t.roles.filter((r) => takenR.has(r.role)).map((r) => takenR.get(r.role)),
+      missing_required: t.roles.filter((r) => r.required && !takenR.has(r.role)).map((r) => r.role),
+      unbound_optional: t.roles.filter((r) => !r.required && !takenR.has(r.role)).map((r) => r.role),
+      unmatched_tags: tags.map((x) => x.tag_id).filter((x) => !takenT.has(x)).sort().slice(0, 500),
+      rejected: rejected.filter((x) => !takenT.has(x.tag_id)).slice(0, 100), ambiguous: [...takenR.values()].filter((b) => b.alternatives.length).map((b) => b.role)};
+  }
+  function conformance(t, attrs, bindings) {
+    const by = new Map(bindings.map((b) => [b.role, b]));
+    const roles = t.roles.map((r) => { const b = by.get(r.role);
+      const status = !b ? (r.required ? "missing" : "optional") : !b.data_type ? "unknown_tag" : !typeOk(r, b.data_type) ? "wrong_type" : !unitOk(r, b.unit) ? "wrong_unit" : "bound";
+      return {role: r.role, label: r.label || r.role, required: !!r.required, data_type: r.data_type, units: r.units || [], status, tag_id: b ? b.tag_id : null}; });
+    const names = new Set(t.roles.map((r) => r.role));
+    const missing = t.attributes.filter((a) => a.required && (attrs[a.name] === undefined || attrs[a.name] === "")).map((a) => a.name);
+    const problems = roles.filter((r) => ["missing", "wrong_type", "wrong_unit", "unknown_tag"].includes(r.status)).length;
+    return {complete: !problems && !missing.length, roles, extra_roles: [...by.keys()].filter((r) => !names.has(r)).sort(), missing_attributes: missing,
+      bound: roles.filter((r) => r.status === "bound").length, of: roles.length, problems: problems + missing.length};
+  }
+  function checkAttrs(t, attrs) {
+    const errs = [];
+    for (const a of t?.attributes || []) { const v = attrs[a.name]; if (v === undefined || v === null || v === "") continue;
+      if (a.type === "number" && (typeof v === "boolean" || isNaN(Number(v)))) errs.push(`attrs/${a.name}: '${v}' is not a number`);
+      else if (a.type === "choice" && !(a.choices || []).includes(String(v))) errs.push(`attrs/${a.name}: '${v}' is not one of ${(a.choices || []).join(", ")}`);
+      else if (a.type === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(String(v))) errs.push(`attrs/${a.name}: '${v}' is not a date (YYYY-MM-DD)`);
+      else if (a.type === "bool" && typeof v !== "boolean" && !["true", "false", "yes", "no", "1", "0"].includes(String(v).toLowerCase())) errs.push(`attrs/${a.name}: '${v}' is not yes / no`); }
+    return errs;
+  }
+  function applyTpl(a, fill) {
+    const t = allTpl().get(a.template || ""); if (!t) return;
+    const at = {...a.attrs};
+    for (const d of t.attributes) { const v = at[d.name];
+      if (v === undefined || v === "") { if (fill && d.default !== undefined) at[d.name] = d.default; continue; }
+      if (d.type === "number" && typeof v === "string" && v.trim() !== "" && !isNaN(Number(v))) at[d.name] = Number(v);
+      else if (d.type === "bool" && typeof v === "string" && ["true", "false", "yes", "no", "1", "0"].includes(v.toLowerCase())) at[d.name] = ["true", "yes", "1"].includes(v.toLowerCase()); }
+    a.attrs = at;
+  }
+  function candidates(prefix, sourceId, own, exclude) {
+    const free = [], elsewhere = [], owner = new Map();
+    assetTags.forEach((l, id) => l.forEach((b) => owner.set(b.tag_id, id)));
+    sources.forEach((s) => { if (sourceId && s.config.source_id !== sourceId) return; s.config.points.forEach((pt) => {
+      if (prefix && !pt.tag_id.startsWith(prefix)) return;
+      const o = owner.get(pt.tag_id);
+      if ((o && o !== own) || exclude?.has(pt.tag_id)) { elsewhere.push({tag_id: pt.tag_id, asset_id: o || null}); return; }
+      free.push({tag_id: pt.tag_id, source_id: s.config.source_id, data_type: pt.data_type, unit: pt.unit || null, names: addressNames(pt.address)}); }); });
+    return [free.sort((a, b) => a.tag_id.localeCompare(b.tag_id)), elsewhere];
+  }
+  const tplUsage = () => { const u = {}; assetsDb.forEach((a) => { if (a.template) u[a.template] = (u[a.template] || 0) + 1; }); return u; };
+  function cleanTpl(d) {
+    const e = [];
+    if (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(d.template_id || "")) e.push(`template_id: '${d.template_id}' — 2-64 lower-case letters, digits or dashes`);
+    if (!String(d.name || "").trim()) e.push("name: 1-120 characters");
+    if (!Array.isArray(d.roles) || !d.roles.length) e.push("roles: a list of 1-200 tag roles");
+    const seen = new Set();
+    (d.roles || []).forEach((r, i) => { if (!/^[a-z][a-z0-9_]{0,63}$/.test(r.role || "")) e.push(`roles/${i}/role: '${r.role}' — lower-case letters, digits and _, starting with a letter`);
+      else if (seen.has(r.role)) e.push(`roles/${i}/role: '${r.role}' is given twice`); seen.add(r.role); });
+    return e;
+  }
+  async function templatesApi(method, p, body, who, url) {
+    let m;
+    if (p === "/api/templates" && method === "GET") {
+      const u = tplUsage();
+      const items = [...allTpl().values()].map((t) => ({template_id: t.template_id, name: t.name, kind: t.kind, industry: t.industry, description: t.description, version: t.version,
+        builtin: t.builtin, roles: t.roles.length, required_roles: t.roles.filter((r) => r.required).length, attributes: t.attributes.length, used_by: u[t.template_id] || 0}))
+        .sort((a, b) => a.industry.localeCompare(b.industry) || a.name.localeCompare(b.name));
+      return json({templates: items, industries: [...new Set(items.map((t) => t.industry))].sort()});
+    }
+    if (p === "/api/templates" && method === "POST") {
+      let d = {...(body || {})};
+      if (d.copy_of) { const src = allTpl().get(d.copy_of); if (!src) return err(404, "NOT_FOUND", `template ${d.copy_of} not found`);
+        const {copy_of, ...rest} = d; d = {...JSON.parse(JSON.stringify(src)), ...rest, version: 1};
+        if (!rest.template_id) { let id = `${src.template_id}-custom`, n = 2; while (allTpl().has(id)) id = `${src.template_id}-custom-${n++}`; d.template_id = id; d.name = rest.name || `${src.name} (custom)`; } }
+      delete d.builtin; delete d.used_by;
+      const e = cleanTpl(d); if (e.length) return err(422, "TEMPLATE_INVALID", `${e.length} problem(s): ${e[0]}`, e);
+      if (allTpl().has(d.template_id)) return err(409, "EXISTS", `template ${d.template_id} already exists`);
+      customTpl.set(d.template_id, d); audit.unshift({ts: iso(now()), user: who.username, action: "templates.create", target: d.template_id, detail: d.name});
+      return json({...d, builtin: false, used_by: 0}, 201);
+    }
+    if ((m = p.match(/^\/api\/templates\/([^/]+)\/instantiate$/)) && method === "POST") {
+      const t = allTpl().get(decodeURIComponent(m[1])); if (!t) return err(404, "NOT_FOUND", "template not found");
+      const items = body?.items || []; if (!items.length) return err(400, "BAD_REQUEST", "items: a list of 1-1000 {name, prefix | source_id, …}");
+      const next = new Map(assetsDb), tags = new Map(assetTags), report = [], errs = [], used = new Set();
+      for (const [i, it] of items.entries()) {
+        if (!it?.name) { errs.push(`items/${i}: a name is required`); continue; }
+        let id = it.asset_id; if (!id) { const b = it.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "asset"; id = b; let n = 2; while (next.has(id)) id = `${b}-${n++}`; }
+        const a = {asset_id: id, parent_id: body.parent_id || null, kind: t.kind, name: it.name, description: it.description || "", attrs: it.attrs || {}, sort: 0, template: t.template_id, updated: iso(now()), updated_by: who.username};
+        applyTpl(a, true);
+        let prop = null;
+        if (it.prefix || it.source_id) { const [free] = candidates(it.prefix, it.source_id, null, used); prop = propose(t, free, it.prefix || null);
+          tags.set(id, prop.bindings.map((b) => ({role: b.role, tag_id: b.tag_id}))); prop.bindings.forEach((b) => used.add(b.tag_id)); }
+        const missing = prop ? prop.missing_required : t.roles.filter((r) => r.required).map((r) => r.role);
+        if (body.require_complete && missing.length) errs.push(`items/${i} (${it.name}): no tag found for ${missing.join(", ")}`);
+        next.set(id, a); report.push({asset_id: id, name: a.name, bound: (tags.get(id) || []).length, missing_required: missing, ambiguous: prop ? prop.ambiguous : []});
+      }
+      if (errs.length) return err(422, "ASSET_INVALID", `${errs.length} problem(s): ${errs[0]}`, errs);
+      const e = aCommit(next, tags, who, `instantiate ${t.template_id}`); return e || json({created: report}, 201);
+    }
+    if ((m = p.match(/^\/api\/templates\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]), t = allTpl().get(id); if (!t) return err(404, "NOT_FOUND", `template ${id} not found`);
+      if (method === "GET") return json({...t, used_by: tplUsage()[id] || 0});
+      if (t.builtin) return err(409, "BUILTIN", method === "DELETE" ? `${t.name} is a built-in template and cannot be deleted` : `${t.name} is a built-in template: copy it to change it`);
+      if (method === "PUT") { const d = {...t, ...body, template_id: id, version: (t.version || 1) + 1}; delete d.builtin; delete d.used_by;
+        const e = cleanTpl(d); if (e.length) return err(422, "TEMPLATE_INVALID", `${e.length} problem(s): ${e[0]}`, e);
+        customTpl.set(id, d); audit.unshift({ts: iso(now()), user: who.username, action: "templates.update", target: id, detail: `version ${d.version}`});
+        return json({...d, builtin: false, used_by: tplUsage()[id] || 0}); }
+      if (method === "DELETE") { const u = tplUsage()[id] || 0; if (u) return err(409, "IN_USE", `${u} asset(s) use ${t.name}: change their template first`);
+        customTpl.delete(id); audit.unshift({ts: iso(now()), user: who.username, action: "templates.delete", target: id, detail: t.name}); return json({deleted: id}); }
+    }
+    if ((m = p.match(/^\/api\/assets\/([^/]+)\/auto-bind$/)) && method === "POST") {
+      const id = decodeURIComponent(m[1]), a = assetsDb.get(id); if (!a) return err(404, "NOT_FOUND", `asset ${id} not found`);
+      const tid = body?.template_id || a.template; if (!tid) return err(422, "BIND_INVALID", "the asset has no template: choose one first");
+      const t = allTpl().get(tid); if (!t) return err(404, "NOT_FOUND", `template ${tid} not found`);
+      if (!body?.prefix && !body?.source_id) return err(422, "BIND_INVALID", "give a tag prefix (e.g. ps-west.p101.) or a source");
+      const [free, elsewhere] = candidates(body.prefix, body.source_id, id);
+      const proposal = {...propose(t, free, body.prefix || null), bound_elsewhere: elsewhere.slice(0, 200)};
+      if (!body.apply) return json({proposal});
+      if (ROLE_RANK[who.role] < ROLE_RANK.engineer) return err(403, "FORBIDDEN", `role ${who.role} cannot do this (needs engineer)`);
+      const chosen = Array.isArray(body.bindings) ? body.bindings : proposal.bindings, roles = new Set(chosen.map((b) => b.role)), tg = new Set(chosen.map((b) => b.tag_id));
+      const list = [...(assetTags.get(id) || []).filter((b) => !roles.has(b.role) && !tg.has(b.tag_id)), ...chosen.filter((b) => b.tag_id).map((b) => ({role: b.role, tag_id: b.tag_id}))];
+      const tags = aTagsWithout(new Map(assetTags), list, id); tags.set(id, list);
+      const next = new Map(assetsDb); next.set(id, {...a, template: tid, updated: iso(now()), updated_by: who.username});
+      const e = aCommit(next, tags, who, id); if (e) return e;
+      return json({proposal, asset: await aDetail(id).json()});
     }
     return null;
   }
@@ -5800,7 +6002,9 @@
     }
     const acc = await accountsApi(method, p, body, who, token);
     if (acc) return acc;
-    if (p.startsWith("/api/assets")) { if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); } const r = await assetsApi(method, p, body, who, url); if (r) return r; }
+    if (p.startsWith("/api/assets") || p.startsWith("/api/templates")) {
+      if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); }
+      const r = (await templatesApi(method, p, body, who, url)) || (p.startsWith("/api/assets") ? await assetsApi(method, p, body, who, url) : null); if (r) return r; }
     if (p === "/api/catalog") return json(catalog());
     if (p === "/api/sources" && method === "GET") return json(listSources());
     if (p === "/api/sources" && method === "POST") { const [doc, e] = prepare(body, true); if (e) return e; save(doc, "khaled", true); return json(doc, 201); }
