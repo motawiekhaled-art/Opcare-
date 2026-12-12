@@ -1,0 +1,254 @@
+{
+ "template_id": "centrifugal-pump",
+ "name": "Centrifugal pump",
+ "kind": "equipment",
+ "industry": "Water & pumping",
+ "description": "Electric centrifugal pump with motor (fixed speed or VFD): water, wastewater, process and building services.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Rated power",
+   "type": "number",
+   "unit": "kW",
+   "required": true
+  },
+  {
+   "name": "Rated flow",
+   "type": "number",
+   "unit": "m3/h"
+  },
+  {
+   "name": "Rated head",
+   "type": "number",
+   "unit": "m"
+  },
+  {
+   "name": "Rated speed",
+   "type": "number",
+   "unit": "rpm"
+  },
+  {
+   "name": "Drive",
+   "type": "choice",
+   "choices": [
+    "Direct on line",
+    "Star-delta",
+    "Soft starter",
+    "VFD"
+   ]
+  },
+  {
+   "name": "Commissioned",
+   "type": "date"
+  }
+ ],
+ "roles": [
+  {
+   "role": "running",
+   "label": "Running",
+   "data_type": "bool",
+   "match": [
+    "running",
+    "run",
+    "run status",
+    "pump running",
+    "motor running",
+    "on",
+    "is running",
+    "run feedback"
+   ],
+   "required": true
+  },
+  {
+   "role": "fault",
+   "label": "Fault / trip",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "trip",
+    "tripped",
+    "failure",
+    "pump fault",
+    "motor trip",
+    "general alarm"
+   ]
+  },
+  {
+   "role": "flow",
+   "label": "Flow",
+   "data_type": "number",
+   "match": [
+    "flow",
+    "flow rate",
+    "discharge flow",
+    "q"
+   ],
+   "required": true,
+   "units": [
+    "m3/h",
+    "l/s",
+    "l/min",
+    "m3/s",
+    "gpm",
+    "m3/min",
+    "Nm3/h",
+    "cfm"
+   ]
+  },
+  {
+   "role": "discharge_pressure",
+   "label": "Discharge pressure",
+   "data_type": "number",
+   "match": [
+    "discharge pressure",
+    "outlet pressure",
+    "pressure out",
+    "delivery pressure",
+    "pressure"
+   ],
+   "required": true,
+   "units": [
+    "bar",
+    "kPa",
+    "MPa",
+    "psi",
+    "mbar"
+   ]
+  },
+  {
+   "role": "suction_pressure",
+   "label": "Suction pressure",
+   "data_type": "number",
+   "match": [
+    "suction pressure",
+    "inlet pressure",
+    "pressure in"
+   ],
+   "units": [
+    "bar",
+    "kPa",
+    "MPa",
+    "psi",
+    "mbar"
+   ]
+  },
+  {
+   "role": "motor_current",
+   "label": "Motor current",
+   "data_type": "number",
+   "match": [
+    "motor current",
+    "current",
+    "amps",
+    "i"
+   ],
+   "units": [
+    "A"
+   ]
+  },
+  {
+   "role": "power",
+   "label": "Motor power",
+   "data_type": "number",
+   "match": [
+    "power",
+    "motor power",
+    "active power",
+    "kw"
+   ],
+   "units": [
+    "kW",
+    "W",
+    "MW"
+   ]
+  },
+  {
+   "role": "speed",
+   "label": "Speed",
+   "data_type": "number",
+   "match": [
+    "speed",
+    "motor speed",
+    "vfd speed",
+    "frequency",
+    "output frequency",
+    "rpm"
+   ],
+   "units": [
+    "rpm",
+    "Hz",
+    "%"
+   ]
+  },
+  {
+   "role": "bearing_temperature",
+   "label": "Bearing temperature",
+   "data_type": "number",
+   "match": [
+    "bearing temperature",
+    "bearing"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "vibration",
+   "label": "Vibration",
+   "data_type": "number",
+   "match": [
+    "vibration",
+    "vibration velocity"
+   ],
+   "units": [
+    "mm/s",
+    "in/s",
+    "g"
+   ]
+  },
+  {
+   "role": "run_hours",
+   "label": "Running hours",
+   "data_type": "number",
+   "match": [
+    "running hours",
+    "run hours",
+    "operating hours",
+    "hours run"
+   ],
+   "units": [
+    "h"
+   ]
+  },
+  {
+   "role": "energy",
+   "label": "Energy",
+   "data_type": "number",
+   "match": [
+    "energy",
+    "kwh",
+    "active energy"
+   ],
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  }
+ ],
+ "version": 1
+}

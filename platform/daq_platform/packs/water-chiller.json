@@ -1,0 +1,262 @@
+{
+ "template_id": "water-chiller",
+ "name": "Water-cooled chiller",
+ "kind": "equipment",
+ "industry": "HVAC & buildings",
+ "description": "Water-cooled or air-cooled chiller producing chilled water for a building or process.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Cooling capacity",
+   "type": "number",
+   "unit": "kW",
+   "required": true
+  },
+  {
+   "name": "Refrigerant",
+   "type": "choice",
+   "choices": [
+    "R134a",
+    "R1234ze",
+    "R513A",
+    "R410A",
+    "R32",
+    "R717 (ammonia)",
+    "Other"
+   ]
+  },
+  {
+   "name": "Compressor type",
+   "type": "choice",
+   "choices": [
+    "Screw",
+    "Scroll",
+    "Centrifugal",
+    "Reciprocating"
+   ]
+  },
+  {
+   "name": "Commissioned",
+   "type": "date"
+  }
+ ],
+ "roles": [
+  {
+   "role": "running",
+   "label": "Running",
+   "data_type": "bool",
+   "match": [
+    "running",
+    "run",
+    "run status",
+    "chiller running",
+    "on",
+    "is running"
+   ],
+   "required": true
+  },
+  {
+   "role": "alarm",
+   "label": "Alarm",
+   "data_type": "bool",
+   "match": [
+    "alarm",
+    "fault",
+    "trip",
+    "general alarm",
+    "chiller alarm"
+   ]
+  },
+  {
+   "role": "chw_supply_temperature",
+   "label": "Chilled water supply temperature",
+   "data_type": "number",
+   "match": [
+    "chilled water supply temperature",
+    "chilled water leaving temperature",
+    "leaving chilled water temperature",
+    "supply temperature",
+    "leaving water temperature"
+   ],
+   "required": true,
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "chw_return_temperature",
+   "label": "Chilled water return temperature",
+   "data_type": "number",
+   "match": [
+    "chilled water return temperature",
+    "chilled water entering temperature",
+    "entering chilled water temperature",
+    "return temperature",
+    "entering water temperature"
+   ],
+   "required": true,
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "cw_supply_temperature",
+   "label": "Condenser water supply temperature",
+   "data_type": "number",
+   "match": [
+    "condenser water supply temperature",
+    "condenser water entering temperature",
+    "entering condenser water temperature"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "cw_return_temperature",
+   "label": "Condenser water return temperature",
+   "data_type": "number",
+   "match": [
+    "condenser water return temperature",
+    "condenser water leaving temperature",
+    "leaving condenser water temperature"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "setpoint",
+   "label": "Chilled water setpoint",
+   "data_type": "number",
+   "match": [
+    "chilled water setpoint",
+    "setpoint",
+    "temperature setpoint"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "load",
+   "label": "Load",
+   "data_type": "number",
+   "match": [
+    "load",
+    "capacity",
+    "percent load",
+    "load percent"
+   ],
+   "units": [
+    "%"
+   ]
+  },
+  {
+   "role": "power",
+   "label": "Electrical power",
+   "data_type": "number",
+   "match": [
+    "power",
+    "active power",
+    "input power",
+    "kw"
+   ],
+   "units": [
+    "kW",
+    "W",
+    "MW"
+   ]
+  },
+  {
+   "role": "chw_flow",
+   "label": "Chilled water flow",
+   "data_type": "number",
+   "match": [
+    "chilled water flow",
+    "flow",
+    "evaporator flow"
+   ],
+   "units": [
+    "m3/h",
+    "l/s",
+    "l/min",
+    "m3/s",
+    "gpm",
+    "m3/min",
+    "Nm3/h",
+    "cfm"
+   ]
+  },
+  {
+   "role": "evaporator_pressure",
+   "label": "Evaporator pressure",
+   "data_type": "number",
+   "match": [
+    "evaporator pressure",
+    "suction pressure"
+   ],
+   "units": [
+    "bar",
+    "kPa",
+    "MPa",
+    "psi",
+    "mbar"
+   ]
+  },
+  {
+   "role": "condenser_pressure",
+   "label": "Condenser pressure",
+   "data_type": "number",
+   "match": [
+    "condenser pressure",
+    "discharge pressure"
+   ],
+   "units": [
+    "bar",
+    "kPa",
+    "MPa",
+    "psi",
+    "mbar"
+   ]
+  },
+  {
+   "role": "energy",
+   "label": "Energy",
+   "data_type": "number",
+   "match": [
+    "energy",
+    "kwh",
+    "active energy"
+   ],
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  }
+ ],
+ "version": 1
+}

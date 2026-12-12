@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = ROOT / "platform" / "web"
 sys.path.insert(0, str(ROOT / "platform"))
 from daq_platform.catalog import CATALOG, TEMPLATES  # noqa: E402
+from daq_platform import templates as asset_templates  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tools" / "simulators"))
 from vehicle_bus import DBC_TEXT  # noqa: E402
@@ -75,6 +76,11 @@ def build() -> str:
                "window.__DEMO_DBC__ = " + json.dumps(DBC_TEXT) + ";\n"
                "window.__DEMO_IODDS__ = " + json.dumps({p: iolink_iodd(p) for p in (1, 2, 3)}) + ";\n"
                "window.__NTCIP__ = " + json.dumps(_ntcip_table()) + ";\n"
+               "window.__DEMO_ASSET_TEMPLATES__ = " + json.dumps({
+                   "packs": list(asset_templates.load_packs().values()), "synonyms": asset_templates.SYNONYMS,
+                   "noise": sorted(asset_templates.NOISE), "units": asset_templates.UNIT_ALIASES,
+                   "address_skip": sorted(asset_templates.ADDRESS_SKIP), "type_ok": {k: sorted(v) for k, v in asset_templates.TYPE_OK.items()}},
+                   ensure_ascii=False) + ";\n"
                "window.__DEMO_ASSETS__ = " + (ROOT / "tools" / "demo" / "demo_assets.json").read_text(encoding="utf-8").strip() + ";")
     return ("<title>Opcare DAQ Live Demo</title>\n"
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'

@@ -21,6 +21,7 @@ from starlette.staticfiles import StaticFiles
 
 from .accounts import ROLE_TEXT, AccountError, Accounts
 from .assets import AssetService
+from .templates import TemplateService
 from .catalog import TEMPLATES
 from .catalog import catalog as build_catalog
 from .services import ApiError, Platform
@@ -41,7 +42,8 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
     specified = schema_types or {"modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc", "lorawan", "zigbee", "ble", "matter"}
 
     accounts = accounts or Accounts(store)
-    assets = AssetService(store)
+    templates = TemplateService(store)
+    assets = AssetService(store, templates)
 
     def bearer(request: Request) -> str:
         header = request.headers.get("authorization", "")
@@ -297,6 +299,39 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         who = await auth(request, "engineer")
         return JSONResponse(await assets.import_(await body(request), who["user"]))
 
+    # -------------------------------------------------------------- asset templates (roadmap step 1.2)
+    async def list_templates(request):
+        await auth(request, "viewer")
+        return JSONResponse(await templates.list())
+
+    async def get_template(request):
+        await auth(request, "viewer")
+        return JSONResponse(await templates.detail(request.path_params["tid"]))
+
+    async def create_template(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await templates.create(await body(request), who["user"]), status_code=201)
+
+    async def update_template(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await templates.update(request.path_params["tid"], await body(request), who["user"]))
+
+    async def delete_template(request):
+        who = await auth(request, "admin")
+        await templates.delete(request.path_params["tid"], who["user"])
+        return JSONResponse({"deleted": request.path_params["tid"]})
+
+    async def instantiate_template(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await assets.instantiate(request.path_params["tid"], await body(request), who["user"]), status_code=201)
+
+    async def auto_bind(request):
+        who = await auth(request, "viewer")
+        data = await body(request)
+        if isinstance(data, dict) and data.get("apply"):
+            who = await auth(request, "engineer")
+        return JSONResponse(await assets.auto_bind(request.path_params["aid"], data, who["user"]))
+
     async def index(request):
         return FileResponse(WEB_DIR / "index.html")
 
@@ -345,6 +380,13 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         Route("/api/assets/{aid}", update_asset, methods=["PUT"]),
         Route("/api/assets/{aid}", delete_asset, methods=["DELETE"]),
         Route("/api/assets/{aid}/tags", set_asset_tags, methods=["PUT"]),
+        Route("/api/assets/{aid}/auto-bind", auto_bind, methods=["POST"]),
+        Route("/api/templates", list_templates, methods=["GET"]),
+        Route("/api/templates", create_template, methods=["POST"]),
+        Route("/api/templates/{tid}", get_template, methods=["GET"]),
+        Route("/api/templates/{tid}", update_template, methods=["PUT"]),
+        Route("/api/templates/{tid}", delete_template, methods=["DELETE"]),
+        Route("/api/templates/{tid}/instantiate", instantiate_template, methods=["POST"]),
         Route("/api/tags", tags),
         Route("/api/tags/{tag}/history", history),
         Route("/api/events", events),

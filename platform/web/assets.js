@@ -1,7 +1,11 @@
-/* Opcare DAQ – Assets tab (roadmap step 1.1): the ISA-95 hierarchy (enterprise > site > area > unit > equipment), each
-   asset's attributes, and the tags bound to it with their live values. Engineers add, edit, move and bind; admins
-   delete. Import / export as JSON or CSV for large models. The tree draws only what is expanded, so thousands of
-   assets open quickly. Plain JavaScript, no build step. */
+/* Opcare DAQ – Assets tab (roadmap steps 1.1 and 1.2): the ISA-95 hierarchy (enterprise > site > area > unit >
+   equipment), each asset's attributes, and the tags bound to it with their live values. Engineers add, edit, move and
+   bind; admins delete. Import / export as JSON or CSV for large models. The tree draws only what is expanded, so
+   thousands of assets open quickly.
+   Templates (step 1.2): an equipment type defined once — typed attributes and tag roles — applied to assets, with
+   auto-binding of its roles to the tags under a prefix or in a source (any protocol), a conformance check per asset,
+   custom templates copied from the built-in industry packs, and many assets created from a template in one go.
+   Plain JavaScript, no build step. */
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -36,7 +40,24 @@
   const MAX_SEARCH = 300;
 
   const st = {assets: [], byId: new Map(), kids: new Map(), open: new Set(), seen: new Set(), sel: null, detail: null, q: "", form: null, error: null, deleting: null,
-    loadedMs: 0, timer: null, tags: null};
+    loadedMs: 0, timer: null, tags: null,
+    view: "tree", templates: null, tplCache: new Map(), tpl: null, tform: null, terror: null, tplDeleting: false, sources: null, seq: 0};
+  const STATUS = {bound: ["q-good", "Bound"], missing: ["q-bad", "Missing"], optional: ["q-unc", "Not used"], wrong_type: ["q-bad", "Wrong type"],
+    wrong_unit: ["q-bad", "Wrong unit"], unknown_tag: ["q-bad", "Tag not configured"], extra: ["q-unc", "Not in template"]};
+  const ATTR_TYPES = ["text", "number", "bool", "choice", "date"], ROLE_TYPES = ["number", "bool", "string", "any"];
+  const csvList = (v) => String(v || "").split(",").map((x) => x.trim()).filter(Boolean);
+
+  async function loadTemplates() { const r = await api("/api/templates"); st.templates = r.ok ? r.data.templates : []; }
+  async function fullTemplate(id) {
+    if (!id) return null;
+    if (!st.tplCache.has(id)) { const r = await api(`/api/templates/${encodeURIComponent(id)}`); if (!r.ok) return null; st.tplCache.set(id, r.data); }
+    return st.tplCache.get(id);
+  }
+  async function ensureSources() {
+    if (st.sources) return;
+    const r = await api("/api/sources");
+    st.sources = r.ok ? (Array.isArray(r.data) ? r.data : r.data.sources || []).map((x) => ({id: x.source_id || x.config?.source_id, name: x.name || x.config?.name || ""})).filter((x) => x.id) : [];
+  }
 
   function index() {
     st.byId = new Map(st.assets.map((a) => [a.asset_id, a]));
@@ -65,11 +86,27 @@
 
   async function open(assetId) {
     clearInterval(st.timer);
-    await load();
+    const seq = ++st.seq;
+    st.view = "tree";
+    await Promise.all([load(), st.templates ? null : loadTemplates()]);
+    if (seq !== st.seq) return;                         // a newer navigation took over
     st.sel = assetId && st.byId.has(assetId) ? assetId : (st.sel && st.byId.has(st.sel) ? st.sel : null);
     if (st.sel) { revealPath(st.sel); await loadDetail(); } else st.detail = null;
+    if (seq !== st.seq) return;
     render();
     st.timer = setInterval(refreshValues, 5000);
+  }
+
+  async function openTemplates(tid) {
+    clearInterval(st.timer);
+    const seq = ++st.seq;
+    st.view = "templates"; st.tform = null; st.terror = null; st.tplDeleting = false;
+    await loadTemplates();
+    let tpl = null;
+    if (tid) { st.tplCache.delete(tid); tpl = await fullTemplate(tid); }
+    if (seq !== st.seq) return;
+    st.tpl = tpl;
+    render();
   }
 
   function revealPath(id) {
@@ -98,12 +135,25 @@
   }
 
   // ------------------------------------------------------------------ layout
+  function viewSwitch() {
+    return h("div", {class: "seg", role: "tablist", "aria-label": "Assets view"},
+      h("a", {href: st.sel ? `#asset-${encodeURIComponent(st.sel)}` : "#assets", id: "view-hier", role: "tab", class: st.view === "tree" ? "on" : "", "aria-selected": String(st.view === "tree")}, "Hierarchy"),
+      h("a", {href: st.tpl ? `#template-${encodeURIComponent(st.tpl.template_id)}` : "#templates", id: "view-templates", role: "tab", class: st.view === "templates" ? "on" : "", "aria-selected": String(st.view === "templates")}, "Templates"));
+  }
+
   function render() {
     const root = $("view-assets");
+    if (st.view === "templates") {
+      const n = (st.templates || []).length;
+      root.replaceChildren(h("div", {class: "page-head"},
+        h("div", {}, h("h1", {}, "Assets"), h("p", {class: "muted"}, `Templates: an equipment type defined once — its attributes and tag roles — and reused on every site, whatever protocol its tags come from. ${n} template(s).`)),
+        h("div", {class: "actions"}, viewSwitch())), h("div", {class: "assets-grid"}, tplListPanel(), tplDetailPanel()));
+      return;
+    }
     const head = h("div", {class: "page-head"},
       h("div", {}, h("h1", {}, "Assets"),
         h("p", {class: "muted"}, `The plant as people know it: sites, areas, units and equipment, with the tags of each. ${st.assets.length.toLocaleString()} asset(s).`)),
-      h("div", {class: "actions"},
+      h("div", {class: "actions"}, viewSwitch(),
         can("engineer") ? h("button", {type: "button", class: "btn primary", id: "add-top", onclick: () => startAdd(null)}, "Add top-level asset") : null,
         h("button", {type: "button", class: "btn", id: "export", onclick: exportModel}, "Export"),
         can("engineer") ? h("label", {class: "btn", id: "import-label"}, "Import…",
@@ -165,7 +215,11 @@
     const d = st.detail;
     if (!d) return h("section", {class: "panel detail-panel"}, h("p", {class: "muted"}, st.assets.length ? "Choose an asset in the hierarchy." : "Start with the top of your organisation: the enterprise, or a site."));
     const crumbs = h("nav", {class: "crumbs", "aria-label": "Path"}, d.path.map((p) => [h("a", {href: `#asset-${encodeURIComponent(p.asset_id)}`, onclick: (e) => { e.preventDefault(); select(p.asset_id); }}, p.name), " › "]), h("b", {}, d.name));
-    const attrs = Object.entries(d.attrs || {});
+    const ti = d.template_info, conf = d.conformance;
+    const tAttrs = ti?.attributes || [];
+    const attrs = [...tAttrs.map((a) => [`${a.name}${a.unit ? ` (${a.unit})` : ""}`, d.attrs?.[a.name], a.required]),
+      ...Object.entries(d.attrs || {}).filter(([k]) => !tAttrs.some((a) => a.name === k)).map(([k, v]) => [k, v, false])];
+    const shown = (v) => v === undefined || v === null || v === "" ? h("span", {class: "muted"}, "—") : typeof v === "boolean" ? (v ? "Yes" : "No") : String(v);
     return h("section", {class: "panel detail-panel", id: "asset-detail", "aria-labelledby": "a-name"},
       crumbs,
       h("div", {class: "detail-top"},
@@ -173,11 +227,16 @@
         h("div", {class: "actions"},
           can("engineer") && d.allowed_children.length ? h("button", {type: "button", class: "btn primary", id: "add-child", onclick: () => startAdd(d)}, "Add child") : null,
           can("engineer") ? h("button", {type: "button", class: "btn", id: "edit-asset", onclick: () => startEdit(d)}, "Edit") : null,
+          can("engineer") && ti && !ti.missing ? h("button", {type: "button", class: "btn", id: "auto-bind", onclick: () => startAuto(d)}, "Auto-bind…") : null,
           can("engineer") ? h("button", {type: "button", class: "btn", id: "bind-tags", onclick: () => startBind(d)}, "Tags…") : null,
           can("admin") ? h("button", {type: "button", class: "btn danger-ghost", id: "delete-asset", onclick: () => { st.deleting = d.asset_id; render(); }}, "Delete") : null)),
       st.deleting === d.asset_id ? deleteBox(d) : null,
+      ti ? h("div", {class: "tpl-line", id: "a-template"}, "Template ", h("a", {href: `#template-${encodeURIComponent(ti.template_id)}`}, ti.name),
+        ti.missing ? h("span", {class: "q q-bad"}, "template not found") : [h("span", {class: "muted small"}, ` · ${conf.bound} of ${conf.of} roles bound · `),
+          conf.complete ? h("span", {class: "q q-good", id: "a-complete"}, "Complete") : h("span", {class: "q q-unc", id: "a-gaps"}, `${conf.problems} gap${conf.problems > 1 ? "s" : ""}`),
+          conf.missing_attributes.length ? h("span", {class: "muted small"}, ` · missing: ${conf.missing_attributes.join(", ")}`) : null]) : null,
       d.description ? h("p", {}, d.description) : null,
-      attrs.length ? h("table", {class: "grid attrs"}, h("tbody", {}, attrs.map(([k, v]) => h("tr", {}, h("th", {scope: "row"}, k), h("td", {}, String(v)))))) : null,
+      attrs.length ? h("table", {class: "grid attrs"}, h("tbody", {}, attrs.map(([k, v, req]) => h("tr", {}, h("th", {scope: "row"}, k, req ? h("span", {class: "req", title: "required"}, " *") : null), h("td", {}, shown(v)))))) : null,
       tagsPanel(d),
       h("h3", {}, `Contains · ${d.children.length}`),
       d.children.length ? h("ul", {class: "children"}, d.children.map((c) => h("li", {}, h("a", {href: `#asset-${encodeURIComponent(c.asset_id)}`,
@@ -194,6 +253,19 @@
   const qText = (q) => q === undefined || q === null ? ["q-unc", "no value"] : q >= 192 ? ["q-good", "Good"] : q >= 64 ? ["q-unc", "Uncertain"] : ["q-bad", "Bad"];
 
   function tagsPanel(d) {
+    if (d.conformance) {
+      const by = new Map(d.tag_bindings.map((b) => [b.role, b]));
+      const line = (label, req, b, status) => { const [cls, txt] = STATUS[status]; const [qc, qt] = b ? qText(b.q) : ["", ""];
+        return h("tr", {"data-role": b?.role || ""}, h("td", {}, label, req ? h("span", {class: "req", title: "required"}, " *") : null),
+          h("td", {class: "mono small"}, b ? b.tag_id : h("span", {class: "muted"}, "—")), h("td", {class: "num"}, b ? fmtV(b) : ""),
+          h("td", {}, b && b.known !== false ? h("span", {class: `q ${qc}`}, qt) : null), h("td", {}, h("span", {class: `q ${cls}`}, txt))); };
+      const rows = [...d.conformance.roles.map((r) => line(r.label, r.required, by.get(r.role), r.status)),
+        ...d.conformance.extra_roles.map((role) => line(role.replace(/_/g, " "), false, by.get(role), "extra"))];
+      return h("div", {id: "a-tags"}, h("h3", {}, `Tags · ${d.conformance.bound} of ${d.conformance.of} roles bound${d.conformance.extra_roles.length ? ` · ${d.conformance.extra_roles.length} more` : ""}`),
+        h("div", {class: "table-wrap plain"}, h("table", {class: "grid", id: "asset-tags"},
+          h("thead", {}, h("tr", {}, ["Role", "Tag", "Value", "Quality", "Template"].map((x) => h("th", {scope: "col"}, x)))), h("tbody", {}, rows))),
+        !d.tag_bindings.length && can("engineer") ? h("p", {class: "muted small"}, "Use Auto-bind… to find this asset's tags by name, in any source.") : null);
+    }
     const rows = d.tag_bindings.map((b) => { const [cls, txt] = b.known ? qText(b.q) : ["q-bad", "not configured"];
       return h("tr", {}, h("td", {}, b.role.replace(/_/g, " ")), h("td", {class: "mono small"}, b.tag_id), h("td", {class: "num"}, fmtV(b)),
         h("td", {}, h("span", {class: `q ${cls}`}, txt)), h("td", {class: "muted small"}, b.ts ? new Date(b.ts).toLocaleTimeString() : "")); });
@@ -207,12 +279,16 @@
   function startAdd(parent) {
     const kinds = parent ? parent.allowed_children : ["enterprise", "site"];
     st.form = {mode: "add", parent: parent?.asset_id || null, parentName: parent?.name, kinds, kind: kinds[kinds.length > 1 && parent ? (parent.kind === "area" ? 1 : 0) : 0] || kinds[0],
-      name: "", asset_id: "", description: "", attrs: [["", ""]]};
+      name: "", asset_id: "", description: "", attrs: [["", ""]], template: "", tpl: null, tvals: {}, prefix: "", source: ""};
     st.error = null; render(); $("f-name")?.focus();
+    ensureSources();
   }
-  function startEdit(d) {
+  async function startEdit(d) {
+    const tpl = d.template_info && !d.template_info.missing ? await fullTemplate(d.template) : null;
+    const names = new Set((tpl?.attributes || []).map((a) => a.name));
     st.form = {mode: "edit", asset_id: d.asset_id, kind: d.kind, kinds: [d.kind], name: d.name, description: d.description || "", parent: d.parent_id,
-      attrs: [...Object.entries(d.attrs || {}).map(([k, v]) => [k, String(v)]), ["", ""]]};
+      attrs: [...Object.entries(d.attrs || {}).filter(([k]) => !names.has(k)).map(([k, v]) => [k, String(v)]), ["", ""]],
+      template: d.template || "", tpl, tvals: Object.fromEntries(Object.entries(d.attrs || {}).filter(([k]) => names.has(k)).map(([k, v]) => [k, typeof v === "boolean" ? String(v) : String(v)]))};
     st.error = null; render(); $("f-name")?.focus();
   }
   function startBind(d) {
@@ -221,26 +297,55 @@
     if (!st.tags) api("/api/tags?limit=20000").then((r) => { st.tags = r.ok ? r.data : []; if (st.form?.mode === "tags") render(); });
   }
 
+  function attrInput(a, i, vals) {
+    const id = `t-attr-${i}`, v = vals[a.name] ?? "", set = (e) => { vals[a.name] = e.target.value; };
+    const label = `${a.name}${a.unit ? ` (${a.unit})` : ""}`;
+    if (a.type === "choice") return h("select", {id, "aria-label": label, onchange: set}, h("option", {value: ""}, "—"), a.choices.map((c) => h("option", {value: c, selected: String(v) === c ? true : undefined}, c)));
+    if (a.type === "bool") return h("select", {id, "aria-label": label, onchange: set}, [["", "—"], ["true", "Yes"], ["false", "No"]].map(([x, t]) => h("option", {value: x, selected: String(v) === x ? true : undefined}, t)));
+    return h("input", {id, "aria-label": label, value: v, type: a.type === "date" ? "date" : a.type === "number" ? "number" : "text", step: a.type === "number" ? "any" : undefined, oninput: set});
+  }
+
   function form() {
     const f = st.form;
     if (f.mode === "tags") return bindForm(f);
     if (f.mode === "move") return moveForm(f);
+    if (f.mode === "auto") return autoForm(f);
     const field = (label, input, help) => h("label", {class: "field"}, h("span", {}, label), input, help ? h("span", {class: "muted small"}, help) : null);
-    const kindSel = h("select", {id: "f-kind", disabled: f.mode === "edit" ? true : undefined, onchange: (e) => { f.kind = e.target.value; }},
+    const kindSel = h("select", {id: "f-kind", disabled: f.mode === "edit" ? true : undefined, onchange: (e) => {
+      f.kind = e.target.value; if (f.tpl && f.tpl.kind !== f.kind) { f.template = ""; f.tpl = null; } render(); }},
       f.kinds.map((k) => h("option", {value: k, selected: k === f.kind ? true : undefined}, KIND_TEXT[k])));
+    const choices = (st.templates || []).filter((t) => t.kind === f.kind);
+    const tplSel = choices.length || f.template ? h("select", {id: "f-template", onchange: async (e) => {
+      f.template = e.target.value; f.tpl = await fullTemplate(f.template);
+      for (const a of f.tpl?.attributes || []) if (f.tvals[a.name] === undefined && a.default !== undefined) f.tvals[a.name] = String(a.default);
+      render(); }},
+      h("option", {value: ""}, "— none —"), choices.map((t) => h("option", {value: t.template_id, selected: t.template_id === f.template ? true : undefined}, t.name))) : null;
+    const tAttrs = f.tpl?.attributes || [];
+    const typed = tAttrs.map((a, i) => h("tr", {}, h("th", {scope: "row"}, a.name, a.unit ? h("span", {class: "muted small"}, ` (${a.unit})`) : null, a.required ? h("span", {class: "req", title: "required"}, " *") : null),
+      h("td", {}, attrInput(a, i, f.tvals))));
     const attrRows = f.attrs.map((pair, i) => h("tr", {},
-      h("td", {}, h("input", {value: pair[0], placeholder: i === 0 ? "e.g. Manufacturer" : "", "aria-label": `Attribute ${i + 1} name`, oninput: (e) => { pair[0] = e.target.value; if (i === f.attrs.length - 1 && e.target.value) { f.attrs.push(["", ""]); render(); focusLast(`a-name-${i}`); } }, id: `a-name-${i}`})),
-      h("td", {}, h("input", {value: pair[1], placeholder: i === 0 ? "e.g. Grundfos" : "", "aria-label": `Attribute ${i + 1} value`, oninput: (e) => { pair[1] = e.target.value; }}))));
+      h("td", {}, h("input", {value: pair[0], placeholder: i === 0 && !tAttrs.length ? "e.g. Manufacturer" : "", "aria-label": `Attribute ${i + 1} name`, oninput: (e) => { pair[0] = e.target.value; if (i === f.attrs.length - 1 && e.target.value) { f.attrs.push(["", ""]); render(); focusLast(`a-name-${i}`); } }, id: `a-name-${i}`})),
+      h("td", {}, h("input", {value: pair[1], placeholder: i === 0 && !tAttrs.length ? "e.g. Grundfos" : "", "aria-label": `Attribute ${i + 1} value`, oninput: (e) => { pair[1] = e.target.value; }}))));
+    const sources = st.sources || [];
     return h("form", {class: "asset-form", id: "asset-form", onsubmit: save},
       h("h2", {}, f.mode === "add" ? (f.parent ? `Add to ${f.parentName}` : "Add a top-level asset") : `Edit ${f.name}`),
       h("div", {class: "form-grid"},
         field("Kind", kindSel, f.mode === "add" ? "Where it sits in the ISA-95 hierarchy." : null),
+        tplSel ? field("Template", tplSel, "An equipment type: its attributes and the tags it has.") : null,
         field("Name", h("input", {id: "f-name", required: true, maxlength: 200, value: f.name, oninput: (e) => { f.name = e.target.value; }})),
         f.mode === "add" ? field("Id (optional)", h("input", {id: "f-id", maxlength: 100, value: f.asset_id, placeholder: "made from the name", oninput: (e) => { f.asset_id = e.target.value.trim().toLowerCase(); }}),
           "Lower-case letters, digits, dot, dash; it cannot change later.") : null),
       field("Description", h("textarea", {id: "f-desc", rows: 2, maxlength: 2000, oninput: (e) => { f.description = e.target.value; }}, f.description)),
-      h("h3", {}, "Attributes"), h("p", {class: "muted small"}, "Nameplate and location data: manufacturer, model, serial number, rated power, commissioning date …"),
+      h("h3", {}, "Attributes"),
+      tAttrs.length ? h("table", {class: "grid compact attrs", id: "t-attrs"}, h("tbody", {}, typed)) : h("p", {class: "muted small"}, "Nameplate and location data: manufacturer, model, serial number, rated power, commissioning date …"),
+      tAttrs.length ? h("p", {class: "muted small"}, "Other attributes:") : null,
       h("table", {class: "grid compact"}, h("tbody", {}, attrRows)),
+      f.mode === "add" && f.tpl ? [h("h3", {}, "Tags"),
+        h("p", {class: "muted small"}, `Bind its ${f.tpl.roles.length} tag roles now: give the tag prefix of this ${KIND_TEXT[f.kind].toLowerCase()} (e.g. ps-west.p101.) or its source. Or later, with Auto-bind on the asset.`),
+        h("div", {class: "form-grid"},
+          field("Tag prefix", h("input", {id: "f-prefix", value: f.prefix, placeholder: "site.equipment.", oninput: (e) => { f.prefix = e.target.value.trim(); }})),
+          field("or source", h("select", {id: "f-source", onchange: (e) => { f.source = e.target.value; }}, h("option", {value: ""}, "—"),
+            sources.map((x) => h("option", {value: x.id, selected: x.id === f.source ? true : undefined}, `${x.name || x.id} (${x.id})`)))))] : null,
       st.error ? h("div", {class: "error", role: "alert", id: "form-error"}, st.error) : null,
       h("div", {class: "row-end"}, h("button", {type: "button", class: "btn ghost", onclick: () => { st.form = null; render(); }}, "Cancel"),
         f.mode === "edit" ? h("button", {type: "button", class: "btn", id: "move-asset", onclick: () => { st.form = {mode: "move", asset_id: f.asset_id, name: f.name, kind: f.kind, q: ""}; render(); }}, "Move…") : null,
@@ -253,13 +358,79 @@
     const f = st.form;
     const attrs = {};
     for (const [k, v] of f.attrs) { if (k.trim() && v.trim()) attrs[k.trim()] = /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : v.trim(); }
-    const doc = {name: f.name.trim(), description: f.description.trim(), attrs};
+    for (const a of f.tpl?.attributes || []) { const v = String(f.tvals[a.name] ?? "").trim(); if (v) attrs[a.name] = v; }
+    const doc = {name: f.name.trim(), description: f.description.trim(), attrs, template: f.template || null};
     const r = f.mode === "add" ? await api("/api/assets", "POST", {...doc, kind: f.kind, parent_id: f.parent, ...(f.asset_id ? {asset_id: f.asset_id} : {})})
       : await api(`/api/assets/${encodeURIComponent(f.asset_id)}`, "PUT", doc);
     if (!r.ok) { st.error = msg(r) + (r.data?.error?.details?.length > 1 ? ` (${r.data.error.details.length} problems)` : ""); render(); return; }
-    toast(f.mode === "add" ? `${r.data.name} was added.` : `${r.data.name} was saved.`);
+    let note = f.mode === "add" ? `${r.data.name} was added.` : `${r.data.name} was saved.`;
+    if (f.mode === "add" && f.template && (f.prefix || f.source)) {
+      const b = await api(`/api/assets/${encodeURIComponent(r.data.asset_id)}/auto-bind`, "POST", {prefix: f.prefix, source_id: f.source || undefined, apply: true});
+      note += b.ok ? ` ${b.data.proposal.bindings.length} of ${f.tpl.roles.length} tag roles bound${b.data.proposal.missing_required.length ? `; not found: ${b.data.proposal.missing_required.join(", ")}` : ""}.` : ` Tags not bound: ${msg(b)}`;
+    }
+    toast(note);
     if (f.parent) st.open.add(f.parent);
-    st.form = null; await load(); st.sel = r.data.asset_id; history.replaceState(null, "", `#asset-${encodeURIComponent(st.sel)}`); revealPath(st.sel); await loadDetail(); render();
+    st.form = null; await Promise.all([load(), loadTemplates()]); st.sel = r.data.asset_id; history.replaceState(null, "", `#asset-${encodeURIComponent(st.sel)}`); revealPath(st.sel); await loadDetail(); render();
+  }
+
+  // ------------------------------------------------------------------ auto-bind (template roles -> tags, any protocol)
+  async function startAuto(d) {
+    const tpl = await fullTemplate(d.template);
+    const bound = d.tag_bindings.map((b) => b.tag_id);
+    let prefix = "";
+    if (bound.length) { prefix = bound.reduce((a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return a.slice(0, i); }); prefix = prefix.slice(0, prefix.lastIndexOf(".") + 1); }
+    st.form = {mode: "auto", asset_id: d.asset_id, name: d.name, tpl, prefix, source: "", proposal: null, pick: {}, current: Object.fromEntries(d.tag_bindings.map((b) => [b.role, b.tag_id]))};
+    st.error = null; render(); $("ab-prefix")?.focus();
+    await ensureSources(); if (st.form?.mode === "auto") render();
+  }
+  async function findTags(f) {
+    const r = await api(`/api/assets/${encodeURIComponent(f.asset_id)}/auto-bind`, "POST", {prefix: f.prefix, source_id: f.source || undefined, template_id: f.tpl.template_id});
+    if (!r.ok) { st.error = msg(r); render(); return; }
+    st.error = null; f.proposal = r.data.proposal;
+    f.pick = {...f.current, ...Object.fromEntries(f.proposal.bindings.map((b) => [b.role, b.tag_id]))};
+    render();
+  }
+  function autoForm(f) {
+    const field = (label, input) => h("label", {class: "field"}, h("span", {}, label), input);
+    const p = f.proposal;
+    const byRole = new Map((p?.bindings || []).map((b) => [b.role, b]));
+    const pool = p ? [...new Set([...p.bindings.map((b) => b.tag_id), ...p.unmatched_tags, ...Object.values(f.current)])].sort() : [];
+    const rows = p ? f.tpl.roles.map((r) => { const b = byRole.get(r.role);
+      return h("tr", {}, h("td", {}, r.label, r.required ? h("span", {class: "req", title: "required"}, " *") : null, h("div", {class: "muted small mono"}, r.role)),
+        h("td", {}, h("select", {id: `ab-${r.role}`, "aria-label": r.label, onchange: (e) => { f.pick[r.role] = e.target.value; }},
+          h("option", {value: ""}, "— none —"), pool.map((t) => h("option", {value: t, selected: f.pick[r.role] === t ? true : undefined}, t)))),
+        h("td", {class: "muted small"}, b ? [`“${b.matched}” in the ${b.via === "name" ? "address name" : "tag id"}`, b.unit ? ` · ${b.unit}` : "",
+          b.alternatives.length ? h("div", {class: "warn-text"}, `Also matches: ${b.alternatives.join(", ")}`) : null] : (r.required ? h("span", {class: "q q-bad"}, "not found") : "not found"))); }) : [];
+    const sources = st.sources || [];
+    return h("form", {class: "asset-form", id: "auto-form", onsubmit: (e) => { e.preventDefault(); saveAuto(f); }},
+      h("h2", {}, `Auto-bind ${f.name}`),
+      h("p", {class: "muted small"}, `Finds the tags of each role of ${f.tpl.name} by name — in the tag ids and in the point addresses (OPC UA browse names, JSON keys, metrics …) — and checks each tag's data type and unit.`),
+      h("div", {class: "form-grid"},
+        field("Tag prefix", h("input", {id: "ab-prefix", value: f.prefix, placeholder: "e.g. ps-west.p101.", oninput: (e) => { f.prefix = e.target.value.trim(); }})),
+        field("or source", h("select", {id: "ab-source", onchange: (e) => { f.source = e.target.value; }}, h("option", {value: ""}, "—"),
+          sources.map((x) => h("option", {value: x.id, selected: x.id === f.source ? true : undefined}, `${x.name || x.id} (${x.id})`))))),
+      h("div", {class: "row-end"}, h("button", {type: "button", class: "btn", id: "ab-find", onclick: () => findTags(f)}, "Find tags")),
+      p ? h("p", {class: "small", id: "ab-summary"}, `${p.bindings.length} of ${f.tpl.roles.length} roles found among ${p.candidates} tag(s)`,
+        p.missing_required.length ? h("span", {class: "q q-bad"}, ` required not found: ${p.missing_required.join(", ")}`) : null,
+        p.ambiguous.length ? h("span", {class: "q q-unc"}, ` check: ${p.ambiguous.join(", ")}`) : null,
+        p.rejected.length ? h("span", {class: "muted"}, ` · ${p.rejected.length} name match(es) refused for type or unit`) : null,
+        p.bound_elsewhere.length ? h("span", {class: "muted"}, ` · ${p.bound_elsewhere.length} tag(s) already on other assets`) : null) : null,
+      p ? h("table", {class: "grid compact", id: "ab-table"}, h("thead", {}, h("tr", {}, ["Role", "Tag", "Why"].map((x) => h("th", {scope: "col"}, x)))), h("tbody", {}, rows)) : null,
+      p && p.rejected.length ? h("details", {}, h("summary", {class: "small"}, "Refused matches"), h("ul", {class: "small"}, p.rejected.slice(0, 30).map((x) => h("li", {}, `${x.tag_id} → ${x.role}: ${x.reason}`)))) : null,
+      st.error ? h("div", {class: "error", role: "alert", id: "form-error"}, st.error) : null,
+      h("div", {class: "row-end"}, h("button", {type: "button", class: "btn ghost", onclick: () => { st.form = null; render(); }}, "Cancel"),
+        p ? h("button", {type: "submit", class: "btn primary", id: "ab-save"}, "Save bindings") : null));
+  }
+  async function saveAuto(f) {
+    const roles = new Set(f.tpl.roles.map((r) => r.role));
+    const bindings = Object.entries(f.pick).filter(([role, t]) => t && roles.has(role)).map(([role, tag_id]) => ({role, tag_id}));
+    const tags = bindings.map((b) => b.tag_id);
+    if (new Set(tags).size !== tags.length) { st.error = "A tag is chosen for two roles."; render(); return; }
+    const keep = Object.entries(f.current).filter(([role, t]) => !roles.has(role) && !tags.includes(t)).map(([role, tag_id]) => ({role, tag_id}));
+    const r = await api(`/api/assets/${encodeURIComponent(f.asset_id)}/tags`, "PUT", {tags: [...keep, ...bindings]});
+    if (!r.ok) { st.error = msg(r); render(); return; }
+    toast(`${bindings.length} of ${f.tpl.roles.length} roles of ${f.name} bound.`);
+    st.form = null; await load(); await loadDetail(); render();
   }
 
   // ------------------------------------------------------------------ move
@@ -372,5 +543,167 @@
     await load(); render();
   }
 
-  window.OpcareAssets = {open};
+  // ------------------------------------------------------------------ templates view (roadmap step 1.2)
+  function tplListPanel() {
+    const groups = new Map();
+    for (const t of st.templates || []) { if (!groups.has(t.industry)) groups.set(t.industry, []); groups.get(t.industry).push(t); }
+    return h("section", {class: "panel tree-panel", "aria-labelledby": "h-tpl"},
+      h("div", {class: "panel-head"}, h("h2", {id: "h-tpl"}, "Templates")),
+      h("ul", {class: "tree", id: "tpl-list"}, [...groups.entries()].map(([ind, list]) => [
+        h("li", {class: "tpl-group muted small"}, ind),
+        list.map((t) => h("li", {class: `node${st.tpl?.template_id === t.template_id ? " sel" : ""}`, "data-tpl": t.template_id},
+          h("a", {class: "node-btn", href: `#template-${encodeURIComponent(t.template_id)}`},
+            h("span", {class: "node-name"}, t.name), " ", h("span", {class: `badge ${t.builtin ? "b-builtin" : "b-custom"}`}, t.builtin ? "Built-in" : "Custom"),
+            h("div", {class: "muted small"}, `${t.roles} roles · ${t.attributes} attributes${t.used_by ? ` · used by ${t.used_by}` : ""}`))))])));
+  }
+
+  function tplDetailPanel() {
+    if (st.tform?.mode === "edit") return h("section", {class: "panel detail-panel"}, tplForm(st.tform));
+    if (st.tform?.mode === "inst") return h("section", {class: "panel detail-panel"}, instForm(st.tform));
+    const t = st.tpl;
+    if (!t) return h("section", {class: "panel detail-panel"}, h("p", {class: "muted"}, "Choose a template. The built-in ones are industry packs; copy one to make it your own."));
+    return h("section", {class: "panel detail-panel", id: "tpl-detail", "aria-labelledby": "tpl-name"},
+      h("div", {class: "detail-top"},
+        h("div", {}, h("h2", {id: "tpl-name"}, t.name), h("div", {class: "muted small"}, `${t.industry} · ${KIND_TEXT[t.kind]} · ${t.template_id} · version ${t.version}${t.builtin ? " · built-in" : ""} · used by ${t.used_by} asset(s)`)),
+        h("div", {class: "actions"},
+          can("engineer") ? h("button", {type: "button", class: "btn primary", id: "tpl-create", onclick: startInst}, "Create assets…") : null,
+          can("engineer") ? h("button", {type: "button", class: "btn", id: "tpl-copy", onclick: () => copyTpl(t)}, "Copy to customise") : null,
+          can("engineer") && !t.builtin ? h("button", {type: "button", class: "btn", id: "tpl-edit", onclick: () => startTplEdit(t)}, "Edit") : null,
+          can("admin") && !t.builtin ? h("button", {type: "button", class: "btn danger-ghost", id: "tpl-delete", onclick: () => { st.tplDeleting = true; render(); }}, "Delete") : null)),
+      st.tplDeleting ? h("div", {class: "confirm", role: "alertdialog"}, h("p", {}, t.used_by ? `${t.used_by} asset(s) use ${t.name}: change their template first.` : `Delete the template ${t.name}?`),
+        h("div", {class: "row-end"}, h("button", {type: "button", class: "btn ghost", onclick: () => { st.tplDeleting = false; render(); }}, "Cancel"),
+          t.used_by ? null : h("button", {type: "button", class: "btn danger", id: "tpl-confirm-delete", onclick: () => deleteTpl(t)}, "Delete"))) : null,
+      t.description ? h("p", {}, t.description) : null,
+      h("h3", {}, `Attributes · ${t.attributes.length}`),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Name", "Type", "Unit", "Required", "Choices"].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, t.attributes.map((a) => h("tr", {}, h("td", {}, a.name), h("td", {}, a.type), h("td", {}, a.unit || ""), h("td", {}, a.required ? "yes" : ""), h("td", {class: "small"}, (a.choices || []).join(", ")))))),
+      h("h3", {}, `Tag roles · ${t.roles.length}`),
+      h("table", {class: "grid compact", id: "tpl-roles"}, h("thead", {}, h("tr", {}, ["Role", "Type", "Units", "Required", "Found by"].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, t.roles.map((r) => h("tr", {}, h("td", {}, r.label, h("div", {class: "muted small mono"}, r.role)), h("td", {}, r.data_type), h("td", {class: "small"}, (r.units || []).join(", ")),
+          h("td", {}, r.required ? "yes" : ""), h("td", {class: "small muted"}, r.match.join(" · ")))))));
+  }
+
+  async function copyTpl(t) {
+    const r = await api("/api/templates", "POST", {copy_of: t.template_id});
+    if (!r.ok) { toast(msg(r), "error"); return; }
+    toast(`${r.data.name} was created: change it as you need.`);
+    st.tplCache.set(r.data.template_id, r.data);
+    history.replaceState(null, "", `#template-${encodeURIComponent(r.data.template_id)}`);
+    await loadTemplates(); st.tpl = r.data; startTplEdit(r.data);
+  }
+  async function deleteTpl(t) {
+    st.tplDeleting = false;
+    const r = await api(`/api/templates/${encodeURIComponent(t.template_id)}`, "DELETE");
+    if (!r.ok) { toast(msg(r), "error"); render(); return; }
+    toast(`${t.name} was deleted.`);
+    st.tplCache.delete(t.template_id); st.tpl = null; history.replaceState(null, "", "#templates");
+    await loadTemplates(); render();
+  }
+
+  function startTplEdit(t) {
+    st.tform = {mode: "edit", template_id: t.template_id, name: t.name, industry: t.industry, description: t.description || "",
+      attributes: t.attributes.map((a) => ({...a, choices: (a.choices || []).join(", ")})),
+      roles: t.roles.map((r) => ({...r, units: (r.units || []).join(", "), match: r.match.join(", ")}))};
+    st.terror = null; render(); $("te-name")?.focus();
+  }
+  function tplForm(f) {
+    const field = (label, input) => h("label", {class: "field"}, h("span", {}, label), input);
+    const sel = (id, opts, v, on) => h("select", {id, onchange: on}, opts.map((o) => h("option", {value: o, selected: o === v ? true : undefined}, o)));
+    const del = (list, i) => h("button", {type: "button", class: "btn ghost small", "aria-label": "Remove", onclick: () => { list.splice(i, 1); render(); }}, "✕");
+    const attrRows = f.attributes.map((a, i) => h("tr", {},
+      h("td", {}, h("input", {id: `te-a-name-${i}`, value: a.name, "aria-label": "Attribute name", oninput: (e) => { a.name = e.target.value; }})),
+      h("td", {}, sel(`te-a-type-${i}`, ATTR_TYPES, a.type, (e) => { a.type = e.target.value; render(); })),
+      h("td", {}, h("input", {id: `te-a-unit-${i}`, value: a.unit || "", size: 6, "aria-label": "Unit", oninput: (e) => { a.unit = e.target.value; }})),
+      h("td", {}, h("input", {type: "checkbox", id: `te-a-req-${i}`, checked: a.required ? true : undefined, "aria-label": "Required", onchange: (e) => { a.required = e.target.checked; }})),
+      h("td", {}, a.type === "choice" ? h("input", {id: `te-a-choices-${i}`, value: a.choices, placeholder: "A, B, C", "aria-label": "Choices", oninput: (e) => { a.choices = e.target.value; }}) : null),
+      h("td", {}, del(f.attributes, i))));
+    const roleRows = f.roles.map((r, i) => h("tr", {},
+      h("td", {}, h("input", {id: `te-r-role-${i}`, value: r.role, size: 14, "aria-label": "Role", oninput: (e) => { r.role = e.target.value.trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_"); e.target.value = r.role; }})),
+      h("td", {}, h("input", {id: `te-r-label-${i}`, value: r.label || "", size: 16, "aria-label": "Label", oninput: (e) => { r.label = e.target.value; }})),
+      h("td", {}, sel(`te-r-type-${i}`, ROLE_TYPES, r.data_type, (e) => { r.data_type = e.target.value; })),
+      h("td", {}, h("input", {id: `te-r-units-${i}`, value: r.units, size: 8, placeholder: "bar, kPa", "aria-label": "Units", oninput: (e) => { r.units = e.target.value; }})),
+      h("td", {}, h("input", {type: "checkbox", id: `te-r-req-${i}`, checked: r.required ? true : undefined, "aria-label": "Required", onchange: (e) => { r.required = e.target.checked; }})),
+      h("td", {}, h("input", {id: `te-r-match-${i}`, value: r.match, placeholder: "seal leak, leak", "aria-label": "Found by", oninput: (e) => { r.match = e.target.value; }})),
+      h("td", {}, del(f.roles, i))));
+    return h("form", {class: "asset-form", id: "tpl-form", onsubmit: saveTpl},
+      h("h2", {}, `Edit ${f.name}`),
+      h("div", {class: "form-grid"},
+        field("Name", h("input", {id: "te-name", required: true, maxlength: 120, value: f.name, oninput: (e) => { f.name = e.target.value; }})),
+        field("Industry", h("input", {id: "te-industry", maxlength: 80, value: f.industry, oninput: (e) => { f.industry = e.target.value; }}))),
+      field("Description", h("textarea", {id: "te-desc", rows: 2, oninput: (e) => { f.description = e.target.value; }}, f.description)),
+      h("h3", {}, "Attributes"),
+      h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Name", "Type", "Unit", "Req.", "Choices", ""].map((x) => h("th", {scope: "col"}, x)))), h("tbody", {}, attrRows)),
+      h("button", {type: "button", class: "btn ghost", id: "te-add-attr", onclick: () => { f.attributes.push({name: "", type: "text", unit: "", required: false, choices: ""}); render(); }}, "+ Attribute"),
+      h("h3", {}, "Tag roles"),
+      h("p", {class: "muted small"}, "Found by: the words that name this value in tag ids and point addresses, most specific first. Units: those the value may have (empty: any)."),
+      h("table", {class: "grid compact", id: "te-roles"}, h("thead", {}, h("tr", {}, ["Role", "Label", "Type", "Units", "Req.", "Found by", ""].map((x) => h("th", {scope: "col"}, x)))), h("tbody", {}, roleRows)),
+      h("button", {type: "button", class: "btn ghost", id: "te-add-role", onclick: () => { f.roles.push({role: "", label: "", data_type: "number", units: "", required: false, match: ""}); render(); $(`te-r-role-${f.roles.length - 1}`)?.focus(); }}, "+ Role"),
+      st.terror ? h("div", {class: "error", role: "alert", id: "tpl-error"}, st.terror) : null,
+      h("div", {class: "row-end"}, h("button", {type: "button", class: "btn ghost", onclick: () => { st.tform = null; render(); }}, "Cancel"),
+        h("button", {type: "submit", class: "btn primary", id: "tpl-save"}, "Save template")));
+  }
+  async function saveTpl(ev) {
+    ev.preventDefault();
+    const f = st.tform;
+    const doc = {name: f.name.trim(), industry: f.industry.trim(), description: f.description.trim(),
+      attributes: f.attributes.filter((a) => a.name.trim()).map((a) => ({name: a.name.trim(), type: a.type, ...(a.unit ? {unit: a.unit.trim()} : {}), ...(a.required ? {required: true} : {}),
+        ...(a.type === "choice" ? {choices: csvList(a.choices)} : {}), ...(a.default !== undefined ? {default: a.default} : {})})),
+      roles: f.roles.filter((r) => r.role).map((r) => ({role: r.role, label: (r.label || "").trim(), data_type: r.data_type, ...(csvList(r.units).length ? {units: csvList(r.units)} : {}),
+        ...(r.required ? {required: true} : {}), match: csvList(r.match)}))};
+    const r = await api(`/api/templates/${encodeURIComponent(f.template_id)}`, "PUT", doc);
+    if (!r.ok) { st.terror = msg(r) + (r.data?.error?.details?.length > 1 ? ` (${r.data.error.details.length} problems)` : ""); render(); return; }
+    toast(`${r.data.name} was saved (version ${r.data.version}).`);
+    st.tplCache.set(r.data.template_id, r.data); st.tpl = r.data; st.tform = null; await loadTemplates(); render();
+  }
+
+  // create many assets from a template, each auto-bound
+  async function startInst() {
+    const t = st.tpl;
+    if (!st.assets.length) await load();
+    await ensureSources();
+    const KIND_PARENTS = {site: ["enterprise"], area: ["site"], unit: ["area"], equipment: ["area", "unit", "equipment"]};
+    const ok = KIND_PARENTS[t.kind] || [];
+    const parents = st.assets.filter((a) => ok.includes(a.kind)).map((a) => ({id: a.asset_id, label: [...pathOf(a.asset_id).map((p) => p.name), a.name].join(" › ")}))
+      .sort((x, y) => x.label.localeCompare(y.label)).slice(0, 1000);
+    st.tform = {mode: "inst", parents, parent: parents[0]?.id || "", rows: [{name: "", prefix: "", source: ""}], strict: false, result: null};
+    st.terror = null; render(); $("inst-name-0")?.focus();
+  }
+  function instForm(f) {
+    const t = st.tpl, sources = st.sources || [];
+    const rows = f.rows.map((r, i) => h("tr", {},
+      h("td", {}, h("input", {id: `inst-name-${i}`, value: r.name, placeholder: i === 0 ? "e.g. Pump P-101" : "", "aria-label": "Name", oninput: (e) => {
+        r.name = e.target.value; if (i === f.rows.length - 1 && r.name) { f.rows.push({name: "", prefix: "", source: ""}); render(); focusLast(`inst-name-${i}`); } }})),
+      h("td", {}, h("input", {id: `inst-prefix-${i}`, value: r.prefix, placeholder: i === 0 ? "e.g. ps-west.p101." : "", "aria-label": "Tag prefix", oninput: (e) => { r.prefix = e.target.value.trim(); }})),
+      h("td", {}, h("select", {id: `inst-source-${i}`, "aria-label": "Source", onchange: (e) => { r.source = e.target.value; }}, h("option", {value: ""}, "—"),
+        sources.map((x) => h("option", {value: x.id, selected: x.id === r.source ? true : undefined}, x.name || x.id))))));
+    return h("form", {class: "asset-form", id: "inst-form", onsubmit: instantiate},
+      h("h2", {}, `Create ${t.name} assets`),
+      h("p", {class: "muted small"}, "One row per asset. Give each its tag prefix or its source: its tags are found and bound as it is created. All rows are created together, or none."),
+      f.parents.length ? h("label", {class: "field"}, h("span", {}, "Under"), h("select", {id: "inst-parent", onchange: (e) => { f.parent = e.target.value; }},
+        f.parents.map((x) => h("option", {value: x.id, selected: x.id === f.parent ? true : undefined}, x.label))))
+        : h("p", {class: "error"}, `There is nowhere to put a ${KIND_TEXT[t.kind].toLowerCase()} yet: add the area or unit first.`),
+      h("table", {class: "grid compact", id: "inst-rows"}, h("thead", {}, h("tr", {}, ["Name", "Tag prefix", "or source"].map((x) => h("th", {scope: "col"}, x)))), h("tbody", {}, rows)),
+      h("label", {class: "check"}, h("input", {type: "checkbox", id: "inst-strict", checked: f.strict ? true : undefined, onchange: (e) => { f.strict = e.target.checked; }}),
+        " Create only if every required role finds its tag"),
+      f.result ? h("div", {class: "ok-box", id: "inst-result"}, h("p", {}, `${f.result.length} asset(s) created:`), h("ul", {}, f.result.map((c) => h("li", {},
+        h("a", {href: `#asset-${encodeURIComponent(c.asset_id)}`}, c.name), ` — ${c.bound} of ${t.roles.length} roles bound`,
+        c.missing_required.length ? h("span", {class: "q q-bad"}, ` missing ${c.missing_required.join(", ")}`) : null,
+        c.ambiguous.length ? h("span", {class: "q q-unc"}, ` check ${c.ambiguous.join(", ")}`) : null)))) : null,
+      st.terror ? h("div", {class: "error", role: "alert", id: "tpl-error"}, st.terror) : null,
+      h("div", {class: "row-end"}, h("button", {type: "button", class: "btn ghost", onclick: () => { st.tform = null; render(); }}, f.result ? "Close" : "Cancel"),
+        f.parents.length ? h("button", {type: "submit", class: "btn primary", id: "tpl-instantiate"}, "Create") : null));
+  }
+  async function instantiate(ev) {
+    ev.preventDefault();
+    const f = st.tform, t = st.tpl;
+    const items = f.rows.filter((r) => r.name.trim()).map((r) => ({name: r.name.trim(), ...(r.prefix ? {prefix: r.prefix} : {}), ...(r.source ? {source_id: r.source} : {})}));
+    if (!items.length) { st.terror = "Give at least one name."; render(); return; }
+    const r = await api(`/api/templates/${encodeURIComponent(t.template_id)}/instantiate`, "POST", {parent_id: f.parent, items, require_complete: f.strict});
+    if (!r.ok) { st.terror = msg(r) + (r.data?.error?.details?.length > 1 ? ` (${r.data.error.details.length} problems)` : ""); render(); return; }
+    st.terror = null; f.result = r.data.created; f.rows = [{name: "", prefix: "", source: ""}];
+    toast(`${r.data.created.length} ${t.name} asset(s) created.`);
+    await Promise.all([load(), loadTemplates()]); st.open.add(f.parent); render();
+  }
+
+  window.OpcareAssets = {open, openTemplates};
 })();

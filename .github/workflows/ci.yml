@@ -615,8 +615,9 @@ jobs:
             "grpcio>=1.60" "grpcio-reflection>=1.60" "grpcio-tools>=1.60" "pygnmi>=0.8" "hpack>=4" asyncua
       - name: grpcurl (MIT) and gnmic (Apache-2.0) command-line clients
         run: |
-          curl -sSL https://github.com/fullstorydev/grpcurl/releases/download/v1.9.3/grpcurl_1.9.3_linux_x86_64.tar.gz | sudo tar -xz -C /usr/local/bin grpcurl
-          bash -c "$(curl -sL https://get-gnmic.openconfig.net)"
+          curl -sSL --retry 5 --retry-all-errors https://github.com/fullstorydev/grpcurl/releases/download/v1.9.3/grpcurl_1.9.3_linux_x86_64.tar.gz | sudo tar -xz -C /usr/local/bin grpcurl
+          # the installer downloads from GitHub releases, which fails now and then: retry before failing the job
+          for i in 1 2 3 4 5; do bash -c "$(curl -sL --retry 5 --retry-all-errors https://get-gnmic.openconfig.net)" && break; echo "gnmic install failed (try $i), retrying"; sleep $((i * 10)); done
           grpcurl -version
           gnmic version
       - name: Flow, WebSocket, gRPC / gNMI, S3 and OPC UA history tests (nothing is skipped)

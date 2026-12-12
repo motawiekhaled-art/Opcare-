@@ -41,3 +41,9 @@ CREATE TABLE IF NOT EXISTS assets (
 CREATE INDEX IF NOT EXISTS assets_parent ON assets (parent_id);
 CREATE TABLE IF NOT EXISTS asset_tags (
     asset_id TEXT NOT NULL, role TEXT NOT NULL, tag_id TEXT NOT NULL UNIQUE, PRIMARY KEY (asset_id, role));
+
+-- asset templates (roadmap 1.2): custom templates; the built-in industry packs ship as files (daq_platform/packs)
+CREATE TABLE IF NOT EXISTS asset_templates (
+    template_id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS assets_template ON assets (template);
+

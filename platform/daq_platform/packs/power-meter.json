@@ -1,0 +1,306 @@
+{
+ "template_id": "power-meter",
+ "name": "Power meter (3-phase)",
+ "kind": "equipment",
+ "industry": "Energy & electrical",
+ "description": "Three-phase electrical meter or multifunction power analyser on a feeder, incomer or load.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Nominal voltage",
+   "type": "number",
+   "unit": "V"
+  },
+  {
+   "name": "CT ratio",
+   "type": "text"
+  },
+  {
+   "name": "VT ratio",
+   "type": "text"
+  },
+  {
+   "name": "Feeder",
+   "type": "text"
+  },
+  {
+   "name": "Accuracy class",
+   "type": "choice",
+   "choices": [
+    "0.2S",
+    "0.5S",
+    "1",
+    "2"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "active_power",
+   "label": "Active power",
+   "data_type": "number",
+   "match": [
+    "active power",
+    "power",
+    "p total",
+    "total active power",
+    "p",
+    "kw"
+   ],
+   "required": true,
+   "units": [
+    "kW",
+    "W",
+    "MW"
+   ]
+  },
+  {
+   "role": "reactive_power",
+   "label": "Reactive power",
+   "data_type": "number",
+   "match": [
+    "reactive power",
+    "q total",
+    "total reactive power",
+    "q",
+    "kvar"
+   ],
+   "units": [
+    "kvar",
+    "var",
+    "Mvar"
+   ]
+  },
+  {
+   "role": "apparent_power",
+   "label": "Apparent power",
+   "data_type": "number",
+   "match": [
+    "apparent power",
+    "s total",
+    "total apparent power",
+    "s",
+    "kva"
+   ],
+   "units": [
+    "kVA",
+    "VA",
+    "MVA"
+   ]
+  },
+  {
+   "role": "power_factor",
+   "label": "Power factor",
+   "data_type": "number",
+   "match": [
+    "power factor",
+    "pf",
+    "cos phi",
+    "total power factor"
+   ]
+  },
+  {
+   "role": "frequency",
+   "label": "Frequency",
+   "data_type": "number",
+   "match": [
+    "frequency",
+    "f",
+    "hz"
+   ],
+   "units": [
+    "Hz"
+   ]
+  },
+  {
+   "role": "voltage_l1",
+   "label": "Voltage L1-N",
+   "data_type": "number",
+   "match": [
+    "voltage l1",
+    "voltage l1 n",
+    "voltage an",
+    "v l1",
+    "u l1",
+    "voltage phase 1"
+   ],
+   "units": [
+    "V",
+    "kV"
+   ]
+  },
+  {
+   "role": "voltage_l2",
+   "label": "Voltage L2-N",
+   "data_type": "number",
+   "match": [
+    "voltage l2",
+    "voltage l2 n",
+    "voltage bn",
+    "v l2",
+    "u l2",
+    "voltage phase 2"
+   ],
+   "units": [
+    "V",
+    "kV"
+   ]
+  },
+  {
+   "role": "voltage_l3",
+   "label": "Voltage L3-N",
+   "data_type": "number",
+   "match": [
+    "voltage l3",
+    "voltage l3 n",
+    "voltage cn",
+    "v l3",
+    "u l3",
+    "voltage phase 3"
+   ],
+   "units": [
+    "V",
+    "kV"
+   ]
+  },
+  {
+   "role": "voltage_l1_l2",
+   "label": "Voltage L1-L2",
+   "data_type": "number",
+   "match": [
+    "voltage l1 l2",
+    "voltage ab",
+    "v l1 l2",
+    "u l1 l2",
+    "u12"
+   ],
+   "units": [
+    "V",
+    "kV"
+   ]
+  },
+  {
+   "role": "current_l1",
+   "label": "Current L1",
+   "data_type": "number",
+   "match": [
+    "current l1",
+    "i l1",
+    "current phase 1",
+    "current a"
+   ],
+   "units": [
+    "A",
+    "kA"
+   ]
+  },
+  {
+   "role": "current_l2",
+   "label": "Current L2",
+   "data_type": "number",
+   "match": [
+    "current l2",
+    "i l2",
+    "current phase 2",
+    "current b"
+   ],
+   "units": [
+    "A",
+    "kA"
+   ]
+  },
+  {
+   "role": "current_l3",
+   "label": "Current L3",
+   "data_type": "number",
+   "match": [
+    "current l3",
+    "i l3",
+    "current phase 3",
+    "current c"
+   ],
+   "units": [
+    "A",
+    "kA"
+   ]
+  },
+  {
+   "role": "energy_import",
+   "label": "Active energy import",
+   "data_type": "number",
+   "match": [
+    "energy import",
+    "active energy import",
+    "import energy",
+    "energy delivered",
+    "kwh import",
+    "energy",
+    "kwh"
+   ],
+   "required": true,
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  },
+  {
+   "role": "energy_export",
+   "label": "Active energy export",
+   "data_type": "number",
+   "match": [
+    "energy export",
+    "active energy export",
+    "export energy",
+    "energy received",
+    "kwh export"
+   ],
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  },
+  {
+   "role": "thd_voltage",
+   "label": "Voltage THD",
+   "data_type": "number",
+   "match": [
+    "voltage thd",
+    "thd voltage",
+    "thd u",
+    "thd v"
+   ],
+   "units": [
+    "%"
+   ]
+  },
+  {
+   "role": "thd_current",
+   "label": "Current THD",
+   "data_type": "number",
+   "match": [
+    "current thd",
+    "thd current",
+    "thd i"
+   ],
+   "units": [
+    "%"
+   ]
+  }
+ ],
+ "version": 1
+}

@@ -126,6 +126,16 @@ CREATE TABLE IF NOT EXISTS asset_tags (
     PRIMARY KEY (asset_id, role)
 );
 
+-- asset templates (roadmap 1.2): custom templates; the built-in industry packs ship as files (daq_platform/packs)
+CREATE TABLE IF NOT EXISTS asset_templates (
+    template_id TEXT PRIMARY KEY,
+    doc         JSONB NOT NULL,
+    updated_ms  BIGINT NOT NULL,
+    updated_by  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assets_template ON assets (template);
+
+
 -- TimescaleDB: hypertable with 1-day chunks, compression after 7 days, 2-year retention (MVP defaults).
 -- Set up once only: compression settings cannot be changed again after chunks have been compressed.
 DO $$

@@ -49,11 +49,29 @@ quality, source state and events react. `--no-faults` turns that off.
 | `PUT /api/assets/{id}/tags` | engineer | Bind tags to the asset by role (`[{role, tag_id}]`); only configured tags; a tag belongs to one asset |
 | `DELETE /api/assets/{id}?recursive=1` | admin | Delete an asset (409 `HAS_CHILDREN` unless recursive) |
 | `GET /api/assets-export` · `POST /api/assets-import` | viewer · engineer | Whole model as JSON (`opcare-assets/1`) · import JSON `{assets}` or `{csv}` (columns `asset_id, parent_id, kind, name, description, tags` = `role=tag; …`, other columns become attributes), `mode` merge or replace, one transaction |
+| `POST /api/assets/{id}/auto-bind` | viewer (with `apply`: engineer) | Match the asset's template roles to tags under `prefix` or in `source_id` (tag ids and point-address names, data type and unit checked); returns the proposal, and with `apply: true` saves it (or the edited `bindings`) |
+| `GET /api/templates` · `GET /api/templates/{id}` | viewer | Equipment templates (built-in industry packs and custom) with use counts · one template's attributes and tag roles |
+| `POST /api/templates` · `PUT /api/templates/{id}` | engineer | Create a custom template (or `{copy_of}` a built-in one) · change a custom one (version +1) |
+| `DELETE /api/templates/{id}` | admin | Delete a custom template no asset uses |
+| `POST /api/templates/{id}/instantiate` | engineer | Create assets from a template, each auto-bound: `{parent_id, items: [{name, prefix \| source_id, attrs?}], require_complete?}`; all or nothing |
 | `GET /api/audit` | admin | Audit trail of configuration changes |
 | `GET /api/live?token=` | viewer | Server-Sent Events: `values`, `status`, `event` messages |
 
 Errors: `{"error": {"code", "message", "details"?}}` with 400, 401, 403, 404, 409 (exists / tag in use),
 422 (configuration invalid, with schema messages), 502 (connector answered with an error), 504 (connector did not answer).
+
+## Asset model and templates
+
+`daq_platform/assets.py` keeps the ISA-95 hierarchy and the tag bindings of each asset. `daq_platform/templates.py`
+holds equipment templates: typed attributes plus tag roles (data type, accepted units, required, and the words that name
+the role). The built-in industry packs are the JSON files in `daq_platform/packs/`. To add one, drop a file there; it is
+checked when the platform starts. Custom templates live in the database (`asset_templates`).
+
+Auto-binding reads each candidate tag as words. It uses the last segment of the tag id, the part after the prefix, and
+the names inside its point address: an OPC UA node id, a JSON pointer, a Sparkplug metric. Camel case, separators,
+compound words ("dischargepressure") and abbreviations ("disch", "chw", "pf") are normalised. A role takes the tag with
+its longest matching phrase, as long as the tag's data type and unit suit the role. Each tag goes to one role, and ties
+are reported. The hosted demo's stand-in backend uses the same word lists, generated from this module at build time.
 
 ## Tests
 
