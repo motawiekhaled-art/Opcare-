@@ -9,6 +9,7 @@ In CI (job transport-interop) the simulator's documents are also validated again
 Run from the repository root:  python -m pytest connectors/datex2/tests -q
 """
 import asyncio
+from datetime import datetime
 import os
 import pathlib
 import sys
@@ -83,13 +84,14 @@ def test_feeds_values_events_and_browse():
             h.config(cfg)
             await h.wait_for(lambda: len(h.mq.latest()) == len(pts), timeout=10, what="all values")
             v = {k.split(".", 1)[1]: x for k, x in h.mq.latest().items()}
-            lanes = [tr.lane(0, ln)[0] for ln in (1, 2, 3)]
+            at = lambda key: datetime.fromisoformat(v[key]["ts"].replace("Z", "+00:00")).timestamp() + 1   # noqa: E731  the publisher's minute
+            lanes = [tr.lane(0, ln, at("rr-n-flow"))[0] for ln in (1, 2, 3)]
             assert v["rr-n-flow"]["v"] == sum(lanes) and v["rr-n-flow"]["q"] == 192
             assert v["rr-n-lane2-flow"]["v"] == lanes[1]
-            assert v["rr-n-speed"]["v"] == pytest.approx(sum(tr.lane(0, ln)[1] for ln in (1, 2, 3)) / 3, abs=0.01)
+            assert v["rr-n-speed"]["v"] == pytest.approx(sum(tr.lane(0, ln, at("rr-n-speed"))[1] for ln in (1, 2, 3)) / 3, abs=0.01)
             assert v["rr-n-flow"]["ts"].endswith(":00.000Z")                      # the publisher's measurement minute
             assert v["ax-flow"]["q"] == 64 and v["ax-flow"]["f"] == ["PARTIAL"]   # one lane in error, the other counted
-            assert v["ax-flow"]["v"] == tr.lane(3, 1)[0]
+            assert v["ax-flow"]["v"] == tr.lane(3, 1, at("ax-flow"))[0]
             assert v["ax-lane2-speed"]["q"] == 0 and v["ax-lane2-speed"]["f"] == ["DATA_ERROR"]
             assert 300 < v["tt-north"]["v"] < 1800
             assert v["active"]["v"] == 2 and v["accidents"]["v"] == 1

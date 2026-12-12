@@ -36,8 +36,11 @@ class Check:
         return ok
 
 
-def fresh(api: Api, sources: list[dict], within_s: float, timeout: float, since: float = 0.0) -> tuple[bool, float, str]:
-    """All tags of `sources` good, updated within `within_s` and after `since` (epoch s): (ok, seconds it took, what is missing)."""
+def fresh(api: Api, sources: list[dict], within_s: float, timeout: float, since: float = 0.0,
+          moving=None) -> tuple[bool, float, str]:
+    """All tags of `sources` good, updated within `within_s` and after `since` (epoch s): (ok, seconds it took, what is missing).
+    moving: if given, only those tags must be recent; the others need only be Good. Connectors publish a value when it
+    changes, so a slowly varying value can rightly go unpublished for a while; a counter that ticks every second cannot."""
     t0 = time.time()
     missing = ""
     while time.time() - t0 < timeout:
@@ -57,7 +60,7 @@ def fresh(api: Api, sources: list[dict], within_s: float, timeout: float, since:
                 ts = t.get("ts_ms")
                 age = (now.timestamp() * 1000 - ts) / 1000 if isinstance(ts, (int, float)) else \
                     (now - datetime.datetime.fromisoformat(str(t["ts"]).replace("Z", "+00:00"))).total_seconds()
-                if age > within_s or now.timestamp() - age < since:
+                if (moving is None or p["tag_id"] in moving) and (age > within_s or now.timestamp() - age < since):
                     bad.append(f"{p['tag_id']} ({age:.0f} s old)")
         if not bad:
             return True, time.time() - t0, ""

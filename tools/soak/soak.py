@@ -108,7 +108,7 @@ def main() -> None:
         t_sample = time.time()
         in_fault = t_sample < fault_until
         try:
-            ok, _, miss = fresh(api, sources, 10, 1)
+            ok, _, miss = fresh(api, sources, 10, 1, moving=set(counters))   # counters tick every second; the rest must be Good
             comp = {}
             for tag in counters:                            # this interval only (one value before it joins the count)
                 got, missing = counter_gaps(api, tag, 0, since=last_t - 1.5) if last_t else (0, 0)

@@ -1004,11 +1004,19 @@ jobs:
           Set-Content -Path "$env:RUNNER_TEMP\pw" -Value "unused"
           .\bridges\opc-classic\install-bridge.ps1 -Broker mqtt://127.0.0.1:1883 -Site ci-site -EdgeId opc-host-ci `
             -Username bridge-ci -PasswordFile "$env:RUNNER_TEMP\pw"
-          Start-Sleep -Seconds 15
+          $deadline = (Get-Date).AddSeconds(30)
+          do { Start-Sleep -Seconds 2; $svc = Get-Service OpcareBridge } while ($svc.Status -ne "Running" -and (Get-Date) -lt $deadline)
+          Start-Sleep -Seconds 10                      # still running a little later: the worker did not die at start
           $svc = Get-Service OpcareBridge
           "OpcareBridge: $($svc.Status)"
-          Get-Content "$env:ProgramData\Opcare\bridge\bridge.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
-          if ($svc.Status -ne "Running") { exit 1 }
+          Get-Content "$env:ProgramData\Opcare\bridge\bridge.log" -ErrorAction SilentlyContinue | Select-Object -Last 40
+          if ($svc.Status -ne "Running") {
+            Get-WinEvent -FilterHashtable @{LogName = "Application"; StartTime = (Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue |
+              Where-Object { $_.ProviderName -match "Python|OpcareBridge" } | Select-Object -First 10 | Format-List TimeCreated, ProviderName, Message
+            Get-WinEvent -FilterHashtable @{LogName = "System"; ProviderName = "Service Control Manager"; StartTime = (Get-Date).AddMinutes(-5)} -ErrorAction SilentlyContinue |
+              Where-Object { $_.Message -match "Opcare" } | Select-Object -First 10 | Format-List TimeCreated, Message
+            exit 1
+          }
           Stop-Service OpcareBridge
           sc.exe delete OpcareBridge
 

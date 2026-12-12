@@ -1,4 +1,4 @@
-"""The Opcare edge bridge as a Windows service ("OpcareBridge"), on pywin32 (PSF licence).
+r"""The Opcare edge bridge as a Windows service ("OpcareBridge"), on pywin32 (PSF licence).
 
     bridges/opc-classic/install-bridge.ps1        # installs and starts the service (as administrator)
     Stop-Service OpcareBridge; sc.exe delete OpcareBridge     # removes it
@@ -65,17 +65,35 @@ if win32serviceutil:
         def SvcDoRun(self):
             import logging
             import logging.handlers
-            from .bridge import parse, run
-            logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-                                handlers=[logging.handlers.RotatingFileHandler(HOME / "bridge.log", maxBytes=5_000_000, backupCount=3)])
-            servicemanager.LogInfoMsg("Opcare bridge starting")
+            import traceback
+            log = logging.getLogger("opcare.bridge.service")
+            try:
+                HOME.mkdir(parents=True, exist_ok=True)
+                logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                                    handlers=[logging.handlers.RotatingFileHandler(HOME / "bridge.log", maxBytes=5_000_000, backupCount=3)])
+                servicemanager.LogInfoMsg("Opcare bridge starting")
+                from .bridge import parse, run
+                a = parse(settings())
+            except BaseException:                          # a start-up failure must be visible: log file and Windows event log
+                msg = traceback.format_exc()
+                try:
+                    log.error("the bridge could not start:\n%s", msg)
+                finally:
+                    servicemanager.LogErrorMsg(f"Opcare bridge could not start: {msg[-1500:]}")
+                return
             self.ReportServiceStatus(win32service.SERVICE_RUNNING)
-            a = parse(settings())
 
             def go():
-                self.loop = asyncio.new_event_loop()
-                self.stop = asyncio.Event()
-                self.loop.run_until_complete(run(a, self.stop))
+                try:
+                    self.loop = asyncio.new_event_loop()
+                    self.stop = asyncio.Event()
+                    self.loop.run_until_complete(run(a, self.stop))
+                except BaseException:                      # the worker died: say why, and stop the service so its status tells the truth
+                    msg = traceback.format_exc()
+                    log.error("the bridge stopped with an error:\n%s", msg)
+                    servicemanager.LogErrorMsg(f"Opcare bridge stopped with an error: {msg[-1500:]}")
+                finally:
+                    win32event.SetEvent(self.stop_event)
             t = threading.Thread(target=go, daemon=True)
             t.start()
             win32event.WaitForSingleObject(self.stop_event, win32event.INFINITE)
