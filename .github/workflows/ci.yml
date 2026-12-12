@@ -843,7 +843,9 @@ jobs:
           node-version: "22"
       - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
         run: |
-          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" bthome-ble habluetooth ruuvitag-sensor TheengsDecoder "python-matter-server[server]"
+          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" bthome-ble habluetooth ruuvitag-sensor TheengsDecoder
+          python -m venv "$RUNNER_TEMP/matter-venv"        # its own environment: python-matter-server pins versions the BLE libraries do not share
+          "$RUNNER_TEMP/matter-venv/bin/pip" install -q jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" "python-matter-server[server]==8.1.2"
           mkdir -p "$RUNNER_TEMP/npm" && cd "$RUNNER_TEMP/npm" && npm init -y > /dev/null && npm install --no-audit --no-fund lora-packet zigbee-herdsman-converters
       - name: ChirpStack v4 with its gateway bridge, Mosquitto, PostgreSQL and Redis (chirpstack-docker, MIT; fetched here only)
         run: |
@@ -862,7 +864,7 @@ jobs:
           curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:8090/api/tenants?limit=10"
       - name: python-matter-server (Apache-2.0) on an empty fabric
         run: |
-          (matter-server --storage-path "$RUNNER_TEMP/matter" --port 5580 --log-level info > "$RUNNER_TEMP/matter.log" 2>&1 &)
+          ("$RUNNER_TEMP/matter-venv/bin/matter-server" --storage-path "$RUNNER_TEMP/matter" --port 5580 --log-level info > "$RUNNER_TEMP/matter.log" 2>&1 &)
           for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/5580) 2> /dev/null && break; sleep 1; done
           if (echo > /dev/tcp/127.0.0.1/5580) 2> /dev/null; then echo "OPCARE_MATTER_SERVER_URL=ws://127.0.0.1:5580/ws" >> "$GITHUB_ENV"; else echo "::warning::python-matter-server did not start on this runner"; tail -30 "$RUNNER_TEMP/matter.log"; fi
       - name: LoRaWAN, Zigbee, Bluetooth LE and Matter tests (nothing is skipped but a Matter Server that cannot start on the runner)
@@ -874,7 +876,8 @@ jobs:
           set -o pipefail
           export NODE_PATH="$RUNNER_TEMP/npm/node_modules"
           export OPCARE_LORA_PACKET="$PWD/connectors/lorawan/tests/lora_packet_check.js" OPCARE_ZHC_SCRIPT="$PWD/connectors/zigbee/tests/zhc_definitions.js"
-          python -m pytest connectors/lorawan/tests connectors/zigbee/tests connectors/ble/tests connectors/matter/tests -v -rs -p no:cacheprovider | tee wireless.log
+          python -m pytest connectors/lorawan/tests connectors/zigbee/tests connectors/ble/tests -v -rs -p no:cacheprovider | tee wireless.log
+          "$RUNNER_TEMP/matter-venv/bin/python" -m pytest connectors/matter/tests -v -rs -p no:cacheprovider | tee -a wireless.log
           if grep -E "^SKIPPED" wireless.log | grep -v "OPCARE_MATTER_SERVER_URL"; then exit 1; fi
       - name: ChirpStack and Matter Server logs (on failure)
         if: failure()
