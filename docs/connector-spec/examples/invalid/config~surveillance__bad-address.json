@@ -1,0 +1,71 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-tmc",
+  "source_id": "heca-adsb",
+  "type": "surveillance",
+  "name": "Cairo airport ADS-B receiver",
+  "enabled": true,
+  "connection": {
+    "input": "beast",
+    "host": "10.30.1.20",
+    "port": 30005,
+    "receiver": {
+      "lat": 30.1219,
+      "lon": 31.4056
+    },
+    "max_range_km": 450,
+    "watch": [
+      "MSR*",
+      "01020A"
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 1000
+  },
+  "points": [
+    {
+      "tag_id": "cairo-tmc.ms777.altitude",
+      "address": {
+        "aircraft": "XYZ",
+        "field": "altitude"
+      },
+      "data_type": "float",
+      "unit": "ft"
+    },
+    {
+      "tag_id": "cairo-tmc.ms777.position-lat",
+      "address": {
+        "aircraft": "010203",
+        "field": "lat"
+      },
+      "data_type": "float"
+    },
+    {
+      "tag_id": "cairo-tmc.uae923.speed",
+      "address": {
+        "callsign": "UAE923",
+        "field": "ground_speed"
+      },
+      "data_type": "float",
+      "unit": "kt"
+    },
+    {
+      "tag_id": "cairo-tmc.adsb.aircraft",
+      "address": {
+        "summary": "aircraft"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "cairo-tmc.adsb.emergencies",
+      "address": {
+        "summary": "emergencies"
+      },
+      "data_type": "int"
+    }
+  ]
+}

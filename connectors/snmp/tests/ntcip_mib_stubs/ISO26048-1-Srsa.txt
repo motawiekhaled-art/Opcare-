@@ -1,0 +1,6 @@
+-- Test-only stand-in (see NTCIP8004-STUBS.txt).
+ISO26048-1-Srsa DEFINITIONS ::= BEGIN
+IMPORTS OBJECT-TYPE, Integer32, experimental FROM SNMPv2-SMI;
+fdSrsaTypeCode OBJECT-TYPE SYNTAX Integer32 MAX-ACCESS read-only STATUS current DESCRIPTION "stub" ::= { experimental 26048 1 }
+fdSrsaPortIndex OBJECT-TYPE SYNTAX Integer32 MAX-ACCESS read-only STATUS current DESCRIPTION "stub" ::= { experimental 26048 2 }
+END

@@ -1,0 +1,356 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/datex2.config.schema.json",
+  "title": "DATEX II configuration (road traffic and travel information feeds, v2 and v3, read by HTTP GET)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "datex2"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "feeds": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https?://[^\\s/?#]+(/[^\\s]*)?$",
+                    "maxLength": 1024
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "id",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "auth": {
+              "enum": [
+                "none",
+                "basic",
+                "bearer",
+                "header"
+              ],
+              "default": "none"
+            },
+            "username": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "token_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "header_name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,64}$"
+            },
+            "header_value_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "ca_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "client_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "client_key_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "insecure_skip_verify": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "lang": {
+              "type": "string",
+              "pattern": "^[a-z]{2}$"
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 300000,
+              "default": 30000
+            },
+            "max_bytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 268435456,
+              "default": 67108864
+            },
+            "situation_events": {
+              "type": "boolean",
+              "default": true
+            },
+            "max_events_per_poll": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 200
+            }
+          },
+          "required": [
+            "feeds"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "basic"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "username",
+                  "password_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "bearer"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "token_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "header"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "header_name",
+                  "header_value_ref"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "feed": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "site": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "index": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100000
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                      }
+                    ]
+                  },
+                  "quantity": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                  },
+                  "aggregate": {
+                    "enum": [
+                      "first",
+                      "sum",
+                      "mean",
+                      "min",
+                      "max"
+                    ]
+                  },
+                  "situation": {
+                    "enum": [
+                      "active",
+                      "count",
+                      "max_severity"
+                    ]
+                  },
+                  "record_type": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z]{1,64}$"
+                  },
+                  "vms_unit": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "vms": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 32
+                      }
+                    ]
+                  },
+                  "field": {
+                    "enum": [
+                      "text",
+                      "working"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "site"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "situation"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "vms_unit"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "situation"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "site"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "vms_unit"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "vms_unit"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "site"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "situation"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "if": {
+                      "required": [
+                        "site"
+                      ]
+                    },
+                    "then": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "quantity"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "index"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

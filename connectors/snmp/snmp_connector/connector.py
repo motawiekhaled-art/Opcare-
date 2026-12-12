@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from opcare_connector_sdk import ALLOW, Connector, ConnectorError, Point, PointTable, Q, ReadOnlyGuard, now_iso
 
-from . import mibs
+from . import mibs, ntcip
 from .ber import (COUNTER32, COUNTER64, END_OF_MIB_VIEW, ERROR_NAMES, GAUGE32, GET, GET_BULK, GET_NEXT, INFORM,
                   INTEGER, IP_ADDRESS, OCTET_STRING, OID, OPAQUE, RESPONSE, TIMETICKS, TRAP_V1, TRAP_V2, BerError,
                   Pdu, VarBind, in_subtree, oid_tuple)
@@ -267,6 +267,23 @@ class SnmpConnector(Connector):
         if vb.is_exception:
             return None, Q.BAD_CONFIG_ERROR, [vb.type_name]
         dt, v = p.data_type, vb.value
+        a = p.address
+        hit = ntcip.lookup(vb.oid) if vb.oid.startswith(ntcip.DEVICES) else None
+        if hit and vb.tag in NUMERIC and ntcip.is_missing(hit[0], v):
+            return None, Q.BAD, ["NOT_AVAILABLE"]               # NTCIP "error or missing value" code
+        if a.get("bit") is not None:                              # one bit of a bitmask (phase 3 green, detector 5 active ...)
+            if vb.tag not in NUMERIC:
+                return None, Q.BAD_CONFIG_ERROR, ["TYPE_MISMATCH"]
+            on = (v >> a["bit"]) & 1
+            return (bool(on) if dt in ("bool", "enum") else str(bool(on)).lower() if dt == "string" else on), Q.GOOD, []
+        tr = a.get("transform")
+        if tr in ("multi", "message_id"):
+            if vb.tag != OCTET_STRING:
+                return None, Q.BAD_CONFIG_ERROR, ["TYPE_MISMATCH"]
+            raw = bytes(v)
+            return (ntcip.multi_to_text(raw.decode("latin-1")) if tr == "multi" else ntcip.message_id(raw)), Q.GOOD, []
+        if hit and hit[0].enum and dt == "string" and vb.tag in NUMERIC:
+            return ntcip.label(hit[0], v) or str(v), Q.GOOD, []
         if use_rate and p.address.get("transform") == "rate":
             if vb.tag not in NUMERIC:
                 return None, Q.BAD_CONFIG_ERROR, ["TYPE_MISMATCH"]
@@ -443,6 +460,8 @@ class SnmpConnector(Connector):
         path = args.get("path") or ""
         dev, _, rest = path.partition("/")
         dev = dev or cfg["connection"]["devices"][0]["id"]
+        if rest.startswith("ntcip:"):
+            return await self._browse_ntcip(cfg, dev, rest[6:], args)
         root, _, after = (rest or "1.3.6.1.2.1").partition(">")
         root = root.strip(".")
         try:
@@ -493,10 +512,101 @@ class SnmpConnector(Connector):
         finally:
             if not own:
                 client.close()
+        if not rest:
+            items.insert(0, {"path": f"{dev}/ntcip:", "name": "NTCIP device profiles (signal controller, message sign, road weather, detector)",
+                             "kind": "folder", "has_children": True, "info": {"profiles": len(ntcip.PROFILES)}})
         result = {"items": items}
         if not done and items:
             result["next_path"] = f"{dev}/{root}>{items[-1]['address']['oid']}"
         return result
+
+    async def _walk(self, client: SnmpClient, target: Target, root: str, limit: int, reps: int) -> list[VarBind]:
+        cur, out = root, []
+        while len(out) < limit:
+            try:
+                pdu = await (client.request(target, GET_NEXT, [cur]) if client.version == V1 else
+                             client.request(target, GET_BULK, [cur], 0, reps))
+            except SnmpError as exc:
+                if exc.status == 2:
+                    break
+                raise
+            if not pdu.varbinds:
+                break
+            for vb in pdu.varbinds:
+                if vb.tag == END_OF_MIB_VIEW or not in_subtree(vb.oid, root) or oid_tuple(vb.oid) <= oid_tuple(cur):
+                    return out
+                out.append(vb)
+                cur = vb.oid
+            await asyncio.sleep(0.02)
+        return out
+
+    def _ntcip_items(self, dev: str, vb: VarBind) -> list[dict]:
+        obj, inst = ntcip.lookup(vb.oid)
+        raw = vb.value
+        numeric = vb.tag in NUMERIC
+        addr: dict = {"device": dev, "oid": vb.oid}
+        info: dict = {"type": vb.type_name, "profile": obj.profile}
+        if obj.unit:
+            info["unit"] = obj.unit
+        if obj.scale != 1:
+            info["scale"] = obj.scale
+        if obj.name == "dmsMessageMultiString" or obj.name == "statMultiCurrentFieldValue":
+            addr["transform"], dt = "multi", "string"
+            sample = ntcip.multi_to_text(bytes(raw).decode("latin-1"))
+        elif obj.name == "dmsMsgTableSource":
+            addr["transform"], dt = "message_id", "string"
+            sample = ntcip.message_id(bytes(raw))
+        elif numeric and ntcip.is_missing(obj, raw):
+            dt, sample = ("float" if obj.scale != 1 else "int"), "missing / error"
+        elif numeric and obj.enum:
+            dt, sample = "string", ntcip.label(obj, raw) or str(raw)
+        elif numeric:
+            dt = "float" if obj.scale != 1 else "int"
+            sample = str(round(raw * obj.scale, 6)) if obj.scale != 1 else str(raw)
+        else:
+            dt, sample = "string", text(raw)
+        name = obj.name + (f".{inst}" if inst else "")
+        bits = ntcip.BITS.get(obj.name)
+        if bits:
+            info["bits"] = ", ".join(f"{i} {b}" for i, b in enumerate(bits) if b and numeric and (raw >> i) & 1) or "none set"
+        items = [{"path": f"{dev}/{vb.oid}", "name": name + (f" ({obj.unit})" if obj.unit else ""), "kind": "variable",
+                  "has_children": False, "data_type": dt, "address": addr, "info": {**info, "sample": sample[:120]}}]
+        members = [(b, ntcip.group_member(obj.name, inst, b)) for b in range(8)] if numeric else []
+        members += [(i, f"{name}: {b}") for i, b in enumerate(bits or []) if b and numeric]
+        for b, label in members:
+            if label:
+                items.append({"path": f"{dev}/{vb.oid}#{b}", "name": label, "kind": "variable", "has_children": False,
+                              "data_type": "bool", "address": {"device": dev, "oid": vb.oid, "bit": b},
+                              "info": {"profile": obj.profile, "of": name, "sample": "true" if (raw >> b) & 1 else "false"}})
+        return items
+
+    async def _browse_ntcip(self, cfg: dict, dev: str, sub: str, args: dict) -> dict:
+        own = cfg is self.config and self.client is not None
+        client = self.client if own else self._make_client(cfg, ReadOnlyGuard("snmp", ALLOW["snmp"]))
+        targets = self.targets if own else self._targets(cfg)
+        if dev not in targets:
+            raise ConnectorError("ADDR_INVALID", f"unknown device '{dev}'")
+        target, reps = targets[dev], cfg["connection"].get("max_repetitions", 25)
+        try:
+            if not sub:
+                items = []
+                for key, (title, root) in ntcip.PROFILES.items():
+                    found = await self._walk(client, target, root, 1, 1)
+                    items.append({"path": f"{dev}/ntcip:{key}", "name": title + ("" if found else " — not on this device"),
+                                  "kind": "folder", "has_children": bool(found), "info": {"root": root, "supported": bool(found)}})
+                return {"items": items}
+            if sub not in ntcip.PROFILES:
+                raise ConnectorError("ADDR_INVALID", f"unknown NTCIP profile '{sub}'")
+            vbs = await self._walk(client, target, ntcip.PROFILES[sub][1], args.get("max_items", 3000), reps)
+            items = [it for vb in vbs if ntcip.lookup(vb.oid) for it in self._ntcip_items(dev, vb)]
+            return {"items": items[:args.get("max_items", 3000)]}
+        except SnmpTimeout as exc:
+            raise ConnectorError("CONN_TIMEOUT", str(exc)) from None
+        except SnmpAuthError as exc:
+            raise ConnectorError("AUTH_FAILED", f"SNMPv3: {exc.report}") from None
+        finally:
+            if not own:
+                client.close()
 
     async def diagnostics(self) -> dict:
         c = self.client
