@@ -162,6 +162,8 @@ class RedfishBmc:
     async def _conn(self, r: asyncio.StreamReader, w: asyncio.StreamWriter) -> None:
         try:
             line = (await r.readline()).decode("latin-1")
+            if not line.strip():                    # a connection closed (or a TLS close) before any request: not a request
+                return
             h = {}
             while True:
                 x = await r.readline()

@@ -1,9 +1,9 @@
 # Build from the repository root:
-#   docker build -f platform/Dockerfile -t opcare/daq-platform:0.1.0 .
+#   docker build -f platform/Dockerfile -t opcare/daq-platform:1.0.0 .
 FROM python:3.12-slim
 
 LABEL org.opencontainers.image.title="Opcare DAQ central platform" \
-      org.opencontainers.image.version="0.1.0" \
+      org.opencontainers.image.version="1.0.0" \
       org.opencontainers.image.licenses="LicenseRef-Opcare-Proprietary"
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPCARE_SCHEMA_DIR=/opcare/schemas PYTHONPATH=/app
@@ -18,7 +18,7 @@ COPY platform/daq_platform /app/daq_platform
 COPY platform/web /app/web
 COPY docs/connector-spec/schemas /opcare/schemas
 
-RUN useradd --uid 10002 --no-create-home --shell /usr/sbin/nologin opcare
+RUN useradd --uid 10002 --no-create-home --shell /usr/sbin/nologin opcare && mkdir -p /secrets && chown 10002 /secrets
 USER 10002
 WORKDIR /app
 EXPOSE 8080

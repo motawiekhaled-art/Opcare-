@@ -17,6 +17,9 @@ import uuid
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 for p in ("platform", "edge", "connectors/sdk-python", "connectors/opcda", "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
+for d in sorted((ROOT / "connectors").iterdir()):                  # every connector package, for --connectors all
+    if any(d.glob("*_connector")) and str(d) not in sys.path:
+        sys.path.append(str(d))
 
 import pytest  # noqa: E402
 
@@ -97,7 +100,13 @@ def test_bridge_arguments():
     a = B.parse(["--broker", "mqtts://edge-01:8883", "--site", "s1", "--edge-id", "opc-host-01", "--username", "u", "--password-file", "pw"])
     assert a.connectors == "opcda" and a.ca_file is None
     with pytest.raises(SystemExit):
-        B.parse(["--broker", "x", "--site", "s", "--edge-id", "e", "--username", "u", "--password-file", "p", "--connectors", "modbus"])
+        B.parse(["--broker", "x", "--site", "s", "--edge-id", "e", "--username", "u", "--password-file", "p", "--connectors", "nosuch"])
+    a = B.parse(["--main", "--broker", "x", "--site", "s", "--edge-id", "e", "--username", "u", "--password-file", "p", "--connectors", "all"])
+    assert a.main and a.connectors == "all"
+    loaded = B.load_connectors(["all"])
+    assert len(loaded) >= 61 and set(loaded) <= set(B.CONNECTORS)
+    connector_dirs = {d.name for d in (ROOT / "connectors").iterdir() if any(d.glob("*_connector"))}
+    assert connector_dirs == set(B.CONNECTORS), connector_dirs ^ set(B.CONNECTORS)
     assert B.topic_matches("opcare/v1/+/config/+", "opcare/v1/s1/config/a") and not B.topic_matches("opcare/v1/+/config/+", "opcare/v1/s1/data/a")
 
 
@@ -132,4 +141,67 @@ def test_bridge_over_a_real_broker():
             await asyncio.wait_for(task, 20)
             watcher.close()
             B.load_connectors = orig
+    asyncio.run(run())
+
+
+@pytest.mark.skipif(not os.environ.get("OPCARE_TEST_MQTT_URL"), reason="needs a broker (CI sets OPCARE_TEST_MQTT_URL)")
+def test_main_edge_agent_over_a_real_broker():
+    """The main edge node (deploy/): runs sources without an edge_id, answers "Test connection" as edge-agent, and a
+    deleted source's connector releases its port at once (it is not left half stopped)."""
+    import socket
+    url = os.environ["OPCARE_TEST_MQTT_URL"]
+    site = f"main-{uuid.uuid4().hex[:6]}"
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    udp = {"spec": "1.0", "revision": 1, "site": site, "source_id": "udp-1", "type": "udp", "name": "UDP", "enabled": True,
+           "connection": {"bind_host": "127.0.0.1", "bind_port": port, "senders": [{"id": "s", "host": "127.0.0.1"}]},
+           "acquisition": {"batch_max_ms": 100},
+           "points": [{"tag_id": f"{site}.udp.v", "data_type": "float", "address": {"device": "s", "format": "json", "value_pointer": "/v"}}]}
+
+    def port_free() -> bool:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return True
+            except OSError:
+                return False
+
+    async def run():
+        tmp = pathlib.Path(tempfile.mkdtemp())
+        (tmp / "pw").write_text("unused")
+        a = B.parse(["--main", "--broker", url, "--site", site, "--edge-id", "edge-01", "--username", "edge", "--password-file", str(tmp / "pw"),
+                     "--connectors", "udp", "--data-dir", str(tmp / "data"), "--secrets-dir", str(tmp / "secrets"), "--log-level", "warn"])
+        watcher = B.MqttBus(url, f"{site}.watcher", "w", "w")
+        answers = []
+        watcher.subscribe(f"opcare/v1/{site}/admin/{AGENT_ID}/res", lambda t, p: answers.append(json.loads(p)))
+        stop = asyncio.Event()
+        task = asyncio.create_task(B.run(a, stop))
+        try:
+            await asyncio.sleep(1.0)
+            req = probe_request("test_connection", {"config": udp}, "test")
+            watcher.publish(f"opcare/v1/{site}/admin/{AGENT_ID}/req", json.dumps(req))
+            for _ in range(100):
+                await asyncio.sleep(0.1)
+                if any(x.get("request_id") == req["request_id"] for x in answers):
+                    break
+            assert any(x.get("request_id") == req["request_id"] and x.get("ok") for x in answers), answers
+            for _ in range(3):
+                watcher.publish(f"opcare/v1/{site}/config/udp-1", json.dumps(udp), retain=True)
+                for _ in range(50):
+                    await asyncio.sleep(0.1)
+                    if not port_free():
+                        break
+                assert not port_free(), "the source did not start"
+                watcher.publish(f"opcare/v1/{site}/config/udp-1", b"", retain=True)
+                for _ in range(50):
+                    await asyncio.sleep(0.1)
+                    if port_free():
+                        break
+                assert port_free(), "the deleted source still holds its port"
+        finally:
+            watcher.publish(f"opcare/v1/{site}/config/udp-1", b"", retain=True)
+            stop.set()
+            await asyncio.wait_for(task, 20)
+            watcher.close()
     asyncio.run(run())

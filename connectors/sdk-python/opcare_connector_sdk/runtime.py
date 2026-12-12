@@ -194,6 +194,7 @@ class Runtime:
         self._queue: asyncio.Queue | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self.running = False
+        self._stopping: asyncio.Future | None = None
 
     # ---------------------------------------------------------- publishing helpers
     def _pub(self, kind: str, msg: dict | str, retain: bool = False) -> None:
@@ -391,13 +392,23 @@ class Runtime:
         return p
 
     async def _stop_connector(self) -> None:
-        if self.running:
+        """Stop the connector once. The stop runs as its own task and is shielded: a caller that is cancelled half-way
+        (the intake task when the whole runtime stops during a configuration delete) must not leave the connector half
+        stopped, holding its sockets; a second caller waits for the same stop."""
+        if self.running and self._stopping is None:
             self.running = False
-            try:
-                await asyncio.wait_for(self.c.stop(), 8)
-            except Exception as exc:  # noqa: BLE001
-                self.log("error", "connector stop failed", error=str(exc))
+            self._stopping = asyncio.ensure_future(self._do_stop())
+        if self._stopping is not None:
+            await asyncio.shield(self._stopping)
+
+    async def _do_stop(self) -> None:
+        try:
+            await asyncio.wait_for(self.c.stop(), 8)
+        except Exception as exc:  # noqa: BLE001
+            self.log("error", "connector stop failed", error=str(exc))
+        finally:
             self.batcher.flush()
+            self._stopping = None
 
     # ---------------------------------------------------------- admin (section 11)
     async def on_admin(self, payload: bytes) -> None:

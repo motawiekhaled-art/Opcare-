@@ -1,0 +1,43 @@
+# Soak test of the single-box installation (step 0.2 of the roadmap). Run it by hand from the Actions tab:
+# GitHub runs at most ~6 hours, so this is the short soak; the 7-day soak runs on a real edge PC (docs/INSTALL.md
+# section 3 and tools/soak/soak.py --hours 168).
+name: soak
+
+on:
+  workflow_dispatch:
+    inputs:
+      hours:
+        description: "Hours to run (at most 5.5)"
+        default: "5"
+      faults_every_min:
+        description: "Minutes between injected faults (broker, edge agent, platform restarts, network cut); 0 = none"
+        default: "60"
+
+jobs:
+  soak:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (as docs/INSTALL.md)
+        run: |
+          pip install cryptography
+          python deploy/setup.py init --site soak --hostname localhost
+          docker compose -f deploy/docker-compose.yml up -d --build
+      - name: Soak
+        run: |
+          python tools/soak/devices.py --unit3-offline-every 0 > devices.log 2>&1 &
+          python tools/soak/soak.py --setup --hours "${{ inputs.hours }}" --interval-s 60 --faults-every-min "${{ inputs.faults_every_min }}" --report soak-report.md
+      - name: Report
+        if: always()
+        run: cat soak-report.md || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: soak-report
+          path: |
+            soak-report.md
+            soak-report.jsonl

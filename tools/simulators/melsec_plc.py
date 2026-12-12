@@ -73,7 +73,10 @@ class MelsecPlc:
 
             def datagram_received(self, data, addr):
                 self.tr.sendto(sim.answer(data), addr)
-        self.udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(U, local_addr=(self.host, self.port))
+        try:
+            self.udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(U, local_addr=(self.host, self.port))
+        except OSError:                                 # Windows may reserve that UDP port (WinError 10013): any port then
+            self.udp, _ = await asyncio.get_running_loop().create_datagram_endpoint(U, local_addr=(self.host, 0))
         self.udp_port = self.udp.get_extra_info("sockname")[1]
         return self
 
