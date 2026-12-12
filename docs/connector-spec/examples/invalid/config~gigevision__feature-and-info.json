@@ -1,0 +1,94 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "alex-plant",
+  "source_id": "line3-vision",
+  "type": "gigevision",
+  "name": "Line 3 inspection cameras",
+  "enabled": true,
+  "connection": {
+    "cameras": [
+      {
+        "id": "cam-top",
+        "name": "Top inspection",
+        "host": "192.168.50.11",
+        "stream": {
+          "group": "239.192.50.11",
+          "port": 50011,
+          "interface": "192.168.50.2"
+        }
+      },
+      {
+        "id": "cam-side",
+        "host": "192.168.50.12"
+      }
+    ],
+    "timeout_ms": 1000,
+    "retries": 2
+  },
+  "acquisition": {
+    "default_scan_ms": 5000,
+    "stream_window_s": 5
+  },
+  "points": [
+    {
+      "tag_id": "alex-plant.line3-vision.cam-top-temp",
+      "address": {
+        "camera": "cam-top",
+        "feature": "DeviceTemperature",
+        "info": "serial"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "alex-plant.line3-vision.cam-top-fps",
+      "address": {
+        "camera": "cam-top",
+        "stream": "fps"
+      },
+      "data_type": "float",
+      "unit": "fps"
+    },
+    {
+      "tag_id": "alex-plant.line3-vision.cam-top-incomplete",
+      "address": {
+        "camera": "cam-top",
+        "stream": "frames_incomplete"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "alex-plant.line3-vision.cam-top-control",
+      "address": {
+        "camera": "cam-top",
+        "info": "control"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "alex-plant.line3-vision.cam-side-online",
+      "address": {
+        "camera": "cam-side",
+        "info": "online"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "alex-plant.line3-vision.cam-side-pixfmt",
+      "address": {
+        "camera": "cam-side",
+        "feature": "PixelFormat"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "alex-plant.line3-vision.cam-side-ccp",
+      "address": {
+        "camera": "cam-side",
+        "register": 2560
+      },
+      "data_type": "int"
+    }
+  ]
+}

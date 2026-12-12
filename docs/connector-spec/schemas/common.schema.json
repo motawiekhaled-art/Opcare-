@@ -115,7 +115,15 @@
         "redfish",
         "ipmi",
         "prometheus",
-        "netconf"
+        "netconf",
+        "srt",
+        "gigevision",
+        "dicom",
+        "webrtc",
+        "lorawan",
+        "zigbee",
+        "ble",
+        "matter"
       ]
     },
     "errorCode": {

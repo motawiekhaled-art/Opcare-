@@ -2604,7 +2604,7 @@
   }
 
   // ------------------------------------------------------------------ oil & gas / process: HART instruments, the rig (WITS0, WITSML, ETP), OPC Classic via the bridge
-  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"];
+  const OG_TYPES = ["hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc", "lorawan", "zigbee", "ble", "matter"];
   const RIG = {user: "opcare", password: "rig-data", wits: {host: "10.50.1.15", port: 5001}, witsml: "https://witsml.rig7.example.com/witsml/store", etp: "wss://etp.rig7.example.com/etp",
     well: "w-zohr-7", wellbore: "wb-zohr-7-st0", timeLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a01)", depthLog: "eml:///witsml20.Log(6f1c2a40-0b7e-4c1e-9a52-2f6c0d1e7a02)"};
   const RIG_CH = [["BITDEP", "m", "Bit depth", "0108"], ["HOLEDEP", "m", "Hole depth", "0110"], ["BLKPOS", "m", "Block position", "0112"], ["ROP", "m/h", "Rate of penetration", "0113"],
@@ -2682,6 +2682,8 @@
   function ogAccess(cfg, d) {
     if (MF_TYPES.includes(cfg.type)) return mfAccess(cfg, d);
     if (DC_TYPES.includes(cfg.type)) return dcAccess(cfg, d);
+    if (VI_TYPES.includes(cfg.type)) return viAccess(cfg, d);
+    if (WL_TYPES.includes(cfg.type)) return wlAccess(cfg, d);
     if (TR_TYPES.includes(cfg.type)) return trAccess(cfg, d);
     if (IT_TYPES.includes(cfg.type)) return itAccess(cfg, d);
     if (VM_TYPES.includes(cfg.type)) return vmAccess(cfg, d);
@@ -2712,6 +2714,8 @@
   function ogValue(cfg, p, ms) {
     if (MF_TYPES.includes(cfg.type)) return mfValue(cfg, p, ms);
     if (DC_TYPES.includes(cfg.type)) return dcValue(cfg, p, ms);
+    if (VI_TYPES.includes(cfg.type)) return viValue(cfg, p, ms);
+    if (WL_TYPES.includes(cfg.type)) return wlValue(cfg, p, ms);
     if (TR_TYPES.includes(cfg.type)) return trValue(cfg, p, ms);
     if (IT_TYPES.includes(cfg.type)) return itValue(cfg, p, ms);
     if (VM_TYPES.includes(cfg.type)) return vmValue(cfg, p, ms);
@@ -2742,11 +2746,13 @@
     if (!x) return {v: null, q: 4, f: ["NOT_FOUND"]};
     return {v: typeof x[0] === "boolean" ? (p.data_type === "bool" ? x[0] : x[0] ? 1 : 0) : scale(p, x[0]), q: 192};
   }
-  const ogDevices = (cfg) => DC_TYPES.includes(cfg.type) ? dcDevices(cfg) : TR_TYPES.includes(cfg.type) ? trDevices(cfg) : MF_TYPES.includes(cfg.type) ? mfDevices(cfg) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
-  const ogDevOf = (cfg, p) => DC_TYPES.includes(cfg.type) ? dcDevOf(cfg, p) : TR_TYPES.includes(cfg.type) ? trDevOf(cfg, p) : MF_TYPES.includes(cfg.type) ? mfDevOf(cfg, p) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
+  const ogDevices = (cfg) => WL_TYPES.includes(cfg.type) ? wlDevices(cfg) : VI_TYPES.includes(cfg.type) ? viDevices(cfg) : DC_TYPES.includes(cfg.type) ? dcDevices(cfg) : TR_TYPES.includes(cfg.type) ? trDevices(cfg) : MF_TYPES.includes(cfg.type) ? mfDevices(cfg) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? cfg.connection.devices || [] : [{id: "server"}]) : EN_TYPES.includes(cfg.type) ? cfg.connection.devices || [] : VM_TYPES.includes(cfg.type) ? vmDevices(cfg) : cfg.type === "wits0" ? [{id: "feed"}] : cfg.type === "opcda" ? [{id: "da"}, ...(cfg.connection?.hda_progid ? [{id: "hda"}] : [])] : cfg.connection.devices || [];
+  const ogDevOf = (cfg, p) => WL_TYPES.includes(cfg.type) ? wlDevOf(cfg, p) : VI_TYPES.includes(cfg.type) ? viDevOf(cfg, p) : DC_TYPES.includes(cfg.type) ? dcDevOf(cfg, p) : TR_TYPES.includes(cfg.type) ? trDevOf(cfg, p) : MF_TYPES.includes(cfg.type) ? mfDevOf(cfg, p) : IT_TYPES.includes(cfg.type) ? (cfg.type === "flow" ? p.address?.device : "server") : EN_TYPES.includes(cfg.type) ? p.address?.device : VM_TYPES.includes(cfg.type) ? vmDevOf(cfg, p) : cfg.type === "wits0" ? "feed" : cfg.type === "opcda" ? (p.address?.source === "hda" ? "hda" : "da") : p.address.device;
   async function ogTest(cfg) {
     if (MF_TYPES.includes(cfg.type)) return mfTest(cfg);
     if (DC_TYPES.includes(cfg.type)) return dcTest(cfg);
+    if (VI_TYPES.includes(cfg.type)) return viTest(cfg);
+    if (WL_TYPES.includes(cfg.type)) return wlTest(cfg);
     if (TR_TYPES.includes(cfg.type)) return trTest(cfg);
     if (IT_TYPES.includes(cfg.type)) return itTest(cfg);
     if (VM_TYPES.includes(cfg.type)) return vmTest(cfg);
@@ -2773,6 +2779,8 @@
   function ogBrowse(cfg, args) {
     if (MF_TYPES.includes(cfg.type)) return mfBrowse(cfg, args);
     if (DC_TYPES.includes(cfg.type)) return dcBrowse(cfg, args);
+    if (VI_TYPES.includes(cfg.type)) return viBrowse(cfg, args);
+    if (WL_TYPES.includes(cfg.type)) return wlBrowse(cfg, args);
     if (TR_TYPES.includes(cfg.type)) return trBrowse(cfg, args);
     if (IT_TYPES.includes(cfg.type)) return itBrowse(cfg, args);
     if (VM_TYPES.includes(cfg.type)) return vmBrowse(cfg, args);
@@ -2850,6 +2858,8 @@
   function validateOg(cfg, e) {
     if (MF_TYPES.includes(cfg.type)) return validateMf(cfg, e);
     if (DC_TYPES.includes(cfg.type)) return validateDc(cfg, e);
+    if (VI_TYPES.includes(cfg.type)) return validateVi(cfg, e);
+    if (WL_TYPES.includes(cfg.type)) return validateWl(cfg, e);
     if (TR_TYPES.includes(cfg.type)) return validateTr(cfg, e);
     if (IT_TYPES.includes(cfg.type)) return validateIt(cfg, e);
     if (VM_TYPES.includes(cfg.type)) return validateVm(cfg, e);
@@ -3966,6 +3976,478 @@
       if (t === "ipmi" && [a.sensor, a.sensor_number, a.chassis, a.summary].filter((x) => x !== undefined).length !== 1) e.push(`points/${i}/address: give one of sensor, sensor_number, chassis or summary`); });
   }
 
+  // ------------------------------------------------------------------ video & imaging: studio A's SRT encoder and the OB van pushing to the edge node, the line 3 machine
+  // vision cameras (GigE Vision), the radiology PACS / RIS and its storage receiver (DICOM) and the port's gate camera streams (WebRTC / WHEP), as
+  // tools/simulators/srt_source.py, gige_camera.py, dicom_node.py and whep_server.py
+  const VI_TYPES = ["srt", "gigevision", "dicom", "webrtc"];
+  const VISIM = {srt: {host: "10.20.1.15", port: 9000, pass: "Studio-A-2026", obPort: 9001, obFrom: "196.218.40.7"},
+    gige: {"192.168.50.11": {model: "OV-GE1300", serial: "OV21A0042", user: "line3-top", group: "239.192.50.11", w: 1280, h: 1024, fps: 30, fmt: "Mono8"},
+      "192.168.50.12": {model: "OV-GE500C", serial: "OV21A0057", user: "line3-side", group: "239.192.50.12", w: 2448, h: 2048, fps: 12, fmt: "BayerRG8"}},
+    pacs: {host: "10.30.0.20", port: 104, ae: "PACS_MAIN"}, ris: {host: "10.30.0.25", port: 104, ae: "RIS_MWL"},
+    whep: {"https://media.port.example/gate1/whep": {w: 1920, h: 1080, fps: 25, kbps: 2500, codec: "H264"}, "https://media.port.example/quay3/whep": {w: 1280, h: 720, fps: 15, kbps: 900, codec: "VP8"}},
+    token: "whep-2026"};
+  const vit = (ms) => (ms - t0) / 1000;
+  const viDevices = (cfg) => {
+    const c = cfg.connection, k = {srt: "streams", gigevision: "cameras", dicom: "nodes", webrtc: "endpoints"}[cfg.type];
+    return [...(c[k] || []).map((d) => ({id: d.id})), ...(cfg.type === "dicom" && c.receiver ? [{id: "receiver"}] : [])];
+  };
+  const viDevOf = (cfg, p) => cfg.type === "dicom" ? ("receiver" in (p.address || {}) ? "receiver" : p.address?.node) : p.address?.[{srt: "stream", gigevision: "camera", webrtc: "endpoint"}[cfg.type]];
+  function viFind(cfg, id) {
+    const c = cfg.connection, k = {srt: "streams", gigevision: "cameras", dicom: "nodes", webrtc: "endpoints"}[cfg.type];
+    return (c[k] || []).find((d) => d.id === id) || (id === "receiver" ? {id} : null);
+  }
+  function viAccess(cfg, d) {
+    const t = cfg.type, dev = viFind(cfg, d.id) || d, c = cfg.connection, ms = now();
+    if (t === "srt") {
+      if (dev.mode === "listener") {
+        if (Number(dev.port) !== VISIM.srt.obPort) return {error: {code: "CONN_TIMEOUT", message: `nobody calls udp/${dev.port} (in this demo the OB van calls the edge node on ${VISIM.srt.obPort})`}};
+        if (!(dev.allowed_senders || []).some((n) => n === VISIM.srt.obFrom || (n.includes("/") && VISIM.srt.obFrom.startsWith(n.split("/")[0].split(".").slice(0, Number(n.split("/")[1]) / 8).join("."))))) return {error: {code: "CONN_TIMEOUT", message: `handshakes from ${VISIM.srt.obFrom} are dropped: not in the allowed senders`}};
+        if (vit(ms) % 600 > 540) return {error: {code: "CONN_CLOSED", message: "the OB van stopped sending (it comes back within a minute)"}};
+        return {ob: true};
+      }
+      if (dev.host !== VISIM.srt.host || Number(dev.port ?? 9000) !== VISIM.srt.port) return {error: {code: "CONN_TIMEOUT", message: `no SRT handshake answer from ${dev.host}:${dev.port ?? 9000} (in this demo studio A's encoder is ${VISIM.srt.host}:9000)`}};
+      if (dev.passphrase_ref === undefined) return {error: {code: "AUTH_FAILED", message: "the peer rejected the connection: encryption required (no passphrase given)"}};
+      if (secrets.get(dev.passphrase_ref) !== VISIM.srt.pass) return {error: {code: "AUTH_FAILED", message: "the peer rejected the connection: bad passphrase"}};
+      return {ob: false};
+    }
+    if (t === "gigevision") {
+      const cam = VISIM.gige[dev.host];
+      if (!cam) return {error: {code: "CONN_TIMEOUT", message: `no GVCP answer from ${dev.host}:3956 (in this demo the cameras are 192.168.50.11 and .12)`}};
+      return {cam};
+    }
+    if (t === "dicom") {
+      if (d.id === "receiver") return c.receiver ? {} : {error: {code: "CONN_REFUSED", message: "no receiver"}};
+      const node = [VISIM.pacs, VISIM.ris].find((n) => n.host === dev.host && Number(dev.port ?? 104) === n.port);
+      if (!node) return {error: {code: "CONN_REFUSED", message: `${dev.host}:${dev.port ?? 104} refused the connection (in this demo: PACS ${VISIM.pacs.host}, RIS ${VISIM.ris.host})`}};
+      if (dev.called_ae !== node.ae) return {error: {code: "AUTH_FAILED", message: `association rejected (permanent): called AE title not recognised (it is ${node.ae})`}};
+      return {node};
+    }
+    const s = VISIM.whep[String(dev.url || "").replace(/\/$/, "")];
+    if (!s) return {error: {code: String(dev.url || "").startsWith("https://media.port.example/") ? "POINT_NOT_FOUND" : "CONN_REFUSED",
+      message: String(dev.url || "").startsWith("https://media.port.example/") ? "the WHEP endpoint has no such stream (HTTP 404)" : `cannot connect to ${dev.url} (in this demo: https://media.port.example/gate1/whep and /quay3/whep)`}};
+    if (dev.token_ref === undefined || secrets.get(dev.token_ref) !== VISIM.token) return {error: {code: "AUTH_FAILED", message: "the WHEP endpoint refused the session (HTTP 401) — the token is whep-2026"}};
+    return {s};
+  }
+  function srtStats(ob, ms) {
+    const t = vit(ms), loss = ob ? 0.6 + 0.5 * Math.sin(t / 40) : 0.02;
+    return {online: true, bitrate_kbps: r((ob ? 4800 : 8000) + 300 * Math.sin(t / 15), 1), packets_received: Math.round(t * (ob ? 450 : 750)), packets_lost: Math.round(t * (ob ? 3 : 0.1)),
+      packets_dropped: ob ? Math.round(t / 90) : 0, packets_retransmitted: Math.round(t * (ob ? 2.9 : 0.1)), loss_pct: r(Math.max(0, loss), 3), rtt_ms: r(ob ? 62 + 8 * Math.sin(t / 7) : 1.8 + 0.3 * Math.sin(t / 5), 2),
+      latency_ms: ob ? 500 : 200, codec: ob ? "H.265" : "H.264", resolution: "1920x1080", width: 1920, height: 1080, fps: ob ? 50 : 25, audio_codec: "AAC", programs: 1,
+      cc_errors: ob ? Math.round(t / 120) : 0, encrypted: !ob, peer_version: ob ? "1.5.2" : "1.5.3", stream_id: ob ? "#!::r=live/ob-van" : "none", uptime_s: r(t % 600, 1)};
+  }
+  function gigeVals(cam, a, ms) {
+    const t = vit(ms), ctl = t % 300 < 280;
+    const feats = {DeviceTemperature: r(41.5 + 2 * Math.sin(t / 30), 1), DeviceStatusOverTemperature: 0, DeviceVendorName: "Opcare Vision", DeviceModelName: cam.model, DeviceID: cam.serial,
+      DeviceUserID: cam.user, Width: cam.w, Height: cam.h, PixelFormat: cam.fmt, PayloadSize: cam.w * cam.h * (cam.fmt === "RGB8" ? 3 : 1), AcquisitionMode: "Continuous",
+      AcquisitionStatus: ctl, AcquisitionFrameRate: cam.fps, ExposureTime: 8000, Gain: 3.5, TriggerMode: "Off", FrameCounter: Math.round(t * cam.fps), LineStatus0: false, LineStatus1: true,
+      GevSCPSPacketSize: 8164, GevHeartbeatTimeout: 3000, GevTimestampTickFrequency: 1e9, GevCCP: ctl ? "ControlAccess" : "OpenAccess"};
+    const info = {online: true, manufacturer: "Opcare Vision", model: cam.model, device_version: "1.2.0", serial: cam.serial, user_name: cam.user, mac: "00:0c:df:04:21:2a", spec_version: "2.1",
+      control: ctl ? "controlled" : "free", controller_ip: ctl ? "192.168.50.2" : "", heartbeat_timeout_ms: 3000, stream_destination: ctl ? `${cam.group}:50011` : "", stream_packet_size: 8164,
+      xml_url: "Local:opcare_OV-GE1300.zip;100000;8e5", ip: "192.168.50.11"};
+    const streaming = ctl, stream = {streaming, fps: streaming ? r(cam.fps - 0.05 + 0.1 * Math.random(), 2) : 0, frames: Math.round(t * cam.fps), frames_incomplete: Math.round(t / 70),
+      frames_skipped: Math.round(t / 400), packets_lost: Math.round(t / 25), bandwidth_mbps: streaming ? r(cam.w * cam.h * cam.fps * 8 / 1e6 * 1.01, 1) : 0, width: cam.w, height: cam.h,
+      pixel_format: cam.fmt, payload_type: "image"};
+    return {feats, info, stream};
+  }
+  function dicomVals(ms) {
+    const t = vit(ms), day = Math.floor(t / 86400), hourOfDay = new Date(ms).getHours();
+    const per = {CT: 6 + Math.floor(t / 600) % 4, MR: 4 + Math.floor(t / 1200) % 2, CR: 9 + Math.floor(t / 300) % 5, US: 3};
+    return {per, studies: Object.values(per).reduce((s, x) => s + x, 0), newest: r((t % 600) / 60 + 2, 1), worklist: {CT01: 5, CT02: 3, MR01: 4, US01: 2}, day, hourOfDay,
+      rx: {CT: Math.round(t * 1.6), MR: Math.round(t * 0.9), CR: Math.round(t * 0.2)}};
+  }
+  function viValue(cfg, p, ms) {
+    const a = p.address || {}, t = cfg.type, dev = {id: viDevOf(cfg, p)}, acc = viAccess(cfg, dev);
+    if (acc.error) {
+      if (["online", "receiving"].includes(a.metric) || a.info === "online") return acc.error.code === "AUTH_FAILED" ? {v: null, q: 0, f: ["AUTH"]} : typed(p, false);
+      return {v: null, q: acc.error.code === "AUTH_FAILED" ? 0 : 24, ...(acc.error.code === "AUTH_FAILED" ? {f: ["AUTH"]} : {})};
+    }
+    if (t === "srt") return typed(p, srtStats(acc.ob, ms)[a.metric]);
+    if (t === "gigevision") {
+      const g = gigeVals(acc.cam, a, ms);
+      if ("feature" in a) { const v = g.feats[a.feature]; return v === undefined ? {v: null, q: 4, f: ["NODE_NOT_FOUND"]} : typed(p, typeof v === "string" && p.data_type === "int" && a.feature === "PixelFormat" ? 0x01080001 : v); }
+      if ("info" in a) return typed(p, g.info[a.info]);
+      if ("stream" in a) { const s = viFind(cfg, dev.id); return s?.stream ? typed(p, g.stream[a.stream]) : {v: null, q: 4, f: ["NO_STREAM"]}; }
+      return typed(p, {2560: g.info.control === "free" ? 0 : 2, 3332: 8164, 2360: 3000}[a.register] ?? 0);
+    }
+    if (t === "dicom") {
+      const d = dicomVals(ms);
+      if ("receiver" in a) {
+        const k = a.receiver, mods = a.modality ? [a.modality] : Object.keys(d.rx), imgs = mods.reduce((s, m) => s + (d.rx[m] || 0), 0);
+        return typed(p, {images: imgs, images_today: imgs, studies: Math.round(imgs / 180), studies_today: Math.round(imgs / 180), series: Math.round(imgs / 60), bytes: imgs * 524288,
+          images_per_min: r(mods.reduce((s, m) => s + ({CT: 96, MR: 54, CR: 12}[m] || 0), 0) * (0.8 + 0.4 * Math.random()), 1), last_age_s: r(rnd(0, 4), 1), associations: Math.round(vit(ms) / 20), rejected: 1}[k]);
+      }
+      if (a.metric) return typed(p, a.metric === "online" ? true : r(rnd(3, 9), 2));
+      const q = a.query || {}, m = q.match || {};
+      if (acc.node.ae === "RIS_MWL" && (q.model || "study") !== "worklist") return {v: null, q: 4, f: ["NOT_SUPPORTED"]};
+      if (acc.node.ae === "PACS_MAIN" && q.model === "worklist") return {v: null, q: 4, f: ["NOT_SUPPORTED"]};
+      if (q.model === "worklist") {
+        const st = m.ScheduledStationAETitle, mod = m.Modality;
+        const n = st ? d.worklist[st] || 0 : mod ? Object.entries(d.worklist).filter(([s]) => s.startsWith(mod)).reduce((s, [, x]) => s + x, 0) : Object.values(d.worklist).reduce((s, x) => s + x, 0);
+        return typed(p, a.result === "newest_age_min" ? r(rnd(-120, 30), 1) : n);
+      }
+      const mod = m.ModalitiesInStudy || m.Modality, n = mod ? d.per[mod] || 0 : d.studies;
+      if (m.StudyDate && !["today", "yesterday", "last_7_days", "this_month"].includes(m.StudyDate) && !/^\d{8}(-\d{8})?$/.test(m.StudyDate)) return {v: null, q: 4, f: ["QUERY_FAILED"]};
+      const scale = {yesterday: 0.9, last_7_days: 6.2, this_month: 18}[m.StudyDate] || 1;
+      if (a.result === "newest_age_min") return typed(p, d.newest);
+      if (a.result === "instances") return typed(p, Math.round(n * scale * 160));
+      return typed(p, Math.round(n * scale));
+    }
+    const s = acc.s, tt = vit(ms), dev2 = viFind(cfg, dev.id), loss = 0.4 + 0.3 * Math.sin(tt / 50);
+    const m = {online: true, receiving: true, resolution: `${s.w}x${s.h}`, video_codec: s.codec, video_width: s.w, video_height: s.h, video_fps: r(s.fps - 0.1 + 0.2 * Math.random(), 2),
+      video_bitrate_kbps: r(s.kbps + 120 * Math.sin(tt / 9), 1), video_packets_lost: Math.round(tt * 1.3), video_loss_pct: r(loss, 3), video_jitter_ms: r(2.5 + Math.random(), 3),
+      video_freezes: Math.floor(tt / 900), audio_codec: "opus", audio_bitrate_kbps: r(31 + Math.random(), 1), audio_packets_lost: Math.round(tt * 0.2), audio_loss_pct: r(loss / 2, 3),
+      audio_jitter_ms: r(1.5 + Math.random(), 3), connect_ms: 182, ice_ms: 41, dtls_ms: 97, uptime_s: r(tt, 1)};
+    if (dev2?.audio === false && /^audio_/.test(a.metric)) return {v: null, q: 64, f: ["NO_AUDIO"]};
+    return typed(p, m[a.metric]);
+  }
+  async function viTest(cfg) {
+    const t = cfg.type, ms = now();
+    await sleep(t === "dicom" ? rnd(300, 700) : t === "gigevision" ? rnd(200, 500) : rnd(1200, 2500));
+    return {devices: viDevices(cfg).map((d) => {
+      const acc = viAccess(cfg, d);
+      if (acc.error) return {id: d.id, ok: false, latency_ms: acc.error.code === "CONN_TIMEOUT" ? 5000 : r(rnd(5, 60), 1), error: acc.error};
+      if (t === "srt") { const s = srtStats(acc.ob, ms);
+        return {id: d.id, ok: true, latency_ms: r(rnd(3000, 3100), 1), info: {bitrate_kbps: s.bitrate_kbps, rtt_ms: s.rtt_ms, latency_ms: s.latency_ms, codec: s.codec, resolution: s.resolution, fps: s.fps,
+          audio_codec: s.audio_codec, encrypted: s.encrypted, peer_version: s.peer_version, stream_id: s.stream_id, streams: `${s.codec} (PID 256), AAC (PID 257)`, loss_pct: s.loss_pct}}; }
+      if (t === "gigevision") { const g = gigeVals(acc.cam, {}, ms), feats = (cfg.points || []).filter((p) => p.address.camera === d.id && "feature" in p.address);
+        return {id: d.id, ok: true, latency_ms: r(rnd(40, 120), 1), info: {manufacturer: g.info.manufacturer, model: g.info.model, serial: g.info.serial, device_version: g.info.device_version, user_name: g.info.user_name,
+          mac: g.info.mac, spec_version: "2.1", control: g.info.control, ...(g.info.controller_ip ? {controller_ip: g.info.controller_ip} : {}), stream_destination: g.info.stream_destination,
+          genicam: `Opcare Vision ${g.info.model} 1.2.0 (schema 1.1)`, features: 41, xml_url: g.info.xml_url, ...(feats.length ? {features_found: `${feats.filter((p) => g.feats[p.address.feature] !== undefined).length} of ${feats.length}`} : {})}}; }
+      if (t === "dicom") {
+        if (d.id === "receiver") return {id: d.id, ok: true, info: {port: cfg.connection.receiver.port || 11112, ae_title: cfg.connection.receiver.ae_title, associations: Math.round(vit(ms) / 20), objects: dicomVals(ms).rx.CT + dicomVals(ms).rx.MR + dicomVals(ms).rx.CR, rejected: 1}};
+        const dv = dicomVals(ms), pacs = acc.node.ae === "PACS_MAIN";
+        return {id: d.id, ok: true, latency_ms: r(rnd(20, 80), 1), info: {echo_ms: r(rnd(3, 9), 2), services: pacs ? "Verification, Study Root Query (FIND), Patient Root Query (FIND)" : "Verification, Modality Worklist (FIND)",
+          implementation: pacs ? "OPCARE_PACS_SIM" : "OPCARE_RIS_SIM", max_pdu: 32768, ...(pacs ? {studies_today: dv.studies} : {worklist_today: Object.values(dv.worklist).reduce((s, x) => s + x, 0)})}};
+      }
+      const s = acc.s;
+      return {id: d.id, ok: true, latency_ms: r(rnd(3200, 3400), 1), info: {server: "opcare-whep-sim", srtp_profile: "SRTP_AES128_CM_HMAC_SHA1_80", answer_ms: 38, ice_ms: 41, dtls_ms: 97, first_media_ms: 182,
+        video_codec: s.codec, video_fps: s.fps, video_bitrate_kbps: s.kbps, audio_codec: "opus", resolution: `${s.w}x${s.h}`}};
+    })};
+  }
+  function viBrowse(cfg, args) {
+    const t = cfg.type, path = String(args.path || ""), ms = now(), c = cfg.connection;
+    const v = (pth, name, address, dt, info) => ({path: pth, name, kind: "variable", has_children: false, data_type: dt, address, info});
+    const smp = (x) => x === null || x === undefined ? "" : String(x).toLowerCase() === String(x) || typeof x !== "boolean" ? String(x) : String(x);
+    if (!path) {
+      const items = viDevices(cfg).map((d) => ({path: d.id, name: d.id, kind: "folder", has_children: true}));
+      if (t === "gigevision") Object.entries(VISIM.gige).filter(([h]) => !(c.cameras || []).some((x) => x.host === h)).forEach(([h, cam]) => items.push({path: `discovered/${h}`,
+        name: `Opcare Vision ${cam.model} (${h}, not configured)`, kind: "object", has_children: false, info: {manufacturer: "Opcare Vision", model: cam.model, serial: cam.serial, user_name: cam.user},
+        device_entry: {id: cam.user, host: h, name: `Opcare Vision ${cam.model}`}}));
+      return {items};
+    }
+    const did = path.split("/")[0], acc = viAccess(cfg, {id: did});
+    if (acc.error) return {error: acc.error};
+    if (t === "srt") { const s = srtStats(acc.ob, ms); return {items: Object.keys(s).map((k) => v(`${did}/${k}`, k, {stream: did, metric: k}, typeof s[k] === "boolean" ? "bool" : typeof s[k] === "string" ? "string" : Number.isInteger(s[k]) ? "int" : "float", {sample: smp(s[k])}))}; }
+    if (t === "webrtc") { const items = ["online", "receiving", "resolution", "video_codec", "video_fps", "video_bitrate_kbps", "video_loss_pct", "video_jitter_ms", "video_freezes", "audio_codec", "audio_bitrate_kbps", "audio_loss_pct", "connect_ms"];
+      return {items: items.map((k) => { const x = viValue(cfg, {address: {endpoint: did, metric: k}, data_type: "string"}, ms); return v(`${did}/${k}`, k, {endpoint: did, metric: k}, ["online", "receiving"].includes(k) ? "bool" : /codec|resolution/.test(k) ? "string" : /freezes/.test(k) ? "int" : "float", {sample: x.v ?? ""}); })}; }
+    if (t === "dicom") {
+      if (did === "receiver") return {items: [...["images", "studies", "images_today", "studies_today", "images_per_min", "last_age_s", "rejected"].map((k) => v(`receiver/${k}`, k, {receiver: k}, /per_min|age/.test(k) ? "float" : "int", {sample: String(viValue(cfg, {address: {receiver: k}, data_type: "float"}, ms).v)})),
+        ...[["CT", "CT01", "CT01"], ["MR", "MR_SCANNER", "MR01"], ["CR", "ROUTER", "CR02"]].map(([m, ae, s]) => v(`receiver/${ae}/${m}`, `${m} from ${ae} (${s})`, {receiver: "images_today", calling_ae: ae, modality: m, station: s}, "int", {images: dicomVals(ms).rx[m]}))]};
+      const dv = dicomVals(ms), dev = viFind(cfg, did), items = [v(`${did}/online`, "Online (C-ECHO)", {node: did, metric: "online"}, "bool", {}), v(`${did}/echo_ms`, "C-ECHO round trip (ms)", {node: did, metric: "echo_ms"}, "float", {})];
+      if (acc.node.ae === "PACS_MAIN") {
+        items.push(v(`${did}/studies_today`, "Studies today", {node: did, query: {model: "study", match: {StudyDate: "today"}}, result: "count"}, "int", {sample: String(dv.studies)}),
+          v(`${did}/last_study_age`, "Minutes since the newest study today", {node: did, query: {model: "study", match: {StudyDate: "today"}}, result: "newest_age_min"}, "float", {sample: String(dv.newest)}),
+          ...Object.entries(dv.per).map(([m, n]) => v(`${did}/studies_today/${m}`, `${m} studies today`, {node: did, query: {model: "study", match: {StudyDate: "today", ModalitiesInStudy: m}}, result: "count"}, "int", {sample: String(n)})));
+      } else items.push(v(`${did}/worklist_today`, "Worklist entries today", {node: did, query: {model: "worklist", match: {ScheduledProcedureStepStartDate: "today"}}, result: "count"}, "int", {sample: String(Object.values(dv.worklist).reduce((s, x) => s + x, 0))}));
+      void dev;
+      return {items};
+    }
+    const g = gigeVals(acc.cam, {}, ms), sub = path.slice(did.length + 1), cam = viFind(cfg, did);
+    if (!sub) return {items: [{path: `${did}/_info`, name: "Camera (bootstrap registers)", kind: "folder", has_children: true}, ...(cam?.stream ? [{path: `${did}/_stream`, name: "Image stream", kind: "folder", has_children: true}] : []),
+      ...["DeviceControl", "ImageFormatControl", "AcquisitionControl", "AnalogControl", "DigitalIOControl", "TransportLayerControl"].map((n) => ({path: `${did}/${n}`, name: n, kind: "folder", has_children: true}))]};
+    if (sub === "_info") return {items: Object.entries(g.info).map(([k, x]) => v(`${did}/_info/${k}`, k, {camera: did, info: k}, k === "online" ? "bool" : /_ms$|packet_size/.test(k) ? "int" : "string", {sample: String(x)}))};
+    if (sub === "_stream") return {items: Object.entries(g.stream).map(([k, x]) => v(`${did}/_stream/${k}`, k, {camera: did, stream: k}, typeof x === "boolean" ? "bool" : typeof x === "string" ? "string" : Number.isInteger(x) && !/fps|mbps/.test(k) ? "int" : "float", {sample: String(x)}))};
+    const cats = {DeviceControl: [["DeviceVendorName", "Vendor Name"], ["DeviceModelName"], ["DeviceID", "Serial number"], ["DeviceUserID"], ["DeviceTemperature", "Device temperature", "C"], ["DeviceStatusOverTemperature"]],
+      ImageFormatControl: [["Width"], ["Height"], ["PixelFormat", "Pixel format"], ["PayloadSize"]], AcquisitionControl: [["AcquisitionMode"], ["AcquisitionStatus"], ["AcquisitionFrameRate", null, "Hz"], ["ExposureTime", null, "us"], ["TriggerMode"], ["FrameCounter"]],
+      AnalogControl: [["Gain", null, "dB"]], DigitalIOControl: [["LineStatus0"], ["LineStatus1"]], TransportLayerControl: [["GevSCPSPacketSize"], ["GevHeartbeatTimeout"], ["GevTimestampTickFrequency"], ["GevCCP"]]}[sub] || [];
+    return {items: cats.map(([f, n, unit]) => { const x = g.feats[f]; return v(`${did}/${sub}/${f}`, n || f, {camera: did, feature: f}, typeof x === "boolean" ? "bool" : typeof x === "string" ? "string" : Number.isInteger(x) ? "int" : "float",
+      {sample: String(x).toLowerCase() === "true" || String(x) === "false" ? String(x) : String(x), ...(unit ? {unit} : {})}); })};
+  }
+  function validateVi(cfg, e) {
+    const c = cfg.connection || {}, t = cfg.type, key = {srt: "streams", gigevision: "cameras", dicom: "nodes", webrtc: "endpoints"}[t], ds = c[key] || [], ids = new Set(ds.map((d) => d.id));
+    if (!ds.length && !(t === "dicom" && c.receiver)) e.push(`connection/${key}: at least one is required`);
+    if (t === "srt") ds.forEach((d, i) => { if (d.mode === "listener" && !(d.allowed_senders || []).length) e.push(`connection/streams/${i}: a listener needs allowed_senders (spec 2 rule 4)`);
+      if (d.mode !== "listener" && !d.host) e.push(`connection/streams/${i}: 'host' is a required property`); });
+    if (t === "webrtc") ds.forEach((d, i) => { if (!/^https?:\/\/[^\s/?#]+(\/\S*)?$/.test(d.url || "")) e.push(`connection/endpoints/${i}/url: '${d.url || ""}' is not an http(s) URL`); });
+    if (t === "dicom") { ds.forEach((d, i) => { if (!/^[ -[\]-~]{0,15}[!-[\]-~]$/.test(d.called_ae || "")) e.push(`connection/nodes/${i}/called_ae: '${d.called_ae || ""}' is not an AE title (1–16 characters)`); });
+      if (c.receiver && !(c.receiver.allowed_callers || []).length) e.push("connection/receiver/allowed_callers: at least one caller is required"); }
+    (cfg.points || []).forEach((p, i) => { const a = p.address || {}, k = {srt: "stream", gigevision: "camera", webrtc: "endpoint", dicom: "node"}[t];
+      if (t === "dicom" && "receiver" in a) { if (!c.receiver) e.push(`${p.tag_id}: receiver metrics need connection.receiver`); return; }
+      if (!ids.has(a[k])) e.push(`${p.tag_id}: unknown ${k} '${a[k]}'`);
+      if (t === "dicom" && a.query) { const bad = Object.keys(a.query.match || {}).filter((x) => !DICOM_MATCH_KEYS.includes(x)); if (bad.length) e.push(`${p.tag_id}: cannot match on ${bad.join(", ")} (spec 14a: no patient or person keys)`); }
+      if (t === "gigevision" && ["feature", "info", "stream", "register"].filter((x) => x in a).length !== 1) e.push(`points/${i}/address: give one of feature, info, stream or register`); });
+  }
+  const DICOM_MATCH_KEYS = ["Modality", "ModalitiesInStudy", "StudyDate", "StudyTime", "SeriesDate", "StationName", "InstitutionName", "StudyDescription", "SeriesDescription", "BodyPartExamined",
+    "ScheduledStationAETitle", "ScheduledProcedureStepStartDate", "ScheduledProcedureStepStartTime", "ScheduledProcedureStepStatus", "ScheduledStationName", "ScheduledProcedureStepDescription"];
+
+  // ------------------------------------------------------------------ wireless IoT: the Ain Sokhna farm's LoRaWAN sensors (ChirpStack on 10.40.0.5 and two packet-forwarder
+  // gateways), its cold store's Zigbee network (Zigbee2MQTT and a Phoscon gateway), BLE tags heard by a Ruuvi Gateway and a Theengs gateway, and the office's
+  // Matter fabric with a Thread border router — as tools/simulators/lorawan_network.py, zigbee_network.py, ble_network.py and matter_fabric.py
+  const WL_TYPES = ["lorawan", "zigbee", "ble", "matter"];
+  const WLSIM = {broker: "mqtt://10.40.0.5:1883", tts: "mqtts://eu1.cloud.thethings.network:8883", ttsApp: "cold-chain-sensors", ttsKey: "NNSXS.OPCARE.DEMO",
+    udpPort: 1700, gwNet: "10.40.1.", gateways: {"0016c001ff10a235": {lat: 29.5951, lon: 32.3182}, "0016c001ff10a236": {lat: 29.6012, lon: 32.3241}},
+    lora: {"70b3d57ed0050a01": {addr: "26011f01", name: "Cold room 1 (Milesight EM300-TH)", base: 4, rssi: -95, snr: 6.5, sf: 9, kind: "th"},
+      "70b3d57ed0050a02": {addr: "26011f02", name: "Water tank 2 (Dragino LDDS75)", base: 28, rssi: -112, snr: -4.5, sf: 11, kind: "level"},
+      "70b3d57ed0050a03": {addr: "26011f03", name: "Greenhouse soil (Decentlab DL-SMTP)", base: 24, rssi: -104, snr: 1.5, sf: 10, kind: "soil"}},
+    z2m: {"cold-room/climate": {ieee: "0x00158d0001a2b3c4", model: "WSDCGQ11LM", vendor: "Aqara", power: "Battery", props: [["temperature", "°C"], ["humidity", "%"], ["pressure", "hPa"], ["battery", "%"], ["voltage", "mV"]]},
+      "cold-room/door": {ieee: "0x00158d0001d4e5f6", model: "MCCGQ11LM", vendor: "Aqara", power: "Battery", props: [["contact", null, "binary"], ["battery", "%"], ["voltage", "mV"]]},
+      "compressor-plug": {ieee: "0xa4c138aabbccdd01", model: "TS011F_plug_1", vendor: "Tuya", power: "Mains (single phase)", props: [["state", null, "binary", true], ["power", "W"], ["current", "A"], ["voltage", "V"], ["energy", "kWh"]]},
+      "aisle-light": {ieee: "0x0017880104e45501", model: "9290022166", vendor: "Philips", power: "Mains (single phase)", props: [["state", null, "binary", true], ["brightness", null, "numeric", true], ["color.x"], ["color.y"]]}},
+    deconz: {url: "http://10.40.0.6", key: "0A1B2C3D4E"},
+    ble: {"a4:c1:38:11:22:33": {name: "ATC_112233", fmt: "bthome"}, "3c:2e:f5:aa:bb:cc": {name: "SBDW-002C", fmt: "bthome", enc: "231d39c1d7cc1ab1aee224cd096db932"},
+      "cb:b8:33:4c:88:4f": {name: "Ruuvi 884F", fmt: "ruuvi"}, "5e:11:22:33:44:55": {name: "Pallet 7", fmt: "ibeacon", uuid: "e2c56db5-dffb-48d2-b060-d0f5a71096e0", major: 100, minor: 7},
+      "e7:00:11:22:33:44": {name: "Eddystone beacon", fmt: "eddystone", ns: "edd1ebeac04e5defa017", inst: "0badc0ffee01"}},
+    bleGw: {ruuvi_gateway: "c8:25:2d:8e:9c:2c", theengs: "theengsgateway", raw_json: "esphome-proxy-1"},
+    matter: {url: "ws://10.40.0.9:5580/ws", otbr: "http://10.40.0.9:8081"}};
+  const MATTER_NODES = {11: {vendor: "Eve Systems", product: "Eve Weather", sw: "3.2.1", serial: "EVW-0001", eps: {1: ["temperature", "humidity", "pressure"]}, battery: 84},
+    12: {vendor: "Eve Systems", product: "Eve Energy", sw: "3.5.0", serial: "EVE-0002", eps: {1: ["on_off", "power", "voltage", "current", "energy"]}},
+    13: {vendor: "Aqara", product: "Door and Window Sensor P2", sw: "1.0.1", serial: "AQ-0003", eps: {1: ["contact"]}, battery: 100},
+    14: {vendor: "Signify", product: "Hue Bridge", sw: "1.66.1", serial: "HUE-0004", bridge: true, eps: {3: ["temperature"], 4: ["temperature"]}, labels: {3: "Freezer 1", 4: "Freezer 2"}}};
+  const wlt = (ms) => (ms - t0) / 1000;
+  const hexn = (s) => String(s || "").toLowerCase().replace(/[^0-9a-f]/g, "");
+  const wlInNet = (list, ip) => (list || []).some((n) => n === ip || (n.includes("/") && ip.startsWith(n.split("/")[0].split(".").slice(0, Math.floor(Number(n.split("/")[1]) / 8)).join(".") + ".")));
+  function wlDevices(cfg) {
+    const pts = cfg.points || [], out = (cfg.connection.devices || []).map((d) => ({id: d.id}));
+    new Set(pts.filter((p) => p.address?.gateway).map((p) => `gateway-${p.address.gateway}`)).forEach((id) => out.push({id}));
+    for (const k of ["network", "server", "thread"]) if (pts.some((p) => p.address?.[k] !== undefined)) out.push({id: k});
+    if (!out.length) out.push({id: cfg.type === "matter" ? "server" : "network"});
+    return out;
+  }
+  const wlDevOf = (cfg, p) => { const a = p.address || {}; return a.device || (a.gateway ? `gateway-${a.gateway}` : a.network !== undefined ? "network" : a.server !== undefined ? "server" : "thread"); };
+  function wlSource(cfg) {
+    const c = cfg.connection || {}, t = cfg.type;
+    if (t === "lorawan") {
+      if (c.source === "semtech_udp") {
+        if (Number(c.semtech_udp?.port || 1700) !== WLSIM.udpPort) return {error: {code: "CONN_TIMEOUT", message: `no gateway sends to udp/${c.semtech_udp?.port} (in this demo the gateways send to ${WLSIM.udpPort})`}};
+        if (!wlInNet(c.semtech_udp?.allowed_senders, `${WLSIM.gwNet}7`)) return {error: {code: "CONN_TIMEOUT", message: `packets from the gateways (${WLSIM.gwNet}0/24) are dropped: add them to the allowed senders`}};
+        return {};
+      }
+      if (c.source === "tts") {
+        if ((c.broker_url || "").replace(/\/$/, "") !== WLSIM.tts) return {error: {code: "CONN_REFUSED", message: `${c.broker_url}: no such server (in this demo: ${WLSIM.tts})`}};
+        if (c.tts?.application_id !== WLSIM.ttsApp) return {error: {code: "AUTH_FAILED", message: `application '${c.tts?.application_id}' not found or the API key has no rights (demo: ${WLSIM.ttsApp})`}};
+        return {};
+      }
+    }
+    if (t === "zigbee" && c.source === "deconz") {
+      if ((c.deconz?.url || "").replace(/\/$/, "") !== WLSIM.deconz.url) return {error: {code: "CONN_REFUSED", message: `${c.deconz?.url}: no gateway answers (in this demo: ${WLSIM.deconz.url})`}};
+      return {};
+    }
+    if (t === "matter") return (c.url || "").replace(/\/$/, "") === WLSIM.matter.url ? {} : {error: {code: "CONN_REFUSED", message: `${c.url}: no Matter Server (in this demo: ${WLSIM.matter.url})`}};
+    return (c.broker_url || "").replace(/\/$/, "") === WLSIM.broker ? {} : {error: {code: "CONN_REFUSED", message: `${c.broker_url}: connection refused (in this demo the site broker is ${WLSIM.broker})`}};
+  }
+  function wlDev(cfg, id) {
+    const c = cfg.connection, t = cfg.type, d = (c.devices || []).find((x) => x.id === id);
+    if (!d) return null;
+    if (t === "lorawan") { const k = c.source === "semtech_udp" ? Object.keys(WLSIM.lora).find((e) => WLSIM.lora[e].addr === hexn(d.dev_addr)) : hexn(d.dev_eui); return WLSIM.lora[k] ? {d, k, s: WLSIM.lora[k]} : {d}; }
+    if (t === "zigbee") {
+      const name = c.source === "deconz" ? Object.keys(WLSIM.z2m).find((n) => hexn(WLSIM.z2m[n].ieee).slice(-16) === hexn(d.mac)) : d.friendly_name && WLSIM.z2m[d.friendly_name] ? d.friendly_name
+        : Object.keys(WLSIM.z2m).find((n) => hexn(WLSIM.z2m[n].ieee) === hexn(d.ieee_address));
+      return name ? {d, k: name, s: WLSIM.z2m[name]} : {d};
+    }
+    if (t === "ble") {
+      const mac = d.mac ? hexn(d.mac).replace(/(..)(?!$)/g, "$1:") : d.ibeacon ? Object.keys(WLSIM.ble).find((m) => WLSIM.ble[m].uuid === String(d.ibeacon.uuid).toLowerCase() && (d.ibeacon.major === undefined || d.ibeacon.major === WLSIM.ble[m].major))
+        : Object.keys(WLSIM.ble).find((m) => WLSIM.ble[m].ns === String(d.eddystone?.namespace).toLowerCase());
+      return WLSIM.ble[mac] ? {d, k: mac, s: WLSIM.ble[mac]} : {d};
+    }
+    const n = MATTER_NODES[d.node_id];
+    return n ? {d, k: d.node_id, s: n} : {d};
+  }
+  function wlAccess(cfg, d) {
+    const src = wlSource(cfg);
+    if (src.error) return src;
+    if (["network", "server", "thread"].includes(d.id) || String(d.id).startsWith("gateway-")) {
+      if (d.id === "thread" && (cfg.connection.otbr?.url || "").replace(/\/$/, "") !== WLSIM.matter.otbr) return {error: {code: "CONN_REFUSED", message: `${cfg.connection.otbr?.url}: no border router (demo: ${WLSIM.matter.otbr})`}};
+      return {special: d.id};
+    }
+    const x = wlDev(cfg, d.id);
+    if (!x) return {error: {code: "CFG_INVALID", message: `no device '${d.id}'`}};
+    if (!x.s) return {error: {code: "CONN_TIMEOUT", message: cfg.type === "matter" ? `node ${x.d.node_id} is not on this fabric (nodes 11–14 are)` : "not heard: check the identifier (Browse lists what is heard)"}};
+    return x;
+  }
+  function loraVals(x, cfg, ms) {
+    const s = x.s, tt = wlt(ms), temp = r(s.base + 1.5 * Math.sin(tt / 60), 1), hum = Math.round(45 + 10 * Math.sin(tt / 90)), lvl = r(132 - 8 * Math.sin(tt / 900), 1);
+    const dec = x.d.decoder || (cfg.connection.source === "semtech_udp" ? "none" : "network"), fields = {};
+    if (dec === "network") Object.assign(fields, s.kind === "level" ? {"distance": lvl * 10, "battery": 3.61, "temperatureSensor.1": temp} : s.kind === "soil" ? {"soil_moisture": r(31 + 3 * Math.sin(tt / 600), 1), "soil_temperature": temp, "battery_voltage": 3.02}
+      : {"temperatureSensor.1": temp, "humiditySensor.2": hum, "analogInput.3": 3.6});
+    if (dec === "cayenne" && (cfg.connection.source !== "semtech_udp" || x.d.app_s_key_ref !== undefined)) Object.assign(fields, {temperature_1: temp, humidity_2: hum, analog_in_3: 3.6});
+    if (dec === "layout" && (cfg.connection.source !== "semtech_udp" || x.d.app_s_key_ref !== undefined)) (x.d.layout || []).forEach((f, i) => { fields[f.name] = r([lvl, temp, 0][i % 3] * 1, 2); });
+    const ups = Math.floor(tt / 60) + 12, lost = Math.floor(ups / 37);
+    const m = {online: true, last_seen_s: r(tt % 60, 1), uplinks: ups, joins: 1, rssi: s.rssi + Math.round(2 * Math.sin(tt / 30)), snr: s.snr, sf: s.sf, frequency_mhz: [868.1, 868.3, 868.5][ups % 3],
+      gateways: s.rssi > -100 ? 2 : 1, fcnt: ups + lost + 3410, frames_lost: lost, loss_pct: r(100 * lost / (ups + lost), 3), fport: 2, confirmed: false, adr: true,
+      ...(cfg.connection.source === "chirpstack" ? {battery: s.kind === "level" ? 92 : 87, margin: s.sf > 10 ? 3 : 11} : {}), ...(cfg.connection.source === "tts" ? {airtime_ms: {9: 185.344, 10: 329.728, 11: 659.456}[s.sf]} : {}),
+      ...(cfg.connection.source === "semtech_udp" ? {mic_ok: x.d.nwk_s_key_ref !== undefined ? true : null} : {})};
+    return {fields, m};
+  }
+  function zbVals(x, ms) {
+    const tt = wlt(ms), n = x.k, st = {"cold-room/climate": {temperature: r(3.5 + 0.8 * Math.sin(tt / 50), 2), humidity: r(82 + 3 * Math.sin(tt / 70), 2), pressure: 1012.4, battery: 91, voltage: 3005, linkquality: 116},
+      "cold-room/door": {contact: Math.floor(tt / 45) % 7 !== 3, battery: 100, voltage: 3065, linkquality: 87},
+      "compressor-plug": {state: "ON", power: r(745 + 30 * Math.sin(tt / 15), 1), current: 3.4, voltage: 229.6, energy: r(1532.17 + tt * 0.745 / 3600, 2), linkquality: 160},
+      "aisle-light": {state: "ON", brightness: 200, color: {x: 0.4573, y: 0.41}, linkquality: 140}}[n];
+    return st;
+  }
+  function wlValue(cfg, p, ms) {
+    const a = p.address || {}, t = cfg.type, dev = {id: wlDevOf(cfg, p)}, acc = wlAccess(cfg, dev), c = cfg.connection, tt = wlt(ms);
+    if (acc.error) {
+      if (a.metric === "online" || a.server === "online" || a.thread === "online") return acc.error.code === "AUTH_FAILED" ? {v: null, q: 0, f: ["AUTH"]} : typed(p, false);
+      return {v: null, q: acc.error.code === "AUTH_FAILED" ? 0 : acc.error.code === "CFG_INVALID" ? 4 : 24, ...(acc.error.code === "AUTH_FAILED" ? {f: ["AUTH"]} : {})};
+    }
+    if (acc.special) {
+      if (acc.special.startsWith("gateway-")) {
+        const g = a.gateway;
+        if (t === "lorawan") { const gw = WLSIM.gateways[hexn(g)]; if (!gw) return {v: null, q: 64, f: ["NOT_SEEN_YET"]};
+          return typed(p, {online: true, last_seen_s: r(tt % 10, 1), uplinks: Math.floor(tt / 20) + 40, rx_packets: Math.floor(tt / 18) + 52, rx_ok: Math.floor(tt / 19) + 49, rx_forwarded: Math.floor(tt / 19) + 49,
+            ack_pct: 100, latitude: gw.lat, longitude: gw.lon}[a.metric]); }
+        const kinds = (c.gateways || []).filter((x) => x.id === g).map((x) => x.kind);
+        return typed(p, {online: kinds.length > 0, last_seen_s: r(tt % 3, 1), adverts: Math.floor(tt * 2.4) + 310, devices: kinds[0] === "ruuvi_gateway" ? 4 : 3}[a.metric]);
+      }
+      if (acc.special === "network") return typed(p, c.source === "deconz" ? {bridge_online: true, devices: 4, devices_offline: 0, permit_join: false, channel: 15, pan_id: 6754, version: "2.28.1"}[a.network]
+        : {bridge_online: true, devices: 4, devices_offline: 0, permit_join: false, channel: 15, pan_id: 6754, version: "2.1.3"}[a.network]);
+      if (acc.special === "server") return typed(p, {online: true, nodes: 4, nodes_offline: 0, sdk_version: "2025.7.0", schema_version: 11, thread_credentials_set: true}[a.server]);
+      return typed(p, {online: true, state: "leader", routers: 3, partition_id: 1985229328, leader_router_id: 22, network_name: "Opcare-Plant", ext_pan_id: "dead00beef00cafe", rloc16: 22528}[a.thread]);
+    }
+    if (t === "lorawan") { const v = loraVals(acc, cfg, ms); if (a.metric) return typed(p, v.m[a.metric]);
+      return v.fields[a.field] === undefined ? {v: null, q: 64, f: ["NOT_IN_UPLINK"]} : typed(p, v.fields[a.field]); }
+    if (t === "zigbee") {
+      const st = zbVals(acc, ms), s = acc.s;
+      if (a.metric) return typed(p, {online: true, last_seen_s: r(tt % 30, 1), messages: Math.floor(tt / 30) + 20, linkquality: st.linkquality, battery: st.battery ?? null, interview_ok: true, supported: true,
+        model: s.model, vendor: s.vendor, power_source: s.power}[a.metric]);
+      let v = a.property.split(".").reduce((o, k) => (o && typeof o === "object" ? o[k] : undefined), st);
+      if (c.source === "deconz") v = {open: st.contact === undefined ? undefined : !st.contact, on: st.state === "ON", bri: st.brightness, consumption: st.energy ? Math.round(st.energy * 1000) : undefined}[a.property] ?? v;
+      if (v === undefined) return {v: null, q: 4, f: ["NOT_EXPOSED"]};
+      if (p.data_type === "bool" && typeof v === "string") v = v === "ON";
+      if (a.property === "contact" && p.data_type === "bool") v = !v;                    // Zigbee2MQTT's expose: contact true = value_off
+      return typed(p, v);
+    }
+    if (t === "ble") {
+      const s = acc.s, near = s.fmt === "ibeacon" || s.name.startsWith("ATC") ? "theengsgateway" : WLSIM.bleGw.ruuvi_gateway, rssi = -60 - Math.round(8 + 6 * Math.sin(tt / 40));
+      const m = {online: true, last_seen_s: r(tt % 2, 1), rssi, gateway: near === WLSIM.bleGw.ruuvi_gateway ? ((c.gateways || []).find((g) => g.kind === "ruuvi_gateway")?.id || near) : near,
+        gateways: 2, adverts: Math.floor(tt) + 150, tx_power: s.fmt === "ibeacon" ? -59 : s.fmt === "ruuvi" ? 4 : null, distance_m: s.fmt === "ibeacon" ? r(10 ** ((-59 - rssi) / 20), 2) : null, format: s.fmt, decode_errors: 0};
+      if (a.metric) return typed(p, m[a.metric]);
+      if (s.enc && acc.d.bindkey_ref === undefined) return {v: null, q: 64, f: ["NOT_IN_ADVERT"]};
+      const f = {bthome: s.enc ? {battery: 97, door: Math.floor(tt / 40) % 6 === 3, packet_id: Math.floor(tt) % 256} : {battery: 88, temperature: r(4 + 0.6 * Math.sin(tt / 40), 2), humidity: r(78 + 4 * Math.sin(tt / 60), 2), packet_id: Math.floor(tt) % 256},
+        ruuvi: {temperature: r(21 + 0.5 * Math.sin(tt / 50), 3), humidity: 41.5, pressure: 1009.87, acceleration_x: 0.012, acceleration_y: -0.008, acceleration_z: 1.002, battery_voltage: 2.995, tx_power: 4,
+          movement_counter: 3 + Math.floor(tt / 300), measurement_sequence: Math.floor(tt) % 65535, mac: "cb:b8:33:4c:88:4f", data_format: 5},
+        ibeacon: {uuid: s.uuid, major: s.major, minor: s.minor, tx_power: -59}, eddystone: {frame: "tlm", namespace: s.ns, instance: s.inst, battery_voltage: 3.01, temperature: 19.5, adv_count: Math.floor(tt) + 2000, uptime_s: r(tt + 3600, 1)}}[s.fmt];
+      return f[a.field] === undefined ? {v: null, q: 64, f: ["NOT_IN_ADVERT"]} : typed(p, f[a.field]);
+    }
+    const n = acc.s, ep = a.endpoint ?? acc.d.endpoint;
+    if (a.metric) return typed(p, {online: true, vendor: ep && n.bridge ? "Philips" : n.vendor, product: ep && n.bridge ? "Hue motion sensor" : n.product, software_version: ep && n.bridge ? "2.53" : n.sw,
+      serial_number: n.serial, last_update_s: r(tt % 15, 1), updates: Math.floor(tt / 15) + 10, is_bridge: Boolean(n.bridge)}[a.metric]);
+    if (a.path) return typed(p, {"0/40/1": n.vendor, "0/40/3": n.product, "0/40/10": n.sw, "1/1026/0": 2150, "1/1026/1": -4000, "1/1029/0": 4520, "1/6/0": true, "1/144/8": 745000}[a.path] ?? null);
+    const eps = Object.entries(n.eps).filter(([e, ms2]) => ms2.includes(a.measurement) && (ep === undefined || Number(e) === Number(ep)));
+    if (!eps.length && !(a.measurement === "battery" && n.battery)) return {v: null, q: 4, f: ["NO_SUCH_ATTRIBUTE"]};
+    const e = Number(eps[0]?.[0]);
+    return typed(p, {temperature: n.bridge ? r((e === 3 ? -18.2 : -19.6) + 0.3 * Math.sin(tt / 80), 2) : r(21.5 + 1.2 * Math.sin(tt / 60), 2), humidity: r(45.2 + 3 * Math.sin(tt / 90), 2), pressure: 1012,
+      on_off: true, power: r(745 + 30 * Math.sin(tt / 15), 3), voltage: 229.6, current: 3.4, energy: r(1532.17 + tt * 0.745 / 3600, 3), contact: Math.floor(tt / 45) % 7 !== 3, battery: n.battery}[a.measurement]);
+  }
+  async function wlTest(cfg) {
+    const t = cfg.type, c = cfg.connection, ms = now();
+    await sleep(t === "matter" ? rnd(300, 700) : rnd(1500, 3000));
+    const src = wlSource(cfg);
+    if (t === "matter") {
+      const out = [src.error ? {id: "matter-server", ok: false, latency_ms: r(rnd(5, 40), 1), error: src.error}
+        : {id: "matter-server", ok: true, latency_ms: r(rnd(40, 90), 1), info: {sdk_version: "2025.7.0", schema_version: 11, fabric_id: 1, nodes: 4, nodes_available: 4}}];
+      if (c.otbr) { const a = wlAccess(cfg, {id: "thread"});
+        out.push(a.error ? {id: "thread-border-router", ok: false, latency_ms: 5, error: a.error} : {id: "thread-border-router", ok: true, latency_ms: r(rnd(8, 30), 1), info: {online: true, state: "leader", routers: 3, network_name: "Opcare-Plant", ext_pan_id: "dead00beef00cafe"}}); }
+      return {devices: out};
+    }
+    if (src.error) return {devices: [{id: t === "lorawan" && c.source === "semtech_udp" ? "packet-forwarder" : t === "zigbee" ? c.source || "zigbee2mqtt" : t === "ble" ? "broker" : "network-server", ok: false, latency_ms: r(rnd(5, 60), 1), error: src.error}]};
+    if (t === "lorawan") {
+      if (c.source === "semtech_udp") return {devices: [{id: "packet-forwarder", ok: true, latency_ms: 1.2, info: {port: c.semtech_udp?.port || 1700, gateways: Object.keys(WLSIM.gateways), push_data: Math.floor(wlt(ms) / 5) + 30}}]};
+      const known = new Set((c.devices || []).map((d) => hexn(d.dev_eui)));
+      return {devices: [{id: "network-server", ok: true, latency_ms: r(rnd(3000, 3100), 1), info: {server: c.source === "tts" ? "The Things Stack" : "Mosquitto 2.0", topics: c.source === "tts" ? `v3/${c.tts?.application_id}@${c.tts?.tenant || "ttn"}/devices/+/up, …` : "application/+/device/+/event/up, …",
+        uplinks_heard: 5, devices_heard: 4, configured_heard: Object.keys(WLSIM.lora).filter((k) => known.has(k)).length, listen_s: 3}}]};
+    }
+    if (t === "zigbee") return {devices: [c.source === "deconz" ? {id: "deconz", ok: true, latency_ms: r(rnd(20, 60), 1), info: {name: "Phoscon-GW", version: "2.28.1", channel: 15, sensors: 7, lights: 2, websocket_port: 443}}
+      : {id: "zigbee2mqtt", ok: true, latency_ms: r(rnd(2000, 2100), 1), info: {server: "Mosquitto 2.0", bridge_state: "online", devices: 4}}]};
+    return {devices: [{id: "broker", ok: true, latency_ms: r(rnd(3000, 3100), 1), info: {server: "Mosquitto 2.0", topics: (c.gateways || []).map((g) => g.topic || {ruuvi_gateway: "ruuvi/#", theengs: "home/+/BTtoMQTT/#"}[g.kind] || "").join(", "), messages_heard: 41}}]};
+  }
+  function wlBrowse(cfg, args) {
+    const t = cfg.type, c = cfg.connection, path = String(args.path || ""), ms = now();
+    const src = wlSource(cfg);
+    if (src.error) return {error: src.error};
+    const v = (pth, name, address, dt, info) => ({path: pth, name, kind: "variable", has_children: false, data_type: dt, address, info});
+    const smp = (p) => { const x = wlValue(cfg, p, ms); return x.v === null || x.v === undefined ? "" : String(x.v); };
+    const dtOf = (x) => typeof x === "boolean" ? "bool" : typeof x === "string" ? "string" : "float";
+    if (!path) {
+      const items = (c.devices || []).map((d) => ({path: d.id, name: d.name || (t === "lorawan" ? `${d.id} (${d.dev_eui || d.dev_addr || "?"})` : t === "zigbee" ? d.friendly_name || d.id : d.id), kind: "folder", has_children: true}));
+      if (t === "zigbee") items.push({path: "network", name: "Network (coordinator)", kind: "folder", has_children: true});
+      if (t === "matter") { items.push({path: "server", name: "Matter Server", kind: "folder", has_children: true}); if (c.otbr) items.push({path: "thread", name: "Thread border router", kind: "folder", has_children: true}); }
+      if (t === "lorawan" && c.source === "semtech_udp") Object.keys(WLSIM.gateways).forEach((g) => items.push({path: `gateway/${g}`, name: `Gateway ${g}`, kind: "folder", has_children: true}));
+      if (t === "ble") (c.gateways || []).forEach((g) => items.push({path: `gateway/${g.id}`, name: `Gateway ${g.id}`, kind: "folder", has_children: true}));
+      const have = new Set((c.devices || []).map((d) => hexn(d.dev_eui || d.dev_addr || d.ieee_address || d.mac || d.friendly_name || d.ibeacon?.uuid || d.eddystone?.namespace || d.node_id)));
+      const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+      if (t === "lorawan") { Object.entries(WLSIM.lora).filter(([e, s]) => !have.has(e) && !have.has(s.addr)).forEach(([e, s]) => items.push({path: `heard/${e}`, name: `${s.name} (${e}, not configured)`, kind: "object", has_children: false,
+          info: {dev_eui: e, rssi: s.rssi, profile: s.kind}, device_entry: c.source === "semtech_udp" ? {id: slug(s.name.split(" (")[0]), dev_addr: s.addr} : {id: slug(s.name.split(" (")[0]), dev_eui: e}}));
+        items.push({path: "heard/a840410000000001", name: "LHT65 (a840410000000001, not configured)", kind: "object", has_children: false, info: {dev_eui: "a840410000000001", profile: "Dragino LHT65"},
+          device_entry: {id: "lht65", dev_eui: "a840410000000001"}}); }
+      if (t === "zigbee") Object.entries(WLSIM.z2m).filter(([n, s]) => !have.has(hexn(n)) && !have.has(hexn(s.ieee)) && !have.has(hexn(s.ieee).slice(-16))).forEach(([n, s]) => items.push({path: `available/${s.ieee}`,
+        name: `${n} (${s.vendor} ${s.model}, not configured)`, kind: "object", has_children: false, info: {model: s.model, vendor: s.vendor, power_source: s.power},
+        device_entry: c.source === "deconz" ? {id: slug(n), mac: hexn(s.ieee).slice(-16).replace(/(..)(?!$)/g, "$1:")} : {id: slug(n), ieee_address: s.ieee}}));
+      if (t === "ble") Object.entries(WLSIM.ble).filter(([m, s]) => !have.has(hexn(m)) && !(s.uuid && have.has(hexn(s.uuid))) && !(s.ns && have.has(s.ns))).forEach(([m, s]) => items.push({path: `heard/${m}`,
+        name: `${s.name} (${s.fmt}, not configured)`, kind: "object", has_children: false, info: {mac: m, format: s.fmt, rssi: -70},
+        device_entry: s.fmt === "ibeacon" ? {id: slug(s.name), ibeacon: {uuid: s.uuid, major: s.major, minor: s.minor}} : s.fmt === "eddystone" ? {id: slug(s.name), eddystone: {namespace: s.ns, instance: s.inst}} : {id: slug(s.name), mac: m}}));
+      if (t === "matter") Object.entries(MATTER_NODES).filter(([id]) => !have.has(String(id))).forEach(([id, n]) => items.push({path: `node/${id}`, name: `${n.product} (node ${id}, ${n.vendor}, not configured)`, kind: "object",
+        has_children: false, info: {available: true, bridge: Boolean(n.bridge)}, device_entry: {id: slug(n.product), node_id: Number(id)}}));
+      return {items};
+    }
+    if (path === "network") return {items: [["bridge_online", "bool"], ["devices", "int"], ["devices_offline", "int"], ["permit_join", "bool"], ["channel", "int"], ["pan_id", "int"], ["version", "string"]]
+      .map(([k, dt]) => v(`network/${k}`, k, {network: k}, dt, {sample: smp({address: {network: k}, data_type: dt})}))};
+    if (path === "server" || path === "thread") return {items: (path === "server" ? [["online", "bool"], ["nodes", "int"], ["nodes_offline", "int"], ["sdk_version", "string"], ["schema_version", "int"]]
+      : [["online", "bool"], ["state", "string"], ["routers", "int"], ["partition_id", "int"], ["leader_router_id", "int"], ["network_name", "string"], ["ext_pan_id", "string"]])
+      .map(([k, dt]) => v(`${path}/${k}`, k, {[path]: k}, dt, {sample: smp({address: {[path]: k}, data_type: dt})}))};
+    if (path.startsWith("gateway/")) {
+      const g = path.slice(8), ms2 = t === "ble" ? ["online", "last_seen_s", "adverts", "devices"] : ["online", "last_seen_s", "uplinks", "rx_packets", "rx_ok", "rx_forwarded", "ack_pct", "latitude", "longitude"];
+      return {items: ms2.map((k) => { const dt = k === "online" ? "bool" : /pct|latitude|longitude|last_seen/.test(k) ? "float" : "int"; return v(`${path}/${k}`, k, {gateway: g, metric: k}, dt, {sample: smp({address: {gateway: g, metric: k}, data_type: dt})}); })};
+    }
+    const acc = wlAccess(cfg, {id: path});
+    if (acc.error) return {error: acc.error};
+    const items = [];
+    if (t === "lorawan") { const lv = loraVals(acc, cfg, ms);
+      Object.entries(lv.fields).forEach(([k, x]) => items.push(v(`${path}/field/${k}`, k, {device: path, field: k}, dtOf(x), {sample: String(x), from: "payload"})));
+      Object.entries(lv.m).filter(([, x]) => x !== null && x !== undefined).forEach(([k, x]) => items.push(v(`${path}/${k}`, k, {device: path, metric: k}, typeof x === "boolean" ? "bool" : Number.isInteger(x) && !/rssi|snr|loss|last_seen/.test(k) ? "int" : "float", {sample: String(x), from: "radio"}))); }
+    if (t === "zigbee") { const st = zbVals(acc, ms);
+      acc.s.props.forEach(([k, unit, kind, set]) => { const x = k.split(".").reduce((o, q) => (o && typeof o === "object" ? o[q] : undefined), st), label = k.includes(".") ? k : k.charAt(0).toUpperCase() + k.slice(1);
+        items.push(v(`${path}/${k}`, label, {device: path, property: k}, kind === "binary" ? "bool" : "float", {sample: x === undefined ? "" : String(x), ...(unit ? {unit} : {}), access: set ? "read, settable" : "read"})); });
+      ["online", "last_seen_s", "linkquality", "battery", "model", "vendor", "power_source"].forEach((k) => { const dt = ["model", "vendor", "power_source"].includes(k) ? "string" : k === "online" ? "bool" : k === "last_seen_s" ? "float" : "int";
+        items.push(v(`${path}/metric/${k}`, k, {device: path, metric: k}, dt, {sample: smp({address: {device: path, metric: k}, data_type: dt})})); }); }
+    if (t === "ble") {
+      const s = acc.s, fields = {bthome: s.enc ? ["battery", "door", "packet_id"] : ["battery", "temperature", "humidity", "packet_id"], ruuvi: ["temperature", "humidity", "pressure", "acceleration_x", "acceleration_y", "acceleration_z", "battery_voltage", "movement_counter", "measurement_sequence"],
+        ibeacon: ["uuid", "major", "minor", "tx_power"], eddystone: ["namespace", "instance", "temperature", "battery_voltage", "adv_count", "uptime_s"]}[s.fmt];
+      if (!(s.enc && acc.d.bindkey_ref === undefined)) fields.forEach((k) => { const dt = k === "door" ? "bool" : ["uuid", "namespace", "instance"].includes(k) ? "string" : "float";
+        items.push(v(`${path}/field/${k}`, k, {device: path, field: k}, dt, {sample: smp({address: {device: path, field: k}, data_type: dt}), from: s.fmt})); });
+      ["online", "last_seen_s", "rssi", "gateway", "gateways", "distance_m", "adverts"].forEach((k) => { const dt = k === "online" ? "bool" : k === "gateway" ? "string" : ["gateways", "adverts"].includes(k) ? "int" : "float";
+        const x = smp({address: {device: path, metric: k}, data_type: dt}); if (x !== "") items.push(v(`${path}/${k}`, k, {device: path, metric: k}, dt, {sample: x})); });
+    }
+    if (t === "matter") {
+      const n = acc.s, units = {temperature: "°C", humidity: "%", pressure: "hPa", power: "W", voltage: "V", current: "A", energy: "kWh", battery: "%"};
+      Object.entries(n.eps).filter(([e]) => acc.d.endpoint === undefined || Number(e) === acc.d.endpoint).forEach(([e, list]) => list.forEach((k) => { const many = Object.values(n.eps).flat().filter((x) => x === k).length > 1;
+        const addr = {device: path, measurement: k, ...(many ? {endpoint: Number(e)} : {})}, dt = ["on_off", "contact"].includes(k) ? "bool" : "float";
+        items.push(v(`${path}/${k}/${e}`, `${k}${many ? ` (endpoint ${e})` : ""}`, addr, dt, {sample: smp({address: addr, data_type: dt}), ...(units[k] ? {unit: units[k]} : {})})); }));
+      if (n.battery) items.push(v(`${path}/battery/0`, "battery", {device: path, measurement: "battery"}, "float", {sample: String(n.battery), unit: "%"}));
+      ["online", "vendor", "product", "software_version", "last_update_s"].forEach((k) => { const dt = k === "online" ? "bool" : k === "last_update_s" ? "float" : "string";
+        items.push(v(`${path}/metric/${k}`, k, {device: path, metric: k}, dt, {sample: smp({address: {device: path, metric: k}, data_type: dt})})); });
+    }
+    return {items};
+  }
+  function validateWl(cfg, e) {
+    const c = cfg.connection || {}, t = cfg.type, ds = c.devices || [], ids = new Set(ds.map((d) => d.id));
+    if (t === "lorawan") {
+      if (c.source === "semtech_udp" && !(c.semtech_udp?.allowed_senders || []).length) e.push("connection/semtech_udp: allowed_senders is required (spec 2 rule 4)");
+      if (c.source !== "semtech_udp" && !c.broker_url) e.push("connection: broker_url is required for ChirpStack and The Things Stack");
+      ds.forEach((d, i) => { if (c.source === "semtech_udp" ? !/^[0-9A-Fa-f]{8}$/.test(d.dev_addr || "") : !/^[0-9A-Fa-f]{16}$/.test(d.dev_eui || "")) e.push(`connection/devices/${i}: ${c.source === "semtech_udp" ? "dev_addr (8 hex)" : "dev_eui (16 hex)"} is required`);
+        if (c.source === "semtech_udp" && d.decoder && d.decoder !== "none" && d.app_s_key_ref === undefined) e.push(`connection/devices/${d.id}: decoding uplinks from a gateway needs app_s_key_ref`); });
+    }
+    if (t === "zigbee") ds.forEach((d, i) => { if (c.source === "deconz" ? !d.mac : !(d.friendly_name || d.ieee_address)) e.push(`connection/devices/${i}: ${c.source === "deconz" ? "mac" : "friendly_name or ieee_address"} is required`); });
+    if (t === "ble") { if (!(c.gateways || []).length) e.push("connection/gateways: at least one gateway is required");
+      ds.forEach((d) => { if (["mac", "ibeacon", "eddystone"].filter((k) => d[k]).length !== 1) e.push(`connection/devices/${d.id}: give exactly one of mac, ibeacon or eddystone`); }); }
+    if (t === "matter") { const seen = new Set(); ds.forEach((d) => { const k = `${d.node_id}/${d.endpoint ?? ""}`; if (seen.has(k)) e.push("connection/devices: a node_id is given twice (give each bridged device its endpoint)"); seen.add(k); }); }
+    (cfg.points || []).forEach((p) => { const a = p.address || {};
+      if (a.device !== undefined && !ids.has(a.device)) e.push(`${p.tag_id}: no device '${a.device}' in the connection`);
+      if (a.thread !== undefined && !c.otbr) e.push(`${p.tag_id}: Thread values need connection.otbr (the border router's REST API)`);
+      if (t === "lorawan" && a.gateway !== undefined && c.source !== "semtech_udp") e.push(`${p.tag_id}: gateway metrics come from a packet forwarder (source semtech_udp)`); });
+  }
+
   // ------------------------------------------------------------------ vehicles, marine & fleet: a genset CAN bus (J1939, CANopen, DBC signals), a supply vessel's NMEA 2000
   // network, an AIS receiver at Port Said and two Teltonika trackers in Cairo (same devices as run_demo.py)
   const VM_TYPES = ["can", "nmea2000", "ais", "teltonika"];
@@ -4586,7 +5068,7 @@
   }
 
   // ------------------------------------------------------------------ catalog
-  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"]);
+  const SPECIFIED = new Set(["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc", "lorawan", "zigbee", "ble", "matter"]);
   const PUMP_TAGS = [
     {name: "flow", address: {table: "holding_register", address: 0, encoding: "float32"}, data_type: "float", unit: "m3/h"},
     {name: "discharge-pressure", address: {table: "holding_register", address: 2, encoding: "float32"}, data_type: "float", unit: "bar"},
@@ -4598,10 +5080,10 @@
   ];
   function catalog() {
     const types = (window.__DEMO_CATALOG__ || []).map((t) => {
-      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
+      const protocols = t.protocols.map((p) => ({...p, status: ["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc", "lorawan", "zigbee", "ble", "matter"].includes(p.connector) ? "available" : SPECIFIED.has(p.connector) ? "specified" : "planned"}));
       return {...t, protocols, available: protocols.filter((p) => p.status === "available").length};
     });
-    return {types, available: ["ais", "amqp", "astm", "bacnet", "camera", "can", "coap", "datex2", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "flow", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "iolink", "ipmi", "knx", "lon", "lwm2m", "mbus", "melsec", "modbus", "mqtt", "mtconnect", "netconf", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "prometheus", "redfish", "rest", "s7", "sdc", "snmp", "sql", "sunspec", "surveillance", "teltonika", "transit", "udp", "websocket", "wits0", "witsml", "wmbus"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
+    return {types, available: ["ais", "amqp", "astm", "bacnet", "ble", "camera", "can", "coap", "datex2", "dicom", "dlms", "dnp3", "enip", "etp", "fhir", "file", "fins", "flow", "gigevision", "grpc", "hart", "hl7", "iec104", "iec61850", "iec62056", "iolink", "ipmi", "knx", "lon", "lorawan", "lwm2m", "matter", "mbus", "melsec", "modbus", "mqtt", "mtconnect", "netconf", "nmea2000", "ocpp", "opcda", "opcua", "profinet", "prometheus", "redfish", "rest", "s7", "sdc", "snmp", "sql", "srt", "sunspec", "surveillance", "teltonika", "transit", "udp", "webrtc", "websocket", "wits0", "witsml", "wmbus", "zigbee"], templates: window.__DEMO_TEMPLATES__ || {}, secrets: true, demo: {site: "ps-west", devices: [
       {name: "Pump Station West", device_id: "pump-plc", ...PUMP, unit_id: PUMP.unit, tags: PUMP_TAGS},
       {type: "snmp", name: "Server room switch and UPS", community: "public", v3: SNMP_V3, trap_port: TRAP_PORT,
         devices: [{id: "server-room-sw", host: "127.0.0.1", port: 161, name: "Server room switch"}, {id: "ups-1", host: "127.0.0.1", port: 1161, name: "UPS 10 kVA"}]},
@@ -4822,6 +5304,69 @@
         tags: [{name: "uplink-1-in", address: {device: "edge-rtr-07", path: "/ietf-interfaces:interfaces/interface[name='ge-0/0/0']/statistics/in-octets", rate: true}, data_type: "float", unit: "B/s"},
           {name: "customer-a-status", address: {device: "edge-rtr-07", path: "/ietf-interfaces:interfaces/interface[name='ge-0/0/2']/oper-status"}, data_type: "string"},
           {name: "optic-ge0-rx", address: {device: "edge-rtr-07", path: "/opcare-optics:optics/transceiver[port='ge-0/0/0']/rx-power-dbm"}, data_type: "float", unit: "dBm"}]},
+      {type: "srt", name: "Studio A and OB van (SRT)", description: "studio A encoder 10.20.1.15:9000 (passphrase Studio-A-2026, AES-256) · the OB van calls the edge node on udp/9001 from 196.218.40.7",
+        connection: {streams: [{id: "studio-a", name: "Studio A encoder", host: "10.20.1.15", port: 9000, passphrase_ref: "", key_length: 32, latency_ms: 200},
+          {id: "ob-van", name: "OB van uplink", mode: "listener", port: 9001, allowed_senders: ["196.218.0.0/16"], latency_ms: 500}]}, secrets: {"srt-passphrase": "Studio-A-2026"}, acquisition: {default_scan_ms: 5000},
+        tags: [{name: "studio-a-bitrate", address: {stream: "studio-a", metric: "bitrate_kbps"}, data_type: "float", unit: "kbit/s"}, {name: "studio-a-rtt", address: {stream: "studio-a", metric: "rtt_ms"}, data_type: "float", unit: "ms"},
+          {name: "studio-a-resolution", address: {stream: "studio-a", metric: "resolution"}, data_type: "string"}, {name: "ob-van-online", address: {stream: "ob-van", metric: "online"}, data_type: "bool"},
+          {name: "ob-van-loss", address: {stream: "ob-van", metric: "loss_pct"}, data_type: "float", unit: "%"}]},
+      {type: "gigevision", name: "Line 3 vision cameras (GigE Vision)", description: "192.168.50.11 (top, Mono8, streams to 239.192.50.11:50011) and 192.168.50.12 (side, BayerRG8) · controlled by the inspection PC",
+        connection: {cameras: [{id: "cam-top", name: "Top inspection", host: "192.168.50.11", stream: {group: "239.192.50.11", port: 50011}}, {id: "cam-side", host: "192.168.50.12"}]}, acquisition: {default_scan_ms: 5000},
+        tags: [{name: "cam-top-temp", address: {camera: "cam-top", feature: "DeviceTemperature"}, data_type: "float", unit: "°C"}, {name: "cam-top-fps", address: {camera: "cam-top", stream: "fps"}, data_type: "float", unit: "fps"},
+          {name: "cam-top-incomplete", address: {camera: "cam-top", stream: "frames_incomplete"}, data_type: "int"}, {name: "cam-top-control", address: {camera: "cam-top", info: "control"}, data_type: "string"},
+          {name: "cam-side-pixfmt", address: {camera: "cam-side", feature: "PixelFormat"}, data_type: "string"}]},
+      {type: "dicom", name: "Radiology (DICOM)", description: "PACS_MAIN @ 10.30.0.20:104 (studies) · RIS_MWL @ 10.30.0.25:104 (worklist) · receiver on 11112 for copies from CT01, MR_SCANNER and the router",
+        connection: {ae_title: "OPCARE_DAQ", nodes: [{id: "pacs", name: "Main PACS", host: "10.30.0.20", port: 104, called_ae: "PACS_MAIN"}, {id: "ris", host: "10.30.0.25", port: 104, called_ae: "RIS_MWL"}],
+          time_zone: "Africa/Cairo", receiver: {port: 11112, ae_title: "OPCARE_RX", allowed_callers: [{host: "10.30.10.0/24"}, {host: "10.30.0.30", ae_title: "ROUTER"}]}}, acquisition: {default_scan_ms: 60000},
+        tags: [{name: "pacs-online", address: {node: "pacs", metric: "online"}, data_type: "bool"}, {name: "ct-studies-today", address: {node: "pacs", query: {model: "study", match: {StudyDate: "today", ModalitiesInStudy: "CT"}}}, data_type: "int"},
+          {name: "last-study-age", address: {node: "pacs", query: {model: "study", match: {StudyDate: "today"}}, result: "newest_age_min"}, data_type: "float", unit: "min"},
+          {name: "ct01-worklist", address: {node: "ris", query: {model: "worklist", match: {ScheduledStationAETitle: "CT01", ScheduledProcedureStepStartDate: "today"}}}, data_type: "int"},
+          {name: "rx-ct-images-today", address: {receiver: "images_today", modality: "CT"}, data_type: "int"}]},
+      {type: "webrtc", name: "Port gate cameras (WebRTC / WHEP)", description: "https://media.port.example/gate1/whep (H.264 1080p) and /quay3/whep (VP8 720p) · bearer token whep-2026",
+        connection: {endpoints: [{id: "gate-1", name: "Gate 1", url: "https://media.port.example/gate1/whep", token_ref: ""}, {id: "quay-3", url: "https://media.port.example/quay3/whep", token_ref: "", audio: false}]},
+        secrets: {token: "whep-2026"}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "gate-1-online", address: {endpoint: "gate-1", metric: "online"}, data_type: "bool"}, {name: "gate-1-fps", address: {endpoint: "gate-1", metric: "video_fps"}, data_type: "float", unit: "fps"},
+          {name: "gate-1-resolution", address: {endpoint: "gate-1", metric: "resolution"}, data_type: "string"}, {name: "quay-3-bitrate", address: {endpoint: "quay-3", metric: "video_bitrate_kbps"}, data_type: "float", unit: "kbit/s"}]},
+      {type: "lorawan", name: "Farm sensors (ChirpStack)", description: `ChirpStack v4 on ${WLSIM.broker} · application site-sensors · cold room, water tank and greenhouse sensors (EU868)`,
+        connection: {source: "chirpstack", broker_url: WLSIM.broker, chirpstack: {application_ids: ["+"]},
+          devices: [{id: "cold-room-1", name: "Cold room 1", dev_eui: "70B3D57ED0050A01"}, {id: "tank-2", name: "Water tank 2", dev_eui: "70B3D57ED0050A02"}]}, acquisition: {default_scan_ms: 10000, offline_after_s: 3600},
+        tags: [{name: "cold-room-1-temperature", address: {device: "cold-room-1", field: "temperatureSensor.1"}, data_type: "float", unit: "°C"},
+          {name: "cold-room-1-rssi", address: {device: "cold-room-1", metric: "rssi"}, data_type: "float", unit: "dBm"},
+          {name: "tank-2-distance", address: {device: "tank-2", field: "distance"}, data_type: "float", unit: "mm"},
+          {name: "tank-2-uplink-loss", address: {device: "tank-2", metric: "loss_pct"}, data_type: "float", unit: "%"}]},
+      {type: "lorawan", name: "Farm gateways (packet forwarder)", description: `two gateways send to UDP ${WLSIM.udpPort} from ${WLSIM.gwNet}0/24 · session keys for the cold room sensor`,
+        connection: {source: "semtech_udp", semtech_udp: {port: 1700, allowed_senders: ["10.40.1.0/24"]},
+          devices: [{id: "cold-room-1", dev_addr: "26011F01", decoder: "cayenne", app_s_key_ref: "", nwk_s_key_ref: ""}]},
+        secrets: {"appskey-cold-room-1": "000102030405060708090a0b0c0d0e0f", "nwkskey-cold-room-1": "2b7e151628aed2a6abf7158809cf4f3c"}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "cold-room-1-temperature", address: {device: "cold-room-1", field: "temperature_1"}, data_type: "float", unit: "°C"},
+          {name: "gateway-a235-online", address: {gateway: "0016c001ff10a235", metric: "online"}, data_type: "bool"}]},
+      {type: "zigbee", name: "Cold store Zigbee (Zigbee2MQTT)", description: `Zigbee2MQTT on ${WLSIM.broker} · Aqara climate and door sensors, a Tuya metering plug, a Hue bulb`,
+        connection: {source: "zigbee2mqtt", broker_url: WLSIM.broker, zigbee2mqtt: {base_topic: "zigbee2mqtt"},
+          devices: [{id: "climate", name: "Cold room climate", friendly_name: "cold-room/climate"}, {id: "door", name: "Cold room door", friendly_name: "cold-room/door"},
+            {id: "compressor", name: "Compressor plug", friendly_name: "compressor-plug"}]}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "cold-room-temperature", address: {device: "climate", property: "temperature"}, data_type: "float", unit: "°C"},
+          {name: "cold-room-door-open", address: {device: "door", property: "contact"}, data_type: "bool"},
+          {name: "compressor-power", address: {device: "compressor", property: "power"}, data_type: "float", unit: "W"},
+          {name: "zigbee-open-for-joining", address: {network: "permit_join"}, data_type: "bool"}]},
+      {type: "zigbee", name: "Cold store Zigbee (Phoscon / deCONZ)", description: `${WLSIM.deconz.url} · API key ${WLSIM.deconz.key}`,
+        connection: {source: "deconz", deconz: {url: WLSIM.deconz.url, api_key_ref: ""}, devices: [{id: "climate", name: "Cold room climate", mac: "00:15:8d:00:01:a2:b3:c4"}]},
+        secrets: {"api-key": WLSIM.deconz.key}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "cold-room-humidity", address: {device: "climate", property: "humidity"}, data_type: "float", unit: "%"}]},
+      {type: "ble", name: "Cold chain BLE tags", description: `Ruuvi Gateway (C8:25:2D:8E:9C:2C) and a Theengs gateway on ${WLSIM.broker} · BTHome thermometer, encrypted door sensor, RuuviTag, pallet iBeacon`,
+        connection: {broker_url: WLSIM.broker, gateways: [{id: "store-gw", kind: "ruuvi_gateway", mac: "C8:25:2D:8E:9C:2C"}, {id: "dock-gw", kind: "theengs"}],
+          devices: [{id: "fridge", name: "Fridge thermometer", mac: "A4:C1:38:11:22:33"}, {id: "freezer-door", name: "Freezer door", mac: "3C:2E:F5:AA:BB:CC", bindkey_ref: ""},
+            {id: "ruuvi", name: "Ruuvi tag", mac: "CB:B8:33:4C:88:4F"}, {id: "pallet-7", name: "Pallet 7", ibeacon: {uuid: "e2c56db5-dffb-48d2-b060-d0f5a71096e0", major: 100, minor: 7}}]},
+        secrets: {"bindkey-freezer-door": "231d39c1d7cc1ab1aee224cd096db932"}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "fridge-temperature", address: {device: "fridge", field: "temperature"}, data_type: "float", unit: "°C"},
+          {name: "freezer-door-open", address: {device: "freezer-door", field: "door"}, data_type: "bool"},
+          {name: "pallet-7-zone", address: {device: "pallet-7", metric: "gateway"}, data_type: "string"}]},
+      {type: "matter", name: "Office Matter fabric", description: `${WLSIM.matter.url} (python-matter-server) · Eve Weather, Eve Energy, Aqara door sensor, Hue bridge · OTBR ${WLSIM.matter.otbr}`,
+        connection: {url: WLSIM.matter.url, otbr: {url: WLSIM.matter.otbr}, devices: [{id: "roof-weather", name: "Roof weather", node_id: 11}, {id: "compressor", name: "Compressor plug", node_id: 12},
+          {id: "freezer-1", name: "Freezer 1", node_id: 14, endpoint: 3}]}, acquisition: {default_scan_ms: 10000},
+        tags: [{name: "roof-temperature", address: {device: "roof-weather", measurement: "temperature"}, data_type: "float", unit: "°C"},
+          {name: "compressor-power", address: {device: "compressor", measurement: "power"}, data_type: "float", unit: "W"},
+          {name: "freezer-1-temperature", address: {device: "freezer-1", measurement: "temperature"}, data_type: "float", unit: "°C"},
+          {name: "thread-role", address: {thread: "state"}, data_type: "string"}]},
       {type: "mtconnect", name: "VMC 07 (MTConnect agent)", description: `${MTCSIM.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream`,
         connection: {url: MTCSIM.url, device: "VMC-3Axis", interval_ms: 500},
         tags: [{name: "vmc07-execution", address: {device: "VMC-3Axis", data_item: "execution"}, data_type: "string"},
@@ -4876,7 +5421,7 @@
     if (!create && !existing) return [null, err(404, "NOT_FOUND", `source ${id} not found`)];
     const doc = {spec: "1.0", revision: existing ? existing.config.revision + 1 : 1, enabled: true, ...JSON.parse(JSON.stringify(body)), source_id: id};
     doc.spec = "1.0"; doc.revision = existing ? existing.config.revision + 1 : 1;
-    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'datex2', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'iolink', 'ipmi', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'mtconnect', 'netconf', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'prometheus', 'redfish', 'rest', 's7', 'sdc', 'snmp', 'sql', 'sunspec', 'surveillance', 'teltonika', 'transit', 'udp', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
+    if (!["modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc", "lorawan", "zigbee", "ble", "matter"].includes(doc.type)) return [null, err(422, "CONNECTOR_UNAVAILABLE", `no ${doc.type} connector is installed yet; available: ['ais', 'amqp', 'astm', 'bacnet', 'camera', 'can', 'coap', 'datex2', 'dicom', 'dlms', 'dnp3', 'enip', 'etp', 'fhir', 'file', 'fins', 'gigevision', 'flow', 'grpc', 'hart', 'hl7', 'iec104', 'iec61850', 'iec62056', 'iolink', 'ipmi', 'knx', 'lon', 'lwm2m', 'mbus', 'melsec', 'modbus', 'mqtt', 'mtconnect', 'netconf', 'nmea2000', 'ocpp', 'opcda', 'opcua', 'profinet', 'prometheus', 'redfish', 'rest', 's7', 'sdc', 'snmp', 'sql', 'srt', 'sunspec', 'surveillance', 'teltonika', 'transit', 'udp', 'webrtc', 'websocket', 'wits0', 'witsml', 'wmbus']`)];
     const errors = doc.type === "modbus" ? validate(doc) : validateOther(doc);
     if (errors.length) return [null, err(422, "CFG_INVALID", "configuration is not valid", errors)];
     const taken = doc.points.map((p) => p.tag_id).filter((t) => tagOwner.has(t) && tagOwner.get(t) !== id);

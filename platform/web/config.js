@@ -312,6 +312,8 @@
     if (MF_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...(c.type === "mtconnect" ? mtconnectConnection() : iolinkConnection()), testPanel());
     if (TR_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...(c.type === "datex2" ? datex2Connection() : c.type === "transit" ? transitConnection() : surveillanceConnection()), testPanel());
     if (DC_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...({redfish: redfishConnection, ipmi: ipmiConnection, prometheus: prometheusConnection, netconf: netconfConnection}[c.type])(), testPanel());
+    if (VI_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...({srt: srtConnection, gigevision: gigeConnection, dicom: dicomConnection, webrtc: webrtcConnection}[c.type])(), testPanel());
+    if (WL_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...({lorawan: lorawanConnection, zigbee: zigbeeConnection, ble: bleConnection, matter: matterConnection}[c.type])(), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -373,6 +375,8 @@
     if (MF_TYPES.has(st.cfg.type)) return mfOkText(d);
     if (TR_TYPES.has(st.cfg.type)) return trOkText(d);
     if (DC_TYPES.has(st.cfg.type)) return dcOkText(d);
+    if (VI_TYPES.has(st.cfg.type)) return viOkText(d);
+    if (WL_TYPES.has(st.cfg.type)) return wlOkText(d);
     if (st.cfg.type === "coap") return `Connected · ${d.latency_ms} ms · ${d.info?.security || ""} · ${d.info?.resources ?? "?"} resource(s), ${d.info?.observable ?? 0} observable`;
     if (st.cfg.type === "lwm2m") return d.info?.lwm2m ? `Registered from ${d.info.address} · LwM2M ${d.info.lwm2m} · binding ${d.info.binding || "U"} · lifetime ${d.info.lifetime_s} s · ${d.info.security} · ${(d.info.objects || []).length} object instance(s)`
       : `Not registered yet: ${d.info?.note || "the server ports are free"}`;
@@ -429,6 +433,8 @@
     if (MF_TYPES.has(st.cfg.type)) return step3mf();
     if (TR_TYPES.has(st.cfg.type)) return step3tr();
     if (DC_TYPES.has(st.cfg.type)) return step3dc();
+    if (VI_TYPES.has(st.cfg.type)) return step3vi();
+    if (WL_TYPES.has(st.cfg.type)) return step3wl();
     if (st.cfg.type === "opcua") return step3opcua();
     if (st.cfg.type === "dnp3") return step3dnp3();
     if (st.cfg.type === "iec61850") return step3iec();
@@ -593,6 +599,10 @@
     if (cfg.type === "datex2" || cfg.type === "transit") return `${cfg.type === "datex2" ? "DATEX II" : "Transit"} · ${String((c.feeds || [])[0]?.url || "").replace(/^https?:\/\//, "").split("/")[0]} · ${(c.feeds || []).length} feed(s)`;
     if (cfg.type === "redfish" || cfg.type === "ipmi" || cfg.type === "netconf") return `${{redfish: "Redfish", ipmi: "IPMI", netconf: "NETCONF"}[cfg.type]} · ${(c.devices || []).map((d) => d.url ? d.url.replace(/^https?:\/\//, "") : d.host).slice(0, 2).join(", ")}${(c.devices || []).length > 2 ? " …" : ""}`;
     if (cfg.type === "prometheus") return `Prometheus · ${(c.targets || []).length} target(s)`;
+    if (cfg.type === "srt") return `SRT · ${(c.streams || []).length} stream(s)`;
+    if (cfg.type === "gigevision") return `GigE Vision · ${(c.cameras || []).map((d) => d.host).slice(0, 2).join(", ")}${(c.cameras || []).length > 2 ? " …" : ""}`;
+    if (cfg.type === "dicom") return `DICOM · ${(c.nodes || []).map((d) => d.called_ae).slice(0, 2).join(", ")}${c.receiver ? `${(c.nodes || []).length ? " + " : ""}receiver` : ""}`;
+    if (cfg.type === "webrtc") return `WebRTC · ${(c.endpoints || []).length} stream(s)`;
     if (cfg.type === "surveillance") return c.input === "asterix" ? `ASTERIX · udp/${c.port || 8600}` : `ADS-B · ${c.host || "?"} (${c.input})`;
     if (cfg.type === "mtconnect") return c.mode === "adapter" ? `MTConnect · adapter ${c.host || "?"}` : `MTConnect · ${String(c.url || "").replace(/^https?:\/\//, "").split("/")[0]}`;
     if (cfg.type === "iolink") return `IO-Link · ${String(c.url || "").replace(/^https?:\/\//, "").split("/")[0]} · ${(c.devices || []).length} port(s)`;
@@ -646,6 +656,17 @@
     if (p.connector === "ipmi") return {devices: [{id: "server-1", host: ""}]};
     if (p.connector === "prometheus") return {targets: [{id: "exporter-1", url: "http://"}]};
     if (p.connector === "netconf") return {devices: [{id: "router-1", host: ""}]};
+    if (p.connector === "srt") return {streams: [{id: "stream-1", mode: "caller", host: "", port: 9000}]};
+    if (p.connector === "gigevision") return {cameras: [{id: "camera-1", host: ""}]};
+    if (p.connector === "dicom") return {ae_title: "OPCARE_DAQ", nodes: [{id: "pacs", host: "", port: 104, called_ae: ""}]};
+    if (p.connector === "webrtc") return {endpoints: [{id: "stream-1", url: "http://"}]};
+    if (p.connector === "lorawan") return p.preset?.source === "semtech_udp" ? {source: "semtech_udp", semtech_udp: {port: 1700, allowed_senders: []}, devices: [{id: "device-1", dev_addr: "", decoder: "cayenne"}]}
+      : p.preset?.source === "tts" ? {source: "tts", broker_url: "mqtts://eu1.cloud.thethings.network:8883", tts: {application_id: "", tenant: "ttn"}, devices: [{id: "device-1", dev_eui: ""}]}
+      : {source: "chirpstack", broker_url: "mqtt://", chirpstack: {application_ids: ["+"]}, devices: [{id: "device-1", dev_eui: ""}]};
+    if (p.connector === "zigbee") return p.preset?.source === "deconz" ? {source: "deconz", deconz: {url: "http://", api_key_ref: ""}, devices: [{id: "device-1", mac: ""}]}
+      : {source: "zigbee2mqtt", broker_url: "mqtt://", zigbee2mqtt: {base_topic: "zigbee2mqtt"}, devices: [{id: "device-1", friendly_name: ""}]};
+    if (p.connector === "ble") return {broker_url: "mqtt://", gateways: [{id: "gateway-1", kind: "ruuvi_gateway"}], devices: [{id: "tag-1", mac: ""}]};
+    if (p.connector === "matter") return {url: "ws://", devices: [{id: "node-1", node_id: 1}]};
     if (p.connector === "datex2") return {feeds: [{id: "measured", url: "https://"}]};
     if (p.connector === "transit") return {feeds: [{id: "realtime", url: "https://", ...(p.preset?.profile === "siri" ? {format: "siri"} : p.preset?.profile === "gtfs-rt" ? {format: "gtfs-rt"} : {})}]};
     if (p.connector === "surveillance") return p.preset?.input === "asterix" ? {input: "asterix", port: 8600} : {input: "beast", host: ""};
@@ -709,6 +730,10 @@
     if (type === "redfish" || type === "netconf") return {...base, default_scan_ms: 30000};
     if (type === "ipmi") return {...base, default_scan_ms: 10000};
     if (type === "prometheus") return {...base, default_scan_ms: 15000};
+    if (type === "srt" || type === "webrtc") return {...base, default_scan_ms: 10000};
+    if (type === "gigevision") return {...base, default_scan_ms: 5000};
+    if (type === "dicom") return {...base, default_scan_ms: 60000};
+    if (WL_TYPES.has(type)) return {...base, default_scan_ms: 10000};
     if (type === "transit") return {...base, default_scan_ms: 30000, request_timeout_ms: 20000};
     if (type === "surveillance") return {...base, default_scan_ms: 1000};
     if (type === "iolink") return {...base, default_scan_ms: 500, request_timeout_ms: 5000};
@@ -793,6 +818,8 @@
     if (MF_TYPES.has(c.type)) return mfComplete(c);
     if (TR_TYPES.has(c.type)) return trComplete(c);
     if (DC_TYPES.has(c.type)) return dcComplete(c);
+    if (VI_TYPES.has(c.type)) return viComplete(c);
+    if (WL_TYPES.has(c.type)) return wlComplete(c);
     if (c.type === "profinet") return /^[A-Za-z0-9_.:@-]+$/.test(conn.interface || "") && conn.devices?.length > 0 && conn.devices.every((d) => d.id && /^[a-z0-9][a-z0-9.-]*$/.test(d.name_of_station || ""));
     if (c.type === "lon") return conn.routers?.length > 0 && conn.routers.every((r) => r.host) && Number.isInteger(Number(conn.domain?.subnet)) && Number.isInteger(Number(conn.domain?.node))
       && /^([0-9a-f]{2}|[0-9a-f]{6}|[0-9a-f]{12})?$/i.test(conn.domain?.id || "") && conn.devices?.length > 0
@@ -867,6 +894,8 @@
     if (MF_TYPES.has(c.type)) return mfSummary(c);
     if (TR_TYPES.has(c.type)) return trSummary(c);
     if (DC_TYPES.has(c.type)) return dcSummary(c);
+    if (VI_TYPES.has(c.type)) return viSummary(c);
+    if (WL_TYPES.has(c.type)) return wlSummary(c);
     if (c.type === "camera") {
       const a = c.acquisition;
       return `${conn.onvif ? `ONVIF ${conn.tls?.enabled ? "https" : "http"}://${conn.host}:${conn.onvif_port ?? 80}` : "RTSP"}${conn.username ? ` · user ${conn.username}` : ""}`
@@ -927,6 +956,8 @@
     if (MF_TYPES.has(c.type)) return mfDevicesSummary(c);
     if (TR_TYPES.has(c.type)) return trDevicesSummary(c);
     if (DC_TYPES.has(c.type)) return dcDevicesSummary(c);
+    if (VI_TYPES.has(c.type)) return viDevicesSummary(c);
+    if (WL_TYPES.has(c.type)) return wlDevicesSummary(c);
     if (c.type === "amqp") return conn.sources.map((s) => s.address ? `${s.address}${s.selector ? ` [${s.selector}]` : ""}${s.browse ? " (copy)" : ""}` : s.queue ? `queue ${s.queue}` : `exchange ${s.exchange} (${(s.binding_keys || ["#"]).join(", ")})`).join(", ");
     return conn.devices.map((d) => `${d.id} (unit ${d.unit_id})`).join(", ");
   }
@@ -944,7 +975,7 @@
       : type === "lwm2m" ? `server on UDP ${d.port} / DTLS ${d.dtls_port} · ${d.devices.map((x) => x.endpoint).join(", ")} · ${d.description}`
       : type === "amqp" ? `AMQP ${d.version} ${d.host}:${d.port} · ${d.description}`
       : METER_TYPES.has(type) ? meterDemoWhere(d)
-      : OG_TYPES.has(type) || VM_TYPES.has(type) || EN_TYPES.has(type) || IT_TYPES.has(type) || MF_TYPES.has(type) || TR_TYPES.has(type) || DC_TYPES.has(type) ? `${d.description}`
+      : OG_TYPES.has(type) || VM_TYPES.has(type) || EN_TYPES.has(type) || IT_TYPES.has(type) || MF_TYPES.has(type) || TR_TYPES.has(type) || DC_TYPES.has(type) || VI_TYPES.has(type) || WL_TYPES.has(type) ? `${d.description}`
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
       : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
       : type === "knx" ? `${d.mode === "routing" ? `routing ${d.multicast_group}:${d.port}` : `tunnel ${d.host}:${d.port}`} · ${d.description}`
@@ -1057,7 +1088,7 @@
       itUseDemo(d);
     } else if (MF_TYPES.has(d.type)) {
       mfUseDemo(d);
-    } else if (TR_TYPES.has(d.type) || DC_TYPES.has(d.type)) {
+    } else if (TR_TYPES.has(d.type) || DC_TYPES.has(d.type) || VI_TYPES.has(d.type) || WL_TYPES.has(d.type)) {
       trUseDemo(d);
     } else if (d.type === "amqp") {
       for (const k of ["tls", "vhost"]) delete conn[k];
@@ -1097,6 +1128,8 @@
     if (MF_TYPES.has(st.cfg.type)) return mfSecretTargets(conn, out);
     if (TR_TYPES.has(st.cfg.type)) return trSecretTargets(conn, out);
     if (DC_TYPES.has(st.cfg.type)) return dcSecretTargets(conn, out);
+    if (VI_TYPES.has(st.cfg.type)) return viSecretTargets(conn, out);
+    if (WL_TYPES.has(st.cfg.type)) return wlSecretTargets(conn, out);
     if (st.cfg.type === "amqp") {
       if ((conn.auth || "plain") === "plain") out.push(["password", conn, "password_ref"]);
       if (conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"], ["client-cert", conn.tls, "client_cert_ref"], ["client-key", conn.tls, "client_key_ref"]);
@@ -1164,7 +1197,9 @@
     return out;
   }
   async function storeSecrets() {
+    const done = {};                                   // one secret may serve several objects (e.g. the passphrase of several SRT streams)
     for (const [kind, obj, key] of secretTargets()) {
+      if (done[kind]) { obj[key] = done[kind]; continue; }
       const value = st.secrets[kind];
       if (!value) continue;
       if (!catalog.secrets) { return "This installation keeps passwords on the edge nodes: enter the secret's file name instead."; }
@@ -1172,6 +1207,7 @@
       const r = await api(`/api/secrets/${encodeURIComponent(name)}`, "PUT", {value});
       if (r.status !== 204) return `Could not store the ${kind} password: ${errText(r)}`;
       obj[key] = name;
+      done[kind] = name;
       if (!storedSecrets.includes(name)) storedSecrets.push(name);
       delete st.secrets[kind];
     }
@@ -1440,6 +1476,8 @@
     if (MF_TYPES.has(st.cfg.type)) addMfFromBrowse(item, p);
     if (TR_TYPES.has(st.cfg.type)) addTrFromBrowse(item, p);
     if (DC_TYPES.has(st.cfg.type)) addDcFromBrowse(item, p);
+    if (VI_TYPES.has(st.cfg.type)) addViFromBrowse(item, p);
+    if (WL_TYPES.has(st.cfg.type)) addWlFromBrowse(item, p);
     if (st.cfg.type === "amqp") {
       p.tag_id = uniqueTag(`${a.routing_key || a.source || "message"}${a.value_pointer ? "-" + a.value_pointer.replace(/^\//, "") : ""}`);
       p.data_type = item.data_type === "int" ? "float" : item.data_type || "float";
@@ -1453,7 +1491,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc", "lorawan", "zigbee", "ble", "matter"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -3688,6 +3726,620 @@
     if (t === "netconf" && a.rate && !p.unit && /octets/.test(a.path || "")) p.unit = "B/s";
   }
 
+  // ---------------- step 2 and 3: video & imaging — SRT, GigE Vision, DICOM, WebRTC / WHEP (spec 15.55–15.58)
+  const VI_TYPES = new Set(["srt", "gigevision", "dicom", "webrtc"]);
+  const VI_KEY = {srt: "streams", gigevision: "cameras", dicom: "nodes", webrtc: "endpoints"};
+  const VI_ADDR = {srt: "stream", gigevision: "camera", dicom: "node", webrtc: "endpoint"};
+  const VI_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+  const AE_OK = (s) => /^[ -[\]-~]{0,15}[!-[\]-~]$/.test(s || "");
+  const SRT_METRICS = [["online", "online"], ["bitrate_kbps", "bitrate (kbit/s)"], ["loss_pct", "packet loss (%)"], ["packets_lost", "packets lost"],
+    ["packets_dropped", "packets dropped"], ["packets_retransmitted", "packets retransmitted"], ["packets_received", "packets received"], ["rtt_ms", "round trip (ms)"],
+    ["latency_ms", "latency (ms)"], ["codec", "video codec"], ["resolution", "resolution"], ["width", "width"], ["height", "height"], ["fps", "frames / s"],
+    ["audio_codec", "audio codec"], ["programs", "programmes"], ["cc_errors", "TS continuity errors"], ["encrypted", "encrypted"], ["peer_version", "peer SRT version"],
+    ["stream_id", "stream id"], ["uptime_s", "connected for (s)"]];
+  const GIGE_INFO = [["online", "online"], ["control", "control (free / controlled / exclusive)"], ["controller_ip", "controlling application"], ["serial", "serial number"],
+    ["model", "model"], ["manufacturer", "manufacturer"], ["device_version", "firmware"], ["user_name", "user name"], ["mac", "MAC"], ["ip", "IP address"],
+    ["spec_version", "GigE Vision version"], ["heartbeat_timeout_ms", "heartbeat timeout (ms)"], ["stream_destination", "stream destination"],
+    ["stream_packet_size", "stream packet size"], ["xml_url", "GenICam file"]];
+  const GIGE_STREAM = [["streaming", "streaming"], ["fps", "frames / s"], ["frames", "frames"], ["frames_incomplete", "incomplete frames"], ["frames_skipped", "skipped frames"],
+    ["packets_lost", "packets lost"], ["bandwidth_mbps", "bandwidth (Mbit/s)"], ["width", "width"], ["height", "height"], ["pixel_format", "pixel format"], ["payload_type", "payload type"]];
+  const DICOM_RX = [["images", "images"], ["studies", "studies"], ["series", "series"], ["images_today", "images today"], ["studies_today", "studies today"],
+    ["bytes", "bytes"], ["images_per_min", "images / min"], ["last_age_s", "seconds since the last image"], ["associations", "associations"], ["rejected", "refused callers"]];
+  const DICOM_MATCH = ["Modality", "ModalitiesInStudy", "StudyDate", "StudyTime", "SeriesDate", "StationName", "InstitutionName", "StudyDescription", "SeriesDescription",
+    "BodyPartExamined", "ScheduledStationAETitle", "ScheduledProcedureStepStartDate", "ScheduledProcedureStepStartTime", "ScheduledProcedureStepStatus",
+    "ScheduledStationName", "ScheduledProcedureStepDescription"];
+  const WEBRTC_METRICS = [["online", "online"], ["receiving", "receiving media"], ["resolution", "resolution"], ["video_codec", "video codec"], ["video_fps", "frames / s"],
+    ["video_bitrate_kbps", "video bitrate (kbit/s)"], ["video_loss_pct", "video loss (%)"], ["video_packets_lost", "video packets lost"], ["video_jitter_ms", "video jitter (ms)"],
+    ["video_freezes", "video freezes"], ["video_width", "width"], ["video_height", "height"], ["audio_codec", "audio codec"], ["audio_bitrate_kbps", "audio bitrate (kbit/s)"],
+    ["audio_loss_pct", "audio loss (%)"], ["audio_packets_lost", "audio packets lost"], ["audio_jitter_ms", "audio jitter (ms)"], ["connect_ms", "time to first media (ms)"],
+    ["ice_ms", "time to ICE (ms)"], ["dtls_ms", "time to DTLS (ms)"], ["uptime_s", "session open for (s)"]];
+  const VI_STRING = new Set(["codec", "resolution", "audio_codec", "peer_version", "stream_id", "video_codec", "pixel_format", "payload_type", "control", "controller_ip",
+    "serial", "model", "manufacturer", "device_version", "user_name", "mac", "ip", "spec_version", "stream_destination", "xml_url"]);
+  const VI_BOOL = new Set(["online", "encrypted", "streaming", "receiving"]);
+  const VI_INT = new Set(["packets_lost", "packets_dropped", "packets_retransmitted", "packets_received", "latency_ms", "width", "height", "programs", "cc_errors",
+    "frames", "frames_incomplete", "frames_skipped", "heartbeat_timeout_ms", "stream_packet_size", "video_packets_lost", "audio_packets_lost", "video_freezes",
+    "video_width", "video_height", "images", "studies", "series", "images_today", "studies_today", "associations", "rejected", "bytes"]);
+  const viType = (m) => VI_BOOL.has(m) ? "bool" : VI_STRING.has(m) ? "string" : VI_INT.has(m) ? "int" : "float";
+  function viRename(oldId, newId) { const k = VI_ADDR[st.cfg.type]; st.cfg.points.forEach((p) => { if (p.address[k] === oldId) p.address[k] = newId.trim(); }); }
+  function viNew(t, n) {
+    if (t === "srt") return {id: `stream-${n}`, mode: "caller", host: "", port: 9000};
+    if (t === "gigevision") return {id: `camera-${n}`, host: ""};
+    if (t === "dicom") return {id: `node-${n}`, host: "", port: 104, called_ae: ""};
+    return {id: `stream-${n}`, url: "http://"};
+  }
+  function viTable(t) {
+    const conn = st.cfg.connection, key = VI_KEY[t], ds = conn[key] || (conn[key] = t === "dicom" ? [] : [viNew(t, 1)]);
+    const head = {srt: ["Stream ID", "Mode", "Encoder / sender", "Port", "Stream id (optional)", "Latency (ms)", "Encrypted", "Monitor", ""],
+      gigevision: ["Camera ID", "Address", "Name", "Stream group (optional)", "Stream port", ""],
+      dicom: ["Node ID", "Address", "Port", "Called AE title", "Name", "TLS", ""],
+      webrtc: ["Stream ID", "WHEP endpoint URL", "Name", "Video", "Audio", "Monitor", ""]}[t];
+    const rows = ds.map((d, i) => {
+      const idCell = h("td", {}, inp(`d-id-${i}`, d.id, (v) => { viRename(d.id, v); d.id = v.trim(); }, {"aria-label": `ID ${i + 1}`, class: VI_ID.test(d.id || "") ? "" : "invalid"}));
+      const rm = h("td", {}, ds.length > (t === "dicom" ? 0 : 1) ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null);
+      const chk = (id, on, set, label) => h("label", {class: "check small"}, h("input", {type: "checkbox", id, checked: on, onchange: (e) => { set(e.target.checked); render(); }}), label || "");
+      if (t === "srt") {
+        const lis = d.mode === "listener";
+        return h("tr", {}, idCell,
+          h("td", {}, sel(`d-mode-${i}`, d.mode || "caller", [["caller", "call the encoder"], ["listener", "the sender calls us"]], (v) => {
+            d.mode = v; if (v === "listener") { delete d.host; d.allowed_senders = d.allowed_senders || []; d.monitor = "continuous"; } else { delete d.allowed_senders; d.host = d.host || ""; } render(); })),
+          h("td", {}, lis ? inp(`d-senders-${i}`, (d.allowed_senders || []).join(", "), (v) => { d.allowed_senders = v.split(",").map((x) => x.trim()).filter(Boolean); },
+              {class: (d.allowed_senders || []).length ? "mono" : "mono invalid", placeholder: "allowed senders: 10.20.1.15, 196.218.0.0/16", "aria-label": "Allowed senders"})
+            : inp(`d-host-${i}`, d.host, (v) => { d.host = v.trim(); }, {class: d.host ? "mono" : "mono invalid", placeholder: "10.20.1.15", "aria-label": "Host"})),
+          h("td", {}, optNum(`d-port-${i}`, d.port, (v) => { setOpt(d, "port", v); }, {min: 1, max: 65535, placeholder: "9000", style: "width:80px"})),
+          h("td", {}, inp(`d-sid-${i}`, d.stream_id, (v) => { setOpt(d, "stream_id", v || undefined); }, {class: "mono", placeholder: "#!::r=live/feed1"})),
+          h("td", {}, optNum(`d-lat-${i}`, d.latency_ms, (v) => { setOpt(d, "latency_ms", v); }, {min: 20, max: 8000, placeholder: "120", style: "width:80px"})),
+          h("td", {}, chk(`d-enc-${i}`, d.passphrase_ref !== undefined, (on) => { if (on) d.passphrase_ref = d.passphrase_ref || ""; else { delete d.passphrase_ref; delete d.key_length; } })),
+          h("td", {}, lis ? h("span", {class: "muted small"}, "continuous") : sel(`d-mon-${i}`, d.monitor || "continuous", [["continuous", "continuous"], ["sample", "sample"]], (v) => { if (v === "continuous") delete d.monitor; else d.monitor = v; })),
+          rm);
+      }
+      if (t === "gigevision") {
+        const s = d.stream || {};
+        return h("tr", {}, idCell,
+          h("td", {}, inp(`d-host-${i}`, d.host, (v) => { d.host = v.trim(); }, {class: d.host ? "mono" : "mono invalid", placeholder: "192.168.50.11", "aria-label": "Address"})),
+          h("td", {}, inp(`d-name-${i}`, d.name, (v) => { setOpt(d, "name", v || undefined); }, {placeholder: "optional"})),
+          h("td", {}, inp(`d-grp-${i}`, s.group, (v) => { v = v.trim(); if (v) d.stream = {...(d.stream || {}), group: v}; else delete d.stream; },
+            {class: !s.group || /^2(2[4-9]|3[0-9])(\.\d{1,3}){3}$/.test(s.group) ? "mono" : "mono invalid", placeholder: "239.192.50.11"})),
+          h("td", {}, d.stream ? optNum(`d-sport-${i}`, s.port, (v) => { d.stream.port = v; }, {min: 1024, max: 65535, style: "width:90px", class: s.port ? "" : "invalid"}) : null),
+          rm);
+      }
+      if (t === "dicom") {
+        return h("tr", {}, idCell,
+          h("td", {}, inp(`d-host-${i}`, d.host, (v) => { d.host = v.trim(); }, {class: d.host ? "mono" : "mono invalid", placeholder: "10.30.0.20", "aria-label": "Address"})),
+          h("td", {}, optNum(`d-port-${i}`, d.port, (v) => { setOpt(d, "port", v); }, {min: 1, max: 65535, placeholder: "104", style: "width:80px"})),
+          h("td", {}, inp(`d-ae-${i}`, d.called_ae, (v) => { d.called_ae = v.trim(); }, {class: AE_OK(d.called_ae) ? "mono" : "mono invalid", placeholder: "PACS_MAIN", maxlength: 16})),
+          h("td", {}, inp(`d-name-${i}`, d.name, (v) => { setOpt(d, "name", v || undefined); }, {placeholder: "optional"})),
+          h("td", {}, chk(`d-tls-${i}`, Boolean(d.tls?.enabled), (on) => { if (on) d.tls = {enabled: true}; else delete d.tls; })),
+          rm);
+      }
+      return h("tr", {}, idCell,
+        h("td", {}, inp(`d-url-${i}`, d.url, (v) => { d.url = v.trim(); }, {class: URL_OK(d.url) ? "mono" : "mono invalid", placeholder: "https://media.example/cam1/whep", "aria-label": "URL"})),
+        h("td", {}, inp(`d-name-${i}`, d.name, (v) => { setOpt(d, "name", v || undefined); }, {placeholder: "optional"})),
+        h("td", {}, chk(`d-v-${i}`, d.video !== false, (on) => { setOpt(d, "video", on ? undefined : false); })),
+        h("td", {}, chk(`d-a-${i}`, d.audio !== false, (on) => { setOpt(d, "audio", on ? undefined : false); })),
+        h("td", {}, sel(`d-mon-${i}`, d.monitor || "continuous", [["continuous", "continuous"], ["sample", "sample"]], (v) => { if (v === "continuous") delete d.monitor; else d.monitor = v; })),
+        rm);
+    });
+    return [h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, head.map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { ds.push(viNew(t, ds.length + 1)); render(); }},
+        {srt: "Add stream", gigevision: "Add camera", dicom: "Add node", webrtc: "Add stream"}[t])];
+  }
+  function srtConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, enc = (conn.streams || []).some((s) => s.passphrase_ref !== undefined);
+    return [h("fieldset", {}, h("legend", {}, "SRT streams"), ...viTable("srt"),
+        h("p", {class: "muted small"}, "Call the encoder's or gateway's SRT listener, or let a sender call the edge node (only from the addresses you allow). One source watches many streams.")),
+      h("fieldset", {}, h("legend", {}, "Measuring"), h("div", {class: "form-grid"},
+        enc ? secretField("Passphrase (encrypted streams)", "srt-passphrase", {passphrase_ref: (conn.streams || []).find((s) => s.passphrase_ref)?.passphrase_ref}, "passphrase_ref", "10 to 79 characters, as set on the encoder.") : null,
+        enc ? field("Key length", sel("f-keylen", (conn.streams || []).find((s) => s.passphrase_ref !== undefined)?.key_length || 16, [[16, "AES-128"], [24, "AES-192"], [32, "AES-256"]],
+          (v) => { (conn.streams || []).forEach((s) => { if (s.passphrase_ref !== undefined) { if (Number(v) === 16) delete s.key_length; else s.key_length = Number(v); } }); })) : null,
+        field("Report every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 10000) / 1000), (v) => { acq.default_scan_ms = (v ?? 10) * 1000; }, {min: 1})),
+        field("Sample length (s)", optNum("f-sample", acq.sample_s, (v) => { setOpt(acq, "sample_s", v); }, {min: 1, max: 60, placeholder: "5"}), "For 'sample' streams: connect, measure, disconnect.")),
+        h("p", {class: "muted small"}, "Receive only: the connector answers as an SRT receiver (ACK, NAK, keepalive) and never sends media. Nothing is decoded."))];
+  }
+  function gigeConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition;
+    return [h("fieldset", {}, h("legend", {}, "GigE Vision cameras"), ...viTable("gigevision"),
+        h("p", {class: "muted small"}, "Monitor access beside the vision application. Give the multicast group and port the application streams to, to measure frame rate and losses.")),
+      h("fieldset", {}, h("legend", {}, "Reading"), h("div", {class: "form-grid"},
+        field("Read every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 5000) / 1000), (v) => { acq.default_scan_ms = (v ?? 5) * 1000; }, {min: 1})),
+        field("Answer timeout (ms)", optNum("f-timeout", conn.timeout_ms, (v) => { setOpt(conn, "timeout_ms", v); }, {min: 100, max: 10000, placeholder: "1000"}))),
+        h("p", {class: "muted small"}, "Read-only: discovery, READREG and READMEM. It never takes control, writes a feature or starts acquisition."))];
+  }
+  function dicomConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, rx = conn.receiver;
+    const callers = (rx?.allowed_callers || []).map((c) => c.ae_title ? `${c.host} ${c.ae_title}` : c.host).join(", ");
+    return [h("fieldset", {}, h("legend", {}, "PACS, RIS and modalities to query"), ...viTable("dicom"),
+        h("div", {class: "form-grid"},
+          field("Our AE title", inp("f-ae", conn.ae_title ?? "OPCARE_DAQ", (v) => { conn.ae_title = v.trim(); }, {class: AE_OK(conn.ae_title ?? "OPCARE_DAQ") ? "mono" : "mono invalid", maxlength: 16}),
+            "Register it on the PACS / RIS as a query-only client."),
+          field("Time zone for 'today'", inp("f-tz", conn.time_zone, (v) => { setOpt(conn, "time_zone", v.trim() || undefined); }, {placeholder: "Africa/Cairo"})),
+          field("Query every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 60000) / 1000), (v) => { acq.default_scan_ms = (v ?? 60) * 1000; }, {min: 10})))),
+      h("fieldset", {}, h("legend", {}, "Storage receiver (optional)"), h("div", {class: "form-grid"},
+        field("Receive copies", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-rx", checked: Boolean(rx),
+          onchange: (e) => { if (e.target.checked) conn.receiver = {port: 11112, ae_title: "OPCARE_RX", allowed_callers: []}; else delete conn.receiver; render(); }}),
+          " modalities or a router send the edge node a copy; it is counted and discarded")),
+        rx ? field("Port", optNum("f-rx-port", rx.port, (v) => { setOpt(rx, "port", v); }, {min: 1, max: 65535, placeholder: "11112"}), "The edge node maps DICOM's 104 to it.") : null,
+        rx ? field("Receiver AE title", inp("f-rx-ae", rx.ae_title, (v) => { rx.ae_title = v.trim(); }, {class: AE_OK(rx.ae_title) ? "mono" : "mono invalid", maxlength: 16})) : null,
+        rx ? field("Allowed callers", inp("f-rx-callers", callers, (v) => { rx.allowed_callers = v.split(",").map((x) => x.trim()).filter(Boolean).map((x) => { const [host, ae] = x.split(/\s+/); return ae ? {host, ae_title: ae} : {host}; }); },
+          {class: (rx.allowed_callers || []).length ? "mono" : "mono invalid", placeholder: "10.30.10.0/24, 10.30.0.30 ROUTER"}), "Address or network, optionally followed by the calling AE title.") : null),
+        h("p", {class: "muted small"}, "Patient privacy: only counts and ages are published; no query asks for or matches on a patient, and received objects are not stored. Read-only: C-ECHO and C-FIND."))];
+  }
+  function webrtcConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, tok = (conn.endpoints || []).some((e) => e.token_ref !== undefined);
+    return [h("fieldset", {}, h("legend", {}, "WHEP endpoints (live streams)"), ...viTable("webrtc"),
+        h("p", {class: "muted small"}, "MediaMTX, Janus, Wowza, OvenMediaEngine, Cloudflare Stream, camera gateways … The connector joins as a viewer.")),
+      h("fieldset", {}, h("legend", {}, "Access and measuring"), h("div", {class: "form-grid"},
+        field("Bearer token", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-tok", checked: tok,
+          onchange: (e) => { (conn.endpoints || []).forEach((x) => { if (e.target.checked) x.token_ref = x.token_ref || ""; else delete x.token_ref; }); render(); }}), " the endpoints need a token")),
+        tok ? secretField("Token", "token", {token_ref: (conn.endpoints || []).find((x) => x.token_ref)?.token_ref}, "token_ref") : null,
+        field("Report every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 10000) / 1000), (v) => { acq.default_scan_ms = (v ?? 10) * 1000; }, {min: 1})),
+        field("Sample length (s)", optNum("f-sample", acq.sample_s, (v) => { setOpt(acq, "sample_s", v); }, {min: 1, max: 60, placeholder: "5"}), "For 'sample' streams: open a session, measure, close.")),
+        h("p", {class: "muted small"}, "Receive only: one POST of the offer and one DELETE of the session; on the media path only ICE checks and the DTLS handshake — no RTP or RTCP is sent."))];
+  }
+  function viComplete(c) {
+    const conn = c.connection, t = c.type, ds = conn[VI_KEY[t]] || [];
+    if (t === "dicom") {
+      const rx = conn.receiver;
+      return (ds.length > 0 || rx) && AE_OK(conn.ae_title ?? "OPCARE_DAQ") && ds.every((d) => VI_ID.test(d.id || "") && d.id !== "receiver" && d.host && AE_OK(d.called_ae))
+        && (!rx || (AE_OK(rx.ae_title) && (rx.allowed_callers || []).length > 0));
+    }
+    if (!ds.length || !ds.every((d) => VI_ID.test(d.id || ""))) return false;
+    if (t === "srt") return ds.every((d) => (d.mode === "listener" ? (d.allowed_senders || []).length > 0 && d.port : Boolean(d.host)))
+      && (!ds.some((d) => d.passphrase_ref !== undefined) || hasSecret(ds.find((d) => d.passphrase_ref !== undefined).passphrase_ref, "srt-passphrase"));
+    if (t === "gigevision") return ds.every((d) => d.host && (!d.stream || (d.stream.group && d.stream.port)));
+    return ds.every((d) => URL_OK(d.url) && (d.video !== false || d.audio !== false))
+      && (!ds.some((d) => d.token_ref !== undefined) || hasSecret(ds.find((d) => d.token_ref !== undefined).token_ref, "token"));
+  }
+  function viSecretTargets(conn, out) {
+    const t = st.cfg.type, share = (list, key) => {           // a stream added later uses the secret the others already have
+      const ref = list.find((x) => x[key])?.[key];
+      if (ref) list.forEach((x) => { if (x[key] === "") x[key] = ref; });
+    };
+    if (t === "srt") { share((conn.streams || []).filter((s) => s.passphrase_ref !== undefined), "passphrase_ref");
+      (conn.streams || []).forEach((s) => { if (s.passphrase_ref !== undefined) out.push(["srt-passphrase", s, "passphrase_ref"]); }); }
+    if (t === "webrtc") { share((conn.endpoints || []).filter((e) => e.token_ref !== undefined), "token_ref");
+      (conn.endpoints || []).forEach((e) => { if (e.token_ref !== undefined) out.push(["token", e, "token_ref"]); }); }
+    return out;
+  }
+  function viSummary(c) {
+    const conn = c.connection, t = c.type, ds = conn[VI_KEY[t]] || [], every = `every ${(c.acquisition.default_scan_ms || {srt: 10000, gigevision: 5000, dicom: 60000, webrtc: 10000}[t]) / 1000} s`;
+    if (t === "srt") return `SRT · ${ds.filter((d) => d.mode !== "listener").length} called, ${ds.filter((d) => d.mode === "listener").length} listening · ${ds.filter((d) => d.passphrase_ref !== undefined).length} encrypted · ${every} · receive only`;
+    if (t === "gigevision") return `GigE Vision · ${ds.length} camera(s), ${ds.filter((d) => d.stream).length} stream(s) watched · ${every} · monitor access`;
+    if (t === "dicom") return `DICOM · AE ${conn.ae_title || "OPCARE_DAQ"} · ${ds.length} node(s)${conn.receiver ? ` · receiver on ${conn.receiver.port || 11112} (${conn.receiver.ae_title})` : ""} · ${every} · C-ECHO / C-FIND only, no patient data`;
+    return `WebRTC (WHEP) · ${ds.length} stream(s) · ${every} · receive only`;
+  }
+  function viDevicesSummary(c) {
+    const ids = (c.connection[VI_KEY[c.type]] || []).map((d) => d.id);
+    return (c.type === "dicom" && c.connection.receiver ? [...ids, "receiver"] : ids).join(", ");
+  }
+  function viOkText(d) {
+    const i = d.info || {}, t = st.cfg.type;
+    if (t === "srt") return `OK · ${i.codec || "no video"}${i.resolution ? ` ${i.resolution}` : ""}${i.fps ? ` @ ${i.fps} fps` : ""} · ${i.bitrate_kbps ?? "?"} kbit/s · RTT ${i.rtt_ms ?? "?"} ms · SRT ${i.peer_version || "?"}${i.encrypted ? " · encrypted" : ""}`;
+    if (t === "gigevision") return `OK · ${i.manufacturer || ""} ${i.model || ""} · serial ${i.serial || "?"} · ${i.control || "?"} · ${i.features ?? "?"} GenICam features${i.features_found ? ` · ${i.features_found} found` : ""}`;
+    if (t === "dicom") return i.port ? `Receiver listening on ${i.port} (${i.ae_title}) · ${i.objects} object(s) received`
+      : `OK · C-ECHO ${i.echo_ms} ms · ${i.services || ""}${i.studies_today !== undefined ? ` · ${i.studies_today} studies today` : ""}${i.worklist_today !== undefined ? ` · ${i.worklist_today} worklist entries` : ""}`;
+    return `OK · ${i.server || "WHEP"} · ${i.video_codec || "no video"}${i.resolution ? ` ${i.resolution}` : ""}${i.video_fps ? ` @ ${i.video_fps} fps` : ""}${i.audio_codec ? ` · ${i.audio_codec}` : ""} · first media ${i.first_media_ms ?? "?"} ms`;
+  }
+  function viWhereCell(p, i) {
+    const a = p.address, t = st.cfg.type, k = VI_ADDR[t], ds = (st.cfg.connection[VI_KEY[t]] || []).map((d) => [d.id, d.id]);
+    const metricSel = (opts, key = "metric") => sel(`p-m-${i}`, a[key], opts, (v) => { a[key] = v; p.data_type = viType(v); render(); });
+    if (t === "srt" || t === "webrtc") return [h("td", {}, sel(`p-dev-${i}`, a[k], ds, (v) => { a[k] = v; })), h("td", {class: "where"}, metricSel(t === "srt" ? SRT_METRICS : WEBRTC_METRICS))];
+    if (t === "gigevision") {
+      const kind = "feature" in a ? "feature" : "info" in a ? "info" : "stream" in a ? "stream" : "register";
+      return [h("td", {}, sel(`p-dev-${i}`, a.camera, ds, (v) => { a.camera = v; })), h("td", {class: "where"}, h("div", {class: "inline"},
+        sel(`p-kind-${i}`, kind, [["feature", "GenICam feature"], ["info", "Camera"], ["stream", "Image stream"], ["register", "Register"]], (v) => {
+          for (const x of ["feature", "info", "stream", "register"]) delete a[x];
+          if (v === "feature") { a.feature = ""; p.data_type = "float"; } else if (v === "info") { a.info = "online"; p.data_type = "bool"; }
+          else if (v === "stream") { a.stream = "fps"; p.data_type = "float"; } else { a.register = 2560; p.data_type = "int"; } render(); }),
+        kind === "feature" ? inp(`p-feat-${i}`, a.feature, (v) => { a.feature = v.trim(); }, {class: /^[A-Za-z_][A-Za-z0-9_]*$/.test(a.feature || "") ? "mono" : "mono invalid", placeholder: "DeviceTemperature", "aria-label": "Feature"})
+          : kind === "info" ? metricSel(GIGE_INFO, "info") : kind === "stream" ? metricSel(GIGE_STREAM, "stream")
+          : inp(`p-reg-${i}`, `0x${Number(a.register || 0).toString(16).toUpperCase()}`, (v) => { const n = parseInt(v, 16); if (!isNaN(n)) a.register = n; }, {class: "mono", style: "width:110px;flex:none", "aria-label": "Register"})))];
+    }
+    const nodes = ds, kind = "receiver" in a ? "receiver" : "query" in a ? "query" : "metric";
+    const devCell = kind === "receiver" ? h("td", {}, h("span", {class: "muted"}, "receiver")) : h("td", {}, sel(`p-dev-${i}`, a.node, nodes, (v) => { a.node = v; }));
+    const q = a.query || {}, match = Object.entries(q.match || {}).map(([x, y]) => `${x}=${y}`).join("; ");
+    return [devCell, h("td", {class: "where"}, h("div", {class: "inline"},
+      sel(`p-kind-${i}`, kind, [["metric", "Node health"], ["query", "Count (C-FIND)"], ...(st.cfg.connection.receiver ? [["receiver", "Receiver"]] : [])], (v) => {
+        for (const x of ["node", "metric", "query", "result", "receiver", "modality", "calling_ae", "station"]) delete a[x];
+        if (v === "metric") { a.node = nodes[0]?.[0] || ""; a.metric = "online"; p.data_type = "bool"; }
+        else if (v === "query") { a.node = nodes[0]?.[0] || ""; a.query = {model: "study", match: {StudyDate: "today"}}; p.data_type = "int"; }
+        else { a.receiver = "images_today"; p.data_type = "int"; } render(); }),
+      ...(kind === "metric" ? [metricSel([["online", "online (C-ECHO)"], ["echo_ms", "C-ECHO round trip (ms)"]])]
+        : kind === "query" ? [sel(`p-model-${i}`, q.model || "study", [["study", "studies"], ["patient", "studies (patient root)"], ["worklist", "worklist entries"]], (v) => { a.query = {...q, model: v}; if (v === "worklist") delete a.query.level; render(); }),
+          inp(`p-match-${i}`, match, (v) => { const o = {}; v.split(";").map((x) => x.trim()).filter(Boolean).forEach((x) => { const [mk, ...r] = x.split("="); if (mk && r.length) o[mk.trim()] = r.join("=").trim(); }); a.query = {...q, match: o}; },
+            {class: Object.keys(q.match || {}).every((mk) => DICOM_MATCH.includes(mk)) ? "mono" : "mono invalid", placeholder: "StudyDate=today; ModalitiesInStudy=CT", "aria-label": "Match"}),
+          sel(`p-res-${i}`, a.result || "count", [["count", "count"], ["instances", "images"], ["newest_age_min", "minutes since newest"]], (v) => { if (v === "count") delete a.result; else a.result = v; p.data_type = v === "newest_age_min" ? "float" : "int"; })]
+        : [metricSel(DICOM_RX, "receiver"), inp(`p-mod-${i}`, a.modality, (v) => { setOpt(a, "modality", v.trim().toUpperCase() || undefined); }, {placeholder: "modality", style: "width:90px;flex:none"}),
+          inp(`p-cae-${i}`, a.calling_ae, (v) => { setOpt(a, "calling_ae", v.trim() || undefined); }, {placeholder: "sender AE", style: "width:120px;flex:none"})])))];
+  }
+  function viBlankPoint() {
+    const t = st.cfg.type, k = VI_ADDR[t], ds = st.cfg.connection[VI_KEY[t]] || [];
+    if (t === "gigevision") return {address: {camera: ds[0]?.id || "", feature: ""}, data_type: "float"};
+    if (t === "dicom") return ds.length ? {address: {node: ds[0].id, metric: "online"}, data_type: "bool"} : {address: {receiver: "images_today"}, data_type: "int"};
+    return {address: {[k]: ds[0]?.id || "", metric: "online"}, data_type: "bool"};
+  }
+  function step3vi() {
+    const c = st.cfg, t = c.type, canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      ...viWhereCell(p, i), typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const help = {srt: "Browse connects to each stream and lists its measurements with current values.",
+      gigevision: "Browse lists the cameras that answer discovery, then a camera's GenICam categories and features with their values, its bootstrap information and the image stream.",
+      dicom: "Browse echoes each node and offers today's study counts (in total and per modality found) and worklist entries; the receiver lists the senders seen.",
+      webrtc: "Browse opens a short viewer session and lists the measurements with current values."}[t];
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => { c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), ...viBlankPoint()}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : "Browse"),
+      h("span", {class: "muted small"}, help));
+    const head = {srt: "Stream", gigevision: "Camera", dicom: "Node", webrtc: "Stream"}[t];
+    return h("div", {class: "step3"}, tools, browsePanel(), errorList(),
+      tagTable(["Tag ID", head, t === "dicom" ? "Health · count · receiver" : t === "gigevision" ? "Feature · camera · stream" : "Measurement", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows,
+        [200, 110, t === "dicom" ? 620 : t === "gigevision" ? 460 : 300, 110, 70, 70, 70, 70, canRead ? 90 : 10, 44]));
+  }
+  function addViFromBrowse(item, p) {
+    const a = p.address, t = st.cfg.type;
+    const q = a.query ? [a.query.model === "worklist" ? "worklist" : "studies", ...Object.values(a.query.match || {}), a.result && a.result !== "count" ? a.result : null] : [];
+    const base = t === "dicom" ? (a.receiver ? ["rx", a.receiver, a.modality, a.calling_ae, a.station] : [a.node, a.metric, ...q])
+      : t === "gigevision" ? [a.camera, a.feature || a.info || a.stream || (a.register !== undefined ? `reg-${a.register.toString(16)}` : null)]
+      : [a[VI_ADDR[t]], a.metric];
+    p.tag_id = uniqueTag(base.filter(Boolean).join("-").replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "value");
+    p.data_type = item.data_type || "float";
+    if (item.info?.unit) p.unit = item.info.unit;
+  }
+
+  // ---------------- step 2 and 3: wireless IoT — LoRaWAN, Zigbee, Bluetooth LE, Matter / Thread (spec 15.59–15.62)
+  const WL_TYPES = new Set(["lorawan", "zigbee", "ble", "matter"]);
+  const WL_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+  const HEX16_OK = (s) => /^[0-9A-Fa-f]{16}$/.test(s || "");
+  const HEX8_OK = (s) => /^[0-9A-Fa-f]{8}$/.test(s || "");
+  const MAC_OK = (s) => /^([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}$/.test(s || "");
+  const MAC64_OK = (s) => /^([0-9A-Fa-f]{2}:){7}[0-9A-Fa-f]{2}$/.test(s || "");
+  const BROKER_OK = (s) => /^mqtts?:\/\/[^\s/]+(:[0-9]+)?\/?$/.test(s || "");
+  const LORA_DEV_METRICS = [["online", "online"], ["last_seen_s", "seconds since last uplink"], ["rssi", "RSSI (dBm)"], ["snr", "SNR (dB)"], ["sf", "spreading factor"],
+    ["frames_lost", "lost uplinks"], ["loss_pct", "uplink loss (%)"], ["uplinks", "uplinks"], ["joins", "joins"], ["gateways", "gateways heard"], ["fcnt", "frame counter"],
+    ["frequency_mhz", "frequency (MHz)"], ["battery", "battery (ChirpStack status)"], ["margin", "link margin (dB)"], ["airtime_ms", "airtime (ms, TTS)"],
+    ["fport", "FPort"], ["confirmed", "confirmed uplink"], ["adr", "ADR"], ["mic_ok", "MIC checked (packet forwarder)"]];
+  const LORA_GW_METRICS = [["online", "online"], ["last_seen_s", "seconds since last packet"], ["uplinks", "uplinks"], ["rx_packets", "packets received"], ["rx_ok", "packets with good CRC"],
+    ["rx_forwarded", "packets forwarded"], ["ack_pct", "acknowledged (%)"], ["latitude", "latitude"], ["longitude", "longitude"]];
+  const ZB_DEV_METRICS = [["online", "online"], ["last_seen_s", "seconds since last seen"], ["linkquality", "link quality (LQI)"], ["battery", "battery (%)"], ["messages", "messages"],
+    ["model", "model"], ["vendor", "vendor"], ["power_source", "power source"], ["interview_ok", "interview completed"], ["supported", "supported"]];
+  const ZB_NET_METRICS = [["bridge_online", "bridge online"], ["devices", "devices"], ["devices_offline", "devices offline"], ["permit_join", "open for joining"],
+    ["channel", "channel"], ["pan_id", "PAN id"], ["version", "software version"]];
+  const BLE_DEV_METRICS = [["online", "online"], ["last_seen_s", "seconds since last heard"], ["rssi", "RSSI (dBm)"], ["gateway", "nearest gateway"], ["gateways", "gateways hearing it"],
+    ["distance_m", "estimated distance (m)"], ["tx_power", "TX power at 1 m"], ["adverts", "advertisements"], ["format", "format"], ["decode_errors", "decode errors"]];
+  const BLE_GW_METRICS = [["online", "online"], ["last_seen_s", "seconds since last message"], ["adverts", "advertisements"], ["devices", "devices heard"]];
+  const MATTER_MEAS = [["temperature", "temperature (°C)"], ["humidity", "humidity (%)"], ["pressure", "pressure (hPa)"], ["illuminance", "illuminance (lx)"], ["occupancy", "occupancy"],
+    ["contact", "contact (closed)"], ["on_off", "on / off"], ["power", "active power (W)"], ["energy", "energy (kWh)"], ["voltage", "voltage (V)"], ["current", "current (A)"],
+    ["battery", "battery (%)"], ["battery_voltage", "battery voltage (V)"], ["co2", "CO₂ (ppm)"], ["pm25", "PM2.5 (µg/m³)"], ["pm10", "PM10 (µg/m³)"], ["tvoc", "TVOC"],
+    ["flow", "flow (m³/h)"], ["thermostat_temperature", "thermostat temperature (°C)"], ["heating_setpoint", "heating setpoint (°C)"], ["cooling_setpoint", "cooling setpoint (°C)"],
+    ["cover_position", "cover position (%)"], ["lock_state", "lock state"], ["air_quality", "air quality"], ["level", "level"], ["rssi", "Wi-Fi RSSI (dBm)"]];
+  const MATTER_NODE = [["online", "online"], ["vendor", "vendor"], ["product", "product"], ["software_version", "software version"], ["serial_number", "serial number"],
+    ["last_update_s", "seconds since last update"], ["updates", "updates"], ["is_bridge", "is a bridge"]];
+  const MATTER_SERVER = [["online", "Matter Server online"], ["nodes", "nodes"], ["nodes_offline", "nodes unavailable"], ["sdk_version", "SDK version"], ["schema_version", "schema version"],
+    ["thread_credentials_set", "Thread credentials set"]];
+  const THREAD_M = [["online", "border router online"], ["state", "Thread role"], ["routers", "routers"], ["partition_id", "partition id"], ["leader_router_id", "leader router id"],
+    ["network_name", "network name"], ["ext_pan_id", "extended PAN id"], ["rloc16", "RLOC16"]];
+  const WL_STRING = new Set(["model", "vendor", "power_source", "version", "gateway", "format", "product", "software_version", "serial_number", "sdk_version", "state",
+    "network_name", "ext_pan_id", "lock_state", "air_quality"]);
+  const WL_BOOL = new Set(["online", "confirmed", "adr", "mic_ok", "interview_ok", "supported", "bridge_online", "permit_join", "is_bridge", "thread_credentials_set", "occupancy", "contact", "on_off"]);
+  const WL_INT = new Set(["uplinks", "joins", "sf", "gateways", "fcnt", "frames_lost", "fport", "rx_packets", "rx_ok", "rx_forwarded", "messages", "linkquality", "devices",
+    "devices_offline", "channel", "pan_id", "adverts", "decode_errors", "tx_power", "updates", "nodes", "nodes_offline", "schema_version", "routers", "partition_id", "leader_router_id", "rloc16"]);
+  const wlType = (m) => WL_BOOL.has(m) ? "bool" : WL_STRING.has(m) ? "string" : WL_INT.has(m) ? "int" : "float";
+  const WL_DEFAULT_TOPIC = {ruuvi_gateway: "ruuvi/#", theengs: "home/+/BTtoMQTT/#", raw_json: ""};
+  function wlRename(oldId, newId) { st.cfg.points.forEach((p) => { if (p.address.device === oldId) p.address.device = newId.trim(); }); }
+  function wlNew(t, n) {
+    const src = st.cfg.connection.source;
+    if (t === "lorawan") return src === "semtech_udp" ? {id: `device-${n}`, dev_addr: "", decoder: "cayenne"} : {id: `device-${n}`, dev_eui: ""};
+    if (t === "zigbee") return src === "deconz" ? {id: `device-${n}`, mac: ""} : {id: `device-${n}`, friendly_name: ""};
+    if (t === "ble") return {id: `tag-${n}`, mac: ""};
+    return {id: `node-${n}`, node_id: n};
+  }
+  function wlBrokerFields(conn, label) {
+    const auth = conn.username !== undefined || conn.password_ref !== undefined;
+    return [field(label, inp("f-broker", conn.broker_url, (v) => { conn.broker_url = v.trim(); render(); }, {class: BROKER_OK(conn.broker_url) ? "mono" : "mono invalid", placeholder: "mqtt://10.40.0.5:1883"}),
+        "mqtts:// for TLS (usually port 8883)."),
+      field("Sign-in", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-auth", checked: auth,
+        onchange: (e) => { if (e.target.checked) { conn.username = conn.username || ""; conn.password_ref = conn.password_ref || ""; } else { delete conn.username; delete conn.password_ref; } render(); }}), " the broker needs a user name and password")),
+      auth ? field("User name", inp("f-user", conn.username, (v) => { conn.username = v.trim(); }, {autocomplete: "off"})) : null,
+      auth ? secretField(st.cfg.connection.source === "tts" ? "API key" : "Password", "password", conn, "password_ref") : null,
+      /^mqtts:/.test(conn.broker_url || "") ? secretArea("CA certificate (PEM, optional)", "ca-cert", conn.tls || (conn.tls = {}), "ca_cert_ref", "Only for a private CA.") : null];
+  }
+  function wlTable(t) {
+    const conn = st.cfg.connection, ds = conn.devices || (conn.devices = [wlNew(t, 1)]), src = conn.source;
+    const head = t === "lorawan" ? (src === "semtech_udp" ? ["Device ID", "DevAddr", "Name", "Decoder", "Session keys", ""] : ["Device ID", "DevEUI", "Name", "Decoder", ""])
+      : t === "zigbee" ? (src === "deconz" ? ["Device ID", "MAC (uniqueid start)", "Name", ""] : ["Device ID", "Friendly name", "or IEEE address", "Name", ""])
+      : t === "ble" ? ["Device ID", "Identified by", "MAC / beacon", "Name", "Decoder", "Encrypted (BTHome)", ""] : ["Device ID", "Node id", "Endpoint (bridged)", "Name", ""];
+    const rows = ds.map((d, i) => {
+      const idCell = h("td", {}, inp(`d-id-${i}`, d.id, (v) => { wlRename(d.id, v); d.id = v.trim(); }, {"aria-label": `ID ${i + 1}`, class: WL_ID.test(d.id || "") ? "" : "invalid"}));
+      const nameCell = h("td", {}, inp(`d-name-${i}`, d.name, (v) => { setOpt(d, "name", v || undefined); }, {placeholder: "optional"}));
+      const rm = h("td", {}, ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null);
+      if (t === "lorawan") {
+        const udp = src === "semtech_udp";
+        const dec = sel(`d-dec-${i}`, d.decoder || (udp ? "none" : "network"), [...(udp ? [] : [["network", "network server's codec"]]), ["cayenne", "Cayenne LPP"], ["layout", "byte layout"], ["none", "radio only"]],
+          (v) => { if (v === (udp ? "none" : "network")) delete d.decoder; else d.decoder = v; if (v === "layout") d.layout = d.layout || [{name: "value", offset: 0, type: "u16"}]; else delete d.layout; render(); });
+        return h("tr", {}, idCell,
+          h("td", {}, udp ? inp(`d-addr-${i}`, d.dev_addr, (v) => { d.dev_addr = v.trim(); }, {class: HEX8_OK(d.dev_addr) ? "mono" : "mono invalid", placeholder: "26011F01", maxlength: 8})
+            : inp(`d-eui-${i}`, d.dev_eui, (v) => { d.dev_eui = v.trim(); }, {class: HEX16_OK(d.dev_eui) ? "mono" : "mono invalid", placeholder: "70B3D57ED0050A01", maxlength: 16})),
+          nameCell, h("td", {}, dec),
+          udp ? h("td", {}, h("label", {class: "check small"}, h("input", {type: "checkbox", id: `d-keys-${i}`, checked: d.app_s_key_ref !== undefined,
+            onchange: (e) => { if (e.target.checked) { d.app_s_key_ref = d.app_s_key_ref || ""; d.nwk_s_key_ref = d.nwk_s_key_ref || ""; } else { delete d.app_s_key_ref; delete d.nwk_s_key_ref; } render(); }}), "AppSKey / NwkSKey")) : null,
+          rm);
+      }
+      if (t === "zigbee") {
+        if (src === "deconz") return h("tr", {}, idCell,
+          h("td", {}, inp(`d-mac-${i}`, d.mac, (v) => { d.mac = v.trim().toLowerCase(); }, {class: MAC64_OK(d.mac) ? "mono" : "mono invalid", placeholder: "00:15:8d:00:01:a2:b3:c4"})), nameCell, rm);
+        return h("tr", {}, idCell,
+          h("td", {}, inp(`d-fn-${i}`, d.friendly_name, (v) => { setOpt(d, "friendly_name", v.trim() || undefined); }, {class: d.friendly_name || d.ieee_address ? "" : "invalid", placeholder: "cold-room/climate"})),
+          h("td", {}, inp(`d-ieee-${i}`, d.ieee_address, (v) => { setOpt(d, "ieee_address", v.trim() || undefined); }, {class: !d.ieee_address || /^0x[0-9A-Fa-f]{16}$/.test(d.ieee_address) ? "mono" : "mono invalid", placeholder: "0x00158d0001a2b3c4"})),
+          nameCell, rm);
+      }
+      if (t === "ble") {
+        const by = d.ibeacon ? "ibeacon" : d.eddystone ? "eddystone" : "mac";
+        const ident = by === "ibeacon" ? h("div", {class: "inline"},
+            inp(`d-uuid-${i}`, d.ibeacon.uuid, (v) => { d.ibeacon.uuid = v.trim(); }, {class: /^[0-9A-Fa-f-]{32,36}$/.test(d.ibeacon.uuid || "") ? "mono" : "mono invalid", placeholder: "UUID"}),
+            optNum(`d-major-${i}`, d.ibeacon.major, (v) => { setOpt(d.ibeacon, "major", v); }, {min: 0, max: 65535, placeholder: "major", style: "width:80px;flex:none"}),
+            optNum(`d-minor-${i}`, d.ibeacon.minor, (v) => { setOpt(d.ibeacon, "minor", v); }, {min: 0, max: 65535, placeholder: "minor", style: "width:80px;flex:none"}))
+          : by === "eddystone" ? inp(`d-ns-${i}`, d.eddystone.namespace, (v) => { d.eddystone.namespace = v.trim(); }, {class: /^[0-9A-Fa-f]{20}$/.test(d.eddystone.namespace || "") ? "mono" : "mono invalid", placeholder: "namespace (20 hex)"})
+          : inp(`d-mac-${i}`, d.mac, (v) => { d.mac = v.trim(); }, {class: MAC_OK(d.mac) ? "mono" : "mono invalid", placeholder: "A4:C1:38:11:22:33"});
+        return h("tr", {}, idCell,
+          h("td", {}, sel(`d-by-${i}`, by, [["mac", "MAC address"], ["ibeacon", "iBeacon id"], ["eddystone", "Eddystone UID"]], (v) => {
+            delete d.mac; delete d.ibeacon; delete d.eddystone; delete d.bindkey_ref;
+            if (v === "mac") d.mac = ""; else if (v === "ibeacon") d.ibeacon = {uuid: ""}; else d.eddystone = {namespace: ""}; render(); })),
+          h("td", {}, ident), nameCell,
+          h("td", {}, sel(`d-dec-${i}`, d.decoder || "auto", [["auto", "automatic"], ["bthome", "BTHome"], ["ruuvi", "Ruuvi"], ["ibeacon", "iBeacon"], ["eddystone", "Eddystone"]],
+            (v) => { if (v === "auto") delete d.decoder; else d.decoder = v; })),
+          h("td", {}, by === "mac" ? h("label", {class: "check small"}, h("input", {type: "checkbox", id: `d-enc-${i}`, checked: d.bindkey_ref !== undefined,
+            onchange: (e) => { if (e.target.checked) d.bindkey_ref = d.bindkey_ref || ""; else delete d.bindkey_ref; render(); }}), "bindkey") : null),
+          rm);
+      }
+      return h("tr", {}, idCell,
+        h("td", {}, optNum(`d-node-${i}`, d.node_id, (v) => { d.node_id = v; }, {min: 1, style: "width:100px", class: d.node_id ? "" : "invalid"})),
+        h("td", {}, optNum(`d-ep-${i}`, d.endpoint, (v) => { setOpt(d, "endpoint", v); }, {min: 0, max: 65534, placeholder: "—", style: "width:90px"})),
+        nameCell, rm);
+    });
+    const keyFields = t === "lorawan" ? ds.filter((d) => d.app_s_key_ref !== undefined).flatMap((d) => [
+        secretField(`AppSKey of ${d.id || "?"}`, `appskey-${d.id}`, d, "app_s_key_ref", "32 hex characters: decrypts the payload."),
+        secretField(`NwkSKey of ${d.id || "?"}`, `nwkskey-${d.id}`, d, "nwk_s_key_ref", "32 hex characters: checks the MIC.")])
+      : t === "ble" ? ds.filter((d) => d.bindkey_ref !== undefined).map((d) => secretField(`BTHome bindkey of ${d.id || "?"}`, `bindkey-${d.id}`, d, "bindkey_ref", "32 hex characters, from the device's app or firmware.")) : [];
+    const layouts = t === "lorawan" ? ds.filter((d) => d.decoder === "layout").map((d) => field(`Byte layout of ${d.id}`,
+      inp(`d-layout-${d.id}`, (d.layout || []).map((f) => `${f.name}:${f.offset}:${f.type || "u8"}${f.scale && f.scale !== 1 ? `*${f.scale}` : ""}${f.endian === "little" ? ":le" : ""}`).join(", "),
+        (v) => { d.layout = v.split(",").map((x) => x.trim()).filter(Boolean).map((x) => { const [nm, off, ty0, ...r] = x.split(":"); const [ty, sc] = (ty0 || "u8").split("*");
+          const f = {name: nm, offset: Number(off) || 0, type: ty || "u8"}; if (sc) f.scale = Number(sc); if (r.includes("le")) f.endian = "little"; return f; }); },
+        {class: "mono", placeholder: "level_cm:0:u16*0.1, temp:2:s16*0.01:le"}), "name:offset:type[*scale][:le], separated by commas.")) : [];
+    return [h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, head.filter((x) => x !== null).map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { ds.push(wlNew(t, ds.length + 1)); render(); }},
+        {lorawan: "Add device", zigbee: "Add device", ble: "Add tag", matter: "Add node"}[t]),
+      keyFields.length || layouts.length ? h("div", {class: "form-grid"}, ...keyFields, ...layouts) : null];
+  }
+  function lorawanConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, src = conn.source || "chirpstack";
+    const setSrc = (v) => {
+      const keep = {devices: (conn.devices || []).map((d) => ({id: d.id, ...(d.name ? {name: d.name} : {})}))};
+      for (const k of Object.keys(conn)) delete conn[k];
+      Object.assign(conn, {source: v}, v === "semtech_udp" ? {semtech_udp: {port: 1700, allowed_senders: []}} : v === "tts" ? {broker_url: "mqtts://eu1.cloud.thethings.network:8883", tts: {application_id: "", tenant: "ttn"}}
+        : {broker_url: "mqtt://", chirpstack: {application_ids: ["+"]}}, keep);
+      conn.devices.forEach((d) => { if (v === "semtech_udp") { d.dev_addr = ""; d.decoder = "cayenne"; } else d.dev_eui = ""; });
+      render();
+    };
+    const u = conn.semtech_udp || {};
+    const ns = h("fieldset", {}, h("legend", {}, "Where the uplinks come from"), h("div", {class: "form-grid"},
+      field("Source", sel("f-src", src, [["chirpstack", "ChirpStack v4 (MQTT integration)"], ["tts", "The Things Stack (MQTT integration)"], ["semtech_udp", "Gateways (Semtech UDP packet forwarder)"]], setSrc)),
+      ...(src === "semtech_udp" ? [
+        field("UDP port", optNum("f-port", u.port, (v) => { setOpt(u, "port", v); }, {min: 1024, max: 65535, placeholder: "1700"}), "Point the gateways' packet forwarder here (server_address = the edge node)."),
+        field("Allowed gateways (addresses)", inp("f-senders", (u.allowed_senders || []).join(", "), (v) => { u.allowed_senders = v.split(",").map((x) => x.trim()).filter(Boolean); },
+          {class: (u.allowed_senders || []).length ? "mono" : "mono invalid", placeholder: "10.40.1.0/24, 10.40.2.7"}), "Packets from any other address are dropped unanswered.")]
+        : [...wlBrokerFields(conn, src === "tts" ? "TTS MQTT server" : "ChirpStack's MQTT broker"),
+          src === "tts" ? field("Application id", inp("f-app", conn.tts?.application_id, (v) => { conn.tts.application_id = v.trim(); }, {class: /^[a-z0-9](-?[a-z0-9]){1,35}$/.test(conn.tts?.application_id || "") ? "mono" : "mono invalid", placeholder: "cold-chain-sensors"})) : null,
+          src === "tts" ? field("Tenant", inp("f-tenant", conn.tts?.tenant ?? "ttn", (v) => { conn.tts.tenant = v.trim() || "ttn"; }, {class: "mono"}), "ttn on The Things Network; your tenant id on The Things Industries.") : null,
+          src === "chirpstack" ? field("Application ids", inp("f-apps", (conn.chirpstack?.application_ids || []).join(", "), (v) => { conn.chirpstack = {application_ids: v.split(",").map((x) => x.trim()).filter(Boolean)}; },
+            {class: "mono", placeholder: "+ (all) or the application UUIDs"}), "The integration must publish JSON.") : null])));
+    return [ns, h("fieldset", {}, h("legend", {}, "LoRaWAN devices"), ...wlTable("lorawan"),
+        h("p", {class: "muted small"}, src === "semtech_udp" ? "With the session keys the connector checks each frame's MIC and decrypts the payload; without them it reports radio values only."
+          : "Values come from the network server's payload codec, or from the Cayenne LPP / byte layout decoders here.")),
+      h("fieldset", {}, h("legend", {}, "Health"), h("div", {class: "form-grid"},
+        field("Offline after (s)", optNum("f-off", acq.offline_after_s, (v) => { setOpt(acq, "offline_after_s", v); }, {min: 60, placeholder: "3600"}), "A device silent this long is reported offline."),
+        field("Report every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 10000) / 1000), (v) => { acq.default_scan_ms = (v ?? 10) * 1000; }, {min: 1}))),
+        h("p", {class: "muted small"}, "Listen only: no downlink is ever sent (the MQTT client never publishes; the packet forwarder only gets PUSH_ACK / PULL_ACK)."))];
+  }
+  function zigbeeConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, src = conn.source || "zigbee2mqtt", dz = conn.deconz || {};
+    const setSrc = (v) => {
+      const keep = (conn.devices || []).map((d) => ({id: d.id, ...(d.name ? {name: d.name} : {}), ...(v === "deconz" ? {mac: ""} : {friendly_name: ""})}));
+      for (const k of Object.keys(conn)) delete conn[k];
+      Object.assign(conn, {source: v}, v === "deconz" ? {deconz: {url: "http://", api_key_ref: ""}} : {broker_url: "mqtt://", zigbee2mqtt: {base_topic: "zigbee2mqtt"}}, {devices: keep});
+      render();
+    };
+    return [h("fieldset", {}, h("legend", {}, "Zigbee coordinator software"), h("div", {class: "form-grid"},
+        field("Read through", sel("f-src", src, [["zigbee2mqtt", "Zigbee2MQTT (its MQTT broker)"], ["deconz", "deCONZ / Phoscon (REST API)"]], setSrc)),
+        ...(src === "deconz" ? [
+          field("Gateway URL", inp("f-url", dz.url, (v) => { conn.deconz.url = v.trim(); }, {class: URL_OK(dz.url) ? "mono" : "mono invalid", placeholder: "http://10.40.0.6"})),
+          secretField("API key", "api-key", conn.deconz, "api_key_ref", "Create one in Phoscon (Gateway → Advanced → Authenticate app), then paste it here."),
+          field("Poll every (s)", optNum("f-poll", dz.poll_s, (v) => { setOpt(conn.deconz, "poll_s", v); }, {min: 5, placeholder: "60"}), "Changes arrive in between on the gateway's WebSocket.")]
+          : [...wlBrokerFields(conn, "Zigbee2MQTT's MQTT broker"),
+            field("Base topic", inp("f-base", conn.zigbee2mqtt?.base_topic ?? "zigbee2mqtt", (v) => { conn.zigbee2mqtt = {base_topic: v.trim() || "zigbee2mqtt"}; }, {class: "mono"}))]))),
+      h("fieldset", {}, h("legend", {}, "Zigbee devices"), ...wlTable("zigbee"),
+        h("p", {class: "muted small"}, src === "deconz" ? "A device is every deCONZ resource whose uniqueid starts with its MAC (temperature, humidity and pressure of one sensor together)."
+          : "Use Browse after saving the connection to pick devices and their properties from Zigbee2MQTT's device list.")),
+      h("fieldset", {}, h("legend", {}, "Health"), h("div", {class: "form-grid"},
+        field("Offline after (s)", optNum("f-off", acq.offline_after_s, (v) => { setOpt(acq, "offline_after_s", v); }, {min: 60, placeholder: "availability"}), "Empty: Zigbee2MQTT's availability (or deCONZ reachable) decides."),
+        field("Report every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 10000) / 1000), (v) => { acq.default_scan_ms = (v ?? 10) * 1000; }, {min: 1}))),
+        h("p", {class: "muted small"}, "Read-only: nothing is published to Zigbee2MQTT (no /set, no permit join) and deCONZ is only read (GET)."))];
+  }
+  function bleConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, gws = conn.gateways || (conn.gateways = [{id: "gateway-1", kind: "ruuvi_gateway"}]);
+    const rows = gws.map((g, i) => h("tr", {},
+      h("td", {}, inp(`g-id-${i}`, g.id, (v) => { st.cfg.points.forEach((p) => { if (p.address.gateway === g.id) p.address.gateway = v.trim(); }); g.id = v.trim(); }, {class: WL_ID.test(g.id || "") ? "" : "invalid"})),
+      h("td", {}, sel(`g-kind-${i}`, g.kind, [["ruuvi_gateway", "Ruuvi Gateway"], ["theengs", "OpenMQTTGateway / Theengs"], ["raw_json", "ESPHome, Shelly or other (raw JSON)"]],
+        (v) => { g.kind = v; delete g.topic; if (v === "raw_json") g.topic = "ble/#"; render(); })),
+      h("td", {}, inp(`g-topic-${i}`, g.topic, (v) => { setOpt(g, "topic", v.trim() || undefined); }, {class: g.kind !== "raw_json" || g.topic ? "mono" : "mono invalid", placeholder: WL_DEFAULT_TOPIC[g.kind] || "ble/#"})),
+      h("td", {}, inp(`g-mac-${i}`, g.mac, (v) => { setOpt(g, "mac", v.trim() || undefined); }, {class: !g.mac || MAC_OK(g.mac) ? "mono" : "mono invalid", placeholder: "gateway MAC (optional)"})),
+      h("td", {}, gws.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { gws.splice(i, 1); render(); }}, "Remove") : null)));
+    return [h("fieldset", {}, h("legend", {}, "Gateways (all publishing to one MQTT broker)"), h("div", {class: "form-grid"}, ...wlBrokerFields(conn, "MQTT broker")),
+        h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Gateway ID", "Kind", "Topic", "MAC", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+        h("button", {type: "button", class: "btn", id: "add-gateway", onclick: () => { gws.push({id: `gateway-${gws.length + 1}`, kind: "theengs"}); render(); }}, "Add gateway"),
+        h("p", {class: "muted small"}, "Theengs / OpenMQTTGateway must publish raw advertisement data (pubadvdata / publish_advdata). Raw JSON: {\"mac\", \"rssi\", \"data\": hex}.")),
+      h("fieldset", {}, h("legend", {}, "Sensors and beacons"), ...wlTable("ble"),
+        h("p", {class: "muted small"}, "BTHome v2 (also encrypted), RuuviTag, iBeacon and Eddystone are decoded by the connector. Browse lists what the gateways hear.")),
+      h("fieldset", {}, h("legend", {}, "Presence and signal"), h("div", {class: "form-grid"},
+        field("Offline after (s)", optNum("f-off", acq.offline_after_s, (v) => { setOpt(acq, "offline_after_s", v); }, {min: 10, placeholder: "300"})),
+        field("Signal window (s)", optNum("f-win", acq.rssi_window_s, (v) => { setOpt(acq, "rssi_window_s", v); }, {min: 1, placeholder: "30"}), "Nearest gateway and RSSI: the strongest over this window."),
+        field("Report every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 10000) / 1000), (v) => { acq.default_scan_ms = (v ?? 10) * 1000; }, {min: 1}))),
+        h("p", {class: "muted small"}, "Listen only: nothing is published to the gateways and no BLE device is ever connected to."))];
+  }
+  function matterConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, tok = conn.token_ref !== undefined, ot = conn.otbr;
+    return [h("fieldset", {}, h("legend", {}, "Matter controller (python-matter-server)"), h("div", {class: "form-grid"},
+        field("WebSocket URL", inp("f-url", conn.url, (v) => { conn.url = v.trim(); }, {class: /^wss?:\/\/[^\s/]+(\/\S*)?$/.test(conn.url || "") ? "mono" : "mono invalid", placeholder: "ws://10.40.0.9:5580/ws"}),
+          "The Matter Server add-on / container; Home Assistant's runs on port 5580."),
+        field("Bearer token", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-tok", checked: tok, onchange: (e) => { if (e.target.checked) conn.token_ref = ""; else delete conn.token_ref; render(); }}), " behind a proxy that needs one")),
+        tok ? secretField("Token", "token", conn, "token_ref") : null)),
+      h("fieldset", {}, h("legend", {}, "Matter nodes"), ...wlTable("matter"),
+        h("p", {class: "muted small"}, "Node ids are the fabric's (Browse lists every node on the controller). Give a bridged device its endpoint.")),
+      h("fieldset", {}, h("legend", {}, "Thread border router (optional)"), h("div", {class: "form-grid"},
+        field("Watch the Thread mesh", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-otbr", checked: Boolean(ot), onchange: (e) => { if (e.target.checked) conn.otbr = {url: "http://"}; else delete conn.otbr; render(); }}), " OpenThread Border Router REST API")),
+        ot ? field("OTBR REST URL", inp("f-otbr-url", ot.url, (v) => { ot.url = v.trim(); }, {class: URL_OK(ot.url) ? "mono" : "mono invalid", placeholder: "http://10.40.0.9:8081"})) : null,
+        field("Report every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 10000) / 1000), (v) => { acq.default_scan_ms = (v ?? 10) * 1000; }, {min: 1}))),
+        h("p", {class: "muted small"}, "Read-only: start_listening / get_nodes only — no device command, attribute write or commissioning; the border router is only read (GET)."))];
+  }
+  function wlComplete(c) {
+    const conn = c.connection, t = c.type, ds = conn.devices || [];
+    if (!ds.every((d) => WL_ID.test(d.id || ""))) return false;
+    const brokerOk = () => BROKER_OK(conn.broker_url) && (conn.password_ref === undefined || hasSecret(conn.password_ref, "password"));
+    if (t === "lorawan") {
+      if (conn.source === "semtech_udp") return (conn.semtech_udp?.allowed_senders || []).length > 0 && ds.length > 0 && ds.every((d) => HEX8_OK(d.dev_addr)
+        && (d.app_s_key_ref === undefined || (hasSecret(d.app_s_key_ref, `appskey-${d.id}`) && hasSecret(d.nwk_s_key_ref, `nwkskey-${d.id}`)))
+        && (d.decoder !== "layout" || (d.layout || []).length > 0) && ((d.decoder || "none") === "none" || d.app_s_key_ref !== undefined));
+      return brokerOk() && ds.length > 0 && ds.every((d) => HEX16_OK(d.dev_eui) && (d.decoder !== "layout" || (d.layout || []).length > 0))
+        && (conn.source !== "tts" || /^[a-z0-9](-?[a-z0-9]){1,35}$/.test(conn.tts?.application_id || ""));
+    }
+    if (t === "zigbee") {
+      if (conn.source === "deconz") return URL_OK(conn.deconz?.url) && hasSecret(conn.deconz?.api_key_ref, "api-key") && ds.every((d) => MAC64_OK(d.mac));
+      return brokerOk() && ds.every((d) => d.friendly_name || /^0x[0-9A-Fa-f]{16}$/.test(d.ieee_address || ""));
+    }
+    if (t === "ble") return brokerOk() && (conn.gateways || []).length > 0 && conn.gateways.every((g) => WL_ID.test(g.id || "") && (g.kind !== "raw_json" || g.topic))
+      && ds.every((d) => (d.mac ? MAC_OK(d.mac) : d.ibeacon ? /^[0-9A-Fa-f-]{32,36}$/.test(d.ibeacon.uuid || "") : /^[0-9A-Fa-f]{20}$/.test(d.eddystone?.namespace || ""))
+        && (d.bindkey_ref === undefined || hasSecret(d.bindkey_ref, `bindkey-${d.id}`)));
+    return /^wss?:\/\/[^\s/]+(\/\S*)?$/.test(conn.url || "") && ds.every((d) => d.node_id >= 1) && (!conn.otbr || URL_OK(conn.otbr.url))
+      && (conn.token_ref === undefined || hasSecret(conn.token_ref, "token"));
+  }
+  function wlSecretTargets(conn, out) {
+    const t = st.cfg.type;
+    if (conn.password_ref !== undefined) out.push(["password", conn, "password_ref"]);
+    if (conn.tls && (conn.tls.ca_cert_ref || st.secrets["ca-cert"])) out.push(["ca-cert", conn.tls, "ca_cert_ref"]);
+    if (t === "lorawan") (conn.devices || []).forEach((d) => { if (d.app_s_key_ref !== undefined) { out.push([`appskey-${d.id}`, d, "app_s_key_ref"]); out.push([`nwkskey-${d.id}`, d, "nwk_s_key_ref"]); } });
+    if (t === "zigbee" && conn.deconz) out.push(["api-key", conn.deconz, "api_key_ref"]);
+    if (t === "ble") (conn.devices || []).forEach((d) => { if (d.bindkey_ref !== undefined) out.push([`bindkey-${d.id}`, d, "bindkey_ref"]); });
+    if (t === "matter" && conn.token_ref !== undefined) out.push(["token", conn, "token_ref"]);
+    return out;
+  }
+  function wlSummary(c) {
+    const conn = c.connection, t = c.type, n = (conn.devices || []).length;
+    if (t === "lorawan") return `LoRaWAN · ${{chirpstack: "ChirpStack", tts: "The Things Stack", semtech_udp: `gateways on UDP ${conn.semtech_udp?.port || 1700}`}[conn.source]} · ${n} device(s) · listen only, no downlink`;
+    if (t === "zigbee") return `Zigbee · ${conn.source === "deconz" ? `deCONZ ${conn.deconz?.url || ""}` : `Zigbee2MQTT on ${conn.broker_url}`} · ${n} device(s) · read-only`;
+    if (t === "ble") return `Bluetooth LE · ${(conn.gateways || []).length} gateway(s) · ${n} sensor(s) / beacon(s) · ${(conn.devices || []).filter((d) => d.bindkey_ref !== undefined).length} encrypted · listen only`;
+    return `Matter · ${conn.url} · ${n} node(s)${conn.otbr ? " · Thread border router" : ""} · read-only`;
+  }
+  function wlDevicesSummary(c) {
+    const pts = c.points || [], extra = [];
+    if (pts.some((p) => p.address.gateway)) extra.push(...new Set(pts.filter((p) => p.address.gateway).map((p) => `gateway-${p.address.gateway}`)));
+    if (pts.some((p) => p.address.network)) extra.push("network");
+    if (pts.some((p) => p.address.server)) extra.push("server");
+    if (pts.some((p) => p.address.thread)) extra.push("thread");
+    return [...(c.connection.devices || []).map((d) => d.id), ...extra].join(", ");
+  }
+  function wlOkText(d) {
+    const i = d.info || {}, t = st.cfg.type;
+    if (t === "lorawan") return i.port ? `Listening on UDP ${i.port} · gateways ${(i.gateways || []).join(", ") || "none yet"}`
+      : `OK · broker ${i.server || ""} · ${i.uplinks_heard ?? 0} uplink(s) from ${i.devices_heard ?? 0} device(s) in ${i.listen_s || 3} s (${i.configured_heard ?? 0} configured)`;
+    if (t === "zigbee") return i.bridge_state ? `OK · Zigbee2MQTT ${i.bridge_state} · ${i.devices} device(s)` : `OK · ${i.name || "deCONZ"} ${i.version || ""} · channel ${i.channel ?? "?"} · ${i.sensors} sensors, ${i.lights} lights`;
+    if (t === "ble") return `OK · subscribed to ${i.topics} · ${i.messages_heard ?? 0} message(s) heard`;
+    return d.id === "thread-border-router" ? `OK · Thread ${i.state || "?"} · ${i.network_name || ""} · ${i.routers ?? "?"} routers`
+      : `OK · Matter Server ${i.sdk_version || ""} · ${i.nodes ?? 0} node(s), ${i.nodes_available ?? 0} available`;
+  }
+  function wlWhereCell(p, i) {
+    const a = p.address, t = st.cfg.type, conn = st.cfg.connection, ds = (conn.devices || []).map((d) => [d.id, d.id]);
+    const metricSel = (opts, key) => sel(`p-m-${i}`, a[key], opts, (v) => { a[key] = v; p.data_type = wlType(v); render(); });
+    const valueKey = {lorawan: "field", zigbee: "property", ble: "field", matter: "measurement"}[t];
+    const scopes = [["device", "Device value"], ["metric", "Device health"],
+      ...(t === "lorawan" && conn.source === "semtech_udp" ? [["gateway", "Gateway"]] : []), ...(t === "ble" ? [["gateway", "Gateway"]] : []),
+      ...(t === "zigbee" ? [["network", "Network"]] : []), ...(t === "matter" ? [["path", "Raw attribute"], ["server", "Matter Server"], ...(conn.otbr ? [["thread", "Thread"]] : [])] : [])];
+    const scope = a.gateway !== undefined ? "gateway" : a.network !== undefined ? "network" : a.server !== undefined ? "server" : a.thread !== undefined ? "thread"
+      : a.path !== undefined ? "path" : a.metric !== undefined ? "metric" : "device";
+    const setScope = (v) => {
+      for (const k of Object.keys(a)) delete a[k];
+      if (v === "device") { a.device = ds[0]?.[0] || ""; a[valueKey] = t === "matter" ? "temperature" : ""; p.data_type = "float"; }
+      else if (v === "metric") { a.device = ds[0]?.[0] || ""; a.metric = "online"; p.data_type = "bool"; }
+      else if (v === "path") { a.device = ds[0]?.[0] || ""; a.path = "1/1026/0"; p.data_type = "float"; }
+      else if (v === "gateway") { a.gateway = t === "ble" ? (conn.gateways || [])[0]?.id || "" : ""; a.metric = "online"; p.data_type = "bool"; }
+      else { a[v] = v === "network" ? "bridge_online" : "online"; p.data_type = "bool"; }
+      render();
+    };
+    const devCell = ["device", "metric", "path"].includes(scope) ? h("td", {}, sel(`p-dev-${i}`, a.device, ds, (v) => { a.device = v; }))
+      : scope === "gateway" ? h("td", {}, t === "ble" ? sel(`p-gw-${i}`, a.gateway, (conn.gateways || []).map((g) => [g.id, g.id]), (v) => { a.gateway = v; })
+        : inp(`p-gw-${i}`, a.gateway, (v) => { a.gateway = v.trim(); }, {class: HEX16_OK(a.gateway) ? "mono" : "mono invalid", placeholder: "gateway EUI"}))
+      : h("td", {}, h("span", {class: "muted"}, {network: "network", server: "server", thread: "border router"}[scope]));
+    let what;
+    if (scope === "device") what = t === "matter" ? [sel(`p-meas-${i}`, a.measurement, MATTER_MEAS, (v) => { a.measurement = v; p.data_type = wlType(v); render(); }),
+        optNum(`p-ep-${i}`, a.endpoint, (v) => { setOpt(a, "endpoint", v); }, {min: 0, placeholder: "endpoint", style: "width:90px;flex:none"})]
+      : [inp(`p-f-${i}`, a[valueKey], (v) => { a[valueKey] = v.trim(); }, {class: a[valueKey] ? "mono" : "mono invalid",
+        placeholder: {lorawan: "temperatureSensor.1 / temperature_1", zigbee: "temperature, contact, color.x", ble: "temperature, humidity, door"}[t], "aria-label": "Value"})];
+    else if (scope === "metric") what = [metricSel({lorawan: LORA_DEV_METRICS, zigbee: ZB_DEV_METRICS, ble: BLE_DEV_METRICS, matter: MATTER_NODE}[t], "metric")];
+    else if (scope === "gateway") what = [metricSel(t === "ble" ? BLE_GW_METRICS : LORA_GW_METRICS, "metric")];
+    else if (scope === "path") what = [inp(`p-path-${i}`, a.path, (v) => { a.path = v.trim(); }, {class: /^\d{1,5}\/\d{1,10}\/\d{1,10}$/.test(a.path || "") ? "mono" : "mono invalid", placeholder: "endpoint/cluster/attribute"})];
+    else what = [metricSel(scope === "network" ? ZB_NET_METRICS : scope === "server" ? MATTER_SERVER : THREAD_M, scope)];
+    return [devCell, h("td", {class: "where"}, h("div", {class: "inline"}, sel(`p-scope-${i}`, scope, scopes, setScope), ...what))];
+  }
+  function wlBlankPoint() {
+    const t = st.cfg.type, d = (st.cfg.connection.devices || [])[0]?.id || "";
+    if (t === "matter") return {address: {device: d, measurement: "temperature"}, data_type: "float", unit: "°C"};
+    return {address: {device: d, metric: "online"}, data_type: "bool"};
+  }
+  function step3wl() {
+    const c = st.cfg, t = c.type, canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      ...wlWhereCell(p, i), typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const help = {lorawan: "Browse lists the devices with the fields of their last uplink, the gateways, and devices heard that are not configured yet.",
+      zigbee: "Browse lists each device's exposed properties (with units), the network, and devices on the coordinator that are not configured yet.",
+      ble: "Browse lists each sensor's decoded values, the gateways, and every device the gateways hear (strongest first).",
+      matter: "Browse lists each node's measurements per endpoint, the server and border router, and nodes on the fabric that are not configured yet."}[t];
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => { c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), ...wlBlankPoint()}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : "Browse"),
+      h("span", {class: "muted small"}, help));
+    return h("div", {class: "step3"}, tools, browsePanel(), errorList(),
+      tagTable(["Tag ID", "Device", "Value", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows,
+        [200, 130, 420, 110, 70, 70, 70, 70, canRead ? 90 : 10, 44]));
+  }
+  function addWlFromBrowse(item, p) {
+    const a = p.address;
+    const base = [a.device, a.field || a.property || a.measurement || a.metric || (a.path ? a.path.replace(/\//g, "-") : null), a.endpoint !== undefined ? `ep${a.endpoint}` : null,
+      a.gateway ? `gw-${a.gateway}` : null, a.network || a.server || a.thread];
+    p.tag_id = uniqueTag(base.filter((x) => x !== null && x !== undefined && x !== "").join("-").replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "value");
+    p.data_type = item.data_type || "float";
+    if (item.info?.unit) p.unit = item.info.unit;
+  }
+  const wlDeviceKey = (d) => JSON.stringify([(d.dev_eui || d.dev_addr || d.ieee_address || d.mac || "").toLowerCase().replace(/[^0-9a-fx]/g, ""),
+    d.ibeacon ? `${(d.ibeacon.uuid || "").toLowerCase().replace(/-/g, "")}/${d.ibeacon.major}/${d.ibeacon.minor}` : "", d.eddystone?.namespace || "", d.node_id || "", d.ieee_address ? "" : d.friendly_name || ""]);
+  function addWlDevice(e) {
+    const conn = st.cfg.connection, ds = conn.devices || (conn.devices = []);
+    if (ds.some((d) => wlDeviceKey(d) === wlDeviceKey(e))) return;
+    const blank = ds.length === 1 && !st.cfg.points.length && !(ds[0].dev_eui || ds[0].dev_addr || ds[0].friendly_name || ds[0].ieee_address || ds[0].mac || ds[0].ibeacon?.uuid || ds[0].eddystone?.namespace)
+      && !(st.cfg.type === "matter" && ds[0].id !== "node-1");
+    const d = {...e, id: ds.some((x) => x.id === e.id) && !blank ? recordId(e.id, ds) : e.id};
+    if (st.cfg.type === "lorawan" && conn.source === "semtech_udp" && !d.decoder) d.decoder = "none";
+    if (blank) { renameDevice(ds[0].id, d.id); ds.splice(0, 1, d); } else ds.push(d);
+  }
+  function wlFoundRow(it) {
+    const ds = st.cfg.connection.devices || [], e = it.device_entry, known = ds.some((d) => wlDeviceKey(d) === wlDeviceKey(e));
+    const inf = Object.entries(it.info || {}).filter(([, v]) => v !== null && v !== "" && typeof v !== "object").slice(0, 6).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ");
+    return h("tr", {class: "group"}, h("td", {colspan: 3}, h("b", {}, it.name), h("span", {class: "muted small"}, inf ? ` · ${inf}` : "")),
+      h("td", {}, h("button", {type: "button", class: "btn", disabled: known, "data-add-device": e.id, onclick: () => { addWlDevice(e); render(); }}, known ? "Added" : "Add device")));
+  }
+
   // ---------------- step 2 and 3: discrete manufacturing — MTConnect, IO-Link (spec 15.46–15.47)
   const MF_TYPES = new Set(["mtconnect", "iolink"]);
   const MTC_SERIES = [["last", "last sample"], ["mean", "mean"], ["min", "min"], ["max", "max"]];
@@ -4870,6 +5522,7 @@
         return h("tr", {class: "group"}, h("td", {class: "mono"}, it.path), h("td", {}, `${(it.info.size / 1024).toFixed(1)} kB`), h("td", {class: "small"}, it.info.modified),
           h("td", {}, it === items[0] ? h("button", {type: "button", class: "btn", disabled: used, id: "use-pattern", onclick: () => useFilePattern(it)}, used ? "In use" : `Use ${it.file.pattern}`) : null));
       }
+      if (it.device_entry && WL_TYPES.has(st.cfg.type)) return wlFoundRow(it);             // wireless: a device heard but not configured
       if (it.device_entry && it.kind === "folder") {                                          // enip / profinet: a device found on the network
         const ds = st.cfg.connection.devices || [], e = it.device_entry, inf = it.info || {};
         const known = ds.some((d) => MF_TYPES.has(st.cfg.type) ? mfDeviceKey(d) === mfDeviceKey(e) : IT_TYPES.has(st.cfg.type) ? itDeviceKey(d) === itDeviceKey(e) : EN_TYPES.has(st.cfg.type) ? enDeviceKey(d) === enDeviceKey(e) : VM_TYPES.has(st.cfg.type) ? vmDeviceKey(d) === vmDeviceKey(e) : OG_TYPES.has(st.cfg.type) ? ogDeviceKey(d) === ogDeviceKey(e) : METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station);
@@ -4925,7 +5578,7 @@
     });
     const root = st.cfg.type === "iec61850" ? "IED" : st.cfg.type === "bacnet" ? "Devices" : st.cfg.type === "camera" ? "Cameras found"
       : st.cfg.type === "knx" ? "Group addresses heard" : st.cfg.type === "lon" || st.cfg.type === "enip" || st.cfg.type === "profinet" || st.cfg.type === "coap" || st.cfg.type === "lwm2m" || AREA_TYPES.has(st.cfg.type) ? "Devices" : METER_TYPES.has(st.cfg.type) ? "Meters"
-      : st.cfg.type === "ocpp" ? "Chargers" : st.cfg.type === "sunspec" ? "SunSpec devices" : st.cfg.type === "flow" ? "Exporters" : st.cfg.type === "websocket" ? "Message kinds" : st.cfg.type === "iolink" ? "Ports" : ["datex2", "transit"].includes(st.cfg.type) ? "Feeds" : st.cfg.type === "prometheus" ? "Targets" : st.cfg.type === "surveillance" ? "Receiver" : st.cfg.type === "mtconnect" ? (st.cfg.connection.mode === "adapter" ? "Adapter keys" : "Devices")
+      : st.cfg.type === "ocpp" ? "Chargers" : st.cfg.type === "sunspec" ? "SunSpec devices" : st.cfg.type === "flow" ? "Exporters" : st.cfg.type === "websocket" ? "Message kinds" : st.cfg.type === "iolink" ? "Ports" : ["datex2", "transit"].includes(st.cfg.type) ? "Feeds" : st.cfg.type === "prometheus" ? "Targets" : st.cfg.type === "srt" || st.cfg.type === "webrtc" ? "Streams" : st.cfg.type === "gigevision" ? "Cameras" : st.cfg.type === "dicom" ? "Nodes" : st.cfg.type === "surveillance" ? "Receiver" : st.cfg.type === "mtconnect" ? (st.cfg.connection.mode === "adapter" ? "Adapter keys" : "Devices")
       : st.cfg.type === "grpc" ? ((st.cfg.connection.mode || "gnmi") === "gnmi" ? "Target" : "Services") : st.cfg.type === "can" ? "CAN bus" : st.cfg.type === "nmea2000" ? "Network" : st.cfg.type === "ais" ? "Vessels" : st.cfg.type === "teltonika" ? "Trackers"
       : st.cfg.type === "hart" ? "Instruments" : st.cfg.type === "witsml" || st.cfg.type === "etp" ? "Store" : st.cfg.type === "opcda" ? "OPC servers" : st.cfg.type === "wits0" ? "Items heard"
       : st.cfg.type === "hl7" ? "Senders and locations" : st.cfg.type === "astm" ? "Analyzers" : st.cfg.type === "sdc" ? "Devices" : st.cfg.type === "fhir" ? "Searches"
@@ -4977,7 +5630,7 @@
       h("dt", {}, "Source"), h("dd", {}, `${c.name} (${c.source_id}) at site ${c.site}`),
       h("dt", {}, "Protocol"), h("dd", {}, p ? `${p.name} · ${p.standard}` : c.type),
       h("dt", {}, "Connection"), h("dd", {}, connectionSummary(c)),
-      h("dt", {}, c.type === "udp" ? "Senders" : c.type === "flow" ? "Exporters" : c.type === "iolink" ? "Ports" : ["datex2", "transit"].includes(c.type) ? "Feeds" : c.type === "prometheus" ? "Targets" : c.type === "grpc" && c.connection.mode === "generic" ? "Methods" : c.type === "sql" ? "Queries" : c.type === "rest" ? "Requests" : c.type === "file" ? "Files" : "Devices"), h("dd", {}, devicesSummary(c)),
+      h("dt", {}, c.type === "udp" ? "Senders" : c.type === "flow" ? "Exporters" : c.type === "iolink" ? "Ports" : ["datex2", "transit"].includes(c.type) ? "Feeds" : c.type === "prometheus" ? "Targets" : c.type === "srt" || c.type === "webrtc" ? "Streams" : c.type === "gigevision" ? "Cameras" : c.type === "dicom" ? "Nodes" : c.type === "grpc" && c.connection.mode === "generic" ? "Methods" : c.type === "sql" ? "Queries" : c.type === "rest" ? "Requests" : c.type === "file" ? "Files" : "Devices"), h("dd", {}, devicesSummary(c)),
       h("dt", {}, "Tags"), h("dd", {}, c.type === "udp" ? `${c.points.length} tag(s), updated whenever a datagram arrives`
         : c.type === "iec61850" ? `${c.points.length} tag(s): ${(c.acquisition.reports || []).length ? "values in the reports' datasets are sent by the IED on change (general interrogation on connect)" : "no reports"}${c.acquisition.poll_unreported === false ? "" : `, the others read every ${c.acquisition.default_scan_ms} ms`}`
         : c.type === "camera" ? `${c.points.length} tag(s): stream checked every ${c.acquisition.default_scan_ms / 1000} s (played ${c.acquisition.stream_sample_s ?? 5} s, then closed)${c.points.some((p) => p.address.metric === "onvif_event") ? "; ONVIF events as they happen, with the camera's time" : ""}`
