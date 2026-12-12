@@ -5591,6 +5591,8 @@
     if (path.startsWith("/api/secrets") || path === "/api/opcua-certificate" || path === "/api/sources-check" || path === "/api/sources-test" || path === "/api/sources-browse" ||
       (path.startsWith("/api/sources") && method !== "GET" && !/\/admin\/(ping|get_diagnostics)$/.test(path))) return "engineer";
     if (path === "/api/audit") return "admin";
+    if (path.startsWith("/api/assets/") && method === "DELETE") return "admin";
+    if (path.startsWith("/api/assets") && method !== "GET") return "engineer";
     return "viewer";
   }
   async function accountsApi(method, p, body, who, token) {
@@ -5662,6 +5664,128 @@
     return null;
   }
 
+
+  // ------------------------------------------------------------------ asset model (as daq_platform/assets.py)
+  const A_KINDS = ["enterprise", "site", "area", "unit", "equipment"];
+  const A_LABEL = {enterprise: "Enterprise", site: "Site", area: "Area", unit: "Unit", equipment: "Equipment"};
+  const A_PARENTS = {enterprise: [null], site: [null, "enterprise"], area: ["site"], unit: ["area"], equipment: ["area", "unit", "equipment"]};
+  const A_ID = /^[a-z0-9][a-z0-9._-]{0,99}$/, A_ROLE = /^[a-z][a-z0-9_]{0,63}$/;
+  let aSeeded = false;
+  const assetsDb = new Map(), assetTags = new Map();   // asset_id -> asset; asset_id -> [{role, tag_id}]
+  function knownTags() { const k = new Map(); sources.forEach((s) => s.config.points.forEach((pt) => k.set(pt.tag_id, {pt, s}))); return k; }
+  function aSeed() {
+    for (const a of (window.__DEMO_ASSETS__?.assets || [])) {
+      assetsDb.set(a.asset_id, {asset_id: a.asset_id, parent_id: a.parent_id || null, kind: a.kind, name: a.name, description: a.description || "",
+        attrs: a.attrs || {}, sort: a.sort || 0, template: null, updated: iso(now()), updated_by: "khaled"});
+      if (a.tags?.length) assetTags.set(a.asset_id, a.tags.map((t) => ({role: t.role, tag_id: t.tag_id})));
+    }
+  }
+  function aAllowed(kind) { return A_KINDS.filter((k) => A_PARENTS[k].includes(kind)); }
+  function aPath(id) { const out = []; let a = assetsDb.get(assetsDb.get(id)?.parent_id); while (a) { out.unshift({asset_id: a.asset_id, name: a.name, kind: a.kind}); a = assetsDb.get(a.parent_id); } return out; }
+  function aBrief(a) { const {updated_by, ...r} = a; return {...r, tags: (assetTags.get(a.asset_id) || []).length}; }
+  function aTree() {
+    return {kinds: A_KINDS.map((k) => ({id: k, label: A_LABEL[k], parents: A_PARENTS[k], children: aAllowed(k)})), count: assetsDb.size,
+      assets: [...assetsDb.values()].sort((x, y) => (x.sort - y.sort) || x.name.localeCompare(y.name)).map(aBrief)};
+  }
+  function aDetail(id) {
+    const a = assetsDb.get(id); if (!a) return err(404, "NOT_FOUND", `no asset '${id}'`);
+    const k = knownTags();
+    const tag_bindings = (assetTags.get(id) || []).map((b) => { const t = k.get(b.tag_id), l = latest.get(b.tag_id);
+      return {...b, known: !!t, source_id: t?.s.config.source_id || null, data_type: t?.pt.data_type || null, unit: t?.pt.unit || null,
+        v: l ? l.v : null, q: l ? l.q : null, ts: l?.ts || null}; });
+    const children = [...assetsDb.values()].filter((c) => c.parent_id === id).sort((x, y) => x.name.localeCompare(y.name)).map(aBrief);
+    return json({...a, path: aPath(id), children, tag_bindings, allowed_children: aAllowed(a.kind)});
+  }
+  function aCheck(next, tags) {
+    const errs = [], k = knownTags(), seen = new Map();
+    next.forEach((a, id) => {
+      if (!A_KINDS.includes(a.kind)) { errs.push(`${id}/kind: '${a.kind}' is not one of ${A_KINDS.join(", ")}`); return; }
+      const par = a.parent_id ? next.get(a.parent_id) : null;
+      if (a.parent_id && !par) errs.push(`${id}/parent_id: no asset '${a.parent_id}'`);
+      else if (!A_PARENTS[a.kind].includes(par ? par.kind : null)) errs.push(`${id}: a ${a.kind} belongs under ${A_PARENTS[a.kind].map((x) => x || "the top level").join(" or ")}, not ${par ? "a " + par.kind : "the top level"}`);
+      let c = par, n = 0; while (c && n++ < 10000) { if (c.asset_id === id) { errs.push(`${id}/parent_id: this would make a loop`); break; } c = next.get(c.parent_id); }
+    });
+    tags.forEach((list, id) => { const roles = new Set(); list.forEach((b) => {
+      if (!A_ROLE.test(b.role || "")) errs.push(`${id}/tags: role '${b.role}' must be lower case letters, digits or _`);
+      if (roles.has(b.role)) errs.push(`${id}/tags: role '${b.role}' is used twice`); roles.add(b.role);
+      if (!k.has(b.tag_id)) errs.push(`${id}/tags: tag '${b.tag_id}' is not configured in any source`);
+      if (seen.has(b.tag_id) && seen.get(b.tag_id) !== id) errs.push(`${id}/tags: tag '${b.tag_id}' is bound twice`); seen.set(b.tag_id, id);
+    }); });
+    return errs.length ? err(422, "ASSET_INVALID", errs[0], errs) : null;
+  }
+  function aClean(b, old) {
+    const a = {...(old || {}), ...b}; a.name = String(a.name || "").trim(); a.description = String(a.description || "");
+    a.attrs = (a.attrs && typeof a.attrs === "object") ? a.attrs : {}; a.parent_id = a.parent_id || null; a.sort = Number(a.sort || 0);
+    if (!a.name) return [null, err(422, "ASSET_INVALID", "name is required")];
+    if (!A_ID.test(a.asset_id || "")) return [null, err(422, "ASSET_INVALID", "asset_id: lower case letters, digits, '.', '_' or '-', up to 100")];
+    return [a, null];
+  }
+  function aCommit(next, tags, who, detail) {
+    const e = aCheck(next, tags); if (e) return e;
+    assetsDb.clear(); next.forEach((a, id) => assetsDb.set(id, a));
+    assetTags.clear(); tags.forEach((l, id) => { if (assetsDb.has(id) && l.length) assetTags.set(id, l); });
+    audit.unshift({ts: iso(now()), user: who.username, action: "assets.save", target: detail, detail: ""});
+    return null;
+  }
+  function aTagsWithout(tags, list, keep) {   // a tag moves to the asset it is bound to last
+    const ids = new Set(list.map((b) => b.tag_id)), out = new Map();
+    tags.forEach((l, id) => out.set(id, id === keep ? l : l.filter((b) => !ids.has(b.tag_id))));
+    return out;
+  }
+  function aSlug(name) { let b = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 90) || "asset", id = b, i = 2; while (assetsDb.has(id)) id = `${b}-${i++}`; return id; }
+  function aCsv(text) {
+    const lines = text.split(/\r?\n/).filter((l) => l.trim()); if (!lines.length) return [];
+    const sep = (lines[0].match(/;/g) || []).length > (lines[0].match(/,/g) || []).length ? ";" : ",";
+    const head = lines[0].split(sep).map((h) => h.trim());
+    return lines.slice(1).map((l) => { const c = l.split(sep), r = {attrs: {}}; head.forEach((h, i) => { const v = (c[i] || "").trim();
+      if (["asset_id", "parent_id", "kind", "name", "description"].includes(h)) r[h] = v;
+      else if (h === "tags") r.tags = v ? v.split(/[;|]/).map((x) => x.trim()).filter(Boolean).map((x) => { const [role, tag_id] = x.split("="); return {role: role.trim(), tag_id: (tag_id || "").trim()}; }) : [];
+      else if (v) r.attrs[h] = v; }); return r; });
+  }
+  async function assetsApi(method, p, body, who, url) {
+    let m;
+    if (p === "/api/assets" && method === "GET") return json(aTree());
+    if (p === "/api/assets-export") return json({format: "opcare-assets/1", exported: iso(now()),
+      assets: [...assetsDb.values()].map(({updated, updated_by, template, ...a}) => ({...a, tags: assetTags.get(a.asset_id) || []}))});
+    if (p === "/api/assets" && method === "POST") {
+      const [a, e] = aClean({...body, asset_id: body?.asset_id || aSlug(String(body?.name || ""))}); if (e) return e;
+      if (assetsDb.has(a.asset_id)) return err(409, "EXISTS", `asset '${a.asset_id}' already exists`);
+      const next = new Map(assetsDb); next.set(a.asset_id, {...a, template: null, updated: iso(now()), updated_by: who.username});
+      const e2 = aCommit(next, new Map(assetTags), who, a.asset_id); if (e2) return e2;
+      const d = aDetail(a.asset_id); return json(await d.json(), 201);
+    }
+    if (p === "/api/assets-import" && method === "POST") {
+      const list = body?.csv != null ? aCsv(String(body.csv)) : (body?.assets || []);
+      const replace = body?.mode === "replace", next = replace ? new Map() : new Map(assetsDb), tags = replace ? new Map() : new Map(assetTags);
+      for (const [i, r] of list.entries()) { const [a, e] = aClean(r, replace ? null : assetsDb.get(r.asset_id)); if (e) { const b = await e.json(); return err(422, "ASSET_INVALID", `row ${i + 1}: ${b.error.message}`, [`row ${i + 1}: ${b.error.message}`]); }
+        const {tags: t, ...rest} = a; next.set(a.asset_id, {...rest, updated: iso(now()), updated_by: who.username}); if (t) tags.set(a.asset_id, t); }
+      const deleted = replace ? [...assetsDb.keys()].filter((id) => !next.has(id)).length : 0;
+      const e = aCommit(next, tags, who, `import ${list.length}`); return e || json({imported: list.length, deleted});
+    }
+    if ((m = p.match(/^\/api\/assets\/([^/]+)\/tags$/)) && method === "PUT") {
+      const id = decodeURIComponent(m[1]); if (!assetsDb.has(id)) return err(404, "NOT_FOUND", `no asset '${id}'`);
+      const list = (body?.tags || []).map((b) => ({role: String(b.role || ""), tag_id: String(b.tag_id || "")}));
+      const tags = aTagsWithout(new Map(assetTags), list, id); tags.set(id, list);
+      const e = aCommit(new Map(assetsDb), tags, who, id); return e || aDetail(id);
+    }
+    if ((m = p.match(/^\/api\/assets\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]), old = assetsDb.get(id);
+      if (method === "GET") return aDetail(id);
+      if (!old) return err(404, "NOT_FOUND", `no asset '${id}'`);
+      if (method === "PUT") { const [a, e] = aClean({...body, asset_id: id}, old); if (e) return e;
+        const next = new Map(assetsDb); next.set(id, {...a, updated: iso(now()), updated_by: who.username});
+        const e2 = aCommit(next, new Map(assetTags), who, id); return e2 || aDetail(id); }
+      if (method === "DELETE") {
+        const kids = (x) => [...assetsDb.values()].filter((c) => c.parent_id === x).map((c) => c.asset_id);
+        if (kids(id).length && url.searchParams.get("recursive") !== "1") return err(409, "HAS_CHILDREN", `'${old.name}' contains ${kids(id).length} asset(s); delete them first or delete recursively`);
+        const gone = [], walk = (x) => { gone.push(x); kids(x).forEach(walk); }; walk(id);
+        const next = new Map(assetsDb), tags = new Map(assetTags); gone.forEach((x) => { next.delete(x); tags.delete(x); });
+        const e = aCommit(next, tags, who, `delete ${id}`); return e || json({deleted: gone.length});
+      }
+    }
+    return null;
+  }
+
   async function handle(method, url, body, token) {
     const p = url.pathname.replace(/^.*\/api\//, "/api/");
     let m;
@@ -5676,6 +5800,7 @@
     }
     const acc = await accountsApi(method, p, body, who, token);
     if (acc) return acc;
+    if (p.startsWith("/api/assets")) { if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); } const r = await assetsApi(method, p, body, who, url); if (r) return r; }
     if (p === "/api/catalog") return json(catalog());
     if (p === "/api/sources" && method === "GET") return json(listSources());
     if (p === "/api/sources" && method === "POST") { const [doc, e] = prepare(body, true); if (e) return e; save(doc, "khaled", true); return json(doc, 201); }

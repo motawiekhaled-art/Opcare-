@@ -1,0 +1,164 @@
+{
+ "format": "opcare-assets/1",
+ "assets": [
+  {
+   "asset_id": "opcare-demo",
+   "kind": "enterprise",
+   "name": "Opcare Demo Utilities",
+   "description": "Demo enterprise: a substation and a pump station."
+  },
+  {
+   "asset_id": "ss-giza-220kv",
+   "parent_id": "opcare-demo",
+   "kind": "site",
+   "name": "Giza 220 kV substation",
+   "attrs": {
+    "Location": "Giza, Egypt",
+    "Voltage level": "220/66/11 kV"
+   }
+  },
+  {
+   "asset_id": "giza-mcc-01",
+   "parent_id": "ss-giza-220kv",
+   "kind": "area",
+   "name": "MCC-01 switchgear room"
+  },
+  {
+   "asset_id": "giza-incomer",
+   "parent_id": "giza-mcc-01",
+   "kind": "equipment",
+   "name": "Incomer",
+   "attrs": {
+    "Meter": "Schneider PM5560",
+    "Rated current A": 1600
+   },
+   "tags": [
+    {
+     "role": "active_power",
+     "tag_id": "ss-giza.mcc01.incomer.p-total"
+    },
+    {
+     "role": "reactive_power",
+     "tag_id": "ss-giza.mcc01.incomer.q-total"
+    },
+    {
+     "role": "voltage_l1",
+     "tag_id": "ss-giza.mcc01.incomer.voltage-l1"
+    },
+    {
+     "role": "current_l1",
+     "tag_id": "ss-giza.mcc01.incomer.current-l1"
+    },
+    {
+     "role": "frequency",
+     "tag_id": "ss-giza.mcc01.incomer.frequency"
+    },
+    {
+     "role": "power_factor",
+     "tag_id": "ss-giza.mcc01.incomer.pf"
+    },
+    {
+     "role": "energy_import",
+     "tag_id": "ss-giza.mcc01.incomer.energy-import"
+    },
+    {
+     "role": "overcurrent_alarm",
+     "tag_id": "ss-giza.mcc01.incomer.overcurrent-alarm"
+    },
+    {
+     "role": "breaker_closed",
+     "tag_id": "ss-giza.mcc01.incomer.breaker-closed"
+    }
+   ]
+  },
+  {
+   "asset_id": "giza-feeder-2",
+   "parent_id": "giza-mcc-01",
+   "kind": "equipment",
+   "name": "Feeder 2",
+   "tags": [
+    {
+     "role": "active_power",
+     "tag_id": "ss-giza.mcc01.feeder-2.p-total"
+    },
+    {
+     "role": "current_l1",
+     "tag_id": "ss-giza.mcc01.feeder-2.current-l1"
+    }
+   ]
+  },
+  {
+   "asset_id": "giza-tr1",
+   "parent_id": "giza-mcc-01",
+   "kind": "equipment",
+   "name": "Transformer 1",
+   "attrs": {
+    "Rating MVA": 40,
+    "Cooling": "ONAN/ONAF"
+   },
+   "tags": [
+    {
+     "role": "oil_temperature",
+     "tag_id": "ss-giza.mcc01.tr1.oil-temp"
+    },
+    {
+     "role": "winding_temperature",
+     "tag_id": "ss-giza.mcc01.tr1.winding-temp"
+    }
+   ]
+  },
+  {
+   "asset_id": "ps-west",
+   "parent_id": "opcare-demo",
+   "kind": "site",
+   "name": "Pump Station West",
+   "description": "Configure its Modbus source (New source \u2192 Industrial PLC / SCADA \u2192 Modbus TCP \u2192 Pump Station West), then bind its tags here.",
+   "attrs": {
+    "Location": "6th of October City"
+   }
+  },
+  {
+   "asset_id": "ps-west-pump-house",
+   "parent_id": "ps-west",
+   "kind": "area",
+   "name": "Pump house"
+  },
+  {
+   "asset_id": "ps-west-line-1",
+   "parent_id": "ps-west-pump-house",
+   "kind": "unit",
+   "name": "Pumping line 1"
+  },
+  {
+   "asset_id": "ps-west-p101",
+   "parent_id": "ps-west-line-1",
+   "kind": "equipment",
+   "name": "Pump P-101",
+   "attrs": {
+    "Manufacturer": "Grundfos",
+    "Model": "NK 150-400",
+    "Rated power kW": 132
+   }
+  },
+  {
+   "asset_id": "ps-west-p102",
+   "parent_id": "ps-west-line-1",
+   "kind": "equipment",
+   "name": "Pump P-102",
+   "attrs": {
+    "Manufacturer": "Grundfos",
+    "Model": "NK 150-400",
+    "Rated power kW": 132
+   }
+  },
+  {
+   "asset_id": "ps-west-reservoir",
+   "parent_id": "ps-west-pump-house",
+   "kind": "equipment",
+   "name": "Reservoir R-1",
+   "attrs": {
+    "Capacity m3": 5000
+   }
+  }
+ ]
+}

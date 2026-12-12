@@ -76,16 +76,18 @@
   // ------------------------------------------------------------------ router
   function route() {
     const hash = location.hash || "#live";
-    const view = hash === "#sources" ? "sources" : (hash === "#new-source" || hash.startsWith("#edit-")) ? "editor" : hash === "#admin" ? "admin" : "live";
+    const view = hash === "#sources" ? "sources" : (hash === "#new-source" || hash.startsWith("#edit-")) ? "editor" : hash === "#admin" ? "admin"
+      : (hash === "#assets" || hash.startsWith("#asset-")) ? "assets" : "live";
     $("view-live").hidden = view !== "live"; $("view-sources").hidden = view !== "sources"; $("view-editor").hidden = view !== "editor";
-    $("view-admin").hidden = view !== "admin";
+    $("view-admin").hidden = view !== "admin"; $("view-assets").hidden = view !== "assets";
     const tab = view === "editor" ? "sources" : view;
-    [["tab-live", "live"], ["tab-sources", "sources"], ["tab-admin", "admin"]].forEach(([id, v]) => {
+    [["tab-live", "live"], ["tab-assets", "assets"], ["tab-sources", "sources"], ["tab-admin", "admin"]].forEach(([id, v]) => {
       $(id).classList.toggle("active", tab === v); $(id).setAttribute("aria-current", tab === v ? "page" : "false");
     });
-    $("app-sub").textContent = {live: "Live values", sources: "Source configuration", editor: "Source configuration", admin: "Administration"}[view];
+    $("app-sub").textContent = {live: "Live values", assets: "Asset model", sources: "Source configuration", editor: "Source configuration", admin: "Administration"}[view];
     if (!token()) return;
     if (view === "admin") { window.OpcareAdmin?.open().catch((e) => toast(e.message, "error")); return; }
+    if (view === "assets") { window.OpcareAssets?.open(hash.startsWith("#asset-") ? decodeURIComponent(hash.slice(7)) : null).catch((e) => toast(e.message, "error")); return; }
     if (view === "sources") renderList().catch((e) => toast(e.message, "error"));
     if (view === "editor") {
       const m = hash.match(/^#edit-(.+)$/);

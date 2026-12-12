@@ -20,6 +20,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from .accounts import ROLE_TEXT, AccountError, Accounts
+from .assets import AssetService
 from .catalog import TEMPLATES
 from .catalog import catalog as build_catalog
 from .services import ApiError, Platform
@@ -40,6 +41,7 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
     specified = schema_types or {"modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc", "lorawan", "zigbee", "ble", "matter"}
 
     accounts = accounts or Accounts(store)
+    assets = AssetService(store)
 
     def bearer(request: Request) -> str:
         header = request.headers.get("authorization", "")
@@ -260,6 +262,41 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return StreamingResponse(stream(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
+    # -------------------------------------------------------------- assets (ISA-95 hierarchy, roadmap step 1.1)
+    async def list_assets(request):
+        await auth(request, "viewer")
+        return JSONResponse(await assets.tree())
+
+    async def get_asset(request):
+        await auth(request, "viewer")
+        return JSONResponse(await assets.detail(request.path_params["aid"]))
+
+    async def create_asset(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await assets.create(await body(request), who["user"]), status_code=201)
+
+    async def update_asset(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await assets.update(request.path_params["aid"], await body(request), who["user"]))
+
+    async def set_asset_tags(request):
+        who = await auth(request, "engineer")
+        data = await body(request)
+        return JSONResponse(await assets.set_tags(request.path_params["aid"], data.get("tags") if isinstance(data, dict) else None, who["user"]))
+
+    async def delete_asset(request):
+        who = await auth(request, "admin")
+        n = await assets.delete(request.path_params["aid"], who["user"], request.query_params.get("recursive") in ("1", "true"))
+        return JSONResponse({"deleted": n})
+
+    async def export_assets(request):
+        await auth(request, "viewer")
+        return JSONResponse(await assets.export())
+
+    async def import_assets(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await assets.import_(await body(request), who["user"]))
+
     async def index(request):
         return FileResponse(WEB_DIR / "index.html")
 
@@ -300,6 +337,14 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         Route("/api/sources/{sid}", update_source, methods=["PUT"]),
         Route("/api/sources/{sid}", delete_source, methods=["DELETE"]),
         Route("/api/sources/{sid}/admin/{op}", admin_op, methods=["POST"]),
+        Route("/api/assets", list_assets, methods=["GET"]),
+        Route("/api/assets", create_asset, methods=["POST"]),
+        Route("/api/assets-export", export_assets, methods=["GET"]),
+        Route("/api/assets-import", import_assets, methods=["POST"]),
+        Route("/api/assets/{aid}", get_asset, methods=["GET"]),
+        Route("/api/assets/{aid}", update_asset, methods=["PUT"]),
+        Route("/api/assets/{aid}", delete_asset, methods=["DELETE"]),
+        Route("/api/assets/{aid}/tags", set_asset_tags, methods=["PUT"]),
         Route("/api/tags", tags),
         Route("/api/tags/{tag}/history", history),
         Route("/api/events", events),

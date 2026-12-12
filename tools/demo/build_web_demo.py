@@ -74,7 +74,8 @@ def build() -> str:
                "window.__DEMO_TEMPLATES__ = " + json.dumps(TEMPLATES, ensure_ascii=False) + ";\n"
                "window.__DEMO_DBC__ = " + json.dumps(DBC_TEXT) + ";\n"
                "window.__DEMO_IODDS__ = " + json.dumps({p: iolink_iodd(p) for p in (1, 2, 3)}) + ";\n"
-               "window.__NTCIP__ = " + json.dumps(_ntcip_table()) + ";")
+               "window.__NTCIP__ = " + json.dumps(_ntcip_table()) + ";\n"
+               "window.__DEMO_ASSETS__ = " + (ROOT / "tools" / "demo" / "demo_assets.json").read_text(encoding="utf-8").strip() + ";")
     return ("<title>Opcare DAQ Live Demo</title>\n"
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f'<link rel="icon" href="{logo}">\n'
@@ -84,7 +85,8 @@ def build() -> str:
             + script((ROOT / "tools" / "demo" / "web" / "mock-backend.js").read_text(encoding="utf-8"))
             + script((WEB / "app.js").read_text(encoding="utf-8"))
             + script((WEB / "config.js").read_text(encoding="utf-8"))
-            + script((WEB / "admin.js").read_text(encoding="utf-8")))
+            + script((WEB / "admin.js").read_text(encoding="utf-8"))
+            + script((WEB / "assets.js").read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

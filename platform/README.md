@@ -44,6 +44,11 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/tags/{tag}/history?minutes=` (or `from`, `to`) | viewer | Stored history |
 | `GET /api/events?limit=&since=` | viewer | Events |
 | `GET /api/stats` | viewer | Ingest counters, sequence gaps, live clients |
+| `GET /api/assets` · `GET /api/assets/{id}` | viewer | The asset hierarchy (enterprise › site › area › unit › equipment, ISA-95) with tag counts · one asset with its path, children, attributes and bound tags with live values |
+| `POST /api/assets` · `PUT /api/assets/{id}` | engineer | Create · update or move (parent rules and loops are checked; 422 `ASSET_INVALID` with details) |
+| `PUT /api/assets/{id}/tags` | engineer | Bind tags to the asset by role (`[{role, tag_id}]`); only configured tags; a tag belongs to one asset |
+| `DELETE /api/assets/{id}?recursive=1` | admin | Delete an asset (409 `HAS_CHILDREN` unless recursive) |
+| `GET /api/assets-export` · `POST /api/assets-import` | viewer · engineer | Whole model as JSON (`opcare-assets/1`) · import JSON `{assets}` or `{csv}` (columns `asset_id, parent_id, kind, name, description, tags` = `role=tag; …`, other columns become attributes), `mode` merge or replace, one transaction |
 | `GET /api/audit` | admin | Audit trail of configuration changes |
 | `GET /api/live?token=` | viewer | Server-Sent Events: `values`, `status`, `event` messages |
 
