@@ -169,12 +169,42 @@ def calculations(twin: "T.Twin") -> list[dict]:
     return out
 
 
+def alarm_rules() -> list[dict]:
+    """The community's alarm rules: most on template roles, so one rule covers every pump, tank, villa or bin."""
+    R = []
+    def rule(rid, name, target, cond, priority, message="", on=0, off=0):
+        R.append({"rule_id": rid, "name": name, "target": target, "condition": cond, "priority": priority, "message": message, "on_delay_s": on, "off_delay_s": off})
+    T = lambda tpl, role: {"template": tpl, "role": role}      # noqa: E731
+    true = {"type": "equals", "value": True}
+    rule("fire", "Fire alarm", T("fire-alarm-panel", "fire_alarm"), true, "critical", "FIRE ALARM: {asset}")
+    rule("intruder", "Intrusion", T("intrusion-zone", "alarm"), true, "critical", "Intrusion at {asset}")
+    rule("tank-very-low", "Tank level very low", T("water-tank", "level"), {"type": "low_low", "limit": 20, "deadband": 2}, "critical", "{asset}: level {value} % (below {limit} %)")
+    rule("pump-trip", "Pump tripped", T("centrifugal-pump", "fault"), true, "high", "{asset} tripped")
+    rule("tank-low", "Tank level low", T("water-tank", "level"), {"type": "low", "limit": 25, "deadband": 2}, "high", "{asset}: level {value} % (below {limit} %)")
+    rule("gate-forced", "Gate forced open", T("vehicle-gate", "barrier"), {"type": "equals", "value": "forced"}, "high", "{asset}: barrier forced open")
+    rule("fence-tamper", "Fence tamper", T("intrusion-zone", "tamper"), true, "high")
+    rule("wet-well-high", "Wet well high level", T("wet-well", "high_level"), true, "high", "{asset}: high level, risk of overflow")
+    rule("tx-winding-hot", "Transformer winding hot", T("power-transformer", "winding_temperature"), {"type": "high", "limit": 110, "deadband": 5}, "high", "{asset}: winding {value} °C")
+    rule("bin-fire", "Bin temperature high (fire?)", T("waste-bin", "temperature"), {"type": "high", "limit": 60, "deadband": 5}, "high", "{asset}: {value} °C — possible fire")
+    rule("mv-comm", "11 kV RTU communication lost", {"tag": "gc.mv.intake.p-total"}, {"type": "bad_quality"}, "high", on=30)
+    rule("villa-leak", "Water leak", T("villa", "water_leak"), true, "medium", "{asset}: water running continuously (leak?)")
+    rule("pump-bearing-hot", "Pump bearing hot", T("centrifugal-pump", "bearing_temperature"), {"type": "high", "limit": 80, "deadband": 3}, "medium", "{asset}: bearing {value} °C")
+    rule("chiller-alarm", "Chiller alarm", T("water-chiller", "alarm"), true, "medium")
+    rule("lift-fault", "Lift fault", T("lift", "fault"), true, "medium")
+    rule("camera-offline", "Camera offline", T("cctv-camera", "online"), {"type": "equals", "value": False}, "medium", on=30)
+    rule("water-loss-high", "Water loss high", {"tag": "gc.water.loss-pct"}, {"type": "high", "limit": 15, "deadband": 2}, "medium", "Water loss {value} % of the pumped water", on=300)
+    rule("villa-power-off", "Villa without power", T("villa", "supply_on"), {"type": "equals", "value": False}, "low", "{asset}: no electricity", on=10)
+    rule("bin-full", "Bin full", T("waste-bin", "fill_level"), {"type": "high", "limit": 90, "deadband": 10}, "low", "{asset}: {value} % full")
+    rule("pool-chlorine-low", "Pool chlorine low", T("pool-plant", "free_chlorine"), {"type": "low", "limit": 1.0, "deadband": 0.1}, "low")
+    return R
+
+
 class Pilot:
     def __init__(self, db: str = "sqlite://:memory:", port: int | None = None, cameras: bool = True, chargers: bool = True,
-                 admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True):
+                 admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True, alarms: bool = True):
         """history_days: run the model through that many past days (hourly) before going live, so there is history."""
         self.db, self.port = db, port or free_port()
-        self.history_days, self.with_calcs = history_days, calcs
+        self.history_days, self.with_calcs, self.with_alarms = history_days, calcs, alarms
         self.cameras, self.chargers = cameras, chargers
         self.twin = T.Twin(cameras=cameras, chargers=chargers)
         self.admin_password = admin_password
@@ -226,6 +256,8 @@ class Pilot:
         await self.load_assets()
         if self.with_calcs:
             await self.load_calcs()
+        if self.with_alarms:
+            await self.load_alarms()
         return self
 
     async def load_assets(self) -> None:
@@ -260,6 +292,18 @@ class Pilot:
             create = doc["tag_id"] not in engine.calcs
             clean, calc = await engine.clean(doc, create, None if create else doc["tag_id"])
             await self.platform.publish_derived(await engine.save(clean, calc, "pilot-setup"))
+
+    async def load_alarms(self) -> None:
+        from daq_platform.templates import TemplateService
+        templates = TemplateService(self.store)
+        engine = self.platform.alarms
+        calc_tags = {c["tag_id"] for c in calculations(self.twin)} if not self.with_calcs else set()
+        for doc in alarm_rules():
+            if doc["target"].get("tag") in calc_tags:          # a pilot started without calculated tags: skip their rules
+                continue
+            await engine.store.run(engine.store.save_alarm_rule, await engine.clean(doc, None, templates), "pilot-setup")
+        await engine.rebuild()
+        await engine.reevaluate(sorted(engine.index))
 
     async def stop(self) -> None:
         self.server.should_exit = True

@@ -326,6 +326,8 @@
         if (s) renderSource({...s, state: msg.state, status: msg.status, revision: msg.status.config_revision ?? s.revision});
       } else if (msg.type === "event") {
         addEvent(msg.event);
+      } else if (msg.type === "alarm") {
+        window.dispatchEvent(new CustomEvent("opcare:alarm", {detail: msg}));
       }
     }
   }

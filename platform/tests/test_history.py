@@ -304,6 +304,29 @@ def test_aggregates_equal_hand_calculation():
     asyncio.run(run())
 
 
+def test_daily_retention_is_exact_at_any_time_of_day(monkeypatch):
+    """A local day goes as soon as all of it is older than the limit: just after midnight, and on 23- and 25-hour days."""
+    import daq_platform.store as store_mod
+    for tz, clock in (("Africa/Cairo", datetime(2026, 12, 13, 0, 30)), ("Africa/Cairo", datetime(2026, 12, 13, 23, 59)),
+                      ("Africa/Cairo", datetime(2026, 7, 10, 0, 10)), ("Europe/Berlin", datetime(2026, 4, 2, 0, 5)),
+                      ("Europe/Berlin", datetime(2026, 11, 2, 12, 0))):
+        zone = ZoneInfo(tz)
+        st = Store("sqlite://:memory:", tz=tz)
+        now = clock.replace(tzinfo=zone)
+        days = [now.date() - timedelta(days=k) for k in range(12)]
+        starts = [int(datetime.combine(d, datetime.min.time(), tzinfo=zone).timestamp() * 1000) for d in days]
+        for b in starts:
+            st._x("INSERT INTO rollup_1d (tag_id, bucket_ms, n, sum, min, max, first_ts, first_v, last_ts, last_v) VALUES ('a', ?, 1, 1, 1, 1, ?, 1, ?, 1)", (b, b, b))
+        monkeypatch.setattr(store_mod, "now_ms", lambda: int(now.timestamp() * 1000))
+        st.retention(0, 0, 5, False)
+        kept = {r[0] for r in st._q("SELECT bucket_ms FROM rollup_1d")}
+        limit = datetime.fromtimestamp(now.timestamp() - 5 * 86400, zone)            # retention days are 24-hour days
+        for d, b in zip(days, starts):
+            end = datetime.combine(d + timedelta(days=1), datetime.min.time(), tzinfo=zone)
+            assert (b in kept) == (end > limit), (tz, clock, d)        # kept exactly while part of the day is inside the limit
+        st.close()
+
+
 def test_retention_settings():
     async def run():
         async with Stack() as s:

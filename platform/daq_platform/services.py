@@ -73,7 +73,9 @@ class Platform:
         self._jobs: asyncio.Task | None = None
         from .calcs import CalcEngine          # here: calcs imports ApiError from this module
         from .history import HistoryService
+        from .alarms import AlarmEngine
         self.calcs = CalcEngine(store)
+        self.alarms = AlarmEngine(store, self.hub.publish)
         self.history = HistoryService(store)
         self.stats["calculated"] = 0
 
@@ -85,16 +87,18 @@ class Platform:
                         "opcare/v1/+/admin/+/res"):
             self._subs.append(self.bus.subscribe(pattern, self._on_message))
         await self.calcs.load()
+        await self.alarms.load()
         self._task = asyncio.create_task(self._consume())
+        self._alarm_task = asyncio.create_task(self._alarm_clock())
         self._jobs = asyncio.create_task(self._housekeeping())
 
     async def stop(self) -> None:
         for sid in self._subs:
             self.bus.unsubscribe(sid)
-        for t in (self._task, self._jobs):
-            if t:
-                t.cancel()
-        await asyncio.gather(*(t for t in (self._task, self._jobs) if t), return_exceptions=True)
+        tasks = [t for t in (self._task, self._jobs, getattr(self, "_alarm_task", None)) if t]
+        for t in tasks:
+            t.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         try:
             await self.store.run(self.store.flush_rollups)
         except Exception as exc:                                       # pragma: no cover
@@ -115,12 +119,26 @@ class Platform:
                 log.warning("history housekeeping: %s", exc)
             n += 1
 
+    async def _alarm_clock(self) -> None:
+        """Every second: alarm delays and shelf times; every 30 s: rules re-expanded (assets and bindings change)."""
+        n = 0
+        while True:
+            await asyncio.sleep(1)
+            try:
+                await self.alarms.tick()
+                n += 1
+                if n % 30 == 0:
+                    await self.alarms.rebuild()
+            except Exception as exc:
+                log.warning("alarms: %s", exc)
+
     async def publish_derived(self, derived: list[dict]) -> None:
         """Store and stream calculated values (and anything calculated from them)."""
         if derived:
             await self.store.run(self.store.write_values, derived)
             self.stats["calculated"] += len(derived)
             self.hub.publish({"type": "values", "values": [{k: v[k] for k in ("t", "v", "q", "ts")} for v in derived]})
+            await self.alarms.process(derived)
 
     def _on_message(self, topic: str, payload: bytes) -> None:      # any thread
         self._loop.call_soon_threadsafe(self._queue.put_nowait, (topic, payload))
@@ -143,6 +161,10 @@ class Platform:
                 self.stats["values"] += len(values)
                 self.hub.publish({"type": "values", "values": [
                     {k: v[k] for k in ("t", "v", "q", "ts") if k in v} for v in values]})
+                try:
+                    await self.alarms.process(values)
+                except Exception as exc:                              # an alarm rule never stops ingest
+                    log.warning("alarms: %s", exc)
                 try:
                     await self.publish_derived(self.calcs.derive(values))
                 except Exception as exc:                              # a calculation never stops ingest

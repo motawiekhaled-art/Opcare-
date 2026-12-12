@@ -132,6 +132,16 @@ def main(admin_dsn: str) -> None:
     st.save_calc({"tag_id": "s1.gone", "site": "s1", "expression": "{s1.a}", "data_type": "float"}, "khaled")
     st.delete_calc("s1.gone")
     st.retention(10 ** 6, 10 ** 6, 10 ** 6, False)
+    # alarms (roadmap 2.1)
+    st.save_alarm_rule({"rule_id": "pump-trip", "name": "Pump tripped", "target": {"template": "centrifugal-pump", "role": "fault"}}, "khaled")
+    st.save_alarm_rule({"rule_id": "pump-trip", "name": "Pump trip", "target": {"template": "centrifugal-pump", "role": "fault"}}, "khaled")
+    st.save_alarm_rule({"rule_id": "gone", "name": "Old", "target": {"tag": "s1.a"}}, "khaled")
+    a1 = {"alarm_id": "pump-trip|s1.c", "rule_id": "pump-trip", "tag_id": "s1.c", "active": True, "acked": False}
+    st.save_alarm_changes([a1, {"alarm_id": "gone|s1.a", "rule_id": "gone"}, {"alarm_id": "x|s1.b"}], [],
+                          [(1762192801000, "pump-trip|s1.c", "pump-trip", "s1.c", "pump-1", "high", "active", None, "true", "Pump 1 tripped", None)])
+    st.save_alarm_changes([{**a1, "acked": True}], ["x|s1.b"],
+                          [(1762192802000, "pump-trip|s1.c", "pump-trip", "s1.c", "pump-1", "high", "ack", "ahmed", None, "Pump 1 tripped", "it's reset")])
+    st.delete_alarm_rule("gone")
     queries = len(st._conn.log)
     st.list_sources(); st.list_tags(); st.list_tags("src", "s1.", 10); st.history("s1.a", 0, 10 ** 14, 100)
     st.events(10, 0); st.seq_stats(); st.audit_log(10); st.get_source("src")
@@ -142,6 +152,8 @@ def main(admin_dsn: str) -> None:
     st.raw_buckets(["s1.a", "s1.c"], 0, 10 ** 14, 300000); st.values_at("s1.a", [1762192801000, 1762192803000])
     st.raw_series(["s1.a", "s1.b"], 0, 10 ** 14, 100); st.tag_info(["s1.a", "s1.double-a"]); st.latest_of(["s1.a", "s1.b"])
     st.get_setting("history"); st.list_calcs(); st.tag_owner("s1.a"); st.asset_of_tag("s1.a"); st.timescale()
+    st.list_alarm_rules(); st.load_alarm_states(); st.alarm_events(0, 10 ** 14); st.alarm_events(0, 10 ** 14, "pump-trip|s1.c", "s1.c", "pump-1", "ack", 5)
+    st.alarm_activations(0); st.template_bindings("centrifugal-pump", "flow"); st.asset_names(); st.tag_assets(["s1.a", "s1.c"])
 
     statements = [render(s, p) for s, p in st._conn.log if s != "COMMIT"]
     psql(dsn, "BEGIN;\n" + "\n".join(statements[:queries]) + "\nCOMMIT;")
@@ -174,6 +186,9 @@ def main(admin_dsn: str) -> None:
         "setting stored": ("SELECT value->>'raw_days' FROM settings WHERE key = 'history'", "365"),
         "calculated tag registered as a tag": ("SELECT string_agg(t.tag_id || ':' || t.source_id || ':' || t.unit, ',') FROM tags t WHERE source_id = 'calc'", "s1.double-a:calc:kW"),
         "deleted calculation gone": ("SELECT count(*) FROM calcs WHERE tag_id = 's1.gone'", "0"),
+        "alarm rule upserted, deleted rule and its states gone": ("SELECT string_agg(doc->>'name', ',') || ' ' || (SELECT count(*) FROM alarm_state WHERE alarm_id LIKE 'gone|%') FROM alarm_rules", "Pump trip 0"),
+        "alarm state upserted, normal one deleted": ("SELECT string_agg(alarm_id || ':' || (doc->>'acked'), ',') FROM alarm_state", "pump-trip|s1.c:true"),
+        "alarm journal in order with ids": ("SELECT string_agg(event || ':' || coalesce(username, '-') || ':' || coalesce(comment, '-'), ',' ORDER BY id) FROM alarm_events", "active:-:-,ack:ahmed:it's reset"),
     }
     failed = 0
     for name, (sql, want) in checks.items():

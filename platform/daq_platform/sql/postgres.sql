@@ -135,6 +135,36 @@ CREATE TABLE IF NOT EXISTS asset_templates (
 );
 CREATE INDEX IF NOT EXISTS assets_template ON assets (template);
 
+-- alarms (roadmap 2.1, ISA-18.2): rules, the current state of each alarm, and the journal of every change
+CREATE TABLE IF NOT EXISTS alarm_rules (
+    rule_id    TEXT PRIMARY KEY,
+    doc        JSONB NOT NULL,
+    updated_ms BIGINT NOT NULL,
+    updated_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alarm_state (
+    alarm_id   TEXT PRIMARY KEY,
+    doc        JSONB NOT NULL,
+    updated_ms BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alarm_events (
+    id         BIGSERIAL PRIMARY KEY,
+    ts_ms      BIGINT NOT NULL,
+    alarm_id   TEXT NOT NULL,
+    rule_id    TEXT NOT NULL,
+    tag_id     TEXT NOT NULL,
+    asset_id   TEXT,
+    priority   TEXT NOT NULL,
+    event      TEXT NOT NULL,
+    username   TEXT,
+    value      TEXT,
+    message    TEXT,
+    comment    TEXT
+);
+CREATE INDEX IF NOT EXISTS alarm_events_ts ON alarm_events (ts_ms);
+CREATE INDEX IF NOT EXISTS alarm_events_alarm ON alarm_events (alarm_id, ts_ms);
+
+
 -- history rollups (roadmap 1.3): Good numeric values per tag and hour / local day; kept as values arrive
 CREATE TABLE IF NOT EXISTS rollup_1h (
     tag_id    TEXT NOT NULL,

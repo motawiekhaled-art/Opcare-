@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def iso_to_ms(ts: str) -> int:
@@ -338,11 +338,15 @@ class Store:
         retention policy instead (whole chunks)."""
         now = now_ms()
         done = {}
-        # a rollup goes when all of its hour / day is older than the limit
-        for table, col, days, span in (("readings", "ts_ms", 0 if timescale_raw else raw_days, 0), ("rollup_1h", "bucket_ms", hourly_days, 3600000),
-                                       ("rollup_1d", "bucket_ms", daily_days, 90000000)):
+        # a rollup goes when all of its hour / local day is older than the limit
+        def day_cutoff(limit_ms: int) -> int:                  # the local midnight at or before the limit (days of 23 or 25 h too)
+            local = datetime.fromtimestamp(limit_ms / 1000, self.tz)
+            return int(datetime.combine(local.date(), dtime(0), tzinfo=self.tz).timestamp() * 1000)
+        for table, col, days, cutoff in (("readings", "ts_ms", 0 if timescale_raw else raw_days, lambda t: t),
+                                         ("rollup_1h", "bucket_ms", hourly_days, lambda t: t - 3600000),
+                                         ("rollup_1d", "bucket_ms", daily_days, day_cutoff)):
             if days and days > 0:
-                done[table] = self._x(f"DELETE FROM {table} WHERE {col} < ?", (now - days * 86400000 - span,))
+                done[table] = self._x(f"DELETE FROM {table} WHERE {col} < ?", (cutoff(now - days * 86400000),))
         return done
 
     def timescale(self) -> bool:
@@ -640,6 +644,80 @@ class Store:
         sql += " ORDER BY tag_id LIMIT ?"
         params.append(limit)
         return [{"tag_id": t, "source_id": s, "data_type": d, "unit": u, "name": n} for t, s, d, u, n in self._q(sql, tuple(params))]
+
+    # ------------------------------------------------------------ alarms (roadmap 2.1)
+    def list_alarm_rules(self) -> list[dict]:
+        return [{**(self._json(doc) or {}), "updated": ms_to_iso(ums), "updated_by": uby}
+                for doc, ums, uby in self._q("SELECT doc, updated_ms, updated_by FROM alarm_rules ORDER BY rule_id")]
+
+    def save_alarm_rule(self, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO alarm_rules (rule_id, doc, updated_ms, updated_by) VALUES (?, {J}, ?, ?)
+                   ON CONFLICT (rule_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (doc["rule_id"], json.dumps(doc), now_ms(), user))
+
+    def delete_alarm_rule(self, rule_id: str) -> None:
+        try:
+            self._x("DELETE FROM alarm_rules WHERE rule_id = ?", (rule_id,), commit=False)
+            self._x("DELETE FROM alarm_state WHERE alarm_id LIKE ?", (rule_id + "|%",), commit=False)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def load_alarm_states(self) -> list[dict]:
+        return [self._json(doc) for (doc,) in self._q("SELECT doc FROM alarm_state")]
+
+    def save_alarm_changes(self, states: list[dict], gone: list[str], events: list[tuple]) -> None:
+        """One transaction: changed alarm states (upsert), alarms back to normal (deleted), journal entries."""
+        t = now_ms()
+        try:
+            if states:
+                self._x("""INSERT INTO alarm_state (alarm_id, doc, updated_ms) VALUES (?, {J}, ?)
+                           ON CONFLICT (alarm_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms""",
+                        many=[(s["alarm_id"], json.dumps(s), t) for s in states], commit=False)
+            for a in gone:
+                self._x("DELETE FROM alarm_state WHERE alarm_id = ?", (a,), commit=False)
+            if events:
+                self._x("""INSERT INTO alarm_events (ts_ms, alarm_id, rule_id, tag_id, asset_id, priority, event, username, value, message, comment)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", many=events, commit=False)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def alarm_events(self, from_ms: int, to_ms: int, alarm_id: str | None = None, tag: str | None = None, asset: str | None = None,
+                     event: str | None = None, limit: int = 1000) -> list[dict]:
+        sql = "SELECT id, ts_ms, alarm_id, rule_id, tag_id, asset_id, priority, event, username, value, message, comment FROM alarm_events WHERE ts_ms >= ? AND ts_ms < ?"
+        params: list = [from_ms, to_ms]
+        for col, val in (("alarm_id", alarm_id), ("tag_id", tag), ("asset_id", asset), ("event", event)):
+            if val:
+                sql += f" AND {col} = ?"
+                params.append(val)
+        sql += " ORDER BY ts_ms DESC, id DESC LIMIT ?"
+        params.append(limit)
+        return [{"id": i, "ts": ms_to_iso(ts), "alarm_id": a, "rule_id": r, "tag_id": t, "asset_id": s, "priority": p, "event": e,
+                 "user": u, "value": json.loads(v) if v else None, "message": m, "comment": c}
+                for i, ts, a, r, t, s, p, e, u, v, m, c in self._q(sql, tuple(params))]
+
+    def alarm_activations(self, from_ms: int) -> list[tuple]:
+        """(ts_ms, alarm_id, rule_id, priority) of every activation since from_ms (for the alarm-management figures)."""
+        return self._q("SELECT ts_ms, alarm_id, rule_id, priority FROM alarm_events WHERE event = 'active' AND ts_ms >= ? ORDER BY ts_ms", (from_ms,))
+
+    def template_bindings(self, template_id: str, role: str) -> list[tuple]:
+        """(asset_id, tag_id) for every asset of a template that binds the role."""
+        return self._q("""SELECT a.asset_id, b.tag_id FROM assets a JOIN asset_tags b ON b.asset_id = a.asset_id
+                          WHERE a.template = ? AND b.role = ?""", (template_id, role))
+
+    def asset_names(self) -> dict[str, tuple]:
+        """{asset_id: (name, parent_id)} for every asset."""
+        return {a: (n, p) for a, n, p in self._q("SELECT asset_id, name, parent_id FROM assets")}
+
+    def tag_assets(self, tag_ids: list[str]) -> dict[str, str]:
+        out = {}
+        for i in range(0, len(tag_ids), 500):
+            part = tag_ids[i:i + 500]
+            out.update(self._q(f"SELECT tag_id, asset_id FROM asset_tags WHERE tag_id IN ({', '.join('?' * len(part))})", tuple(part)))
+        return out
 
     def known_tags(self, tag_ids: list[str]) -> set[str]:
         found: set[str] = set()
