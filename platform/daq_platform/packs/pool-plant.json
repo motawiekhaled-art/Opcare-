@@ -1,0 +1,71 @@
+{
+ "template_id": "pool-plant",
+ "name": "Swimming-pool plant",
+ "industry": "HVAC & buildings",
+ "description": "Circulation, filtration, heating and water treatment of a pool.",
+ "attributes": [
+  {
+   "name": "Volume",
+   "type": "number",
+   "unit": "m3"
+  },
+  {
+   "name": "Heated",
+   "type": "bool"
+  }
+ ],
+ "roles": [
+  {
+   "role": "pump_running",
+   "label": "Circulation pump running",
+   "data_type": "bool",
+   "match": [
+    "pump running",
+    "pump",
+    "circulation"
+   ],
+   "required": true
+  },
+  {
+   "role": "water_temperature",
+   "label": "Water temperature",
+   "data_type": "number",
+   "match": [
+    "water temperature",
+    "temperature"
+   ],
+   "required": true,
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "free_chlorine",
+   "label": "Free chlorine",
+   "data_type": "number",
+   "match": [
+    "chlorine",
+    "free chlorine"
+   ],
+   "units": [
+    "mg/l",
+    "ppm"
+   ]
+  },
+  {
+   "role": "ph",
+   "label": "pH",
+   "data_type": "number",
+   "match": [
+    "ph"
+   ],
+   "units": [
+    "pH"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

@@ -1,0 +1,82 @@
+{
+ "template_id": "lift",
+ "name": "Lift / elevator",
+ "industry": "HVAC & buildings",
+ "description": "Passenger or goods lift, read through its controller or a lift gateway.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Floors served",
+   "type": "number"
+  },
+  {
+   "name": "Capacity",
+   "type": "number",
+   "unit": "kg"
+  }
+ ],
+ "roles": [
+  {
+   "role": "in_service",
+   "label": "In service",
+   "data_type": "bool",
+   "match": [
+    "in service",
+    "available",
+    "normal"
+   ],
+   "required": true
+  },
+  {
+   "role": "fault",
+   "label": "Fault",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "alarm",
+    "out of service"
+   ],
+   "required": true
+  },
+  {
+   "role": "floor",
+   "label": "Car position",
+   "data_type": "number",
+   "match": [
+    "floor",
+    "position",
+    "car position"
+   ]
+  },
+  {
+   "role": "door_open",
+   "label": "Door open",
+   "data_type": "bool",
+   "match": [
+    "door open"
+   ]
+  },
+  {
+   "role": "trips",
+   "label": "Trips",
+   "data_type": "number",
+   "match": [
+    "trips",
+    "starts"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

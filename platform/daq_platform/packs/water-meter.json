@@ -1,0 +1,75 @@
+{
+ "template_id": "water-meter",
+ "name": "Bulk water meter",
+ "industry": "Water & pumping",
+ "description": "Inlet, district or building water meter.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Size",
+   "type": "number",
+   "unit": "mm"
+  }
+ ],
+ "roles": [
+  {
+   "role": "flow",
+   "label": "Flow",
+   "data_type": "number",
+   "match": [
+    "flow",
+    "flow rate"
+   ],
+   "required": true,
+   "units": [
+    "m3/h",
+    "l/s",
+    "l/min",
+    "m3/s",
+    "gpm"
+   ]
+  },
+  {
+   "role": "total_volume",
+   "label": "Total volume",
+   "data_type": "number",
+   "match": [
+    "total",
+    "volume",
+    "totaliser"
+   ],
+   "required": true,
+   "units": [
+    "m3"
+   ]
+  },
+  {
+   "role": "pressure",
+   "label": "Pressure",
+   "data_type": "number",
+   "match": [
+    "pressure"
+   ],
+   "units": [
+    "bar",
+    "kPa",
+    "MPa",
+    "psi",
+    "mbar"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

@@ -1,0 +1,180 @@
+{
+ "template_id": "villa",
+ "name": "Villa / residential unit",
+ "industry": "Residential communities",
+ "description": "A home in a compound: its electricity, water and gas meters and their alarms.",
+ "attributes": [
+  {
+   "name": "Unit type",
+   "type": "choice",
+   "choices": [
+    "Large villa",
+    "Standard villa",
+    "Townhouse",
+    "Apartment",
+    "Duplex"
+   ],
+   "required": true
+  },
+  {
+   "name": "Plot number",
+   "type": "text"
+  },
+  {
+   "name": "Occupied",
+   "type": "bool"
+  },
+  {
+   "name": "Bedrooms",
+   "type": "number"
+  },
+  {
+   "name": "Pool",
+   "type": "bool"
+  },
+  {
+   "name": "Handover date",
+   "type": "date"
+  }
+ ],
+ "roles": [
+  {
+   "role": "electricity_power",
+   "label": "Electricity demand",
+   "data_type": "number",
+   "match": [
+    "elec kw",
+    "electricity power",
+    "active power",
+    "demand",
+    "kw"
+   ],
+   "required": true,
+   "units": [
+    "kW",
+    "W",
+    "MW"
+   ]
+  },
+  {
+   "role": "electricity_energy",
+   "label": "Electricity meter reading",
+   "data_type": "number",
+   "match": [
+    "elec kwh",
+    "electricity energy",
+    "energy import",
+    "kwh"
+   ],
+   "required": true,
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  },
+  {
+   "role": "voltage",
+   "label": "Supply voltage",
+   "data_type": "number",
+   "match": [
+    "elec v",
+    "voltage",
+    "supply voltage"
+   ],
+   "units": [
+    "V"
+   ]
+  },
+  {
+   "role": "power_factor",
+   "label": "Power factor",
+   "data_type": "number",
+   "match": [
+    "elec pf",
+    "power factor",
+    "pf"
+   ]
+  },
+  {
+   "role": "supply_on",
+   "label": "Supply on",
+   "data_type": "bool",
+   "match": [
+    "elec supply",
+    "supply",
+    "supply on",
+    "relay closed"
+   ]
+  },
+  {
+   "role": "water_volume",
+   "label": "Water meter reading",
+   "data_type": "number",
+   "match": [
+    "water m3",
+    "water volume",
+    "water total"
+   ],
+   "required": true,
+   "units": [
+    "m3",
+    "l"
+   ]
+  },
+  {
+   "role": "water_flow",
+   "label": "Water flow",
+   "data_type": "number",
+   "match": [
+    "water lpm",
+    "water flow",
+    "flow"
+   ],
+   "units": [
+    "l/min",
+    "m3/h",
+    "l/s"
+   ]
+  },
+  {
+   "role": "water_leak",
+   "label": "Water leak",
+   "data_type": "bool",
+   "match": [
+    "water leak",
+    "leak",
+    "continuous flow"
+   ]
+  },
+  {
+   "role": "meter_battery",
+   "label": "Meter battery",
+   "data_type": "number",
+   "match": [
+    "meter battery",
+    "battery"
+   ],
+   "units": [
+    "%",
+    "V"
+   ]
+  },
+  {
+   "role": "gas_volume",
+   "label": "Gas meter reading",
+   "data_type": "number",
+   "match": [
+    "gas m3",
+    "gas volume",
+    "gas total"
+   ],
+   "units": [
+    "m3"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

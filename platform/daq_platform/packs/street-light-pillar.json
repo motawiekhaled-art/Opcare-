@@ -1,0 +1,89 @@
+{
+ "template_id": "street-light-pillar",
+ "name": "Street-lighting feeder pillar",
+ "industry": "Residential communities",
+ "description": "A feeder pillar switching a street-lighting circuit.",
+ "attributes": [
+  {
+   "name": "Circuits",
+   "type": "number"
+  },
+  {
+   "name": "Luminaires",
+   "type": "number"
+  },
+  {
+   "name": "Lamp type",
+   "type": "choice",
+   "choices": [
+    "LED",
+    "HPS",
+    "Metal halide"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "lights_on",
+   "label": "Lights on",
+   "data_type": "bool",
+   "match": [
+    "on",
+    "lights on",
+    "contactor"
+   ],
+   "required": true
+  },
+  {
+   "role": "power",
+   "label": "Power",
+   "data_type": "number",
+   "match": [
+    "power",
+    "kw"
+   ],
+   "required": true,
+   "units": [
+    "kW",
+    "W",
+    "MW"
+   ]
+  },
+  {
+   "role": "energy",
+   "label": "Energy",
+   "data_type": "number",
+   "match": [
+    "energy",
+    "kwh"
+   ],
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  },
+  {
+   "role": "photocell",
+   "label": "Photocell dark",
+   "data_type": "bool",
+   "match": [
+    "photocell",
+    "dark",
+    "light sensor"
+   ]
+  },
+  {
+   "role": "door_open",
+   "label": "Door open",
+   "data_type": "bool",
+   "match": [
+    "door open",
+    "door"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

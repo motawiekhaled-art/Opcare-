@@ -1,0 +1,67 @@
+{
+ "template_id": "waste-bin",
+ "name": "Waste bin with fill sensor",
+ "industry": "Residential communities",
+ "description": "Street or communal bin with an ultrasonic fill-level sensor.",
+ "attributes": [
+  {
+   "name": "Volume",
+   "type": "number",
+   "unit": "l"
+  },
+  {
+   "name": "Stream",
+   "type": "choice",
+   "choices": [
+    "General",
+    "Recycling",
+    "Organic",
+    "Glass"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "fill_level",
+   "label": "Fill level",
+   "data_type": "number",
+   "match": [
+    "fill",
+    "fill level",
+    "level"
+   ],
+   "required": true,
+   "units": [
+    "%"
+   ]
+  },
+  {
+   "role": "temperature",
+   "label": "Temperature",
+   "data_type": "number",
+   "match": [
+    "temperature",
+    "temp"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "battery",
+   "label": "Battery",
+   "data_type": "number",
+   "match": [
+    "battery"
+   ],
+   "units": [
+    "V",
+    "%"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

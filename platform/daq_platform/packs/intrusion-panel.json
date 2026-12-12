@@ -1,0 +1,57 @@
+{
+ "template_id": "intrusion-panel",
+ "name": "Intrusion alarm panel",
+ "industry": "Security & access",
+ "description": "The panel the perimeter or building intrusion zones report to.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  }
+ ],
+ "roles": [
+  {
+   "role": "armed",
+   "label": "Armed",
+   "data_type": "bool",
+   "match": [
+    "armed"
+   ],
+   "required": true
+  },
+  {
+   "role": "mains_ok",
+   "label": "Mains supply",
+   "data_type": "bool",
+   "match": [
+    "mains",
+    "ac power",
+    "mains ok"
+   ],
+   "required": true
+  },
+  {
+   "role": "battery_voltage",
+   "label": "Battery voltage",
+   "data_type": "number",
+   "match": [
+    "battery v",
+    "battery voltage",
+    "battery"
+   ],
+   "units": [
+    "V"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

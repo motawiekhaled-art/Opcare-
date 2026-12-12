@@ -1,0 +1,70 @@
+{
+ "template_id": "fire-alarm-panel",
+ "name": "Fire alarm panel",
+ "industry": "HVAC & buildings",
+ "description": "Fire detection and alarm control panel (read-only).",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Zones",
+   "type": "number"
+  },
+  {
+   "name": "Loops",
+   "type": "number"
+  }
+ ],
+ "roles": [
+  {
+   "role": "fire_alarm",
+   "label": "Fire alarm",
+   "data_type": "bool",
+   "match": [
+    "alarm",
+    "fire alarm",
+    "fire"
+   ],
+   "required": true
+  },
+  {
+   "role": "fault",
+   "label": "Fault",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "trouble"
+   ],
+   "required": true
+  },
+  {
+   "role": "zones_in_alarm",
+   "label": "Zones in alarm",
+   "data_type": "number",
+   "match": [
+    "zones in alarm",
+    "zones"
+   ]
+  },
+  {
+   "role": "silenced",
+   "label": "Silenced",
+   "data_type": "bool",
+   "match": [
+    "silenced"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

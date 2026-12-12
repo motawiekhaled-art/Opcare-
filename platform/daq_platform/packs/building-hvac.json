@@ -1,0 +1,64 @@
+{
+ "template_id": "building-hvac",
+ "name": "Building HVAC (summary)",
+ "industry": "HVAC & buildings",
+ "description": "A small building's air conditioning seen as one system: running, space temperature, occupancy.",
+ "attributes": [
+  {
+   "name": "Cooling capacity",
+   "type": "number",
+   "unit": "kW"
+  },
+  {
+   "name": "System",
+   "type": "choice",
+   "choices": [
+    "Split units",
+    "VRF",
+    "Packaged units",
+    "Chilled water"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "running",
+   "label": "Running",
+   "data_type": "bool",
+   "match": [
+    "hvac running",
+    "running",
+    "ac on"
+   ],
+   "required": true
+  },
+  {
+   "role": "space_temperature",
+   "label": "Space temperature",
+   "data_type": "number",
+   "match": [
+    "hall temperature",
+    "space temperature",
+    "room temperature",
+    "temperature"
+   ],
+   "required": true,
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "occupied",
+   "label": "Occupied",
+   "data_type": "bool",
+   "match": [
+    "occupied",
+    "occupancy"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

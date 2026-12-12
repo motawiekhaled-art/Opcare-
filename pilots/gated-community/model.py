@@ -51,7 +51,7 @@ class Model:
             self.reg[f"{vl.id}.m3"] = rnd(vl.id + "w", 200, 1500)
             self.reg[f"{vl.id}.gas"] = rnd(vl.id + "g", 100, 900)
             self.reg[f"{vl.id}.flow_s"] = 0.0                  # how long water has flowed without a pause
-        for k, v in (("bulk.m3", 812_400.0), ("sewage.m3", 402_100.0), ("ps.kwh", 1_204_000.0), ("mv.kwh", 21_480_000.0),
+        for k, v in (("club.water", 48_210.0), ("mosque.water", 9_120.0), ("school.water", 14_870.0), ("irr.m3", 166_400.0), ("bulk.m3", 812_400.0), ("sewage.m3", 402_100.0), ("ps.kwh", 1_204_000.0), ("mv.kwh", 21_480_000.0),
                      ("t1.kwh", 10_480_000.0), ("t2.kwh", 10_690_000.0), ("club.kwh", 2_310_000.0), ("mosque.kwh", 180_400.0),
                      ("school.kwh", 402_800.0), ("light.kwh", 0.0), ("ev.kwh", 61_200.0)):
             self.reg[k] = v
@@ -103,8 +103,10 @@ class Model:
         return lt, h, sun, temp, rise, sets
 
     # ------------------------------------------------------------------ one step
-    def step(self, now: float) -> dict:
-        dt = max(0.0, min(now - self.t, 60.0))
+    def step(self, now: float, max_dt: float = 60.0) -> dict:
+        """Advance to `now`. Live, steps are about a second (capped at a minute after a pause); generating history,
+        max_dt is the history step (e.g. 3600 s)."""
+        dt = max(0.0, min(now - self.t, max_dt))
         self.t = now
         lt, h, sun, temp, rise, sets = self.clock(now)
         weekday = lt.weekday()                                 # Mon 0 … Sun 6; Egypt: Friday (4) and Saturday (5) off
@@ -224,6 +226,13 @@ class Model:
         mosque_lpm = 10 + 160 * prayer
         school_lpm = 5 + 90 * school_open
         demand_m3h = (domestic_lpm + club_lpm + mosque_lpm + school_lpm) * 0.06 + irr_m3h
+        for k, lpm in (("club", club_lpm), ("mosque", mosque_lpm), ("school", school_lpm)):
+            self.reg[f"{k}.water"] += lpm * dt / 60000
+        self.reg["irr.m3"] += irr_m3h * hr
+        v["water_meters"] = {"club": {"flow": round(club_lpm * 0.06, 3), "total": round(self.reg["club.water"], 2)},
+                             "mosque": {"flow": round(mosque_lpm * 0.06, 3), "total": round(self.reg["mosque.water"], 2)},
+                             "school": {"flow": round(school_lpm * 0.06, 3), "total": round(self.reg["school.water"], 2)},
+                             "irrigation": {"flow": round(irr_m3h, 3), "total": round(self.reg["irr.m3"], 2)}}
         loss_m3h = 0.055 * demand_m3h + 1.8 + (60.0 if inc.get("burst") else 0.0)
         out_m3h = demand_m3h + loss_m3h
         level = sum(self.tank) / 2

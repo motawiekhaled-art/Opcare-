@@ -1,0 +1,135 @@
+{
+ "template_id": "pumping-station",
+ "name": "Pumping station (station level)",
+ "industry": "Water & pumping",
+ "description": "A booster or transfer station as a whole: flows, header pressure, water quality and its energy.",
+ "attributes": [
+  {
+   "name": "Design flow",
+   "type": "number",
+   "unit": "m3/h"
+  },
+  {
+   "name": "Design head",
+   "type": "number",
+   "unit": "m"
+  }
+ ],
+ "roles": [
+  {
+   "role": "inflow",
+   "label": "Inflow",
+   "data_type": "number",
+   "match": [
+    "inflow",
+    "inlet flow"
+   ],
+   "units": [
+    "m3/h",
+    "l/s",
+    "l/min",
+    "m3/s",
+    "gpm"
+   ]
+  },
+  {
+   "role": "outflow",
+   "label": "Outflow",
+   "data_type": "number",
+   "match": [
+    "outflow",
+    "header flow",
+    "delivery flow"
+   ],
+   "required": true,
+   "units": [
+    "m3/h",
+    "l/s",
+    "l/min",
+    "m3/s",
+    "gpm"
+   ]
+  },
+  {
+   "role": "header_pressure",
+   "label": "Header pressure",
+   "data_type": "number",
+   "match": [
+    "header pressure",
+    "delivery pressure"
+   ],
+   "required": true,
+   "units": [
+    "bar",
+    "kPa",
+    "MPa",
+    "psi",
+    "mbar"
+   ]
+  },
+  {
+   "role": "free_chlorine",
+   "label": "Free chlorine",
+   "data_type": "number",
+   "match": [
+    "chlorine",
+    "free chlorine"
+   ],
+   "units": [
+    "mg/l",
+    "ppm"
+   ]
+  },
+  {
+   "role": "turbidity",
+   "label": "Turbidity",
+   "data_type": "number",
+   "match": [
+    "turbidity"
+   ],
+   "units": [
+    "NTU"
+   ]
+  },
+  {
+   "role": "power",
+   "label": "Station power",
+   "data_type": "number",
+   "match": [
+    "station power",
+    "power"
+   ],
+   "units": [
+    "kW",
+    "W",
+    "MW"
+   ]
+  },
+  {
+   "role": "energy",
+   "label": "Station energy",
+   "data_type": "number",
+   "match": [
+    "station energy",
+    "energy"
+   ],
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  },
+  {
+   "role": "tank_low",
+   "label": "Tanks low",
+   "data_type": "bool",
+   "match": [
+    "tank low",
+    "low level"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

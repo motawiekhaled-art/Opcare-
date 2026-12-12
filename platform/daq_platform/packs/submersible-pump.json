@@ -1,0 +1,60 @@
+{
+ "template_id": "submersible-pump",
+ "name": "Submersible / lift-station pump",
+ "industry": "Water & pumping",
+ "description": "Sewage or drainage pump read by its starter or the station PLC.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Rated power",
+   "type": "number",
+   "unit": "kW"
+  }
+ ],
+ "roles": [
+  {
+   "role": "running",
+   "label": "Running",
+   "data_type": "bool",
+   "match": [
+    "running",
+    "run"
+   ],
+   "required": true
+  },
+  {
+   "role": "fault",
+   "label": "Fault",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "trip"
+   ]
+  },
+  {
+   "role": "motor_current",
+   "label": "Motor current",
+   "data_type": "number",
+   "match": [
+    "motor current",
+    "current"
+   ],
+   "units": [
+    "A"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

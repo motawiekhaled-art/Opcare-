@@ -1,0 +1,39 @@
+{
+ "template_id": "lighting-zone",
+ "name": "Lighting zone",
+ "industry": "HVAC & buildings",
+ "description": "An indoor or outdoor lighting zone.",
+ "attributes": [
+  {
+   "name": "Area served",
+   "type": "text"
+  }
+ ],
+ "roles": [
+  {
+   "role": "lights_on",
+   "label": "Lights on",
+   "data_type": "bool",
+   "match": [
+    "on",
+    "lights on"
+   ],
+   "required": true
+  },
+  {
+   "role": "power",
+   "label": "Power",
+   "data_type": "number",
+   "match": [
+    "power"
+   ],
+   "units": [
+    "kW",
+    "W",
+    "MW"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

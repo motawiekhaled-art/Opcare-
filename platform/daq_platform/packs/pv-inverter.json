@@ -1,0 +1,92 @@
+{
+ "template_id": "pv-inverter",
+ "name": "PV inverter",
+ "industry": "Energy & electrical",
+ "description": "Solar inverter (SunSpec, Modbus or a monitoring portal).",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Rated power",
+   "type": "number",
+   "unit": "kW",
+   "required": true
+  },
+  {
+   "name": "PV array",
+   "type": "number",
+   "unit": "kWp"
+  }
+ ],
+ "roles": [
+  {
+   "role": "ac_power",
+   "label": "AC power",
+   "data_type": "number",
+   "match": [
+    "ac power",
+    "power",
+    "active power"
+   ],
+   "required": true,
+   "units": [
+    "kW",
+    "W",
+    "MW"
+   ]
+  },
+  {
+   "role": "energy",
+   "label": "Energy yield",
+   "data_type": "number",
+   "match": [
+    "energy",
+    "yield",
+    "total energy"
+   ],
+   "required": true,
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  },
+  {
+   "role": "state",
+   "label": "Operating state",
+   "data_type": "string",
+   "match": [
+    "state",
+    "status",
+    "mode"
+   ]
+  },
+  {
+   "role": "cabinet_temperature",
+   "label": "Cabinet temperature",
+   "data_type": "number",
+   "match": [
+    "cabinet temperature",
+    "temperature"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

@@ -70,7 +70,11 @@ Errors: `{"error": {"code", "message", "details"?}}` with 400, 401, 403, 404, 40
 
 `daq_platform/assets.py` keeps the ISA-95 hierarchy and the tag bindings of each asset. `daq_platform/templates.py`
 holds equipment templates: typed attributes plus tag roles (data type, accepted units, required, and the words that name
-the role). The built-in industry packs are the JSON files in `daq_platform/packs/`. To add one, drop a file there; it is
+the role). The built-in industry packs are the JSON files in `daq_platform/packs/`. There are 27: pumps, chillers, meters,
+compressors and transformers; residential communities (villa, vehicle gate, street-light pillar, waste bin, soil sensor);
+buildings (lift, AHU, pool plant, fire panel, HVAC summary, lighting zone); water (tank, bulk meter, wet well,
+submersible pump, irrigation valve, pumping station); energy (PV inverter, EV charger); security (intrusion zone and
+panel, CCTV camera). To add one, drop a file there; it is
 checked when the platform starts. Custom templates live in the database (`asset_templates`).
 
 Auto-binding reads each candidate tag as words. It uses the last segment of the tag id, the part after the prefix, and

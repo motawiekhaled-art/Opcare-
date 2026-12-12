@@ -1,0 +1,94 @@
+{
+ "template_id": "air-handling-unit",
+ "name": "Air-handling unit",
+ "industry": "HVAC & buildings",
+ "description": "AHU or FAHU serving a building zone.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Air flow",
+   "type": "number",
+   "unit": "m3/h"
+  },
+  {
+   "name": "Zone served",
+   "type": "text"
+  }
+ ],
+ "roles": [
+  {
+   "role": "fan_running",
+   "label": "Supply fan running",
+   "data_type": "bool",
+   "match": [
+    "fan running",
+    "fan",
+    "supply fan"
+   ],
+   "required": true
+  },
+  {
+   "role": "supply_air_temperature",
+   "label": "Supply air temperature",
+   "data_type": "number",
+   "match": [
+    "supply air temperature",
+    "sat"
+   ],
+   "required": true,
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "return_air_temperature",
+   "label": "Return air temperature",
+   "data_type": "number",
+   "match": [
+    "return air temperature",
+    "rat"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "co2",
+   "label": "CO₂",
+   "data_type": "number",
+   "match": [
+    "co2",
+    "carbon dioxide"
+   ],
+   "units": [
+    "ppm"
+   ]
+  },
+  {
+   "role": "filter_dirty",
+   "label": "Filter dirty",
+   "data_type": "bool",
+   "match": [
+    "filter dirty",
+    "filter alarm"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}
