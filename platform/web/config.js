@@ -313,6 +313,7 @@
     if (TR_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...(c.type === "datex2" ? datex2Connection() : c.type === "transit" ? transitConnection() : surveillanceConnection()), testPanel());
     if (DC_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...({redfish: redfishConnection, ipmi: ipmiConnection, prometheus: prometheusConnection, netconf: netconfConnection}[c.type])(), testPanel());
     if (VI_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...({srt: srtConnection, gigevision: gigeConnection, dicom: dicomConnection, webrtc: webrtcConnection}[c.type])(), testPanel());
+    if (WL_TYPES.has(c.type)) return h("div", {class: "step2"}, demoBoxFor(c.type), basics, ...({lorawan: lorawanConnection, zigbee: zigbeeConnection, ble: bleConnection, matter: matterConnection}[c.type])(), testPanel());
     let link;
     if (c.type === "modbus") {
       const tcp = conn.transport === "tcp";
@@ -375,6 +376,7 @@
     if (TR_TYPES.has(st.cfg.type)) return trOkText(d);
     if (DC_TYPES.has(st.cfg.type)) return dcOkText(d);
     if (VI_TYPES.has(st.cfg.type)) return viOkText(d);
+    if (WL_TYPES.has(st.cfg.type)) return wlOkText(d);
     if (st.cfg.type === "coap") return `Connected · ${d.latency_ms} ms · ${d.info?.security || ""} · ${d.info?.resources ?? "?"} resource(s), ${d.info?.observable ?? 0} observable`;
     if (st.cfg.type === "lwm2m") return d.info?.lwm2m ? `Registered from ${d.info.address} · LwM2M ${d.info.lwm2m} · binding ${d.info.binding || "U"} · lifetime ${d.info.lifetime_s} s · ${d.info.security} · ${(d.info.objects || []).length} object instance(s)`
       : `Not registered yet: ${d.info?.note || "the server ports are free"}`;
@@ -432,6 +434,7 @@
     if (TR_TYPES.has(st.cfg.type)) return step3tr();
     if (DC_TYPES.has(st.cfg.type)) return step3dc();
     if (VI_TYPES.has(st.cfg.type)) return step3vi();
+    if (WL_TYPES.has(st.cfg.type)) return step3wl();
     if (st.cfg.type === "opcua") return step3opcua();
     if (st.cfg.type === "dnp3") return step3dnp3();
     if (st.cfg.type === "iec61850") return step3iec();
@@ -657,6 +660,13 @@
     if (p.connector === "gigevision") return {cameras: [{id: "camera-1", host: ""}]};
     if (p.connector === "dicom") return {ae_title: "OPCARE_DAQ", nodes: [{id: "pacs", host: "", port: 104, called_ae: ""}]};
     if (p.connector === "webrtc") return {endpoints: [{id: "stream-1", url: "http://"}]};
+    if (p.connector === "lorawan") return p.preset?.source === "semtech_udp" ? {source: "semtech_udp", semtech_udp: {port: 1700, allowed_senders: []}, devices: [{id: "device-1", dev_addr: "", decoder: "cayenne"}]}
+      : p.preset?.source === "tts" ? {source: "tts", broker_url: "mqtts://eu1.cloud.thethings.network:8883", tts: {application_id: "", tenant: "ttn"}, devices: [{id: "device-1", dev_eui: ""}]}
+      : {source: "chirpstack", broker_url: "mqtt://", chirpstack: {application_ids: ["+"]}, devices: [{id: "device-1", dev_eui: ""}]};
+    if (p.connector === "zigbee") return p.preset?.source === "deconz" ? {source: "deconz", deconz: {url: "http://", api_key_ref: ""}, devices: [{id: "device-1", mac: ""}]}
+      : {source: "zigbee2mqtt", broker_url: "mqtt://", zigbee2mqtt: {base_topic: "zigbee2mqtt"}, devices: [{id: "device-1", friendly_name: ""}]};
+    if (p.connector === "ble") return {broker_url: "mqtt://", gateways: [{id: "gateway-1", kind: "ruuvi_gateway"}], devices: [{id: "tag-1", mac: ""}]};
+    if (p.connector === "matter") return {url: "ws://", devices: [{id: "node-1", node_id: 1}]};
     if (p.connector === "datex2") return {feeds: [{id: "measured", url: "https://"}]};
     if (p.connector === "transit") return {feeds: [{id: "realtime", url: "https://", ...(p.preset?.profile === "siri" ? {format: "siri"} : p.preset?.profile === "gtfs-rt" ? {format: "gtfs-rt"} : {})}]};
     if (p.connector === "surveillance") return p.preset?.input === "asterix" ? {input: "asterix", port: 8600} : {input: "beast", host: ""};
@@ -723,6 +733,7 @@
     if (type === "srt" || type === "webrtc") return {...base, default_scan_ms: 10000};
     if (type === "gigevision") return {...base, default_scan_ms: 5000};
     if (type === "dicom") return {...base, default_scan_ms: 60000};
+    if (WL_TYPES.has(type)) return {...base, default_scan_ms: 10000};
     if (type === "transit") return {...base, default_scan_ms: 30000, request_timeout_ms: 20000};
     if (type === "surveillance") return {...base, default_scan_ms: 1000};
     if (type === "iolink") return {...base, default_scan_ms: 500, request_timeout_ms: 5000};
@@ -808,6 +819,7 @@
     if (TR_TYPES.has(c.type)) return trComplete(c);
     if (DC_TYPES.has(c.type)) return dcComplete(c);
     if (VI_TYPES.has(c.type)) return viComplete(c);
+    if (WL_TYPES.has(c.type)) return wlComplete(c);
     if (c.type === "profinet") return /^[A-Za-z0-9_.:@-]+$/.test(conn.interface || "") && conn.devices?.length > 0 && conn.devices.every((d) => d.id && /^[a-z0-9][a-z0-9.-]*$/.test(d.name_of_station || ""));
     if (c.type === "lon") return conn.routers?.length > 0 && conn.routers.every((r) => r.host) && Number.isInteger(Number(conn.domain?.subnet)) && Number.isInteger(Number(conn.domain?.node))
       && /^([0-9a-f]{2}|[0-9a-f]{6}|[0-9a-f]{12})?$/i.test(conn.domain?.id || "") && conn.devices?.length > 0
@@ -883,6 +895,7 @@
     if (TR_TYPES.has(c.type)) return trSummary(c);
     if (DC_TYPES.has(c.type)) return dcSummary(c);
     if (VI_TYPES.has(c.type)) return viSummary(c);
+    if (WL_TYPES.has(c.type)) return wlSummary(c);
     if (c.type === "camera") {
       const a = c.acquisition;
       return `${conn.onvif ? `ONVIF ${conn.tls?.enabled ? "https" : "http"}://${conn.host}:${conn.onvif_port ?? 80}` : "RTSP"}${conn.username ? ` · user ${conn.username}` : ""}`
@@ -944,6 +957,7 @@
     if (TR_TYPES.has(c.type)) return trDevicesSummary(c);
     if (DC_TYPES.has(c.type)) return dcDevicesSummary(c);
     if (VI_TYPES.has(c.type)) return viDevicesSummary(c);
+    if (WL_TYPES.has(c.type)) return wlDevicesSummary(c);
     if (c.type === "amqp") return conn.sources.map((s) => s.address ? `${s.address}${s.selector ? ` [${s.selector}]` : ""}${s.browse ? " (copy)" : ""}` : s.queue ? `queue ${s.queue}` : `exchange ${s.exchange} (${(s.binding_keys || ["#"]).join(", ")})`).join(", ");
     return conn.devices.map((d) => `${d.id} (unit ${d.unit_id})`).join(", ");
   }
@@ -961,7 +975,7 @@
       : type === "lwm2m" ? `server on UDP ${d.port} / DTLS ${d.dtls_port} · ${d.devices.map((x) => x.endpoint).join(", ")} · ${d.description}`
       : type === "amqp" ? `AMQP ${d.version} ${d.host}:${d.port} · ${d.description}`
       : METER_TYPES.has(type) ? meterDemoWhere(d)
-      : OG_TYPES.has(type) || VM_TYPES.has(type) || EN_TYPES.has(type) || IT_TYPES.has(type) || MF_TYPES.has(type) || TR_TYPES.has(type) || DC_TYPES.has(type) || VI_TYPES.has(type) ? `${d.description}`
+      : OG_TYPES.has(type) || VM_TYPES.has(type) || EN_TYPES.has(type) || IT_TYPES.has(type) || MF_TYPES.has(type) || TR_TYPES.has(type) || DC_TYPES.has(type) || VI_TYPES.has(type) || WL_TYPES.has(type) ? `${d.description}`
       : type === "iec61850" ? `${d.host}:${d.port} · IED ${d.ied_name} · ${d.description}`
       : type === "camera" ? `${d.onvif ? `ONVIF ${d.host}:${d.onvif_port}, user ${d.username}` : d.rtsp_url}${d.probe_address ? ` · find cameras at ${d.probe_address}` : ""} · ${d.description}`
       : type === "knx" ? `${d.mode === "routing" ? `routing ${d.multicast_group}:${d.port}` : `tunnel ${d.host}:${d.port}`} · ${d.description}`
@@ -1074,7 +1088,7 @@
       itUseDemo(d);
     } else if (MF_TYPES.has(d.type)) {
       mfUseDemo(d);
-    } else if (TR_TYPES.has(d.type) || DC_TYPES.has(d.type) || VI_TYPES.has(d.type)) {
+    } else if (TR_TYPES.has(d.type) || DC_TYPES.has(d.type) || VI_TYPES.has(d.type) || WL_TYPES.has(d.type)) {
       trUseDemo(d);
     } else if (d.type === "amqp") {
       for (const k of ["tls", "vhost"]) delete conn[k];
@@ -1115,6 +1129,7 @@
     if (TR_TYPES.has(st.cfg.type)) return trSecretTargets(conn, out);
     if (DC_TYPES.has(st.cfg.type)) return dcSecretTargets(conn, out);
     if (VI_TYPES.has(st.cfg.type)) return viSecretTargets(conn, out);
+    if (WL_TYPES.has(st.cfg.type)) return wlSecretTargets(conn, out);
     if (st.cfg.type === "amqp") {
       if ((conn.auth || "plain") === "plain") out.push(["password", conn, "password_ref"]);
       if (conn.tls?.enabled) out.push(["ca-cert", conn.tls, "ca_cert_ref"], ["client-cert", conn.tls, "client_cert_ref"], ["client-key", conn.tls, "client_key_ref"]);
@@ -1462,6 +1477,7 @@
     if (TR_TYPES.has(st.cfg.type)) addTrFromBrowse(item, p);
     if (DC_TYPES.has(st.cfg.type)) addDcFromBrowse(item, p);
     if (VI_TYPES.has(st.cfg.type)) addViFromBrowse(item, p);
+    if (WL_TYPES.has(st.cfg.type)) addWlFromBrowse(item, p);
     if (st.cfg.type === "amqp") {
       p.tag_id = uniqueTag(`${a.routing_key || a.source || "message"}${a.value_pointer ? "-" + a.value_pointer.replace(/^\//, "") : ""}`);
       p.data_type = item.data_type === "int" ? "float" : item.data_type || "float";
@@ -1475,7 +1491,7 @@
   }
 
   // ---------------- step 2 and 3: IEC 61850 MMS client (spec 15.4)
-  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc"]);
+  const NAV_TYPES = new Set(["opcua", "iec61850", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc", "lorawan", "zigbee", "ble", "matter"]);
   const IEC_FCS = [["MX", "MX · measurands"], ["ST", "ST · status"], ["CF", "CF · configuration"], ["DC", "DC · description"], ["EX", "EX · extended"]];
   const IEC_TRG = [["dchg", "data change"], ["qchg", "quality change"], ["dupd", "data update"], ["integrity", "integrity"], ["gi", "general interrogation"]];
   function iecConnection() {
@@ -3972,6 +3988,358 @@
     if (item.info?.unit) p.unit = item.info.unit;
   }
 
+  // ---------------- step 2 and 3: wireless IoT — LoRaWAN, Zigbee, Bluetooth LE, Matter / Thread (spec 15.59–15.62)
+  const WL_TYPES = new Set(["lorawan", "zigbee", "ble", "matter"]);
+  const WL_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+  const HEX16_OK = (s) => /^[0-9A-Fa-f]{16}$/.test(s || "");
+  const HEX8_OK = (s) => /^[0-9A-Fa-f]{8}$/.test(s || "");
+  const MAC_OK = (s) => /^([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}$/.test(s || "");
+  const MAC64_OK = (s) => /^([0-9A-Fa-f]{2}:){7}[0-9A-Fa-f]{2}$/.test(s || "");
+  const BROKER_OK = (s) => /^mqtts?:\/\/[^\s/]+(:[0-9]+)?\/?$/.test(s || "");
+  const LORA_DEV_METRICS = [["online", "online"], ["last_seen_s", "seconds since last uplink"], ["rssi", "RSSI (dBm)"], ["snr", "SNR (dB)"], ["sf", "spreading factor"],
+    ["frames_lost", "lost uplinks"], ["loss_pct", "uplink loss (%)"], ["uplinks", "uplinks"], ["joins", "joins"], ["gateways", "gateways heard"], ["fcnt", "frame counter"],
+    ["frequency_mhz", "frequency (MHz)"], ["battery", "battery (ChirpStack status)"], ["margin", "link margin (dB)"], ["airtime_ms", "airtime (ms, TTS)"],
+    ["fport", "FPort"], ["confirmed", "confirmed uplink"], ["adr", "ADR"], ["mic_ok", "MIC checked (packet forwarder)"]];
+  const LORA_GW_METRICS = [["online", "online"], ["last_seen_s", "seconds since last packet"], ["uplinks", "uplinks"], ["rx_packets", "packets received"], ["rx_ok", "packets with good CRC"],
+    ["rx_forwarded", "packets forwarded"], ["ack_pct", "acknowledged (%)"], ["latitude", "latitude"], ["longitude", "longitude"]];
+  const ZB_DEV_METRICS = [["online", "online"], ["last_seen_s", "seconds since last seen"], ["linkquality", "link quality (LQI)"], ["battery", "battery (%)"], ["messages", "messages"],
+    ["model", "model"], ["vendor", "vendor"], ["power_source", "power source"], ["interview_ok", "interview completed"], ["supported", "supported"]];
+  const ZB_NET_METRICS = [["bridge_online", "bridge online"], ["devices", "devices"], ["devices_offline", "devices offline"], ["permit_join", "open for joining"],
+    ["channel", "channel"], ["pan_id", "PAN id"], ["version", "software version"]];
+  const BLE_DEV_METRICS = [["online", "online"], ["last_seen_s", "seconds since last heard"], ["rssi", "RSSI (dBm)"], ["gateway", "nearest gateway"], ["gateways", "gateways hearing it"],
+    ["distance_m", "estimated distance (m)"], ["tx_power", "TX power at 1 m"], ["adverts", "advertisements"], ["format", "format"], ["decode_errors", "decode errors"]];
+  const BLE_GW_METRICS = [["online", "online"], ["last_seen_s", "seconds since last message"], ["adverts", "advertisements"], ["devices", "devices heard"]];
+  const MATTER_MEAS = [["temperature", "temperature (°C)"], ["humidity", "humidity (%)"], ["pressure", "pressure (hPa)"], ["illuminance", "illuminance (lx)"], ["occupancy", "occupancy"],
+    ["contact", "contact (closed)"], ["on_off", "on / off"], ["power", "active power (W)"], ["energy", "energy (kWh)"], ["voltage", "voltage (V)"], ["current", "current (A)"],
+    ["battery", "battery (%)"], ["battery_voltage", "battery voltage (V)"], ["co2", "CO₂ (ppm)"], ["pm25", "PM2.5 (µg/m³)"], ["pm10", "PM10 (µg/m³)"], ["tvoc", "TVOC"],
+    ["flow", "flow (m³/h)"], ["thermostat_temperature", "thermostat temperature (°C)"], ["heating_setpoint", "heating setpoint (°C)"], ["cooling_setpoint", "cooling setpoint (°C)"],
+    ["cover_position", "cover position (%)"], ["lock_state", "lock state"], ["air_quality", "air quality"], ["level", "level"], ["rssi", "Wi-Fi RSSI (dBm)"]];
+  const MATTER_NODE = [["online", "online"], ["vendor", "vendor"], ["product", "product"], ["software_version", "software version"], ["serial_number", "serial number"],
+    ["last_update_s", "seconds since last update"], ["updates", "updates"], ["is_bridge", "is a bridge"]];
+  const MATTER_SERVER = [["online", "Matter Server online"], ["nodes", "nodes"], ["nodes_offline", "nodes unavailable"], ["sdk_version", "SDK version"], ["schema_version", "schema version"],
+    ["thread_credentials_set", "Thread credentials set"]];
+  const THREAD_M = [["online", "border router online"], ["state", "Thread role"], ["routers", "routers"], ["partition_id", "partition id"], ["leader_router_id", "leader router id"],
+    ["network_name", "network name"], ["ext_pan_id", "extended PAN id"], ["rloc16", "RLOC16"]];
+  const WL_STRING = new Set(["model", "vendor", "power_source", "version", "gateway", "format", "product", "software_version", "serial_number", "sdk_version", "state",
+    "network_name", "ext_pan_id", "lock_state", "air_quality"]);
+  const WL_BOOL = new Set(["online", "confirmed", "adr", "mic_ok", "interview_ok", "supported", "bridge_online", "permit_join", "is_bridge", "thread_credentials_set", "occupancy", "contact", "on_off"]);
+  const WL_INT = new Set(["uplinks", "joins", "sf", "gateways", "fcnt", "frames_lost", "fport", "rx_packets", "rx_ok", "rx_forwarded", "messages", "linkquality", "devices",
+    "devices_offline", "channel", "pan_id", "adverts", "decode_errors", "tx_power", "updates", "nodes", "nodes_offline", "schema_version", "routers", "partition_id", "leader_router_id", "rloc16"]);
+  const wlType = (m) => WL_BOOL.has(m) ? "bool" : WL_STRING.has(m) ? "string" : WL_INT.has(m) ? "int" : "float";
+  const WL_DEFAULT_TOPIC = {ruuvi_gateway: "ruuvi/#", theengs: "home/+/BTtoMQTT/#", raw_json: ""};
+  function wlRename(oldId, newId) { st.cfg.points.forEach((p) => { if (p.address.device === oldId) p.address.device = newId.trim(); }); }
+  function wlNew(t, n) {
+    const src = st.cfg.connection.source;
+    if (t === "lorawan") return src === "semtech_udp" ? {id: `device-${n}`, dev_addr: "", decoder: "cayenne"} : {id: `device-${n}`, dev_eui: ""};
+    if (t === "zigbee") return src === "deconz" ? {id: `device-${n}`, mac: ""} : {id: `device-${n}`, friendly_name: ""};
+    if (t === "ble") return {id: `tag-${n}`, mac: ""};
+    return {id: `node-${n}`, node_id: n};
+  }
+  function wlBrokerFields(conn, label) {
+    const auth = conn.username !== undefined || conn.password_ref !== undefined;
+    return [field(label, inp("f-broker", conn.broker_url, (v) => { conn.broker_url = v.trim(); render(); }, {class: BROKER_OK(conn.broker_url) ? "mono" : "mono invalid", placeholder: "mqtt://10.40.0.5:1883"}),
+        "mqtts:// for TLS (usually port 8883)."),
+      field("Sign-in", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-auth", checked: auth,
+        onchange: (e) => { if (e.target.checked) { conn.username = conn.username || ""; conn.password_ref = conn.password_ref || ""; } else { delete conn.username; delete conn.password_ref; } render(); }}), " the broker needs a user name and password")),
+      auth ? field("User name", inp("f-user", conn.username, (v) => { conn.username = v.trim(); }, {autocomplete: "off"})) : null,
+      auth ? secretField(st.cfg.connection.source === "tts" ? "API key" : "Password", "password", conn, "password_ref") : null,
+      /^mqtts:/.test(conn.broker_url || "") ? secretArea("CA certificate (PEM, optional)", "ca-cert", conn.tls || (conn.tls = {}), "ca_cert_ref", "Only for a private CA.") : null];
+  }
+  function wlTable(t) {
+    const conn = st.cfg.connection, ds = conn.devices || (conn.devices = [wlNew(t, 1)]), src = conn.source;
+    const head = t === "lorawan" ? (src === "semtech_udp" ? ["Device ID", "DevAddr", "Name", "Decoder", "Session keys", ""] : ["Device ID", "DevEUI", "Name", "Decoder", ""])
+      : t === "zigbee" ? (src === "deconz" ? ["Device ID", "MAC (uniqueid start)", "Name", ""] : ["Device ID", "Friendly name", "or IEEE address", "Name", ""])
+      : t === "ble" ? ["Device ID", "Identified by", "MAC / beacon", "Name", "Decoder", "Encrypted (BTHome)", ""] : ["Device ID", "Node id", "Endpoint (bridged)", "Name", ""];
+    const rows = ds.map((d, i) => {
+      const idCell = h("td", {}, inp(`d-id-${i}`, d.id, (v) => { wlRename(d.id, v); d.id = v.trim(); }, {"aria-label": `ID ${i + 1}`, class: WL_ID.test(d.id || "") ? "" : "invalid"}));
+      const nameCell = h("td", {}, inp(`d-name-${i}`, d.name, (v) => { setOpt(d, "name", v || undefined); }, {placeholder: "optional"}));
+      const rm = h("td", {}, ds.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { ds.splice(i, 1); render(); }}, "Remove") : null);
+      if (t === "lorawan") {
+        const udp = src === "semtech_udp";
+        const dec = sel(`d-dec-${i}`, d.decoder || (udp ? "none" : "network"), [...(udp ? [] : [["network", "network server's codec"]]), ["cayenne", "Cayenne LPP"], ["layout", "byte layout"], ["none", "radio only"]],
+          (v) => { if (v === (udp ? "none" : "network")) delete d.decoder; else d.decoder = v; if (v === "layout") d.layout = d.layout || [{name: "value", offset: 0, type: "u16"}]; else delete d.layout; render(); });
+        return h("tr", {}, idCell,
+          h("td", {}, udp ? inp(`d-addr-${i}`, d.dev_addr, (v) => { d.dev_addr = v.trim(); }, {class: HEX8_OK(d.dev_addr) ? "mono" : "mono invalid", placeholder: "26011F01", maxlength: 8})
+            : inp(`d-eui-${i}`, d.dev_eui, (v) => { d.dev_eui = v.trim(); }, {class: HEX16_OK(d.dev_eui) ? "mono" : "mono invalid", placeholder: "70B3D57ED0050A01", maxlength: 16})),
+          nameCell, h("td", {}, dec),
+          udp ? h("td", {}, h("label", {class: "check small"}, h("input", {type: "checkbox", id: `d-keys-${i}`, checked: d.app_s_key_ref !== undefined,
+            onchange: (e) => { if (e.target.checked) { d.app_s_key_ref = d.app_s_key_ref || ""; d.nwk_s_key_ref = d.nwk_s_key_ref || ""; } else { delete d.app_s_key_ref; delete d.nwk_s_key_ref; } render(); }}), "AppSKey / NwkSKey")) : null,
+          rm);
+      }
+      if (t === "zigbee") {
+        if (src === "deconz") return h("tr", {}, idCell,
+          h("td", {}, inp(`d-mac-${i}`, d.mac, (v) => { d.mac = v.trim().toLowerCase(); }, {class: MAC64_OK(d.mac) ? "mono" : "mono invalid", placeholder: "00:15:8d:00:01:a2:b3:c4"})), nameCell, rm);
+        return h("tr", {}, idCell,
+          h("td", {}, inp(`d-fn-${i}`, d.friendly_name, (v) => { setOpt(d, "friendly_name", v.trim() || undefined); }, {class: d.friendly_name || d.ieee_address ? "" : "invalid", placeholder: "cold-room/climate"})),
+          h("td", {}, inp(`d-ieee-${i}`, d.ieee_address, (v) => { setOpt(d, "ieee_address", v.trim() || undefined); }, {class: !d.ieee_address || /^0x[0-9A-Fa-f]{16}$/.test(d.ieee_address) ? "mono" : "mono invalid", placeholder: "0x00158d0001a2b3c4"})),
+          nameCell, rm);
+      }
+      if (t === "ble") {
+        const by = d.ibeacon ? "ibeacon" : d.eddystone ? "eddystone" : "mac";
+        const ident = by === "ibeacon" ? h("div", {class: "inline"},
+            inp(`d-uuid-${i}`, d.ibeacon.uuid, (v) => { d.ibeacon.uuid = v.trim(); }, {class: /^[0-9A-Fa-f-]{32,36}$/.test(d.ibeacon.uuid || "") ? "mono" : "mono invalid", placeholder: "UUID"}),
+            optNum(`d-major-${i}`, d.ibeacon.major, (v) => { setOpt(d.ibeacon, "major", v); }, {min: 0, max: 65535, placeholder: "major", style: "width:80px;flex:none"}),
+            optNum(`d-minor-${i}`, d.ibeacon.minor, (v) => { setOpt(d.ibeacon, "minor", v); }, {min: 0, max: 65535, placeholder: "minor", style: "width:80px;flex:none"}))
+          : by === "eddystone" ? inp(`d-ns-${i}`, d.eddystone.namespace, (v) => { d.eddystone.namespace = v.trim(); }, {class: /^[0-9A-Fa-f]{20}$/.test(d.eddystone.namespace || "") ? "mono" : "mono invalid", placeholder: "namespace (20 hex)"})
+          : inp(`d-mac-${i}`, d.mac, (v) => { d.mac = v.trim(); }, {class: MAC_OK(d.mac) ? "mono" : "mono invalid", placeholder: "A4:C1:38:11:22:33"});
+        return h("tr", {}, idCell,
+          h("td", {}, sel(`d-by-${i}`, by, [["mac", "MAC address"], ["ibeacon", "iBeacon id"], ["eddystone", "Eddystone UID"]], (v) => {
+            delete d.mac; delete d.ibeacon; delete d.eddystone; delete d.bindkey_ref;
+            if (v === "mac") d.mac = ""; else if (v === "ibeacon") d.ibeacon = {uuid: ""}; else d.eddystone = {namespace: ""}; render(); })),
+          h("td", {}, ident), nameCell,
+          h("td", {}, sel(`d-dec-${i}`, d.decoder || "auto", [["auto", "automatic"], ["bthome", "BTHome"], ["ruuvi", "Ruuvi"], ["ibeacon", "iBeacon"], ["eddystone", "Eddystone"]],
+            (v) => { if (v === "auto") delete d.decoder; else d.decoder = v; })),
+          h("td", {}, by === "mac" ? h("label", {class: "check small"}, h("input", {type: "checkbox", id: `d-enc-${i}`, checked: d.bindkey_ref !== undefined,
+            onchange: (e) => { if (e.target.checked) d.bindkey_ref = d.bindkey_ref || ""; else delete d.bindkey_ref; render(); }}), "bindkey") : null),
+          rm);
+      }
+      return h("tr", {}, idCell,
+        h("td", {}, optNum(`d-node-${i}`, d.node_id, (v) => { d.node_id = v; }, {min: 1, style: "width:100px", class: d.node_id ? "" : "invalid"})),
+        h("td", {}, optNum(`d-ep-${i}`, d.endpoint, (v) => { setOpt(d, "endpoint", v); }, {min: 0, max: 65534, placeholder: "—", style: "width:90px"})),
+        nameCell, rm);
+    });
+    const keyFields = t === "lorawan" ? ds.filter((d) => d.app_s_key_ref !== undefined).flatMap((d) => [
+        secretField(`AppSKey of ${d.id || "?"}`, `appskey-${d.id}`, d, "app_s_key_ref", "32 hex characters: decrypts the payload."),
+        secretField(`NwkSKey of ${d.id || "?"}`, `nwkskey-${d.id}`, d, "nwk_s_key_ref", "32 hex characters: checks the MIC.")])
+      : t === "ble" ? ds.filter((d) => d.bindkey_ref !== undefined).map((d) => secretField(`BTHome bindkey of ${d.id || "?"}`, `bindkey-${d.id}`, d, "bindkey_ref", "32 hex characters, from the device's app or firmware.")) : [];
+    const layouts = t === "lorawan" ? ds.filter((d) => d.decoder === "layout").map((d) => field(`Byte layout of ${d.id}`,
+      inp(`d-layout-${d.id}`, (d.layout || []).map((f) => `${f.name}:${f.offset}:${f.type || "u8"}${f.scale && f.scale !== 1 ? `*${f.scale}` : ""}${f.endian === "little" ? ":le" : ""}`).join(", "),
+        (v) => { d.layout = v.split(",").map((x) => x.trim()).filter(Boolean).map((x) => { const [nm, off, ty0, ...r] = x.split(":"); const [ty, sc] = (ty0 || "u8").split("*");
+          const f = {name: nm, offset: Number(off) || 0, type: ty || "u8"}; if (sc) f.scale = Number(sc); if (r.includes("le")) f.endian = "little"; return f; }); },
+        {class: "mono", placeholder: "level_cm:0:u16*0.1, temp:2:s16*0.01:le"}), "name:offset:type[*scale][:le], separated by commas.")) : [];
+    return [h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, head.filter((x) => x !== null).map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+      h("button", {type: "button", class: "btn", id: "add-device", onclick: () => { ds.push(wlNew(t, ds.length + 1)); render(); }},
+        {lorawan: "Add device", zigbee: "Add device", ble: "Add tag", matter: "Add node"}[t]),
+      keyFields.length || layouts.length ? h("div", {class: "form-grid"}, ...keyFields, ...layouts) : null];
+  }
+  function lorawanConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, src = conn.source || "chirpstack";
+    const setSrc = (v) => {
+      const keep = {devices: (conn.devices || []).map((d) => ({id: d.id, ...(d.name ? {name: d.name} : {})}))};
+      for (const k of Object.keys(conn)) delete conn[k];
+      Object.assign(conn, {source: v}, v === "semtech_udp" ? {semtech_udp: {port: 1700, allowed_senders: []}} : v === "tts" ? {broker_url: "mqtts://eu1.cloud.thethings.network:8883", tts: {application_id: "", tenant: "ttn"}}
+        : {broker_url: "mqtt://", chirpstack: {application_ids: ["+"]}}, keep);
+      conn.devices.forEach((d) => { if (v === "semtech_udp") { d.dev_addr = ""; d.decoder = "cayenne"; } else d.dev_eui = ""; });
+      render();
+    };
+    const u = conn.semtech_udp || {};
+    const ns = h("fieldset", {}, h("legend", {}, "Where the uplinks come from"), h("div", {class: "form-grid"},
+      field("Source", sel("f-src", src, [["chirpstack", "ChirpStack v4 (MQTT integration)"], ["tts", "The Things Stack (MQTT integration)"], ["semtech_udp", "Gateways (Semtech UDP packet forwarder)"]], setSrc)),
+      ...(src === "semtech_udp" ? [
+        field("UDP port", optNum("f-port", u.port, (v) => { setOpt(u, "port", v); }, {min: 1024, max: 65535, placeholder: "1700"}), "Point the gateways' packet forwarder here (server_address = the edge node)."),
+        field("Allowed gateways (addresses)", inp("f-senders", (u.allowed_senders || []).join(", "), (v) => { u.allowed_senders = v.split(",").map((x) => x.trim()).filter(Boolean); },
+          {class: (u.allowed_senders || []).length ? "mono" : "mono invalid", placeholder: "10.40.1.0/24, 10.40.2.7"}), "Packets from any other address are dropped unanswered.")]
+        : [...wlBrokerFields(conn, src === "tts" ? "TTS MQTT server" : "ChirpStack's MQTT broker"),
+          src === "tts" ? field("Application id", inp("f-app", conn.tts?.application_id, (v) => { conn.tts.application_id = v.trim(); }, {class: /^[a-z0-9](-?[a-z0-9]){1,35}$/.test(conn.tts?.application_id || "") ? "mono" : "mono invalid", placeholder: "cold-chain-sensors"})) : null,
+          src === "tts" ? field("Tenant", inp("f-tenant", conn.tts?.tenant ?? "ttn", (v) => { conn.tts.tenant = v.trim() || "ttn"; }, {class: "mono"}), "ttn on The Things Network; your tenant id on The Things Industries.") : null,
+          src === "chirpstack" ? field("Application ids", inp("f-apps", (conn.chirpstack?.application_ids || []).join(", "), (v) => { conn.chirpstack = {application_ids: v.split(",").map((x) => x.trim()).filter(Boolean)}; },
+            {class: "mono", placeholder: "+ (all) or the application UUIDs"}), "The integration must publish JSON.") : null])));
+    return [ns, h("fieldset", {}, h("legend", {}, "LoRaWAN devices"), ...wlTable("lorawan"),
+        h("p", {class: "muted small"}, src === "semtech_udp" ? "With the session keys the connector checks each frame's MIC and decrypts the payload; without them it reports radio values only."
+          : "Values come from the network server's payload codec, or from the Cayenne LPP / byte layout decoders here.")),
+      h("fieldset", {}, h("legend", {}, "Health"), h("div", {class: "form-grid"},
+        field("Offline after (s)", optNum("f-off", acq.offline_after_s, (v) => { setOpt(acq, "offline_after_s", v); }, {min: 60, placeholder: "3600"}), "A device silent this long is reported offline."),
+        field("Report every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 10000) / 1000), (v) => { acq.default_scan_ms = (v ?? 10) * 1000; }, {min: 1}))),
+        h("p", {class: "muted small"}, "Listen only: no downlink is ever sent (the MQTT client never publishes; the packet forwarder only gets PUSH_ACK / PULL_ACK)."))];
+  }
+  function zigbeeConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, src = conn.source || "zigbee2mqtt", dz = conn.deconz || {};
+    const setSrc = (v) => {
+      const keep = (conn.devices || []).map((d) => ({id: d.id, ...(d.name ? {name: d.name} : {}), ...(v === "deconz" ? {mac: ""} : {friendly_name: ""})}));
+      for (const k of Object.keys(conn)) delete conn[k];
+      Object.assign(conn, {source: v}, v === "deconz" ? {deconz: {url: "http://", api_key_ref: ""}} : {broker_url: "mqtt://", zigbee2mqtt: {base_topic: "zigbee2mqtt"}}, {devices: keep});
+      render();
+    };
+    return [h("fieldset", {}, h("legend", {}, "Zigbee coordinator software"), h("div", {class: "form-grid"},
+        field("Read through", sel("f-src", src, [["zigbee2mqtt", "Zigbee2MQTT (its MQTT broker)"], ["deconz", "deCONZ / Phoscon (REST API)"]], setSrc)),
+        ...(src === "deconz" ? [
+          field("Gateway URL", inp("f-url", dz.url, (v) => { conn.deconz.url = v.trim(); }, {class: URL_OK(dz.url) ? "mono" : "mono invalid", placeholder: "http://10.40.0.6"})),
+          secretField("API key", "api-key", conn.deconz, "api_key_ref", "Create one in Phoscon (Gateway → Advanced → Authenticate app), then paste it here."),
+          field("Poll every (s)", optNum("f-poll", dz.poll_s, (v) => { setOpt(conn.deconz, "poll_s", v); }, {min: 5, placeholder: "60"}), "Changes arrive in between on the gateway's WebSocket.")]
+          : [...wlBrokerFields(conn, "Zigbee2MQTT's MQTT broker"),
+            field("Base topic", inp("f-base", conn.zigbee2mqtt?.base_topic ?? "zigbee2mqtt", (v) => { conn.zigbee2mqtt = {base_topic: v.trim() || "zigbee2mqtt"}; }, {class: "mono"}))]))),
+      h("fieldset", {}, h("legend", {}, "Zigbee devices"), ...wlTable("zigbee"),
+        h("p", {class: "muted small"}, src === "deconz" ? "A device is every deCONZ resource whose uniqueid starts with its MAC (temperature, humidity and pressure of one sensor together)."
+          : "Use Browse after saving the connection to pick devices and their properties from Zigbee2MQTT's device list.")),
+      h("fieldset", {}, h("legend", {}, "Health"), h("div", {class: "form-grid"},
+        field("Offline after (s)", optNum("f-off", acq.offline_after_s, (v) => { setOpt(acq, "offline_after_s", v); }, {min: 60, placeholder: "availability"}), "Empty: Zigbee2MQTT's availability (or deCONZ reachable) decides."),
+        field("Report every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 10000) / 1000), (v) => { acq.default_scan_ms = (v ?? 10) * 1000; }, {min: 1}))),
+        h("p", {class: "muted small"}, "Read-only: nothing is published to Zigbee2MQTT (no /set, no permit join) and deCONZ is only read (GET)."))];
+  }
+  function bleConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, gws = conn.gateways || (conn.gateways = [{id: "gateway-1", kind: "ruuvi_gateway"}]);
+    const rows = gws.map((g, i) => h("tr", {},
+      h("td", {}, inp(`g-id-${i}`, g.id, (v) => { st.cfg.points.forEach((p) => { if (p.address.gateway === g.id) p.address.gateway = v.trim(); }); g.id = v.trim(); }, {class: WL_ID.test(g.id || "") ? "" : "invalid"})),
+      h("td", {}, sel(`g-kind-${i}`, g.kind, [["ruuvi_gateway", "Ruuvi Gateway"], ["theengs", "OpenMQTTGateway / Theengs"], ["raw_json", "ESPHome, Shelly or other (raw JSON)"]],
+        (v) => { g.kind = v; delete g.topic; if (v === "raw_json") g.topic = "ble/#"; render(); })),
+      h("td", {}, inp(`g-topic-${i}`, g.topic, (v) => { setOpt(g, "topic", v.trim() || undefined); }, {class: g.kind !== "raw_json" || g.topic ? "mono" : "mono invalid", placeholder: WL_DEFAULT_TOPIC[g.kind] || "ble/#"})),
+      h("td", {}, inp(`g-mac-${i}`, g.mac, (v) => { setOpt(g, "mac", v.trim() || undefined); }, {class: !g.mac || MAC_OK(g.mac) ? "mono" : "mono invalid", placeholder: "gateway MAC (optional)"})),
+      h("td", {}, gws.length > 1 ? h("button", {type: "button", class: "btn ghost", onclick: () => { gws.splice(i, 1); render(); }}, "Remove") : null)));
+    return [h("fieldset", {}, h("legend", {}, "Gateways (all publishing to one MQTT broker)"), h("div", {class: "form-grid"}, ...wlBrokerFields(conn, "MQTT broker")),
+        h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Gateway ID", "Kind", "Topic", "MAC", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
+        h("button", {type: "button", class: "btn", id: "add-gateway", onclick: () => { gws.push({id: `gateway-${gws.length + 1}`, kind: "theengs"}); render(); }}, "Add gateway"),
+        h("p", {class: "muted small"}, "Theengs / OpenMQTTGateway must publish raw advertisement data (pubadvdata / publish_advdata). Raw JSON: {\"mac\", \"rssi\", \"data\": hex}.")),
+      h("fieldset", {}, h("legend", {}, "Sensors and beacons"), ...wlTable("ble"),
+        h("p", {class: "muted small"}, "BTHome v2 (also encrypted), RuuviTag, iBeacon and Eddystone are decoded by the connector. Browse lists what the gateways hear.")),
+      h("fieldset", {}, h("legend", {}, "Presence and signal"), h("div", {class: "form-grid"},
+        field("Offline after (s)", optNum("f-off", acq.offline_after_s, (v) => { setOpt(acq, "offline_after_s", v); }, {min: 10, placeholder: "300"})),
+        field("Signal window (s)", optNum("f-win", acq.rssi_window_s, (v) => { setOpt(acq, "rssi_window_s", v); }, {min: 1, placeholder: "30"}), "Nearest gateway and RSSI: the strongest over this window."),
+        field("Report every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 10000) / 1000), (v) => { acq.default_scan_ms = (v ?? 10) * 1000; }, {min: 1}))),
+        h("p", {class: "muted small"}, "Listen only: nothing is published to the gateways and no BLE device is ever connected to."))];
+  }
+  function matterConnection() {
+    const conn = st.cfg.connection, acq = st.cfg.acquisition, tok = conn.token_ref !== undefined, ot = conn.otbr;
+    return [h("fieldset", {}, h("legend", {}, "Matter controller (python-matter-server)"), h("div", {class: "form-grid"},
+        field("WebSocket URL", inp("f-url", conn.url, (v) => { conn.url = v.trim(); }, {class: /^wss?:\/\/[^\s/]+(\/\S*)?$/.test(conn.url || "") ? "mono" : "mono invalid", placeholder: "ws://10.40.0.9:5580/ws"}),
+          "The Matter Server add-on / container; Home Assistant's runs on port 5580."),
+        field("Bearer token", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-tok", checked: tok, onchange: (e) => { if (e.target.checked) conn.token_ref = ""; else delete conn.token_ref; render(); }}), " behind a proxy that needs one")),
+        tok ? secretField("Token", "token", conn, "token_ref") : null)),
+      h("fieldset", {}, h("legend", {}, "Matter nodes"), ...wlTable("matter"),
+        h("p", {class: "muted small"}, "Node ids are the fabric's (Browse lists every node on the controller). Give a bridged device its endpoint.")),
+      h("fieldset", {}, h("legend", {}, "Thread border router (optional)"), h("div", {class: "form-grid"},
+        field("Watch the Thread mesh", h("label", {class: "check"}, h("input", {type: "checkbox", id: "f-otbr", checked: Boolean(ot), onchange: (e) => { if (e.target.checked) conn.otbr = {url: "http://"}; else delete conn.otbr; render(); }}), " OpenThread Border Router REST API")),
+        ot ? field("OTBR REST URL", inp("f-otbr-url", ot.url, (v) => { ot.url = v.trim(); }, {class: URL_OK(ot.url) ? "mono" : "mono invalid", placeholder: "http://10.40.0.9:8081"})) : null,
+        field("Report every (s)", optNum("f-scan", Math.round((acq.default_scan_ms ?? 10000) / 1000), (v) => { acq.default_scan_ms = (v ?? 10) * 1000; }, {min: 1}))),
+        h("p", {class: "muted small"}, "Read-only: start_listening / get_nodes only — no device command, attribute write or commissioning; the border router is only read (GET)."))];
+  }
+  function wlComplete(c) {
+    const conn = c.connection, t = c.type, ds = conn.devices || [];
+    if (!ds.every((d) => WL_ID.test(d.id || ""))) return false;
+    const brokerOk = () => BROKER_OK(conn.broker_url) && (conn.password_ref === undefined || hasSecret(conn.password_ref, "password"));
+    if (t === "lorawan") {
+      if (conn.source === "semtech_udp") return (conn.semtech_udp?.allowed_senders || []).length > 0 && ds.length > 0 && ds.every((d) => HEX8_OK(d.dev_addr)
+        && (d.app_s_key_ref === undefined || (hasSecret(d.app_s_key_ref, `appskey-${d.id}`) && hasSecret(d.nwk_s_key_ref, `nwkskey-${d.id}`)))
+        && (d.decoder !== "layout" || (d.layout || []).length > 0) && ((d.decoder || "none") === "none" || d.app_s_key_ref !== undefined));
+      return brokerOk() && ds.length > 0 && ds.every((d) => HEX16_OK(d.dev_eui) && (d.decoder !== "layout" || (d.layout || []).length > 0))
+        && (conn.source !== "tts" || /^[a-z0-9](-?[a-z0-9]){1,35}$/.test(conn.tts?.application_id || ""));
+    }
+    if (t === "zigbee") {
+      if (conn.source === "deconz") return URL_OK(conn.deconz?.url) && hasSecret(conn.deconz?.api_key_ref, "api-key") && ds.every((d) => MAC64_OK(d.mac));
+      return brokerOk() && ds.every((d) => d.friendly_name || /^0x[0-9A-Fa-f]{16}$/.test(d.ieee_address || ""));
+    }
+    if (t === "ble") return brokerOk() && (conn.gateways || []).length > 0 && conn.gateways.every((g) => WL_ID.test(g.id || "") && (g.kind !== "raw_json" || g.topic))
+      && ds.every((d) => (d.mac ? MAC_OK(d.mac) : d.ibeacon ? /^[0-9A-Fa-f-]{32,36}$/.test(d.ibeacon.uuid || "") : /^[0-9A-Fa-f]{20}$/.test(d.eddystone?.namespace || ""))
+        && (d.bindkey_ref === undefined || hasSecret(d.bindkey_ref, `bindkey-${d.id}`)));
+    return /^wss?:\/\/[^\s/]+(\/\S*)?$/.test(conn.url || "") && ds.every((d) => d.node_id >= 1) && (!conn.otbr || URL_OK(conn.otbr.url))
+      && (conn.token_ref === undefined || hasSecret(conn.token_ref, "token"));
+  }
+  function wlSecretTargets(conn, out) {
+    const t = st.cfg.type;
+    if (conn.password_ref !== undefined) out.push(["password", conn, "password_ref"]);
+    if (conn.tls && (conn.tls.ca_cert_ref || st.secrets["ca-cert"])) out.push(["ca-cert", conn.tls, "ca_cert_ref"]);
+    if (t === "lorawan") (conn.devices || []).forEach((d) => { if (d.app_s_key_ref !== undefined) { out.push([`appskey-${d.id}`, d, "app_s_key_ref"]); out.push([`nwkskey-${d.id}`, d, "nwk_s_key_ref"]); } });
+    if (t === "zigbee" && conn.deconz) out.push(["api-key", conn.deconz, "api_key_ref"]);
+    if (t === "ble") (conn.devices || []).forEach((d) => { if (d.bindkey_ref !== undefined) out.push([`bindkey-${d.id}`, d, "bindkey_ref"]); });
+    if (t === "matter" && conn.token_ref !== undefined) out.push(["token", conn, "token_ref"]);
+    return out;
+  }
+  function wlSummary(c) {
+    const conn = c.connection, t = c.type, n = (conn.devices || []).length;
+    if (t === "lorawan") return `LoRaWAN · ${{chirpstack: "ChirpStack", tts: "The Things Stack", semtech_udp: `gateways on UDP ${conn.semtech_udp?.port || 1700}`}[conn.source]} · ${n} device(s) · listen only, no downlink`;
+    if (t === "zigbee") return `Zigbee · ${conn.source === "deconz" ? `deCONZ ${conn.deconz?.url || ""}` : `Zigbee2MQTT on ${conn.broker_url}`} · ${n} device(s) · read-only`;
+    if (t === "ble") return `Bluetooth LE · ${(conn.gateways || []).length} gateway(s) · ${n} sensor(s) / beacon(s) · ${(conn.devices || []).filter((d) => d.bindkey_ref !== undefined).length} encrypted · listen only`;
+    return `Matter · ${conn.url} · ${n} node(s)${conn.otbr ? " · Thread border router" : ""} · read-only`;
+  }
+  function wlDevicesSummary(c) {
+    const pts = c.points || [], extra = [];
+    if (pts.some((p) => p.address.gateway)) extra.push(...new Set(pts.filter((p) => p.address.gateway).map((p) => `gateway-${p.address.gateway}`)));
+    if (pts.some((p) => p.address.network)) extra.push("network");
+    if (pts.some((p) => p.address.server)) extra.push("server");
+    if (pts.some((p) => p.address.thread)) extra.push("thread");
+    return [...(c.connection.devices || []).map((d) => d.id), ...extra].join(", ");
+  }
+  function wlOkText(d) {
+    const i = d.info || {}, t = st.cfg.type;
+    if (t === "lorawan") return i.port ? `Listening on UDP ${i.port} · gateways ${(i.gateways || []).join(", ") || "none yet"}`
+      : `OK · broker ${i.server || ""} · ${i.uplinks_heard ?? 0} uplink(s) from ${i.devices_heard ?? 0} device(s) in ${i.listen_s || 3} s (${i.configured_heard ?? 0} configured)`;
+    if (t === "zigbee") return i.bridge_state ? `OK · Zigbee2MQTT ${i.bridge_state} · ${i.devices} device(s)` : `OK · ${i.name || "deCONZ"} ${i.version || ""} · channel ${i.channel ?? "?"} · ${i.sensors} sensors, ${i.lights} lights`;
+    if (t === "ble") return `OK · subscribed to ${i.topics} · ${i.messages_heard ?? 0} message(s) heard`;
+    return d.id === "thread-border-router" ? `OK · Thread ${i.state || "?"} · ${i.network_name || ""} · ${i.routers ?? "?"} routers`
+      : `OK · Matter Server ${i.sdk_version || ""} · ${i.nodes ?? 0} node(s), ${i.nodes_available ?? 0} available`;
+  }
+  function wlWhereCell(p, i) {
+    const a = p.address, t = st.cfg.type, conn = st.cfg.connection, ds = (conn.devices || []).map((d) => [d.id, d.id]);
+    const metricSel = (opts, key) => sel(`p-m-${i}`, a[key], opts, (v) => { a[key] = v; p.data_type = wlType(v); render(); });
+    const valueKey = {lorawan: "field", zigbee: "property", ble: "field", matter: "measurement"}[t];
+    const scopes = [["device", "Device value"], ["metric", "Device health"],
+      ...(t === "lorawan" && conn.source === "semtech_udp" ? [["gateway", "Gateway"]] : []), ...(t === "ble" ? [["gateway", "Gateway"]] : []),
+      ...(t === "zigbee" ? [["network", "Network"]] : []), ...(t === "matter" ? [["path", "Raw attribute"], ["server", "Matter Server"], ...(conn.otbr ? [["thread", "Thread"]] : [])] : [])];
+    const scope = a.gateway !== undefined ? "gateway" : a.network !== undefined ? "network" : a.server !== undefined ? "server" : a.thread !== undefined ? "thread"
+      : a.path !== undefined ? "path" : a.metric !== undefined ? "metric" : "device";
+    const setScope = (v) => {
+      for (const k of Object.keys(a)) delete a[k];
+      if (v === "device") { a.device = ds[0]?.[0] || ""; a[valueKey] = t === "matter" ? "temperature" : ""; p.data_type = "float"; }
+      else if (v === "metric") { a.device = ds[0]?.[0] || ""; a.metric = "online"; p.data_type = "bool"; }
+      else if (v === "path") { a.device = ds[0]?.[0] || ""; a.path = "1/1026/0"; p.data_type = "float"; }
+      else if (v === "gateway") { a.gateway = t === "ble" ? (conn.gateways || [])[0]?.id || "" : ""; a.metric = "online"; p.data_type = "bool"; }
+      else { a[v] = v === "network" ? "bridge_online" : "online"; p.data_type = "bool"; }
+      render();
+    };
+    const devCell = ["device", "metric", "path"].includes(scope) ? h("td", {}, sel(`p-dev-${i}`, a.device, ds, (v) => { a.device = v; }))
+      : scope === "gateway" ? h("td", {}, t === "ble" ? sel(`p-gw-${i}`, a.gateway, (conn.gateways || []).map((g) => [g.id, g.id]), (v) => { a.gateway = v; })
+        : inp(`p-gw-${i}`, a.gateway, (v) => { a.gateway = v.trim(); }, {class: HEX16_OK(a.gateway) ? "mono" : "mono invalid", placeholder: "gateway EUI"}))
+      : h("td", {}, h("span", {class: "muted"}, {network: "network", server: "server", thread: "border router"}[scope]));
+    let what;
+    if (scope === "device") what = t === "matter" ? [sel(`p-meas-${i}`, a.measurement, MATTER_MEAS, (v) => { a.measurement = v; p.data_type = wlType(v); render(); }),
+        optNum(`p-ep-${i}`, a.endpoint, (v) => { setOpt(a, "endpoint", v); }, {min: 0, placeholder: "endpoint", style: "width:90px;flex:none"})]
+      : [inp(`p-f-${i}`, a[valueKey], (v) => { a[valueKey] = v.trim(); }, {class: a[valueKey] ? "mono" : "mono invalid",
+        placeholder: {lorawan: "temperatureSensor.1 / temperature_1", zigbee: "temperature, contact, color.x", ble: "temperature, humidity, door"}[t], "aria-label": "Value"})];
+    else if (scope === "metric") what = [metricSel({lorawan: LORA_DEV_METRICS, zigbee: ZB_DEV_METRICS, ble: BLE_DEV_METRICS, matter: MATTER_NODE}[t], "metric")];
+    else if (scope === "gateway") what = [metricSel(t === "ble" ? BLE_GW_METRICS : LORA_GW_METRICS, "metric")];
+    else if (scope === "path") what = [inp(`p-path-${i}`, a.path, (v) => { a.path = v.trim(); }, {class: /^\d{1,5}\/\d{1,10}\/\d{1,10}$/.test(a.path || "") ? "mono" : "mono invalid", placeholder: "endpoint/cluster/attribute"})];
+    else what = [metricSel(scope === "network" ? ZB_NET_METRICS : scope === "server" ? MATTER_SERVER : THREAD_M, scope)];
+    return [devCell, h("td", {class: "where"}, h("div", {class: "inline"}, sel(`p-scope-${i}`, scope, scopes, setScope), ...what))];
+  }
+  function wlBlankPoint() {
+    const t = st.cfg.type, d = (st.cfg.connection.devices || [])[0]?.id || "";
+    if (t === "matter") return {address: {device: d, measurement: "temperature"}, data_type: "float", unit: "°C"};
+    return {address: {device: d, metric: "online"}, data_type: "bool"};
+  }
+  function step3wl() {
+    const c = st.cfg, t = c.type, canRead = st.mode === "edit" && st.sourceRunning;
+    const rows = c.points.map((p, i) => h("tr", {class: st.errors.some((e) => e.row === i) ? "row-error" : ""},
+      h("td", {}, inp(`p-tag-${i}`, p.tag_id, (v) => { p.tag_id = v.toLowerCase(); }, {"aria-label": "Tag ID", class: TAG_RE.test(p.tag_id) ? "" : "invalid"})),
+      ...wlWhereCell(p, i), typeCell(p, i), ...scaleCells(p, i),
+      h("td", {class: "read-cell"}, canRead ? h("button", {type: "button", class: "btn ghost", onclick: () => readNow(i)}, p._read ?? "Read") : null),
+      removeCell(c, p, i)));
+    const help = {lorawan: "Browse lists the devices with the fields of their last uplink, the gateways, and devices heard that are not configured yet.",
+      zigbee: "Browse lists each device's exposed properties (with units), the network, and devices on the coordinator that are not configured yet.",
+      ble: "Browse lists each sensor's decoded values, the gateways, and every device the gateways hear (strongest first).",
+      matter: "Browse lists each node's measurements per endpoint, the server and border router, and nodes on the fabric that are not configured yet."}[t];
+    const tools = h("div", {class: "toolbar"},
+      h("button", {type: "button", class: "btn primary", id: "add-tag", onclick: () => { c.points.push({tag_id: uniqueTag(`value-${c.points.length + 1}`), ...wlBlankPoint()}); render(); }}, "Add tag"),
+      h("button", {type: "button", class: "btn", id: "discover", disabled: st.browse?.busy, onclick: () => { st.uaPath = []; discover({}); }}, st.browse?.busy ? "Reading…" : "Browse"),
+      h("span", {class: "muted small"}, help));
+    return h("div", {class: "step3"}, tools, browsePanel(), errorList(),
+      tagTable(["Tag ID", "Device", "Value", "Type", "Unit", "Scale ×", "Offset +", "Deadband", canRead ? "Value" : "", ""], rows,
+        [200, 130, 420, 110, 70, 70, 70, 70, canRead ? 90 : 10, 44]));
+  }
+  function addWlFromBrowse(item, p) {
+    const a = p.address;
+    const base = [a.device, a.field || a.property || a.measurement || a.metric || (a.path ? a.path.replace(/\//g, "-") : null), a.endpoint !== undefined ? `ep${a.endpoint}` : null,
+      a.gateway ? `gw-${a.gateway}` : null, a.network || a.server || a.thread];
+    p.tag_id = uniqueTag(base.filter((x) => x !== null && x !== undefined && x !== "").join("-").replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "value");
+    p.data_type = item.data_type || "float";
+    if (item.info?.unit) p.unit = item.info.unit;
+  }
+  const wlDeviceKey = (d) => JSON.stringify([(d.dev_eui || d.dev_addr || d.ieee_address || d.mac || "").toLowerCase().replace(/[^0-9a-fx]/g, ""),
+    d.ibeacon ? `${(d.ibeacon.uuid || "").toLowerCase().replace(/-/g, "")}/${d.ibeacon.major}/${d.ibeacon.minor}` : "", d.eddystone?.namespace || "", d.node_id || "", d.ieee_address ? "" : d.friendly_name || ""]);
+  function addWlDevice(e) {
+    const conn = st.cfg.connection, ds = conn.devices || (conn.devices = []);
+    if (ds.some((d) => wlDeviceKey(d) === wlDeviceKey(e))) return;
+    const blank = ds.length === 1 && !st.cfg.points.length && !(ds[0].dev_eui || ds[0].dev_addr || ds[0].friendly_name || ds[0].ieee_address || ds[0].mac || ds[0].ibeacon?.uuid || ds[0].eddystone?.namespace)
+      && !(st.cfg.type === "matter" && ds[0].id !== "node-1");
+    const d = {...e, id: ds.some((x) => x.id === e.id) && !blank ? recordId(e.id, ds) : e.id};
+    if (st.cfg.type === "lorawan" && conn.source === "semtech_udp" && !d.decoder) d.decoder = "none";
+    if (blank) { renameDevice(ds[0].id, d.id); ds.splice(0, 1, d); } else ds.push(d);
+  }
+  function wlFoundRow(it) {
+    const ds = st.cfg.connection.devices || [], e = it.device_entry, known = ds.some((d) => wlDeviceKey(d) === wlDeviceKey(e));
+    const inf = Object.entries(it.info || {}).filter(([, v]) => v !== null && v !== "" && typeof v !== "object").slice(0, 6).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ");
+    return h("tr", {class: "group"}, h("td", {colspan: 3}, h("b", {}, it.name), h("span", {class: "muted small"}, inf ? ` · ${inf}` : "")),
+      h("td", {}, h("button", {type: "button", class: "btn", disabled: known, "data-add-device": e.id, onclick: () => { addWlDevice(e); render(); }}, known ? "Added" : "Add device")));
+  }
+
   // ---------------- step 2 and 3: discrete manufacturing — MTConnect, IO-Link (spec 15.46–15.47)
   const MF_TYPES = new Set(["mtconnect", "iolink"]);
   const MTC_SERIES = [["last", "last sample"], ["mean", "mean"], ["min", "min"], ["max", "max"]];
@@ -5154,6 +5522,7 @@
         return h("tr", {class: "group"}, h("td", {class: "mono"}, it.path), h("td", {}, `${(it.info.size / 1024).toFixed(1)} kB`), h("td", {class: "small"}, it.info.modified),
           h("td", {}, it === items[0] ? h("button", {type: "button", class: "btn", disabled: used, id: "use-pattern", onclick: () => useFilePattern(it)}, used ? "In use" : `Use ${it.file.pattern}`) : null));
       }
+      if (it.device_entry && WL_TYPES.has(st.cfg.type)) return wlFoundRow(it);             // wireless: a device heard but not configured
       if (it.device_entry && it.kind === "folder") {                                          // enip / profinet: a device found on the network
         const ds = st.cfg.connection.devices || [], e = it.device_entry, inf = it.info || {};
         const known = ds.some((d) => MF_TYPES.has(st.cfg.type) ? mfDeviceKey(d) === mfDeviceKey(e) : IT_TYPES.has(st.cfg.type) ? itDeviceKey(d) === itDeviceKey(e) : EN_TYPES.has(st.cfg.type) ? enDeviceKey(d) === enDeviceKey(e) : VM_TYPES.has(st.cfg.type) ? vmDeviceKey(d) === vmDeviceKey(e) : OG_TYPES.has(st.cfg.type) ? ogDeviceKey(d) === ogDeviceKey(e) : METER_TYPES.has(st.cfg.type) ? meterDeviceKey(d) === meterDeviceKey(e) : st.cfg.type === "enip" ? d.host === e.host : st.cfg.type === "lwm2m" ? d.endpoint === e.endpoint : d.name_of_station === e.name_of_station);

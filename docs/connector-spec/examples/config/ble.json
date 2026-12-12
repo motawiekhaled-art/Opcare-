@@ -1,0 +1,91 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "ain-sokhna-farm",
+  "source_id": "cold-chain-ble",
+  "type": "ble",
+  "name": "Cold chain BLE tags",
+  "enabled": true,
+  "connection": {
+    "broker_url": "mqtt://10.40.0.5:1883",
+    "gateways": [
+      {
+        "id": "store-gw",
+        "kind": "ruuvi_gateway",
+        "mac": "C8:25:2D:8E:9C:2C"
+      },
+      {
+        "id": "dock-gw",
+        "kind": "theengs",
+        "topic": "home/+/BTtoMQTT/#"
+      }
+    ],
+    "devices": [
+      {
+        "id": "fridge-1",
+        "mac": "A4:C1:38:11:22:33"
+      },
+      {
+        "id": "freezer-door",
+        "mac": "3C:2E:F5:AA:BB:CC",
+        "bindkey_ref": "freezer-door-bindkey"
+      },
+      {
+        "id": "pallet-7",
+        "ibeacon": {
+          "uuid": "e2c56db5-dffb-48d2-b060-d0f5a71096e0",
+          "major": 100,
+          "minor": 7
+        }
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 1000,
+    "offline_after_s": 600
+  },
+  "points": [
+    {
+      "tag_id": "ain-sokhna-farm.fridge-1.temperature",
+      "address": {
+        "device": "fridge-1",
+        "field": "temperature"
+      },
+      "data_type": "float",
+      "unit": "degC"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.freezer-door.open",
+      "address": {
+        "device": "freezer-door",
+        "field": "door"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.pallet-7.zone",
+      "address": {
+        "device": "pallet-7",
+        "metric": "gateway"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.pallet-7.distance",
+      "address": {
+        "device": "pallet-7",
+        "metric": "distance_m"
+      },
+      "data_type": "float",
+      "unit": "m"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.store-gw.online",
+      "address": {
+        "gateway": "store-gw",
+        "metric": "online"
+      },
+      "data_type": "bool"
+    }
+  ]
+}

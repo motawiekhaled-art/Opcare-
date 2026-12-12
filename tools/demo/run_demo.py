@@ -44,7 +44,7 @@ for p in ("platform", "edge", "connectors/sdk-python", "connectors/modbus", "con
           "connectors/dlms", "connectors/iec62056", "connectors/mbus", "connectors/wmbus",
           "connectors/hart", "connectors/wits0", "connectors/witsml", "connectors/etp", "connectors/opcda",
           "connectors/can", "connectors/nmea2000", "connectors/ais", "connectors/teltonika", "connectors/ocpp", "connectors/sunspec",
-          "connectors/flow", "connectors/websocket", "connectors/grpc", "connectors/mtconnect", "connectors/iolink", "connectors/datex2", "connectors/transit", "connectors/surveillance", "connectors/redfish", "connectors/ipmi", "connectors/prometheus", "connectors/netconf", "connectors/srt", "connectors/gigevision", "connectors/dicom", "connectors/webrtc", "tools/simulators"):
+          "connectors/flow", "connectors/websocket", "connectors/grpc", "connectors/mtconnect", "connectors/iolink", "connectors/datex2", "connectors/transit", "connectors/surveillance", "connectors/redfish", "connectors/ipmi", "connectors/prometheus", "connectors/netconf", "connectors/srt", "connectors/lorawan", "connectors/zigbee", "connectors/ble", "connectors/matter", "connectors/gigevision", "connectors/dicom", "connectors/webrtc", "tools/simulators"):
     sys.path.insert(0, str(ROOT / p))
 
 import uvicorn  # noqa: E402
@@ -159,6 +159,10 @@ from ipmi_bmc import IpmiBmc  # noqa: E402
 import metrics_exporter  # noqa: E402
 from netconf_device import NetconfDevice  # noqa: E402
 from srt_connector import SrtConnector  # noqa: E402
+from lorawan_connector import LoRaWanConnector  # noqa: E402
+from zigbee_connector import ZigbeeConnector  # noqa: E402
+from ble_connector import BleConnector  # noqa: E402
+from matter_connector import MatterConnector  # noqa: E402
 from gigevision_connector import GigEVisionConnector  # noqa: E402
 from dicom_connector import DicomConnector  # noqa: E402
 from webrtc_connector import WebRtcConnector  # noqa: E402
@@ -166,6 +170,10 @@ from srt_source import SrtSource  # noqa: E402
 from gige_camera import GigeCamera  # noqa: E402
 from dicom_node import Pacs, send_images  # noqa: E402
 from whep_server import WhepServer  # noqa: E402
+import ble_network  # noqa: E402
+import lorawan_network  # noqa: E402
+import matter_fabric  # noqa: E402
+import zigbee_network  # noqa: E402
 from opcua_machines import Machines as UaMachines  # noqa: E402
 from flow_exporter import FlowExporter  # noqa: E402
 from ws_feed import WsFeed  # noqa: E402
@@ -374,6 +382,82 @@ class SolarEdgeNode:
                     SP.encode_metric(None, SP.FLOAT, round(inv[i], 2), alias=10 * i),
                     SP.encode_metric(None, SP.FLOAT, round(38 + i + 6 * sun + random.uniform(-0.3, 0.3), 1), alias=10 * i + 1)],
                     timestamp=now, seq=self._seq()))
+
+
+WL_NWK, WL_APP = "2b7e151628aed2a6abf7158809cf4f3c", "000102030405060708090a0b0c0d0e0f"
+WL_BINDKEY = "231d39c1d7cc1ab1aee224cd096db932"
+
+
+class Wireless:
+    """The farm's wireless IoT: LoRaWAN devices (ChirpStack feed and two packet-forwarder gateways), a Zigbee2MQTT bridge and a
+    Phoscon gateway, BLE tags heard by a Ruuvi Gateway and a Theengs gateway (all on the demo broker), and a Matter Server with
+    a Thread border router."""
+
+    async def start(self, broker: MqttBroker) -> "Wireless":
+        self.broker = broker
+        self.cs = lorawan_network.ChirpStackFeed(broker)
+        self.lora = [lorawan_network.LoraDevice("cold-room-1", "70b3d57ed0050a01", "26011f01", WL_NWK, WL_APP, base_temp=4.0),
+                     lorawan_network.LoraDevice("tank-2", "70b3d57ed0050a02", "26011f02", WL_NWK, WL_APP, base_temp=28.0, rssi=-112, snr=-4.5, sf=11),
+                     lorawan_network.LoraDevice("greenhouse", "70b3d57ed0050a03", "26011f03", WL_NWK, WL_APP, base_temp=24.0, rssi=-104, sf=10)]
+        self.udp_port = pick_udp_port("127.0.0.1", 11700)
+        self.z2m = zigbee_network.Z2mBridge(broker)
+        self.z2m.announce()
+        self.deconz = await zigbee_network.DeconzGateway().start("127.0.0.1", pick_port("127.0.0.1", 18090))
+        self.tags = ble_network.fleet()
+        self.ruuvi_gw, self.theengs = ble_network.RuuviGateway(broker), ble_network.TheengsGateway(broker)
+        self.matter = await matter_fabric.MatterServer().start("127.0.0.1", pick_port("127.0.0.1", 15580))
+        self.otbr = await matter_fabric.Otbr().start("127.0.0.1", pick_port("127.0.0.1", 18081))
+        self.fwd = await lorawan_network.PacketForwarder(("127.0.0.1", self.udp_port), "0016c001ff10a235").start()
+        self.task = asyncio.create_task(self.run())
+        return self
+
+    async def run(self) -> None:
+        n = 0
+        while True:
+            n += 1
+            if n % 10 == 1:
+                for d in self.lora:
+                    self.cs.uplink(d, skip=1 if random.random() < 0.03 else 0)
+                    self.fwd.uplink(d)
+                self.cs.status(self.lora[0], battery=87.0)
+                self.fwd.stat()
+            if n % 5 == 0:
+                self.z2m.report()
+            self.ruuvi_gw.hear(self.tags["fridge"], rssi=-80 + random.randint(-3, 3))
+            self.theengs.hear(self.tags["fridge"], rssi=-63 + random.randint(-3, 3))
+            self.ruuvi_gw.hear(self.tags["ruuvi"])
+            self.theengs.hear(self.tags["pallet"], rssi=-66 + random.randint(-4, 4))
+            self.ruuvi_gw.hear(self.tags["eddy"])
+            if n % 3 == 0:
+                self.tags["door"].door_open = random.random() < 0.15
+                self.ruuvi_gw.hear(self.tags["door"])
+            if n % 15 == 0:
+                t = time.monotonic()
+                await self.matter.update(11, "1/1026/0", round(2150 + 120 * math.sin(t / 60)))
+                await self.matter.update(12, "1/144/8", round(745000 + 30000 * math.sin(t / 15)))
+                await self.matter.update(14, "3/1026/0", round(-1820 + 30 * math.sin(t / 80)))
+            await asyncio.sleep(1)
+
+    async def stop(self) -> None:
+        self.task.cancel()
+        self.fwd.close()
+        self.deconz.stop()
+        self.matter.stop()
+        self.otbr.stop()
+
+
+def pick_udp_port(host: str, preferred: int) -> int:
+    import socket as _s
+    for port in (preferred, 0):
+        s = _s.socket(_s.AF_INET, _s.SOCK_DGRAM)
+        try:
+            s.bind((host, port))
+            return s.getsockname()[1]
+        except OSError:
+            continue
+        finally:
+            s.close()
+    return preferred
 
 
 async def drive_water_meters(broker: MqttBroker) -> None:
@@ -1077,6 +1161,7 @@ async def main() -> int:
     media = await WhepServer("127.0.0.1", pick_port("127.0.0.1", 18889), token="whep-2026").start()
     media.add_stream("gate1", 1280, 720, 25, 1500, loss=0.003)
     media.add_stream("quay3", 640, 360, 15, 600)
+    wl = await Wireless().start(broker)
     sky = await aircraft_sim.Sky().start(beast=pick_port("127.0.0.1", 30005), avr=None, sbs=pick_port("127.0.0.1", 30003),
                                          asterix=("127.0.0.1", asterix_port), period_s=1.0)
 
@@ -1381,6 +1466,51 @@ async def main() -> int:
                   {"name": "gate-1-fps", "address": {"endpoint": "gate-1", "metric": "video_fps"}, "data_type": "float", "unit": "fps"},
                   {"name": "gate-1-resolution", "address": {"endpoint": "gate-1", "metric": "resolution"}, "data_type": "string"},
                   {"name": "quay-3-bitrate", "address": {"endpoint": "quay-3", "metric": "video_bitrate_kbps"}, "data_type": "float", "unit": "kbit/s"}]},
+        {"type": "lorawan", "name": "Farm sensors (ChirpStack)", "description": f"ChirpStack v4 integration on mqtt://127.0.0.1:{broker_port} · cold room, water tank and greenhouse sensors (EU868)",
+         "connection": {"source": "chirpstack", "broker_url": f"mqtt://127.0.0.1:{broker_port}", "chirpstack": {"application_ids": [wl.cs.app_id]},
+                        "devices": [{"id": "cold-room-1", "name": "Cold room 1", "dev_eui": "70B3D57ED0050A01"}, {"id": "tank-2", "name": "Water tank 2", "dev_eui": "70B3D57ED0050A02", "decoder": "cayenne"}]},
+         "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "cold-room-1-temperature", "address": {"device": "cold-room-1", "field": "temperatureSensor.1"}, "data_type": "float", "unit": "°C"},
+                  {"name": "cold-room-1-rssi", "address": {"device": "cold-room-1", "metric": "rssi"}, "data_type": "float", "unit": "dBm"},
+                  {"name": "tank-2-temperature", "address": {"device": "tank-2", "field": "temperature_1"}, "data_type": "float", "unit": "°C"},
+                  {"name": "tank-2-uplink-loss", "address": {"device": "tank-2", "metric": "loss_pct"}, "data_type": "float", "unit": "%"}]},
+        {"type": "lorawan", "name": "Farm gateways (packet forwarder)", "description": f"a gateway sends to UDP {wl.udp_port} from 127.0.0.1 · session keys for the cold room sensor",
+         "connection": {"source": "semtech_udp", "semtech_udp": {"bind_host": "127.0.0.1", "port": wl.udp_port, "allowed_senders": ["127.0.0.1/32"]},
+                        "devices": [{"id": "cold-room-1", "dev_addr": "26011F01", "decoder": "cayenne", "app_s_key_ref": "", "nwk_s_key_ref": ""}]},
+         "secrets": {"appskey-cold-room-1": WL_APP, "nwkskey-cold-room-1": WL_NWK}, "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "cold-room-1-temperature", "address": {"device": "cold-room-1", "field": "temperature_1"}, "data_type": "float", "unit": "°C"},
+                  {"name": "gateway-a235-online", "address": {"gateway": "0016c001ff10a235", "metric": "online"}, "data_type": "bool"}]},
+        {"type": "zigbee", "name": "Cold store Zigbee (Zigbee2MQTT)", "description": f"Zigbee2MQTT on mqtt://127.0.0.1:{broker_port} · Aqara climate and door sensors, a Tuya metering plug, a Hue bulb",
+         "connection": {"source": "zigbee2mqtt", "broker_url": f"mqtt://127.0.0.1:{broker_port}", "zigbee2mqtt": {"base_topic": "zigbee2mqtt"},
+                        "devices": [{"id": "climate", "name": "Cold room climate", "friendly_name": "cold-room/climate"}, {"id": "door", "name": "Cold room door", "friendly_name": "cold-room/door"},
+                                    {"id": "compressor", "name": "Compressor plug", "friendly_name": "compressor-plug"}]},
+         "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "cold-room-temperature", "address": {"device": "climate", "property": "temperature"}, "data_type": "float", "unit": "°C"},
+                  {"name": "cold-room-door-open", "address": {"device": "door", "property": "contact"}, "data_type": "bool"},
+                  {"name": "compressor-power", "address": {"device": "compressor", "property": "power"}, "data_type": "float", "unit": "W"},
+                  {"name": "zigbee-open-for-joining", "address": {"network": "permit_join"}, "data_type": "bool"}]},
+        {"type": "zigbee", "name": "Cold store Zigbee (Phoscon / deCONZ)", "description": f"{wl.deconz.url} · API key {wl.deconz.key}",
+         "connection": {"source": "deconz", "deconz": {"url": wl.deconz.url, "api_key_ref": ""}, "devices": [{"id": "climate", "name": "Cold room climate", "mac": "00:15:8d:00:01:a2:b3:c4"}]},
+         "secrets": {"api-key": wl.deconz.key}, "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "cold-room-humidity", "address": {"device": "climate", "property": "humidity"}, "data_type": "float", "unit": "%"}]},
+        {"type": "ble", "name": "Cold chain BLE tags", "description": f"Ruuvi Gateway and a Theengs gateway on mqtt://127.0.0.1:{broker_port} · BTHome thermometer, encrypted door sensor, RuuviTag, pallet iBeacon",
+         "connection": {"broker_url": f"mqtt://127.0.0.1:{broker_port}", "gateways": [{"id": "store-gw", "kind": "ruuvi_gateway", "mac": wl.ruuvi_gw.mac}, {"id": "dock-gw", "kind": "theengs"}],
+                        "devices": [{"id": "fridge", "name": "Fridge thermometer", "mac": "A4:C1:38:11:22:33"}, {"id": "freezer-door", "name": "Freezer door", "mac": "3C:2E:F5:AA:BB:CC", "bindkey_ref": ""},
+                                    {"id": "ruuvi", "name": "Ruuvi tag", "mac": "CB:B8:33:4C:88:4F"},
+                                    {"id": "pallet-7", "name": "Pallet 7", "ibeacon": {"uuid": "e2c56db5-dffb-48d2-b060-d0f5a71096e0", "major": 100, "minor": 7}}]},
+         "secrets": {"bindkey-freezer-door": WL_BINDKEY}, "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "fridge-temperature", "address": {"device": "fridge", "field": "temperature"}, "data_type": "float", "unit": "°C"},
+                  {"name": "freezer-door-open", "address": {"device": "freezer-door", "field": "door"}, "data_type": "bool"},
+                  {"name": "pallet-7-zone", "address": {"device": "pallet-7", "metric": "gateway"}, "data_type": "string"}]},
+        {"type": "matter", "name": "Office Matter fabric", "description": f"{wl.matter.url} (python-matter-server API) · Eve Weather, Eve Energy, Aqara door sensor, Hue bridge · OTBR {wl.otbr.url}",
+         "connection": {"url": wl.matter.url, "otbr": {"url": wl.otbr.url, "poll_s": 30},
+                        "devices": [{"id": "roof-weather", "name": "Roof weather", "node_id": 11}, {"id": "compressor", "name": "Compressor plug", "node_id": 12},
+                                    {"id": "freezer-1", "name": "Freezer 1", "node_id": 14, "endpoint": 3}]},
+         "acquisition": {"default_scan_ms": 10000},
+         "tags": [{"name": "roof-temperature", "address": {"device": "roof-weather", "measurement": "temperature"}, "data_type": "float", "unit": "°C"},
+                  {"name": "compressor-power", "address": {"device": "compressor", "measurement": "power"}, "data_type": "float", "unit": "W"},
+                  {"name": "freezer-1-temperature", "address": {"device": "freezer-1", "measurement": "temperature"}, "data_type": "float", "unit": "°C"},
+                  {"name": "thread-role", "address": {"thread": "state"}, "data_type": "string"}]},
         {"type": "mtconnect", "name": "VMC 07 (MTConnect agent)", "description": f"{vmc.url} · MTConnect 2.2 · devices VMC-3Axis and Lathe-2 · sample stream",
          "connection": {"url": vmc.url, "device": "VMC-3Axis", "interval_ms": 500},
          "tags": [{"name": "vmc07-execution", "address": {"device": "VMC-3Axis", "data_item": "execution"}, "data_type": "string"},
@@ -1423,7 +1553,7 @@ async def main() -> int:
     store = Store(f"sqlite:///{args.db or tmp / 'daq.db'}")
     validator = SchemaValidator(find_schemas())
     secrets_dir = tmp / "secrets"
-    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc"}, secrets_dir=secrets_dir)
+    platform = Platform(store, bus, validator, available_types={"modbus", "udp", "snmp", "mqtt", "opcua", "dnp3", "iec61850", "iec104", "bacnet", "camera", "sql", "rest", "file", "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms", "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc", "lorawan", "zigbee", "ble", "matter"}, secrets_dir=secrets_dir)
     await platform.start()
     agent = LocalAgent(bus, {"modbus": ModbusConnector, "udp": UdpConnector, "snmp": SnmpConnector, "mqtt": MqttConnector,
                                 "opcua": OpcUaConnector, "dnp3": Dnp3Connector,
@@ -1437,7 +1567,7 @@ async def main() -> int:
                              "hart": HartConnector, "wits0": Wits0Connector, "witsml": WitsmlConnector, "etp": EtpConnector,
                              "can": CanConnector, "nmea2000": Nmea2000Connector, "ais": AisConnector, "teltonika": TeltonikaConnector,
                              "ocpp": OcppConnector, "sunspec": SunSpecConnector,
-                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector, "mtconnect": MTConnectConnector, "iolink": IoLinkConnector, "datex2": Datex2Connector, "transit": TransitConnector, "surveillance": SurveillanceConnector, "redfish": RedfishConnector, "ipmi": IpmiConnector, "prometheus": PrometheusConnector, "netconf": NetconfConnector, "srt": SrtConnector, "gigevision": GigEVisionConnector, "dicom": DicomConnector, "webrtc": WebRtcConnector}, validator,
+                             "flow": FlowConnector, "websocket": WebSocketConnector, "grpc": GrpcConnector, "mtconnect": MTConnectConnector, "iolink": IoLinkConnector, "datex2": Datex2Connector, "transit": TransitConnector, "surveillance": SurveillanceConnector, "redfish": RedfishConnector, "ipmi": IpmiConnector, "prometheus": PrometheusConnector, "netconf": NetconfConnector, "srt": SrtConnector, "gigevision": GigEVisionConnector, "dicom": DicomConnector, "webrtc": WebRtcConnector, "lorawan": LoRaWanConnector, "zigbee": ZigbeeConnector, "ble": BleConnector, "matter": MatterConnector}, validator,
                        edge_id="edge-demo", secrets_dir=secrets_dir)
     await agent.start()
     # the OPC Classic bridge: a second edge node (spec 6 rule 9) that runs only the sources placed on it
@@ -1492,6 +1622,7 @@ async def main() -> int:
         trap_task.cancel()
         for t in mqtt_tasks:
             t.cancel()
+        await wl.stop()
         await broker.stop()
         udp_task.cancel()
         rest_task.cancel()
