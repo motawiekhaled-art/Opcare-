@@ -41,7 +41,7 @@
 
   const st = {assets: [], byId: new Map(), kids: new Map(), open: new Set(), seen: new Set(), sel: null, detail: null, q: "", form: null, error: null, deleting: null,
     loadedMs: 0, timer: null, tags: null,
-    view: "tree", templates: null, tplCache: new Map(), tpl: null, tform: null, terror: null, tplDeleting: false, sources: null, seq: 0};
+    view: "tree", templates: null, tplCache: new Map(), tpl: null, tform: null, terror: null, tplDeleting: false, sources: null, seq: 0, calcs: null, calc: null, cform: null, cerror: null, calcDeleting: false};
   const STATUS = {bound: ["q-good", "Bound"], missing: ["q-bad", "Missing"], optional: ["q-unc", "Not used"], wrong_type: ["q-bad", "Wrong type"],
     wrong_unit: ["q-bad", "Wrong unit"], unknown_tag: ["q-bad", "Tag not configured"], extra: ["q-unc", "Not in template"]};
   const ATTR_TYPES = ["text", "number", "bool", "choice", "date"], ROLE_TYPES = ["number", "bool", "string", "any"];
@@ -138,11 +138,19 @@
   function viewSwitch() {
     return h("div", {class: "seg", role: "tablist", "aria-label": "Assets view"},
       h("a", {href: st.sel ? `#asset-${encodeURIComponent(st.sel)}` : "#assets", id: "view-hier", role: "tab", class: st.view === "tree" ? "on" : "", "aria-selected": String(st.view === "tree")}, "Hierarchy"),
-      h("a", {href: st.tpl ? `#template-${encodeURIComponent(st.tpl.template_id)}` : "#templates", id: "view-templates", role: "tab", class: st.view === "templates" ? "on" : "", "aria-selected": String(st.view === "templates")}, "Templates"));
+      h("a", {href: st.tpl ? `#template-${encodeURIComponent(st.tpl.template_id)}` : "#templates", id: "view-templates", role: "tab", class: st.view === "templates" ? "on" : "", "aria-selected": String(st.view === "templates")}, "Templates"),
+      h("a", {href: st.calc ? `#calc-${encodeURIComponent(st.calc)}` : "#calcs", id: "view-calcs", role: "tab", class: st.view === "calcs" ? "on" : "", "aria-selected": String(st.view === "calcs")}, "Calculations"));
   }
 
   function render() {
     const root = $("view-assets");
+    if (st.view === "calcs") {
+      root.replaceChildren(h("div", {class: "page-head"},
+        h("div", {}, h("h1", {}, "Assets"), h("p", {class: "muted"}, `Calculations: tags worked out from other tags as their values arrive — efficiency, totals, alarms on conditions. Kept in history and bindable to assets like any tag. ${(st.calcs || []).length} calculation(s).`)),
+        h("div", {class: "actions"}, viewSwitch(), can("engineer") ? h("button", {type: "button", class: "btn primary", id: "calc-new", onclick: () => startCalc(null)}, "New calculation") : null)),
+        h("div", {class: "assets-grid"}, calcListPanel(), calcDetailPanel()));
+      return;
+    }
     if (st.view === "templates") {
       const n = (st.templates || []).length;
       root.replaceChildren(h("div", {class: "page-head"},
@@ -705,5 +713,135 @@
     await Promise.all([load(), loadTemplates()]); st.open.add(f.parent); render();
   }
 
-  window.OpcareAssets = {open, openTemplates};
+
+  // ------------------------------------------------------------------ calculations (roadmap step 1.3)
+  async function loadCalcs() { const r = await api("/api/calcs"); st.calcs = r.ok ? r.data.calcs : []; }
+  async function openCalcs(tag) {
+    clearInterval(st.timer);
+    const seq = ++st.seq;
+    st.view = "calcs"; st.cform = null; st.cerror = null; st.calcDeleting = false;
+    await loadCalcs();
+    if (seq !== st.seq) return;
+    st.calc = tag && st.calcs.some((c) => c.tag_id === tag) ? tag : null;
+    render();
+    st.timer = setInterval(async () => {
+      if ($("view-assets").hidden || st.view !== "calcs") { clearInterval(st.timer); return; }
+      if (st.cform) return;
+      await loadCalcs(); const l = $("calc-list"); if (l) { l.replaceWith(calcListPanel().querySelector("#calc-list")); const d = $("calc-detail"); if (d) d.replaceWith(calcDetailPanel()); }
+    }, 5000);
+  }
+  const calcValue = (c) => c.v === null || c.v === undefined ? "—" : fmtV({v: c.v, unit: c.unit});
+  function calcListPanel() {
+    return h("section", {class: "panel tree-panel", "aria-labelledby": "h-calcs"},
+      h("div", {class: "panel-head"}, h("h2", {id: "h-calcs"}, "Calculations")),
+      h("ul", {class: "tree", id: "calc-list"}, (st.calcs || []).length ? st.calcs.map((c) => { const [qc, qt] = c.error ? ["q-bad", "Error"] : qText(c.q);
+        return h("li", {class: `node${st.calc === c.tag_id ? " sel" : ""}`, "data-calc": c.tag_id},
+          h("a", {class: "node-btn", href: `#calc-${encodeURIComponent(c.tag_id)}`}, h("span", {class: "node-name"}, c.name || c.tag_id),
+            h("div", {class: "muted small mono"}, c.tag_id), h("div", {class: "small"}, h("span", {class: "num"}, calcValue(c)), " ", h("span", {class: `q ${qc}`}, qt)))); })
+        : h("li", {class: "muted small empty-tree"}, can("engineer") ? "No calculations yet. Add one: hydraulic power, efficiency, a daily total …" : "No calculations yet.")));
+  }
+  function calcDetailPanel() {
+    if (st.cform) return h("section", {class: "panel detail-panel"}, calcForm(st.cform));
+    const c = (st.calcs || []).find((x) => x.tag_id === st.calc);
+    if (!c) return h("section", {class: "panel detail-panel"}, h("p", {class: "muted"}, "Choose a calculation, or add one."));
+    const [qc, qt] = qText(c.q);
+    return h("section", {class: "panel detail-panel", id: "calc-detail", "aria-labelledby": "calc-name"},
+      h("div", {class: "detail-top"},
+        h("div", {}, h("h2", {id: "calc-name"}, c.name || c.tag_id), h("div", {class: "muted small"}, `${c.tag_id} · ${c.data_type}${c.unit ? ` · ${c.unit}` : ""} · site ${c.site}${c.updated ? ` · changed ${new Date(c.updated).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})} by ${c.updated_by}` : ""}`)),
+        h("div", {class: "actions"},
+          can("engineer") ? h("button", {type: "button", class: "btn", id: "calc-edit", onclick: () => startCalc(c)}, "Edit") : null,
+          can("engineer") ? h("button", {type: "button", class: "btn", id: "calc-backfill-btn", onclick: () => { st.cform = {mode: "backfill", tag_id: c.tag_id, days: 30}; render(); }}, "Work out history…") : null,
+          can("admin") ? h("button", {type: "button", class: "btn danger-ghost", id: "calc-delete", onclick: () => { st.calcDeleting = true; render(); }}, "Delete") : null)),
+      st.calcDeleting ? h("div", {class: "confirm", role: "alertdialog"}, h("p", {}, `Delete the calculation ${c.tag_id}? Its history stays.`),
+        h("div", {class: "row-end"}, h("button", {type: "button", class: "btn ghost", onclick: () => { st.calcDeleting = false; render(); }}, "Cancel"),
+          h("button", {type: "button", class: "btn danger", id: "calc-confirm-delete", onclick: () => deleteCalc(c)}, "Delete"))) : null,
+      h("div", {class: "calc-value"}, h("span", {class: "big num", id: "calc-value"}, calcValue(c)), " ", h("span", {class: `q ${qc}`}, qt),
+        c.ts ? h("span", {class: "muted small"}, ` · ${new Date(c.ts).toLocaleString()}`) : null),
+      c.error ? h("div", {class: "error", role: "status", id: "calc-error"}, c.error.charAt(0).toUpperCase() + c.error.slice(1) + ".") : null,
+      c.description ? h("p", {}, c.description) : null,
+      h("h3", {}, "Expression"), h("pre", {class: "expr", id: "calc-expr-view"}, c.expression),
+      h("h3", {}, `Inputs · ${c.inputs.length}`),
+      h("ul", {class: "children small mono"}, c.inputs.map((t) => h("li", {}, (st.calcs || []).some((x) => x.tag_id === t) ? h("a", {href: `#calc-${encodeURIComponent(t)}`}, t) : t))));
+  }
+
+  function startCalc(c) {
+    st.cform = c ? {mode: "edit", tag_id: c.tag_id, name: c.name || "", unit: c.unit || "", data_type: c.data_type, expression: c.expression, description: c.description || "", q: "", preview: null}
+      : {mode: "add", tag_id: "", name: "", unit: "", data_type: "float", expression: "", description: "", q: "", preview: null, backfill: 0};
+    st.cerror = null; render(); $(c ? "calc-expr" : "calc-tag")?.focus();
+    if (!st.tags) api("/api/tags?limit=20000").then((r) => { st.tags = r.ok ? r.data : []; });
+  }
+  function calcForm(f) {
+    const field = (label, input, help) => h("label", {class: "field"}, h("span", {}, label), input, help ? h("span", {class: "muted small"}, help) : null);
+    if (f.mode === "backfill") return h("form", {class: "asset-form", id: "calc-backfill-form", onsubmit: backfill},
+      h("h2", {}, `Work out the history of ${f.tag_id}`),
+      h("p", {class: "muted small"}, "The calculation is worked out over the stored values of its inputs (each holds its value until it changes). Values it already has are kept."),
+      field("Days back", h("input", {type: "number", id: "calc-backfill-days", min: 1, max: 3650, value: f.days, oninput: (e) => { f.days = Number(e.target.value); }})),
+      st.cerror ? h("div", {class: "error", role: "alert"}, st.cerror) : null,
+      h("div", {class: "row-end"}, h("button", {type: "button", class: "btn ghost", onclick: () => { st.cform = null; render(); }}, "Cancel"),
+        h("button", {type: "submit", class: "btn primary", id: "calc-backfill-go"}, "Work out")));
+    const q = f.q.toLowerCase();
+    const pick = q ? (st.tags || []).filter((t) => t.tag_id.includes(q) && t.tag_id !== f.tag_id).slice(0, 30) : [];
+    const insert = (tag) => {
+      const ta = $("calc-expr"), at = ta ? ta.selectionStart : f.expression.length, ref = `{${tag}}`;
+      f.expression = f.expression.slice(0, at) + ref + f.expression.slice(ta ? ta.selectionEnd : at); f.q = ""; render();
+      const t2 = $("calc-expr"); if (t2) { t2.focus(); t2.setSelectionRange(at + ref.length, at + ref.length); }
+    };
+    const pv = f.preview;
+    return h("form", {class: "asset-form", id: "calc-form", onsubmit: saveCalc},
+      h("h2", {}, f.mode === "add" ? "New calculation" : `Edit ${f.tag_id}`),
+      h("div", {class: "form-grid"},
+        f.mode === "add" ? field("Tag id", h("input", {id: "calc-tag", required: true, value: f.tag_id, placeholder: "ps-west.p101.efficiency", oninput: (e) => { f.tag_id = e.target.value.trim().toLowerCase(); }}),
+          "Like any tag: site.device.name") : null,
+        field("Name", h("input", {id: "calc-name-in", value: f.name, maxlength: 100, placeholder: "Pump efficiency", oninput: (e) => { f.name = e.target.value; }})),
+        field("Unit", h("input", {id: "calc-unit", value: f.unit, maxlength: 32, placeholder: "%", oninput: (e) => { f.unit = e.target.value; }})),
+        field("Type", h("select", {id: "calc-type", onchange: (e) => { f.data_type = e.target.value; }}, [["float", "Number"], ["int", "Whole number"], ["bool", "On / off"]].map(([v, t]) => h("option", {value: v, selected: v === f.data_type ? true : undefined}, t))))),
+      field("Expression", h("textarea", {id: "calc-expr", rows: 3, class: "mono", required: true, oninput: (e) => { f.expression = e.target.value; }}, f.expression),
+        "Tags in braces, e.g. {ps-west.p101.flow} * {ps-west.p101.head} * 9.81 / 3600. Operators + - * / ** %, comparisons, and / or / not, a if c else b; functions abs min max round sqrt log exp clamp avg sum."),
+      h("div", {class: "calc-insert"}, h("input", {type: "search", id: "calc-tag-search", placeholder: "Insert a tag: type part of its id…", value: f.q,
+        oninput: (e) => { f.q = e.target.value; const n = calcForm(f); $("calc-form").replaceWith(n); const sEl = $("calc-tag-search"); sEl.focus(); sEl.setSelectionRange(sEl.value.length, sEl.value.length); }}),
+        pick.length ? h("ul", {class: "children tag-pick"}, pick.map((t) => h("li", {}, h("button", {type: "button", class: "linkish", "data-tag": t.tag_id, onclick: () => insert(t.tag_id)}, t.tag_id),
+          h("span", {class: "muted small"}, ` ${t.unit || ""} · ${t.source_id}`)))) : null),
+      h("div", {class: "row-end"}, h("button", {type: "button", class: "btn", id: "calc-preview", onclick: () => previewCalc(f)}, "Try it")),
+      pv ? h("div", {class: pv.ok ? "ok-box" : "error", id: "calc-preview-out", role: "status"},
+        pv.ok ? [h("b", {}, `= ${fmtV({v: pv.v, unit: f.unit})}`), h("span", {class: "muted small"}, ` with the current values: ${pv.inputs.map((i) => `${i.tag_id} = ${fmtV({v: i.v})}`).join(", ")}`)]
+          : (pv.error || "").charAt(0).toUpperCase() + (pv.error || "").slice(1) + ".") : null,
+      field("Description", h("textarea", {id: "calc-desc", rows: 2, oninput: (e) => { f.description = e.target.value; }}, f.description)),
+      f.mode === "add" ? field("Work out the past", h("select", {id: "calc-backfill", onchange: (e) => { f.backfill = Number(e.target.value); }},
+        [[0, "No: start now"], [1, "Last day"], [7, "Last 7 days"], [30, "Last 30 days"], [365, "Last year"]].map(([v, t]) => h("option", {value: v, selected: v === f.backfill ? true : undefined}, t))),
+        "From the stored history of its inputs.") : null,
+      st.cerror ? h("div", {class: "error", role: "alert", id: "calc-form-error"}, st.cerror) : null,
+      h("div", {class: "row-end"}, h("button", {type: "button", class: "btn ghost", onclick: () => { st.cform = null; render(); }}, "Cancel"),
+        h("button", {type: "submit", class: "btn primary", id: "calc-save"}, f.mode === "add" ? "Add calculation" : "Save")));
+  }
+  async function previewCalc(f) {
+    const r = await api("/api/calcs-check", "POST", {expression: f.expression, data_type: f.data_type});
+    f.preview = r.ok ? r.data : {ok: false, error: msg(r)}; render();
+  }
+  async function saveCalc(ev) {
+    ev.preventDefault();
+    const f = st.cform;
+    const doc = {name: f.name.trim(), unit: f.unit.trim(), data_type: f.data_type, expression: f.expression.trim(), description: f.description.trim()};
+    const r = f.mode === "add" ? await api("/api/calcs", "POST", {...doc, tag_id: f.tag_id, ...(f.backfill ? {backfill_days: f.backfill} : {})})
+      : await api(`/api/calcs/${encodeURIComponent(f.tag_id)}`, "PUT", doc);
+    if (!r.ok) { st.cerror = msg(r); render(); return; }
+    toast(`${r.data.tag_id} was ${f.mode === "add" ? "added" : "saved"}${r.data.backfilled ? `; ${r.data.backfilled.toLocaleString()} past value(s) worked out` : ""}.`);
+    st.cform = null; st.tags = null; await loadCalcs(); st.calc = r.data.tag_id; history.replaceState(null, "", `#calc-${encodeURIComponent(st.calc)}`); render();
+  }
+  async function backfill(ev) {
+    ev.preventDefault();
+    const f = st.cform;
+    const r = await api(`/api/calcs/${encodeURIComponent(f.tag_id)}/backfill`, "POST", {days: f.days});
+    if (!r.ok) { st.cerror = msg(r); render(); return; }
+    toast(`${r.data.written.toLocaleString()} value(s) of ${f.tag_id} worked out.`);
+    st.cform = null; render();
+  }
+  async function deleteCalc(c) {
+    st.calcDeleting = false;
+    const r = await api(`/api/calcs/${encodeURIComponent(c.tag_id)}`, "DELETE");
+    if (!r.ok) { toast(msg(r), "error"); render(); return; }
+    toast(`${c.tag_id} was deleted; its history stays.`);
+    st.calc = null; history.replaceState(null, "", "#calcs"); await loadCalcs(); render();
+  }
+
+  window.OpcareAssets = {open, openTemplates, openCalcs};
 })();

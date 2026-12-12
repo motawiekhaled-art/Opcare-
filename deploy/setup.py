@@ -121,13 +121,18 @@ def accounts() -> dict[str, str]:
 
 
 def init(a) -> None:
+    try:
+        from zoneinfo import ZoneInfo
+        ZoneInfo(a.timezone)
+    except Exception:
+        sys.exit(f"--timezone {a.timezone}: not a known time zone (e.g. Africa/Cairo, Europe/London, UTC)")
     if (HERE / ".env").exists() and not a.force:
         sys.exit(f"{HERE / '.env'} exists: this computer is set up already (use --force to start again)")
     if a.force and SECRETS.exists():
         shutil.rmtree(SECRETS)
     db = password()
     (HERE / ".env").write_text(f"SITE={a.site}\nEDGE_ID={a.edge_id}\nDB_PASSWORD={db}\nHTTP_PORT={a.http_port}\n"
-                               f"MQTT_TLS_PORT={a.mqtt_tls_port}\nOPCARE_VERSION={VERSION}\nADMIN_USER={a.admin}\n")
+                               f"MQTT_TLS_PORT={a.mqtt_tls_port}\nOPCARE_VERSION={VERSION}\nADMIN_USER={a.admin}\nTIMEZONE={a.timezone}\n")
     os.chmod(HERE / ".env", 0o600)
     admin = password(12) + "7"
     write_secret(SECRETS / "platform" / "admin_password", admin)
@@ -179,6 +184,7 @@ def main(argv=None) -> None:
     i.add_argument("--http-port", type=int, default=8080)
     i.add_argument("--mqtt-tls-port", type=int, default=8883)
     i.add_argument("--admin", default="admin")
+    i.add_argument("--timezone", default="UTC", help="IANA time zone daily history and reports use, e.g. Africa/Cairo")
     i.add_argument("--force", action="store_true")
     e = sub.add_parser("add-edge")
     e.add_argument("edge_id")

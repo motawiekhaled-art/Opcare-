@@ -44,6 +44,7 @@ services:
       OPCARE_ADMIN_USER: ${ADMIN_USER:-admin}
       OPCARE_ADMIN_PASSWORD_FILE: /run/opcare/admin_password
       OPCARE_SECRETS_DIR: /secrets
+      OPCARE_TIMEZONE: ${TIMEZONE:-UTC}
     volumes:
       - ./secrets/platform:/run/opcare:ro
       - devicesecrets:/secrets

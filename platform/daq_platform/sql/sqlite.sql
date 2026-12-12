@@ -47,3 +47,18 @@ CREATE TABLE IF NOT EXISTS asset_templates (
     template_id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS assets_template ON assets (template);
 
+-- history rollups (roadmap 1.3): Good numeric values per tag and hour / local day; kept as values arrive
+CREATE TABLE IF NOT EXISTS rollup_1h (
+    tag_id TEXT NOT NULL, bucket_ms INTEGER NOT NULL, n INTEGER NOT NULL, sum REAL NOT NULL, min REAL NOT NULL, max REAL NOT NULL,
+    first_ts INTEGER NOT NULL, first_v REAL NOT NULL, last_ts INTEGER NOT NULL, last_v REAL NOT NULL,
+    PRIMARY KEY (tag_id, bucket_ms)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rollup_1d (
+    tag_id TEXT NOT NULL, bucket_ms INTEGER NOT NULL, n INTEGER NOT NULL, sum REAL NOT NULL, min REAL NOT NULL, max REAL NOT NULL,
+    first_ts INTEGER NOT NULL, first_v REAL NOT NULL, last_ts INTEGER NOT NULL, last_v REAL NOT NULL,
+    PRIMARY KEY (tag_id, bucket_ms)) WITHOUT ROWID;
+-- calculated tags (roadmap 1.3)
+CREATE TABLE IF NOT EXISTS calcs (
+    tag_id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
+
+

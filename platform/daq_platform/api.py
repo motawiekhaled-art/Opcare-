@@ -25,7 +25,7 @@ from .templates import TemplateService
 from .catalog import TEMPLATES
 from .catalog import catalog as build_catalog
 from .services import ApiError, Platform
-from .store import iso_to_ms, now_ms
+from .store import iso_to_ms, ms_to_iso, now_ms
 
 ROLES = {"viewer": 1, "operator": 2, "engineer": 3, "admin": 4}
 PASSWORD_CHANGE_ALLOWED = {"/api/me", "/api/me/password", "/api/logout"}
@@ -230,6 +230,97 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
                                min(int(qp.get("limit", 2000)), 20000))
         return JSONResponse(rows)
 
+    # -------------------------------------------------------------- history queries, retention, calculated tags (step 1.3)
+    async def history_query(request):
+        await auth(request, "viewer")
+        res = await platform.history.query(request.query_params)
+        if request.query_params.get("format") == "csv":
+            return Response(platform.history.to_csv(res), media_type="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": 'attachment; filename="opcare-history.csv"'})
+        return JSONResponse(res)
+
+    async def history_settings(request):
+        await auth(request, "viewer")
+        return JSONResponse(await platform.history.settings())
+
+    async def update_history_settings(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.history.update_settings(await body(request), who["user"]))
+
+    def calc_view(doc: dict, latest: dict) -> dict:
+        lv = latest.get(doc["tag_id"])
+        return {**doc, "v": lv[0] if lv else None, "q": lv[1] if lv else None, "ts": ms_to_iso(lv[2]) if lv else None,
+                "error": platform.calcs.errors.get(doc["tag_id"])}
+
+    async def list_calcs(request):
+        await auth(request, "viewer")
+        docs = await store.run(store.list_calcs)
+        latest = await store.run(store.latest_of, [d["tag_id"] for d in docs])
+        latest.update({t: v for t, v in platform.calcs.cache.items() if t in platform.calcs.calcs})
+        return JSONResponse({"calcs": [calc_view(d, latest) for d in docs]})
+
+    async def get_calc(request):
+        await auth(request, "viewer")
+        tid = request.path_params["tag"]
+        doc = next((d for d in await store.run(store.list_calcs) if d["tag_id"] == tid), None)
+        if doc is None:
+            raise ApiError(404, "NOT_FOUND", f"calculation {tid} not found")
+        return JSONResponse(calc_view(doc, {tid: platform.calcs.cache[tid]} if tid in platform.calcs.cache else {}))
+
+    async def save_calc(request, create: bool):
+        who = await auth(request, "engineer")
+        data = await body(request)
+        tid = None if create else request.path_params["tag"]
+        if not create and tid not in platform.calcs.calcs:
+            raise ApiError(404, "NOT_FOUND", f"calculation {tid} not found")
+        doc, calc = await platform.calcs.clean(data, create, tid)
+        derived = await platform.calcs.save(doc, calc, who["user"])
+        await platform.publish_derived(derived)
+        await store.run(store.audit, who["user"], "calcs.create" if create else "calcs.update", doc["tag_id"], doc["expression"][:500])
+        filled = 0
+        days = data.get("backfill_days") if isinstance(data, dict) else None
+        if isinstance(days, int) and not isinstance(days, bool) and 0 < days <= 3650:
+            filled = await platform.calcs.backfill(doc["tag_id"], now_ms() - days * 86400000, now_ms())
+        out = calc_view(doc, {doc["tag_id"]: platform.calcs.cache[doc["tag_id"]]} if doc["tag_id"] in platform.calcs.cache else {})
+        return JSONResponse({**out, "backfilled": filled}, status_code=201 if create else 200)
+
+    async def create_calc(request):
+        return await save_calc(request, True)
+
+    async def update_calc(request):
+        return await save_calc(request, False)
+
+    async def delete_calc(request):
+        who = await auth(request, "admin")
+        tid = request.path_params["tag"]
+        if tid not in platform.calcs.calcs:
+            raise ApiError(404, "NOT_FOUND", f"calculation {tid} not found")
+        await platform.calcs.delete(tid)
+        await store.run(store.audit, who["user"], "calcs.delete", tid, "")
+        return JSONResponse({"deleted": tid})
+
+    async def check_calc(request):
+        await auth(request, "engineer")
+        data = await body(request)
+        data = data if isinstance(data, dict) else {}
+        return JSONResponse(await platform.calcs.preview(str(data.get("expression") or ""), str(data.get("data_type") or "float")))
+
+    async def backfill_calc(request):
+        who = await auth(request, "engineer")
+        tid = request.path_params["tag"]
+        data = await body(request)
+        data = data if isinstance(data, dict) else {}
+        try:
+            to_ms = iso_to_ms(data["to"]) if data.get("to") else now_ms()
+            from_ms = iso_to_ms(data["from"]) if data.get("from") else to_ms - int(data.get("days") or 1) * 86400000
+        except (ValueError, TypeError) as exc:
+            raise ApiError(400, "BAD_REQUEST", f"from / to: ISO 8601 times, or days ({exc})") from None
+        if to_ms <= from_ms or to_ms - from_ms > 3650 * 86400000:
+            raise ApiError(400, "BAD_REQUEST", "from must be before to, at most 10 years apart")
+        n = await platform.calcs.backfill(tid, from_ms, to_ms)
+        await store.run(store.audit, who["user"], "calcs.backfill", tid, f"{n} values {ms_to_iso(from_ms)} – {ms_to_iso(to_ms)}")
+        return JSONResponse({"tag_id": tid, "written": n})
+
     async def events(request):
         await auth(request, "viewer")
         qp = request.query_params
@@ -381,6 +472,16 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         Route("/api/assets/{aid}", delete_asset, methods=["DELETE"]),
         Route("/api/assets/{aid}/tags", set_asset_tags, methods=["PUT"]),
         Route("/api/assets/{aid}/auto-bind", auto_bind, methods=["POST"]),
+        Route("/api/history", history_query, methods=["GET"]),
+        Route("/api/history-settings", history_settings, methods=["GET"]),
+        Route("/api/history-settings", update_history_settings, methods=["PUT"]),
+        Route("/api/calcs", list_calcs, methods=["GET"]),
+        Route("/api/calcs", create_calc, methods=["POST"]),
+        Route("/api/calcs-check", check_calc, methods=["POST"]),
+        Route("/api/calcs/{tag}", get_calc, methods=["GET"]),
+        Route("/api/calcs/{tag}", update_calc, methods=["PUT"]),
+        Route("/api/calcs/{tag}", delete_calc, methods=["DELETE"]),
+        Route("/api/calcs/{tag}/backfill", backfill_calc, methods=["POST"]),
         Route("/api/templates", list_templates, methods=["GET"]),
         Route("/api/templates", create_template, methods=["POST"]),
         Route("/api/templates/{tid}", get_template, methods=["GET"]),

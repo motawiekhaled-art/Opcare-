@@ -135,6 +135,36 @@ CREATE TABLE IF NOT EXISTS asset_templates (
 );
 CREATE INDEX IF NOT EXISTS assets_template ON assets (template);
 
+-- history rollups (roadmap 1.3): Good numeric values per tag and hour / local day; kept as values arrive
+CREATE TABLE IF NOT EXISTS rollup_1h (
+    tag_id    TEXT NOT NULL,
+    bucket_ms BIGINT NOT NULL,
+    n         BIGINT NOT NULL,
+    sum       DOUBLE PRECISION NOT NULL,
+    min       DOUBLE PRECISION NOT NULL,
+    max       DOUBLE PRECISION NOT NULL,
+    first_ts  BIGINT NOT NULL,
+    first_v   DOUBLE PRECISION NOT NULL,
+    last_ts   BIGINT NOT NULL,
+    last_v    DOUBLE PRECISION NOT NULL,
+    PRIMARY KEY (tag_id, bucket_ms)
+);
+CREATE TABLE IF NOT EXISTS rollup_1d (LIKE rollup_1h INCLUDING ALL);
+-- calculated tags (roadmap 1.3)
+CREATE TABLE IF NOT EXISTS calcs (
+    tag_id     TEXT PRIMARY KEY,
+    doc        JSONB NOT NULL,
+    updated_ms BIGINT NOT NULL,
+    updated_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,
+    value      JSONB NOT NULL,
+    updated_ms BIGINT NOT NULL,
+    updated_by TEXT NOT NULL
+);
+
+
 
 -- TimescaleDB: hypertable with 1-day chunks, compression after 7 days, 2-year retention (MVP defaults).
 -- Set up once only: compression settings cannot be changed again after chunks have been compressed.

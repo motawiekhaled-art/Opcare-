@@ -8,15 +8,17 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import pathlib
 import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, time as dtime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def iso_to_ms(ts: str) -> int:
@@ -32,13 +34,23 @@ def now_ms() -> int:
 
 
 class Store:
-    def __init__(self, url: str):
-        """url: 'sqlite:///path/to.db', 'sqlite://:memory:' or a PostgreSQL DSN 'postgresql://user@host/db'."""
+    def __init__(self, url: str, tz: str | None = None):
+        """url: 'sqlite:///path/to.db', 'sqlite://:memory:' or a PostgreSQL DSN 'postgresql://user@host/db'.
+        tz: the time zone daily history is kept in (default OPCARE_TIMEZONE, else UTC)."""
         self.url = url
+        self._init_history(tz)
         self.dialect = "postgres" if url.startswith(("postgres://", "postgresql://")) else "sqlite"
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="db")
         self._conn = None
         self._pool.submit(self._open).result()
+
+    def _init_history(self, tz: str | None = None) -> None:
+        self.tz_name = tz or os.environ.get("OPCARE_TIMEZONE") or "UTC"
+        self.tz = ZoneInfo(self.tz_name)
+        self._last_ts: dict[str, int] | None = None       # newest stored timestamp per tag (duplicate detection)
+        self._roll: dict[tuple[str, str, int], list] = {}  # (table, tag, bucket) -> [n, sum, min, max, first_ts, first_v, last_ts, last_v]
+        self._roll_flushed = time.monotonic()
+        self._day_of_hour: dict[int, int] = {}
 
     # ------------------------------------------------------------ plumbing
     def _open(self) -> None:
@@ -64,10 +76,15 @@ class Store:
 
     def _x(self, sql: str, params: tuple = (), many: list | None = None, commit: bool = True) -> int:
         cur = self._conn.cursor()
-        if many is not None:
-            cur.executemany(self._sql(sql), many)
-        else:
-            cur.execute(self._sql(sql), params)
+        try:
+            if many is not None:
+                cur.executemany(self._sql(sql), many)
+            else:
+                cur.execute(self._sql(sql), params)
+        except Exception:
+            if commit:                       # a failed statement must not leave the connection in a failed transaction
+                self._conn.rollback()
+            raise
         n = cur.rowcount
         if commit:
             self._conn.commit()
@@ -75,8 +92,13 @@ class Store:
 
     def _q(self, sql: str, params: tuple = ()) -> list[tuple]:
         cur = self._conn.cursor()
-        cur.execute(self._sql(sql), params)
-        rows = cur.fetchall()
+        try:
+            cur.execute(self._sql(sql), params)
+            rows = cur.fetchall()
+        except Exception:
+            if self.dialect == "postgres" and self._conn.info.transaction_status == 3:   # INERROR
+                self._conn.rollback()
+            raise
         if self.dialect == "postgres" and self._conn.info.transaction_status == 2:  # INTRANS: end the read
             self._conn.commit()
         return rows
@@ -86,7 +108,13 @@ class Store:
         return await asyncio.get_running_loop().run_in_executor(self._pool, fn, *args)
 
     def close(self) -> None:
-        self._pool.submit(self._conn.close).result()
+        def _close():
+            try:
+                self.flush_rollups()
+            except Exception:                                    # never lose the connection close over it
+                pass
+            self._conn.close()
+        self._pool.submit(_close).result()
         self._pool.shutdown()
 
     @staticmethod
@@ -145,19 +173,237 @@ class Store:
 
     def write_values(self, values: list[dict]) -> None:
         rows, latest = [], []
+        if self._last_ts is None:
+            self._last_ts = dict(self._q("SELECT tag_id, ts_ms FROM latest"))
         for v in values:
             ts, rx, val = iso_to_ms(v["ts"]), iso_to_ms(v["rx"]), v["v"]
             num = float(val) if isinstance(val, (int, float)) else None   # bool is an int: 1.0 / 0.0
             text = val if isinstance(val, str) else None
             rows.append((v["t"], ts, num, text, v["q"]))
             latest.append((v["t"], json.dumps(val), v["q"], ts, rx, json.dumps(v["f"]) if v.get("f") else None))
+        fresh = self._fresh(rows)
         self._x("""INSERT INTO readings (tag_id, ts_ms, v_num, v_text, q) VALUES (?, ?, ?, ?, ?)
                    ON CONFLICT (tag_id, ts_ms) DO NOTHING""", many=rows, commit=False)
+        for tag, ts, num, _, q in fresh:
+            if num is not None and q >= 192 and num == num and abs(num) != float("inf"):
+                self._accumulate(tag, ts, num)
         self._x("""INSERT INTO latest (tag_id, v, q, ts_ms, rx_ms, flags) VALUES (?, ?, ?, ?, ?, ?)
                    ON CONFLICT (tag_id) DO UPDATE SET v = excluded.v, q = excluded.q, ts_ms = excluded.ts_ms,
                      rx_ms = excluded.rx_ms, flags = excluded.flags
                    WHERE excluded.ts_ms >= latest.ts_ms""", many=latest, commit=False)
         self._conn.commit()
+        if time.monotonic() - self._roll_flushed > 5 or len(self._roll) > 50000:
+            self.flush_rollups()
+
+    # ------------------------------------------------------------ history rollups (roadmap 1.3)
+    def _fresh(self, rows: list[tuple]) -> list[tuple]:
+        """The rows not stored yet: newer than the tag's newest value, or older ones the table does not have (store-
+        and-forward replays). A value repeated with the same timestamp (an integrity snapshot) is not counted twice."""
+        fresh, older, seen = [], [], set()
+        for r in rows:
+            tag, ts = r[0], r[1]
+            last = self._last_ts.get(tag)
+            if last is None or ts > last:
+                self._last_ts[tag] = ts
+                fresh.append(r)
+                seen.add((tag, ts))
+            elif ts < last and (tag, ts) not in seen:
+                older.append(r)
+                seen.add((tag, ts))
+        for i in range(0, len(older), 400):
+            part = older[i:i + 400]
+            tags = sorted({r[0] for r in part})
+            stamps = sorted({r[1] for r in part})
+            have = set(self._q(f"SELECT tag_id, ts_ms FROM readings WHERE tag_id IN ({', '.join('?' * len(tags))}) "
+                               f"AND ts_ms IN ({', '.join('?' * len(stamps))})", tuple(tags) + tuple(stamps)))
+            fresh.extend(r for r in part if (r[0], r[1]) not in have)
+        return fresh
+
+    def day_bucket(self, hour_ms: int) -> int:
+        """Local midnight (epoch ms) of the day an hour belongs to, in the history time zone."""
+        d = self._day_of_hour.get(hour_ms)
+        if d is None:
+            local = datetime.fromtimestamp(hour_ms / 1000, self.tz)
+            d = int(datetime.combine(local.date(), dtime(0), tzinfo=self.tz).timestamp() * 1000)
+            if len(self._day_of_hour) > 100000:
+                self._day_of_hour.clear()
+            self._day_of_hour[hour_ms] = d
+        return d
+
+    def _accumulate(self, tag: str, ts: int, v: float) -> None:
+        hour = ts - ts % 3600000
+        for key in (("rollup_1h", tag, hour), ("rollup_1d", tag, self.day_bucket(hour))):
+            a = self._roll.get(key)
+            if a is None:
+                self._roll[key] = [1, v, v, v, ts, v, ts, v]
+                continue
+            a[0] += 1
+            a[1] += v
+            if v < a[2]:
+                a[2] = v
+            if v > a[3]:
+                a[3] = v
+            if ts < a[4]:
+                a[4], a[5] = ts, v
+            if ts >= a[6]:
+                a[6], a[7] = ts, v
+
+    def flush_rollups(self) -> int:
+        """Merge the accumulated hours and days into rollup_1h / rollup_1d (one statement per table)."""
+        self._roll_flushed = time.monotonic()
+        if not self._roll:
+            return 0
+        pending, self._roll = self._roll, {}
+        try:
+            for table in ("rollup_1h", "rollup_1d"):
+                rows = [(tag, b, *a) for (t, tag, b), a in pending.items() if t == table]
+                if rows:
+                    self._x(f"""INSERT INTO {table} (tag_id, bucket_ms, n, sum, min, max, first_ts, first_v, last_ts, last_v)
+                               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               ON CONFLICT (tag_id, bucket_ms) DO UPDATE SET n = {table}.n + excluded.n, sum = {table}.sum + excluded.sum,
+                                 min = CASE WHEN excluded.min < {table}.min THEN excluded.min ELSE {table}.min END,
+                                 max = CASE WHEN excluded.max > {table}.max THEN excluded.max ELSE {table}.max END,
+                                 first_v = CASE WHEN excluded.first_ts < {table}.first_ts THEN excluded.first_v ELSE {table}.first_v END,
+                                 first_ts = CASE WHEN excluded.first_ts < {table}.first_ts THEN excluded.first_ts ELSE {table}.first_ts END,
+                                 last_v = CASE WHEN excluded.last_ts >= {table}.last_ts THEN excluded.last_v ELSE {table}.last_v END,
+                                 last_ts = CASE WHEN excluded.last_ts >= {table}.last_ts THEN excluded.last_ts ELSE {table}.last_ts END""",
+                            many=rows, commit=False)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            for k, a in pending.items():                       # keep them for the next flush
+                self._roll.setdefault(k, a)
+            raise
+        return len(pending)
+
+    def rollups(self, table: str, tag_ids: list[str], from_ms: int, to_ms: int) -> list[tuple]:
+        """(tag_id, bucket_ms, n, sum, min, max, first_ts, first_v, last_ts, last_v) with from <= bucket < to."""
+        assert table in ("rollup_1h", "rollup_1d")
+        out: list[tuple] = []
+        for i in range(0, len(tag_ids), 500):
+            part = tag_ids[i:i + 500]
+            out.extend(self._q(f"""SELECT tag_id, bucket_ms, n, sum, min, max, first_ts, first_v, last_ts, last_v FROM {table}
+                                   WHERE tag_id IN ({', '.join('?' * len(part))}) AND bucket_ms >= ? AND bucket_ms < ?
+                                   ORDER BY tag_id, bucket_ms""", tuple(part) + (from_ms, to_ms)))
+        return out
+
+    def raw_buckets(self, tag_ids: list[str], from_ms: int, to_ms: int, interval_ms: int) -> list[tuple]:
+        """Good numeric values grouped in intervals aligned to the epoch: (tag_id, bucket_ms, n, sum, min, max,
+        first_ts, last_ts)."""
+        out: list[tuple] = []
+        for i in range(0, len(tag_ids), 200):
+            part = tag_ids[i:i + 200]
+            out.extend(self._q(f"""SELECT tag_id, (ts_ms / ?) * ? AS b, COUNT(*), SUM(v_num), MIN(v_num), MAX(v_num), MIN(ts_ms), MAX(ts_ms)
+                                   FROM readings WHERE tag_id IN ({', '.join('?' * len(part))}) AND ts_ms >= ? AND ts_ms < ?
+                                     AND q >= 192 AND v_num IS NOT NULL
+                                   GROUP BY tag_id, b ORDER BY tag_id, b""", (interval_ms, interval_ms) + tuple(part) + (from_ms, to_ms)))
+        return out
+
+    def values_at(self, tag_id: str, stamps: list[int]) -> dict[int, float]:
+        out: dict[int, float] = {}
+        for i in range(0, len(stamps), 500):
+            part = stamps[i:i + 500]
+            out.update(self._q(f"SELECT ts_ms, v_num FROM readings WHERE tag_id = ? AND ts_ms IN ({', '.join('?' * len(part))})",
+                               (tag_id,) + tuple(part)))
+        return out
+
+    def raw_series(self, tag_ids: list[str], from_ms: int, to_ms: int, limit: int) -> list[tuple]:
+        """Raw (tag_id, ts_ms, v_num, v_text, q), oldest first, at most `limit` per call."""
+        out: list[tuple] = []
+        for i in range(0, len(tag_ids), 200):
+            part = tag_ids[i:i + 200]
+            out.extend(self._q(f"""SELECT tag_id, ts_ms, v_num, v_text, q FROM readings WHERE tag_id IN ({', '.join('?' * len(part))})
+                                   AND ts_ms >= ? AND ts_ms < ? ORDER BY tag_id, ts_ms LIMIT ?""", tuple(part) + (from_ms, to_ms, limit)))
+        return out
+
+    def tag_info(self, tag_ids: list[str]) -> dict[str, dict]:
+        out = {}
+        for i in range(0, len(tag_ids), 500):
+            part = tag_ids[i:i + 500]
+            for t, src, site, dt, unit, name in self._q(f"SELECT tag_id, source_id, site_id, data_type, unit, name FROM tags WHERE tag_id IN ({', '.join('?' * len(part))})", tuple(part)):
+                out[t] = {"tag_id": t, "source_id": src, "site": site, "data_type": dt, "unit": unit, "name": name}
+        return out
+
+    def latest_of(self, tag_ids: list[str]) -> dict[str, tuple]:
+        """{tag_id: (v, q, ts_ms)} from the latest table."""
+        out = {}
+        for i in range(0, len(tag_ids), 500):
+            part = tag_ids[i:i + 500]
+            for t, v, q, ts in self._q(f"SELECT tag_id, v, q, ts_ms FROM latest WHERE tag_id IN ({', '.join('?' * len(part))})", tuple(part)):
+                out[t] = (json.loads(v) if v is not None else None, q, ts)
+        return out
+
+    def retention(self, raw_days: int, hourly_days: int, daily_days: int, timescale_raw: bool) -> dict:
+        """Delete history older than the retention settings (0 = keep). Raw readings on TimescaleDB are dropped by its
+        retention policy instead (whole chunks)."""
+        now = now_ms()
+        done = {}
+        # a rollup goes when all of its hour / day is older than the limit
+        for table, col, days, span in (("readings", "ts_ms", 0 if timescale_raw else raw_days, 0), ("rollup_1h", "bucket_ms", hourly_days, 3600000),
+                                       ("rollup_1d", "bucket_ms", daily_days, 90000000)):
+            if days and days > 0:
+                done[table] = self._x(f"DELETE FROM {table} WHERE {col} < ?", (now - days * 86400000 - span,))
+        return done
+
+    def timescale(self) -> bool:
+        if self.dialect != "postgres":
+            return False
+        return bool(self._q("SELECT 1 FROM pg_extension WHERE extname = 'timescaledb'"))
+
+    def set_timescale_retention(self, raw_days: int) -> None:
+        self._q("SELECT remove_retention_policy('readings', if_exists => true)")
+        if raw_days > 0:
+            self._q("SELECT add_retention_policy('readings', ?::BIGINT * 86400000)", (raw_days,))
+        self._conn.commit()
+
+    # ------------------------------------------------------------ settings and calculated tags (roadmap 1.3)
+    def get_setting(self, key: str):
+        rows = self._q("SELECT value FROM settings WHERE key = ?", (key,))
+        return self._json(rows[0][0]) if rows else None
+
+    def set_setting(self, key: str, value, user: str) -> None:
+        self._x("""INSERT INTO settings (key, value, updated_ms, updated_by) VALUES (?, {J}, ?, ?)
+                   ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (key, json.dumps(value), now_ms(), user))
+
+    def list_calcs(self) -> list[dict]:
+        return [{**(self._json(doc) or {}), "updated": ms_to_iso(ums), "updated_by": uby}
+                for doc, ums, uby in self._q("SELECT doc, updated_ms, updated_by FROM calcs ORDER BY tag_id")]
+
+    def save_calc(self, doc: dict, user: str) -> None:
+        try:
+            self._x("""INSERT INTO calcs (tag_id, doc, updated_ms, updated_by) VALUES (?, {J}, ?, ?)
+                       ON CONFLICT (tag_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                    (doc["tag_id"], json.dumps(doc), now_ms(), user), commit=False)
+            self._x("INSERT INTO sites (site_id, name) VALUES (?, ?) ON CONFLICT (site_id) DO NOTHING", (doc["site"], doc["site"]), commit=False)
+            self._x("""INSERT INTO tags (tag_id, source_id, site_id, data_type, unit, name) VALUES (?, 'calc', ?, ?, ?, ?)
+                       ON CONFLICT (tag_id) DO UPDATE SET source_id = excluded.source_id, site_id = excluded.site_id,
+                         data_type = excluded.data_type, unit = excluded.unit, name = excluded.name""",
+                    (doc["tag_id"], doc["site"], doc["data_type"], doc.get("unit"), doc.get("name")), commit=False)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def delete_calc(self, tag_id: str) -> None:
+        try:
+            self._x("DELETE FROM calcs WHERE tag_id = ?", (tag_id,), commit=False)
+            self._x("DELETE FROM tags WHERE tag_id = ? AND source_id = 'calc'", (tag_id,), commit=False)
+            self._x("DELETE FROM latest WHERE tag_id = ?", (tag_id,), commit=False)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        if self._last_ts is not None:
+            self._last_ts.pop(tag_id, None)
+
+    def tag_owner(self, tag_id: str) -> str | None:
+        rows = self._q("SELECT source_id FROM tags WHERE tag_id = ?", (tag_id,))
+        return rows[0][0] if rows else None
+
+    def asset_of_tag(self, tag_id: str) -> str | None:
+        rows = self._q("SELECT asset_id FROM asset_tags WHERE tag_id = ?", (tag_id,))
+        return rows[0][0] if rows else None
 
     def check_seq(self, src: str, boot: str, seq: int) -> int:
         """Record (boot, seq) for a source; return the number of batches missing before this one."""

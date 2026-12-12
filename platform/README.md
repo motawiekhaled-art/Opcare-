@@ -42,6 +42,12 @@ quality, source state and events react. `--no-faults` turns that off.
 | `POST /api/sources-test?mode=create\|update&source_id=` | engineer | Test the connection of a configuration that is not saved yet (the site's edge agent opens a short connection) |
 | `GET /api/tags?source=&q=` | viewer | Tags with latest value, quality and timestamps |
 | `GET /api/tags/{tag}/history?minutes=` (or `from`, `to`) | viewer | Stored history |
+| `GET /api/history?tags=&from=&to=&interval=&agg=&max_points=&format=csv` | viewer | History of up to 1,000 tags: `interval` auto (fits `max_points`), `raw`, `30s` … `12h`, `1d`, `7d`, `1w`, `1mo`; `agg` avg, min, max, first, last, count, sum, delta (counter increase). Under 1 h from raw values (ranges ≤ 31 days), else from hourly / local-day rollups |
+| `GET /api/history-settings` · `PUT` | viewer · admin | Retention in days for raw values, hourly and daily rollups (0 = keep); the history time zone |
+| `GET /api/calcs` · `GET /api/calcs/{tag}` | viewer | Calculated tags with their current value, quality and last error |
+| `POST /api/calcs` · `PUT /api/calcs/{tag}` | engineer | Create (optionally `backfill_days`) · change a calculation; checked (syntax, tags, loops) and worked out at once |
+| `DELETE /api/calcs/{tag}` | admin | Delete a calculation no other calculation or asset uses (its history stays) |
+| `POST /api/calcs-check` · `POST /api/calcs/{tag}/backfill` | engineer | Try an expression on the current values · work a calculation out over stored history (`days` or `from`, `to`) |
 | `GET /api/events?limit=&since=` | viewer | Events |
 | `GET /api/stats` | viewer | Ingest counters, sequence gaps, live clients |
 | `GET /api/assets` · `GET /api/assets/{id}` | viewer | The asset hierarchy (enterprise › site › area › unit › equipment, ISA-95) with tag counts · one asset with its path, children, attributes and bound tags with live values |
@@ -72,6 +78,24 @@ the names inside its point address: an OPC UA node id, a JSON pointer, a Sparkpl
 compound words ("dischargepressure") and abbreviations ("disch", "chw", "pf") are normalised. A role takes the tag with
 its longest matching phrase, as long as the tag's data type and unit suit the role. Each tag goes to one role, and ties
 are reported. The hosted demo's stand-in backend uses the same word lists, generated from this module at build time.
+
+## History and calculated tags
+
+Raw values go to `readings` (a TimescaleDB hypertable on PostgreSQL). As values arrive, the store also keeps
+`rollup_1h` and `rollup_1d`: count, sum, min, max, first and last of the Good numeric values per tag, per hour and per
+local day in `OPCARE_TIMEZONE`. It merges them into the database every few seconds. A value already stored (a replayed
+batch, an integrity snapshot) is not counted twice; a late value from store-and-forward is.
+`daq_platform/history.py` answers a query from raw values for intervals under an hour, from the hours up to a day, and
+from the days beyond that (weeks from Monday, calendar months). A year of a tag reads 365 or 8,760 rows, however many
+tags the site has.
+
+Retention: raw values 730 days, hours 5 years, days kept (defaults; Admin page or `PUT /api/history-settings`). It is
+applied every hour; on TimescaleDB, raw values are dropped by its retention policy.
+
+`daq_platform/calcs.py` works out calculated tags as their inputs change, in dependency order. An expression such as
+`{ps.p1.flow} / 3600 * {ps.p1.head} * 9.81` is parsed and checked node by node (arithmetic, comparisons, and / or / not,
+`if` / `else`, a fixed list of functions) before it is compiled, so it cannot reach Python. Results are stored and
+streamed as tags of source `calc`, so they can be bound to assets and have history.
 
 ## Tests
 

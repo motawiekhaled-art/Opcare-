@@ -359,3 +359,10 @@ details summary { cursor: pointer; color: var(--blue); font-weight: 600; }
 .check { display: flex; gap: 6px; align-items: center; font-size: 14px; }
 #te-roles input, #inst-rows input { width: 100%; }
 label.btn { display: inline-flex; align-items: center; }
+
+/* calculations (roadmap 1.3) */
+.calc-value .big { font-size: 26px; font-weight: 700; }
+pre.expr { background: #F5F7FA; border: 1px solid #E3E8EE; border-radius: 6px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; margin: 0; }
+#calc-expr { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+#calc-list .node-btn { display: block; text-decoration: none; color: inherit; padding: 6px 8px; }
+.calc-insert input[type=search] { width: 100%; min-height: 36px; border: 1px solid #C5CED8; border-radius: 6px; padding: 0 10px; }

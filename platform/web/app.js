@@ -210,8 +210,14 @@
     $("detail").hidden = false;
     $("d-title").textContent = tagId;
     $("d-sub").textContent = `${t.source_id} · ${t.data_type}${t.unit ? " · " + t.unit : ""}`;
-    chartData = await api(`/api/tags/${encodeURIComponent(tagId)}/history?minutes=${$("d-range").value}&limit=5000`);
-    drawChart();
+    const minutes = Number($("d-range").value);
+    if (minutes <= 60) chartData = await api(`/api/tags/${encodeURIComponent(tagId)}/history?minutes=${minutes}&limit=5000`);
+    else {                                            // longer ranges: averages with the min-max band, from the history rollups
+      const res = await api(`/api/history?tags=${encodeURIComponent(tagId)}&minutes=${minutes}&max_points=400&agg=avg,min,max`);
+      chartData = (res.series?.[0]?.points || []).filter((p) => typeof p.avg === "number").map((p) => ({ts: p.t, v: p.avg, min: p.min, max: p.max, q: 192}));
+      chartData.interval = res.interval;
+    }
+    if (selected === tagId) drawChart();
   }
   $("d-range").addEventListener("change", () => selected && select(selected));
   $("d-close").addEventListener("click", () => { selected = null; $("detail").hidden = true; tags.forEach((t) => t.row.classList.remove("selected")); });
@@ -220,7 +226,7 @@
     const pts = chartData.filter((p) => typeof p.v === "number");
     if (pts.length < 2) { box.append(el("p", "muted", "Not enough numeric history yet.")); return; }
     const W = 800, H = 220, L = 56, R = 12, T = 12, B = 28, NS = "http://www.w3.org/2000/svg";
-    const xs = pts.map((p) => Date.parse(p.ts)), ys = pts.map((p) => p.v);
+    const xs = pts.map((p) => Date.parse(p.ts)), ys = pts.flatMap((p) => typeof p.min === "number" ? [p.v, p.min, p.max] : [p.v]);
     let y0 = Math.min(...ys), y1 = Math.max(...ys); if (y0 === y1) { y0 -= 1; y1 += 1; }
     const pad = (y1 - y0) * 0.08; y0 -= pad; y1 += pad;
     const x0 = Math.min(...xs), x1 = Math.max(...xs);
@@ -232,10 +238,16 @@
       add("line", {x1: L, x2: W - R, y1: yy, y2: yy, stroke: "#EEF1F4"});
       add("text", {x: L - 6, y: yy + 4, "text-anchor": "end", "font-size": 11, fill: "#555F6B"}, yv.toLocaleString("en-US", {maximumFractionDigits: 2}));
     }
-    [x0, (x0 + x1) / 2, x1].forEach((x, i) => add("text", {x: X(x), y: H - 8, "text-anchor": ["start", "middle", "end"][i], "font-size": 11, fill: "#555F6B"}, new Date(x).toLocaleTimeString("en-GB", {hour12: false})));
+    const long = x1 - x0 > 86400000;
+    [x0, (x0 + x1) / 2, x1].forEach((x, i) => add("text", {x: X(x), y: H - 8, "text-anchor": ["start", "middle", "end"][i], "font-size": 11, fill: "#555F6B"},
+      long ? new Date(x).toLocaleDateString("en-GB", {day: "numeric", month: "short", year: x1 - x0 > 180 * 86400000 ? "numeric" : undefined}) : new Date(x).toLocaleTimeString("en-GB", {hour12: false})));
+    if (typeof pts[0].min === "number") {               // min-max band of each interval
+      const band = pts.map((p, i) => `${X(xs[i]).toFixed(1)},${Y(p.max).toFixed(1)}`).concat(pts.slice().reverse().map((p, i) => `${X(xs[pts.length - 1 - i]).toFixed(1)},${Y(p.min).toFixed(1)}`));
+      add("polygon", {points: band.join(" "), fill: "#0B57B8", "fill-opacity": 0.12, stroke: "none"});
+    }
     add("polyline", {points: pts.map((p, i) => `${X(xs[i]).toFixed(1)},${Y(p.v).toFixed(1)}`).join(" "), fill: "none", stroke: "#0B57B8", "stroke-width": 2, "vector-effect": "non-scaling-stroke"});
     pts.forEach((p, i) => { if (p.q < 192) add("circle", {cx: X(xs[i]), cy: Y(p.v), r: 3, fill: p.q < 64 ? "#A61B1B" : "#8A4B00"}); });
-    $("chart").setAttribute("aria-label", `History of ${selected}: ${pts.length} points from ${ys.length ? Math.min(...ys) : ""} to ${ys.length ? Math.max(...ys) : ""}`);
+    $("chart").setAttribute("aria-label", `History of ${selected}${chartData.interval ? ` (${chartData.interval} averages)` : ""}: ${pts.length} points from ${ys.length ? Math.min(...ys) : ""} to ${ys.length ? Math.max(...ys) : ""}`);
     box.append(svg);
   }
 
