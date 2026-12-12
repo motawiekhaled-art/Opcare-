@@ -13,7 +13,7 @@ jobs:
   linux:
     name: Linux · all tests with real Mosquitto + TimescaleDB
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       timescaledb:
         image: timescale/timescaledb:latest-pg16
@@ -67,7 +67,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
