@@ -391,6 +391,18 @@ ALLOW = {
                         "C-STORE-RSP", "DIMSE-RSP"}),
     # webrtc: the WHEP offer and the DELETE of that session; STUN checks / answers and the DTLS handshake. No RTP or
     # RTCP is ever sent (12 rule 20)
+    # Wireless IoT (draft.22, 12 rules 21-24). lorawan: MQTT subscribe side (never PUBLISH: no downlink) and the packet
+    # forwarder's PUSH_ACK / PULL_ACK (never PULL_RESP)
+    "lorawan": frozenset({"CONNECT", "SUBSCRIBE", "UNSUBSCRIBE", "PINGREQ", "PUBACK", "PUBREC", "PUBCOMP", "DISCONNECT", "LISTEN",
+                          "PUSH_ACK", "PULL_ACK"}),
+    # zigbee: Zigbee2MQTT's topics subscribed (never PUBLISH: no /set, /get or bridge/request), deCONZ REST GET and its
+    # event WebSocket (nothing sent on it)
+    "zigbee": frozenset({"CONNECT", "SUBSCRIBE", "UNSUBSCRIBE", "PINGREQ", "PUBACK", "PUBREC", "PUBCOMP", "DISCONNECT", "GET", "WS_CONNECT"}),
+    # ble: gateways' MQTT topics subscribed (never PUBLISH: no gateway command, never a connection to a device)
+    "ble": frozenset({"CONNECT", "SUBSCRIBE", "UNSUBSCRIBE", "PINGREQ", "PUBACK", "PUBREC", "PUBCOMP", "DISCONNECT"}),
+    # matter: python-matter-server WebSocket commands that only return the server's node cache (never device_command,
+    # write_attribute, commissioning, credentials, ACL or node removal) and the OpenThread Border Router REST API by GET
+    "matter": frozenset({"WS_CONNECT", "start_listening", "get_nodes", "get_node", "GET"}),
     "webrtc": frozenset({"POST_OFFER", "DELETE_SESSION", "STUN_BINDING", "STUN_RESPONSE", "CLIENT_HELLO", "CLIENT_KEY_EXCHANGE", "SERVER_HELLO", "ALERT"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)

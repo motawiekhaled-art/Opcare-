@@ -14,6 +14,22 @@ P = lambda name, std, connector=None, preset=None, port=None, devices=None: {  #
     "name": name, "standard": std, "connector": connector, "preset": preset or {}, "port": port,
     "devices": devices or []}
 
+LORAWAN_NS_DEVICES = ["LoRaWAN sensors on a ChirpStack v4 or The Things Stack network server (Milesight, Dragino, Elsys, Netvox, Browan, Decentlab, Adeunis)",
+                      "Water, gas and heat meters with LoRaWAN modules (Diehl, Itron, Kamstrup, Sensus, Axioma)",
+                      "Tank level, soil moisture, parking, people counting and asset trackers"]
+LORAWAN_UDP_DEVICES = ["LoRaWAN gateways with the Semtech UDP packet forwarder (Kerlink, MultiTech, RAKwireless, Milesight, Dragino, Tektelic)",
+                       "Devices with known session keys (ABP, or keys exported from the network server): MIC checked, payload decrypted"]
+Z2M_DEVICES = ["Every device Zigbee2MQTT supports (over 4,000 models: Aqara, IKEA, Philips Hue, Sonoff, Tuya, Bosch, Danfoss, Schneider)",
+               "Temperature / humidity, door / window, leak, motion, vibration sensors; metering plugs; TRVs; lights",
+               "On any coordinator Zigbee2MQTT runs (Sonoff ZBDongle, SLZB-06, ConBee, EFR32 / CC2652 sticks)"]
+DECONZ_DEVICES = ["Zigbee devices on a deCONZ / Phoscon gateway (ConBee II / III, RaspBee II) — sensors, plugs, lights, thermostats"]
+BLE_DEVICES = ["BTHome v2 sensors, plain or encrypted (Shelly BLU, Xiaomi / ATC thermometers with custom firmware, SwitchBot, b-parasite)",
+               "RuuviTag environment and motion tags (data format 5)", "iBeacon and Eddystone asset tags and beacons (Kontakt.io, Minew, Estimote)",
+               "Heard by Ruuvi Gateway, OpenMQTTGateway / Theengs Gateway, ESPHome Bluetooth proxies or Shelly devices publishing to MQTT"]
+MATTER_DEVICES = ["Matter sensors, plugs, thermostats, locks, blinds and lights (Eve, Aqara, Nanoleaf, Meross, TP-Link Tapo, IKEA)",
+                  "Matter bridges and their bridged devices (Philips Hue, Aqara, SwitchBot, IKEA DIRIGERA)",
+                  "Thread mesh health from OpenThread Border Routers (OTBR, Home Assistant SkyConnect / Connect ZBT-1)"]
+
 ENIP_DEVICES = ["Rockwell ControlLogix 5570 / 5580 and GuardLogix (through the 1756-EN2T / EN4TR module and slot)",
                 "Rockwell CompactLogix 5370 / 5380 and Micro800 (Micro820 / 850 / 870)",
                 "MicroLogix 1100 / 1400, SLC 5/05 and PLC-5 (PCCC data files N7, F8, B3, T4, C5)",
@@ -422,6 +438,21 @@ CATALOG = [
                    P("SRT streams", "SRT HSv5 (caller / listener, AES passphrase), MPEG-TS", "srt", {}, 9000, SRT_DEVICES),
                    P("GigE Vision (machine vision)", "GigE Vision 2.x GVCP / GVSP, GenICam GenApi (monitor access)", "gigevision", {}, 3956, GIGE_DEVICES),
                    P("WebRTC (WHEP)", "RFC 9725 WHEP, ICE (RFC 8445), DTLS-SRTP (RFC 5764), RTP (RFC 3550)", "webrtc", {}, 443, WHEP_DEVICES)]},
+    {"id": "wireless", "name": "Wireless IoT Networks", "short": "LoRaWAN, Zigbee, Bluetooth LE, Matter",
+     "description": "Battery and wireless sensors across sites, cold chains, buildings and farms: LoRaWAN devices through their "
+                    "network server or gateways, Zigbee networks through Zigbee2MQTT or deCONZ, Bluetooth LE tags and beacons "
+                    "through gateways, and Matter / Thread devices through their controller. Values plus radio health (signal, lost "
+                    "uplinks, battery, online). Nothing is ever sent to a device: no downlink, no switching, no commissioning.",
+     "standards": ["LoRaWAN 1.0.x / 1.1 (LoRa Alliance)", "Semtech UDP packet forwarder", "Zigbee 3.0 / ZCL", "Bluetooth Core 5.x advertising",
+                   "BTHome v2", "Ruuvi data format 5", "Apple iBeacon", "Google Eddystone", "Matter 1.x (CSA)", "Thread 1.3"],
+     "protocols": [P("LoRaWAN — ChirpStack v4", "ChirpStack MQTT integration (JSON)", "lorawan", {"source": "chirpstack"}, 1883, LORAWAN_NS_DEVICES),
+                   P("LoRaWAN — The Things Stack", "TTS v3 MQTT integration", "lorawan", {"source": "tts"}, 8883, LORAWAN_NS_DEVICES),
+                   P("LoRaWAN gateways (packet forwarder)", "Semtech UDP packet forwarder, LoRaWAN MAC (MIC, FRMPayload decryption)", "lorawan",
+                     {"source": "semtech_udp"}, 1700, LORAWAN_UDP_DEVICES),
+                   P("Zigbee — Zigbee2MQTT", "Zigbee2MQTT MQTT API (bridge/devices exposes)", "zigbee", {"source": "zigbee2mqtt"}, 1883, Z2M_DEVICES),
+                   P("Zigbee — deCONZ / Phoscon", "deCONZ REST API and event WebSocket", "zigbee", {"source": "deconz"}, 80, DECONZ_DEVICES),
+                   P("Bluetooth LE sensors (gateways)", "BTHome v2, Ruuvi RAWv2, iBeacon, Eddystone over MQTT gateways", "ble", {}, 1883, BLE_DEVICES),
+                   P("Matter / Thread", "python-matter-server WebSocket API, OTBR REST API", "matter", {}, 5580, MATTER_DEVICES)]},
     {"id": "iot", "name": "IoT Sensors & Gateways", "short": "Edge devices, smart meters",
      "description": "Sensors, smart meters and gateways that publish telemetry over lightweight messaging.",
      "standards": ["ISO/IEC 20922 (MQTT)", "Sparkplug B", "RFC 7252 (CoAP)", "RFC 6347 (DTLS 1.2)", "OMA LwM2M 1.2",

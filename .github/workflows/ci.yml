@@ -829,6 +829,64 @@ jobs:
           python -m pytest connectors/srt/tests connectors/gigevision/tests connectors/dicom/tests connectors/webrtc/tests -v -rs -p no:cacheprovider | tee video.log
           ! grep -E "^SKIPPED" video.log
 
+  wireless-iot-interop:
+    name: Wireless IoT · LoRaWAN vs ChirpStack v4 and lora-packet, Zigbee vs zigbee-herdsman-converters, BLE vs bthome-ble / ruuvitag-sensor / TheengsDecoder, Matter vs python-matter-server (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" bthome-ble habluetooth ruuvitag-sensor TheengsDecoder
+          python -m venv "$RUNNER_TEMP/matter-venv"        # its own environment: python-matter-server pins versions the BLE libraries do not share
+          "$RUNNER_TEMP/matter-venv/bin/pip" install -q jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" "python-matter-server[server]==8.1.2"
+          mkdir -p "$RUNNER_TEMP/npm" && cd "$RUNNER_TEMP/npm" && npm init -y > /dev/null && npm install --no-audit --no-fund lora-packet zigbee-herdsman-converters
+      - name: ChirpStack v4 with its gateway bridge, Mosquitto, PostgreSQL and Redis (chirpstack-docker, MIT; fetched here only)
+        run: |
+          git clone --depth 1 https://github.com/chirpstack/chirpstack-docker "$RUNNER_TEMP/chirpstack"
+          cd "$RUNNER_TEMP/chirpstack"
+          docker compose up -d postgres redis mosquitto chirpstack chirpstack-gateway-bridge chirpstack-rest-api
+          for i in $(seq 1 60); do
+            token=$(docker compose exec -T chirpstack chirpstack -c /etc/chirpstack create-api-key --name opcare-ci 2> /dev/null | sed -n 's/^token: //p')
+            [ -n "$token" ] && break
+            sleep 2
+          done
+          test -n "$token"
+          echo "::add-mask::$token"
+          echo "OPCARE_CHIRPSTACK_TOKEN=$token" >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:8090/api/tenants?limit=10" > /dev/null 2>&1 && break; sleep 2; done
+          curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:8090/api/tenants?limit=10"
+      - name: python-matter-server (Apache-2.0) on an empty fabric
+        run: |
+          sudo sysctl -q -w net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.default.disable_ipv6=0 net.ipv6.conf.lo.disable_ipv6=0 || true   # the CHIP stack opens IPv6 UDP
+          ip -6 addr show lo || true
+          ("$RUNNER_TEMP/matter-venv/bin/matter-server" --storage-path "$RUNNER_TEMP/matter" --port 5580 --log-level info > "$RUNNER_TEMP/matter.log" 2>&1 &)
+          for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/5580) 2> /dev/null && break; sleep 1; done
+          if (echo > /dev/tcp/127.0.0.1/5580) 2> /dev/null; then echo "OPCARE_MATTER_SERVER_URL=ws://127.0.0.1:5580/ws" >> "$GITHUB_ENV"; else echo "::warning::python-matter-server did not start on this runner"; tail -30 "$RUNNER_TEMP/matter.log"; fi
+      - name: LoRaWAN, Zigbee, Bluetooth LE and Matter tests (nothing is skipped but a Matter Server that cannot start on the runner)
+        env:
+          OPCARE_CHIRPSTACK_API: http://127.0.0.1:8090
+          OPCARE_CHIRPSTACK_MQTT: mqtt://127.0.0.1:1883
+          OPCARE_CHIRPSTACK_UDP: 127.0.0.1:1700
+        run: |
+          set -o pipefail
+          export NODE_PATH="$RUNNER_TEMP/npm/node_modules"
+          export OPCARE_LORA_PACKET="$PWD/connectors/lorawan/tests/lora_packet_check.js" OPCARE_ZHC_SCRIPT="$PWD/connectors/zigbee/tests/zhc_definitions.js"
+          python -m pytest connectors/lorawan/tests connectors/zigbee/tests connectors/ble/tests -v -rs -p no:cacheprovider | tee wireless.log
+          "$RUNNER_TEMP/matter-venv/bin/python" -m pytest connectors/matter/tests -v -rs -p no:cacheprovider | tee -a wireless.log
+          if grep -E "^SKIPPED" wireless.log | grep -v "OPCARE_MATTER_SERVER_URL"; then exit 1; fi
+      - name: ChirpStack and Matter Server logs (on failure)
+        if: failure()
+        run: |
+          cd "$RUNNER_TEMP/chirpstack" && docker compose logs --tail 80 chirpstack chirpstack-gateway-bridge || true
+          tail -60 "$RUNNER_TEMP/matter.log" || true
+
   opc-classic:
     name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)
     runs-on: windows-latest
@@ -1095,12 +1153,21 @@ jobs:
             docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
               "import importlib.util as u, sys; bad=[m for m in ('srt','av','cv2','gi','aravis','harvesters','genicam','pypylon','PySpin','pynetdicom','pydicom','dicomweb_client','aiortc','pylibsrtp','aioice','OpenSSL','numpy','requests','httpx','aiohttp','urllib3') if u.find_spec(m)] + (['cryptography'] if '$c' in ('gigevision', 'dicom') and u.find_spec('cryptography') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
           done
+      - name: LoRaWAN, Zigbee, Bluetooth LE and Matter connector images
+        run: |
+          for c in lorawan zigbee ble matter; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Wireless images hold no LoRaWAN, Zigbee, BLE or Matter library (Opcare's own code; cryptography for AES only)"
+        run: |
+          for c in lorawan zigbee ble matter; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('chirpstack_api','ttn','lora','LoRaWAN','pylorawan','zigpy','bellows','zigpy_znp','pydeconz','bleak','bluepy','bthome_ble','ruuvitag_sensor','TheengsDecoder','habluetooth','matter_server','chip','requests','httpx','aiohttp','urllib3','websockets') if u.find_spec(m)] + (['cryptography'] if '$c' in ('zigbee', 'matter') and u.find_spec('cryptography') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
       - name: Platform image
         run: docker build -f platform/Dockerfile -t opcare/daq-platform:ci .
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec flow websocket grpc mtconnect iolink datex2 transit surveillance redfish ipmi prometheus netconf srt gigevision dicom webrtc; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec flow websocket grpc mtconnect iolink datex2 transit surveillance redfish ipmi prometheus netconf srt gigevision dicom webrtc lorawan zigbee ble matter; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"
