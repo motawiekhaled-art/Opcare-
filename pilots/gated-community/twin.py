@@ -103,9 +103,9 @@ class _AccessHandler(BaseHTTPRequestHandler):
 
 class Twin:
     def __init__(self, community: C.Community | None = None, ami_period_s: float = 10.0, amr_period_s: float = 30.0,
-                 lora_period_s: float = 60.0, cameras: bool = True, chargers: bool = True):
-        self.community = community or C.build()
-        self.model = Model(self.community)
+                 lora_period_s: float = 60.0, cameras: bool = True, chargers: bool = True, model: Model | None = None):
+        self.community = model.c if model else (community or C.build())
+        self.model = model or Model(self.community)
         self.ami_period, self.amr_period, self.lora_period = ami_period_s, amr_period_s, lora_period_s
         self.with_cameras, self.with_chargers = cameras, chargers
         self.systems: dict[str, System] = {}
@@ -114,6 +114,20 @@ class Twin:
         self.started = False
 
     # ------------------------------------------------------------------ lifecycle
+    def pause(self) -> None:
+        """Stop feeding the simulators (the values stay as they are): lets a test read a still snapshot."""
+        for t in self._tasks:
+            t.cancel()
+        self._tasks = []
+
+    def resume(self) -> None:
+        if not self._tasks:
+            self._tasks.append(asyncio.create_task(self._loop()))
+
+    def publish_all(self) -> None:
+        """Send every value once now (all meters, sensors and panels), as if every device reported at the same moment."""
+        self.step(time.time(), 0)
+
     async def start(self) -> "Twin":
         from bacnet_device import BacnetSite
         from iec104_station import Iec104Station
@@ -193,6 +207,16 @@ class Twin:
 
     async def __aexit__(self, *exc):
         await self.stop()
+
+    @classmethod
+    def points_only(cls, model: Model | None = None, cameras: bool = True, chargers: bool = True) -> "Twin":
+        """The point table without starting anything (for generating history): simulators are stand-ins."""
+        t = cls(model=model, cameras=cameras, chargers=chargers)
+        t.broker_port = 1
+        t.ports = {"utility": 1, "lighting": 1, "meters": 1, "solar": 1}
+        t.ua = t.rtu = t.bms = _Nothing()
+        t._define()
+        return t
 
     def sources(self) -> list[dict]:
         return [s.config() for s in self.systems.values() if (self.with_cameras or s.type != "camera") and (self.with_chargers or s.type != "ocpp")]
@@ -276,6 +300,9 @@ class Twin:
         mb(ut, "sl1.p1.motor-current", "sl1", "holding_register", 2, "float32", "float", lambda v: v["sewage"]["i1"], "A")
         mb(ut, "sl1.p2.motor-current", "sl1", "holding_register", 4, "float32", "float", lambda v: v["sewage"]["i2"], "A")
         mb(ut, "sl1.pumped-total", "sl1", "holding_register", 6, "uint32", "float", lambda v: v["sewage"]["total"], "m3", 0.01)
+        ut.connection["devices"].append({"id": "irr-main", "unit_id": 3})
+        mb(ut, "irrigation.main-meter.flow", "irr-main", "holding_register", 0, "float32", "float", lambda v: v["water_meters"]["irrigation"]["flow"], "m3/h")
+        mb(ut, "irrigation.main-meter.total", "irr-main", "holding_register", 2, "uint32", "float", lambda v: v["water_meters"]["irrigation"]["total"], "m3", 0.01)
 
         # street lighting gateway (Modbus TCP, one unit per pillar)
         li = S["gc-lighting"] = System("gc-lighting", "Street-lighting gateway (Modbus TCP)", "modbus",
@@ -382,6 +409,10 @@ class Twin:
             bn(b, f"{b}.hvac.running", "bool", (lambda v, b=b: v[b]["ac_on"]))
             bn(b, f"{b}.hall-temp", "float", (lambda v, b=b: v[b]["temp"]), "°C", 62)
         bn("school", "school.occupied", "bool", lambda v: v["school"]["occupied"])
+        for b, dev in (("clubhouse", "club"), ("mosque", "mosque"), ("school", "school")):
+            key = "club" if b == "clubhouse" else b
+            bn(dev, f"{b}.water-meter.flow", "float", (lambda v, key=key: v["water_meters"][key]["flow"]), "m3/h", 135)
+            bn(dev, f"{b}.water-meter.total", "float", (lambda v, key=key: v["water_meters"][key]["total"]), "m3", 80)
 
         # solar (SunSpec)
         so = S["gc-solar"] = System("gc-solar", "Rooftop PV inverters (SunSpec)", "sunspec",
@@ -598,3 +629,11 @@ def _free_port() -> int:
     s.close()
     return port
 
+
+
+class _Nothing:
+    """Stand-in for a simulator when only the point table is wanted."""
+    instance = 0
+
+    def __getattr__(self, name):
+        return lambda *a, **k: _Nothing()

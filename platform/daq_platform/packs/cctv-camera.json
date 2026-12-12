@@ -1,0 +1,65 @@
+{
+ "template_id": "cctv-camera",
+ "name": "CCTV camera",
+ "industry": "Security & access",
+ "description": "IP camera health and events (ONVIF).",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Type",
+   "type": "choice",
+   "choices": [
+    "Fixed",
+    "PTZ",
+    "Thermal",
+    "ANPR"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "online",
+   "label": "Online",
+   "data_type": "bool",
+   "match": [
+    "online"
+   ],
+   "required": true
+  },
+  {
+   "role": "frame_rate",
+   "label": "Frame rate",
+   "data_type": "number",
+   "match": [
+    "fps",
+    "frame rate"
+   ],
+   "required": true,
+   "units": [
+    "fps"
+   ]
+  },
+  {
+   "role": "motion",
+   "label": "Motion",
+   "data_type": "bool",
+   "match": [
+    "motion",
+    "motion alarm"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

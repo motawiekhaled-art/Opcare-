@@ -1,0 +1,61 @@
+{
+ "template_id": "soil-moisture-sensor",
+ "name": "Soil-moisture sensor",
+ "industry": "Residential communities",
+ "description": "Landscape or irrigation soil sensor.",
+ "attributes": [
+  {
+   "name": "Depth",
+   "type": "number",
+   "unit": "cm"
+  },
+  {
+   "name": "Zone",
+   "type": "text"
+  }
+ ],
+ "roles": [
+  {
+   "role": "moisture",
+   "label": "Soil moisture",
+   "data_type": "number",
+   "match": [
+    "moisture",
+    "soil moisture",
+    "vwc"
+   ],
+   "required": true,
+   "units": [
+    "%"
+   ]
+  },
+  {
+   "role": "temperature",
+   "label": "Soil temperature",
+   "data_type": "number",
+   "match": [
+    "temperature",
+    "temp"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "battery",
+   "label": "Battery",
+   "data_type": "number",
+   "match": [
+    "battery"
+   ],
+   "units": [
+    "V",
+    "%"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

@@ -1,0 +1,103 @@
+{
+ "template_id": "vehicle-gate",
+ "name": "Vehicle gate / entrance",
+ "industry": "Security & access",
+ "description": "A gate with barriers, ANPR and a visitor system: what goes in and out.",
+ "attributes": [
+  {
+   "name": "Lanes in",
+   "type": "number"
+  },
+  {
+   "name": "Lanes out",
+   "type": "number"
+  },
+  {
+   "name": "Barrier make",
+   "type": "text"
+  },
+  {
+   "name": "ANPR",
+   "type": "bool"
+  },
+  {
+   "name": "Opening hours",
+   "type": "text"
+  }
+ ],
+ "roles": [
+  {
+   "role": "barrier",
+   "label": "Barrier state",
+   "data_type": "string",
+   "match": [
+    "barrier",
+    "barrier state",
+    "boom"
+   ],
+   "required": true
+  },
+  {
+   "role": "entries_today",
+   "label": "Entries today",
+   "data_type": "number",
+   "match": [
+    "entries today",
+    "entries",
+    "vehicles in"
+   ],
+   "required": true
+  },
+  {
+   "role": "exits_today",
+   "label": "Exits today",
+   "data_type": "number",
+   "match": [
+    "exits today",
+    "exits",
+    "vehicles out"
+   ],
+   "required": true
+  },
+  {
+   "role": "visitors_inside",
+   "label": "Visitors inside",
+   "data_type": "number",
+   "match": [
+    "visitors inside",
+    "visitors"
+   ]
+  },
+  {
+   "role": "last_plate",
+   "label": "Last plate read",
+   "data_type": "string",
+   "match": [
+    "last plate",
+    "plate",
+    "anpr"
+   ]
+  },
+  {
+   "role": "last_event",
+   "label": "Last event",
+   "data_type": "string",
+   "match": [
+    "last event",
+    "event"
+   ]
+  },
+  {
+   "role": "online",
+   "label": "Online",
+   "data_type": "bool",
+   "match": [
+    "online",
+    "communication ok",
+    "connected"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

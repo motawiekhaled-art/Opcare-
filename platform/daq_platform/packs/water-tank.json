@@ -1,0 +1,81 @@
+{
+ "template_id": "water-tank",
+ "name": "Water tank / reservoir",
+ "industry": "Water & pumping",
+ "description": "Ground or elevated storage tank.",
+ "attributes": [
+  {
+   "name": "Capacity",
+   "type": "number",
+   "unit": "m3",
+   "required": true
+  },
+  {
+   "name": "Height",
+   "type": "number",
+   "unit": "m"
+  },
+  {
+   "name": "Material",
+   "type": "choice",
+   "choices": [
+    "Concrete",
+    "Steel",
+    "GRP",
+    "Polyethylene"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "level",
+   "label": "Level",
+   "data_type": "number",
+   "match": [
+    "level",
+    "tank level"
+   ],
+   "required": true,
+   "units": [
+    "%",
+    "m",
+    "cm"
+   ]
+  },
+  {
+   "role": "low_level",
+   "label": "Low level alarm",
+   "data_type": "bool",
+   "match": [
+    "low level",
+    "level low",
+    "tank low"
+   ]
+  },
+  {
+   "role": "high_level",
+   "label": "High level alarm",
+   "data_type": "bool",
+   "match": [
+    "high level",
+    "overflow"
+   ]
+  },
+  {
+   "role": "water_temperature",
+   "label": "Water temperature",
+   "data_type": "number",
+   "match": [
+    "temperature",
+    "water temperature"
+   ],
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

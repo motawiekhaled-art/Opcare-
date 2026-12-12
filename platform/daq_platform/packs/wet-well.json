@@ -1,0 +1,59 @@
+{
+ "template_id": "wet-well",
+ "name": "Wet well / sump",
+ "industry": "Water & pumping",
+ "description": "The wet well of a sewage or storm-water lift station.",
+ "attributes": [
+  {
+   "name": "Area",
+   "type": "number",
+   "unit": "m2"
+  },
+  {
+   "name": "Depth",
+   "type": "number",
+   "unit": "m"
+  }
+ ],
+ "roles": [
+  {
+   "role": "level",
+   "label": "Level",
+   "data_type": "number",
+   "match": [
+    "level",
+    "wet well level"
+   ],
+   "required": true,
+   "units": [
+    "m",
+    "%"
+   ]
+  },
+  {
+   "role": "high_level",
+   "label": "High level alarm",
+   "data_type": "bool",
+   "match": [
+    "high level",
+    "overflow"
+   ],
+   "required": true
+  },
+  {
+   "role": "pumped_total",
+   "label": "Pumped volume",
+   "data_type": "number",
+   "match": [
+    "pumped total",
+    "pumped",
+    "total"
+   ],
+   "units": [
+    "m3"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

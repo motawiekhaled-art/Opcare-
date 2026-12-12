@@ -1,0 +1,57 @@
+{
+ "template_id": "intrusion-zone",
+ "name": "Perimeter / intrusion zone",
+ "industry": "Security & access",
+ "description": "A fence or intrusion-detection zone.",
+ "attributes": [
+  {
+   "name": "Length",
+   "type": "number",
+   "unit": "m"
+  },
+  {
+   "name": "Detection",
+   "type": "choice",
+   "choices": [
+    "Fence sensor cable",
+    "Microwave",
+    "Infrared beams",
+    "Thermal camera",
+    "Radar"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "alarm",
+   "label": "Intrusion alarm",
+   "data_type": "bool",
+   "match": [
+    "alarm",
+    "intrusion"
+   ],
+   "required": true
+  },
+  {
+   "role": "tamper",
+   "label": "Tamper",
+   "data_type": "bool",
+   "match": [
+    "tamper",
+    "cut"
+   ],
+   "required": true
+  },
+  {
+   "role": "bypassed",
+   "label": "Bypassed",
+   "data_type": "bool",
+   "match": [
+    "bypassed",
+    "isolated"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

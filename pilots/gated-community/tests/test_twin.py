@@ -20,10 +20,10 @@ from model import Model  # noqa: E402
 
 DESIGNED_TAGS = (300 * 10                      # villas: 5 electricity (MQTT JSON) + 5 water / gas (Sparkplug B)
                  + 10 + 12 * C.PUMPS           # pump station (OPC UA)
-                 + 10 + 5 * C.PILLARS          # inlet meter and sewage lift (Modbus), lighting pillars (Modbus)
+                 + 12 + 5 * C.PILLARS          # inlet meter, sewage lift, irrigation main (Modbus); lighting pillars (Modbus)
                  + 2 * 7 + 6 * 2               # LV meters (Modbus)
                  + 6 + 2 * 4 + 6 * 2           # MV intake and substations (IEC 104)
-                 + 50                          # BMS (BACnet)
+                 + 56                          # BMS (BACnet), incl. building water meters
                  + 4 * len(C.SOLAR)            # PV inverters (SunSpec)
                  + 3 * C.SOIL_SENSORS + 2 * C.IRRIGATION_ZONES + 3 * C.BINS   # LoRaWAN
                  + 7 * 2                       # gates (REST)
@@ -37,7 +37,7 @@ def test_the_community_is_as_designed_and_repeatable():
     assert [v.__dict__ for v in a.villas] == [v.__dict__ for v in b.villas]
     assert len(a.villas) == 300 and {v.zone for v in a.villas} == set(C.ZONES)
     assert 250 < sum(v.occupied for v in a.villas) < 300 and sum(v.leak_lpm > 0 for v in a.villas) >= 3
-    assert DESIGNED_TAGS == 3469
+    assert DESIGNED_TAGS == 3477
 
 
 def test_balances_hold_over_a_day():
@@ -111,7 +111,7 @@ def test_one_command_every_source_good_within_two_minutes(pilot_run):
     async def wait():
         deadline = time.time() + 120
         while True:
-            tags = await p.store.run(p.store.list_tags, None, None, 20000)
+            tags = [t for t in await p.store.run(p.store.list_tags, None, None, 20000) if t["source_id"] != "calc"]   # device tags
             bad = [t["tag_id"] for t in tags if t["q"] != 192]
             if len(tags) == DESIGNED_TAGS and not bad:
                 return time.time()
@@ -197,11 +197,150 @@ def test_every_tag_belongs_to_an_asset(pilot_run):
         assert tags == on_assets, sorted(tags - on_assets)[:10]
         kinds = {a["kind"] for a in assets}
         assert kinds == {"site", "area", "unit", "equipment"} and sum(a["kind"] == "equipment" and a["asset_id"].startswith("villa-") for a in assets) == 300
+    run(loop, check())
+
+
+def test_gc3_every_equipment_from_a_template_and_conformant(pilot_run):
+    """GC.3: every piece of equipment has a template; every role is bound or optional, every required attribute is set."""
+    p, loop = pilot_run
+
+    async def check():
         from daq_platform.assets import AssetService
         svc = AssetService(p.store)
-        for aid in ("ps1-p1", "ps1-p2", "ps1-p3", "ss1-t1-meter", "ss2-t2-meter", "club-ch1"):
-            d = await svc.detail(aid)
-            assert all(r["status"] in ("bound", "optional") for r in d["conformance"]["roles"]), (aid, d["conformance"])
-        d = await svc.detail("ps1-p1")
-        assert d["conformance"]["complete"] and d["conformance"]["bound"] == 12
+        assets = await p.store.run(p.store.list_assets)
+        equipment = [a for a in assets if a["kind"] == "equipment"]
+        from pilot import asset_model
+        assert len(equipment) == len(asset_model(p.twin)[1]) == 446
+        assert all(a["template"] for a in equipment), [a["asset_id"] for a in equipment if not a["template"]][:10]
+        problems, used = {}, {}
+        for a in equipment:
+            d = await svc.detail(a["asset_id"])
+            c = d["conformance"]
+            used[a["template"]] = used.get(a["template"], 0) + 1
+            if not c["complete"]:
+                problems[a["asset_id"]] = [r["role"] for r in c["roles"] if r["status"] not in ("bound", "optional")] + c["missing_attributes"]
+        assert not problems, list(problems.items())[:10]
+        assert len(used) >= 25, used                                 # the community uses (nearly) every built-in template
+        tpl = {t["template_id"]: t for t in (await svc.templates.list())["templates"]}
+        assert tpl["villa"]["used_by"] == 300 and tpl["power-meter"]["used_by"] >= 14
+        d = await svc.detail("villa-a001")
+        assert d["conformance"]["bound"] == 10 and d["attrs"]["Unit type"] in ("Large villa", "Standard villa", "Townhouse")
     run(loop, check())
+
+
+def test_gc4_calculations_equal_hand_calculation(pilot_run):
+    """GC.4: with every device reporting at the same moment, each calculated tag equals the hand formula on the
+    platform's own input values, and the balances equal the physics: water loss = the network's real loss, network loss
+    = 1.5 % of the transformers, leaking villas = the villas that leak."""
+    p, loop = pilot_run
+
+    async def check():
+        twin = p.twin
+        twin.pause()
+        try:
+            twin.publish_all()
+            await asyncio.sleep(9)                                   # every source has read the snapshot (Modbus 2 s, BACnet / REST 5 s)
+            v = twin.model.v
+            tags = {t["tag_id"]: t for t in await p.store.run(p.store.list_tags, None, None, 20000)}
+            g = lambda t: tags[f"gc.{t}"]["v"]                       # noqa: E731
+            num = lambda t: float(g(t))                              # noqa: E731
+            close = lambda a, b, tol=1e-6: abs(a - b) <= tol * max(1.0, abs(b))   # noqa: E731
+            zone_kw = {z: sum(num(f"zone-{z}.{vl.id}.elec-kw") for vl in twin.community.zone(z)) for z in C.ZONES}
+            zone_m3h = {z: sum(num(f"zone-{z}.{vl.id}.water-lpm") for vl in twin.community.zone(z)) * 0.06 for z in C.ZONES}
+            for z in C.ZONES:
+                assert close(num(f"zone-{z}.total.elec-kw"), zone_kw[z]) and close(num(f"zone-{z}.total.water-m3h"), zone_m3h[z]), z
+            villas_m3h = sum(zone_m3h.values())
+            metered = villas_m3h + num("clubhouse.water-meter.flow") + num("mosque.water-meter.flow") + num("school.water-meter.flow") + num("irrigation.main-meter.flow")
+            assert close(num("water.metered-m3h"), metered)
+            loss = num("ps1.outflow") - metered
+            assert close(num("water.loss-m3h"), loss) and close(num("water.loss-pct"), loss / num("ps1.outflow") * 100)
+            assert abs(loss - v["ps"]["loss"]) < 0.05, (loss, v["ps"]["loss"])                    # the meters close the balance
+            assert close(num("ps1.tank-volume"), (num("ps1.tank-1.level") + num("ps1.tank-2.level")) / 100 * 2500)
+            assert close(num("ps1.specific-energy"), num("ps1.station-power") / num("ps1.outflow"))
+            for i in range(1, C.PUMPS + 1):
+                pp = lambda s: num(f"ps1.p{i}.{s}")                 # noqa: E731
+                want = pp("flow") / 3600 * (pp("discharge-pressure") - pp("suction-pressure")) * 1e5 / (pp("power") * 1000) * 100 if g(f"ps1.p{i}.running") and pp("power") > 0 else 0
+                assert close(num(f"ps1.p{i}.efficiency"), want), i
+                if want:
+                    assert 20 < want < 85, want                       # a believable wire-to-water efficiency (low at night, far from the best flow)
+            net = num("mv.intake.p-total") - num("ss1.t1-meter.p-total") - num("ss2.t2-meter.p-total")
+            assert close(num("power.network-loss-kw"), net)
+            assert abs(net - 0.015 * (num("ss1.t1-meter.p-total") + num("ss2.t2-meter.p-total"))) < 0.004 * num("mv.intake.p-total") + 0.5
+            solar = (num("clubhouse.pv-club.ac-power") + num("school.pv-school.ac-power")) / 1000
+            assert close(num("power.solar-kw"), solar) and close(num("power.solar-share"), solar / (num("mv.intake.p-total") + solar) * 100)
+            leaking = sum(bool(g(f"zone-{vl.zone}.{vl.id}.water-leak")) for vl in twin.community.villas)
+            assert g("community.leaking-villas") == leaking == sum(x["leak"] for x in v["villas"].values())
+            for z in C.ZONES:                                         # the feeders agree with their villas (IEC 104 dead band 0.2 %)
+                assert abs(num(f"ss{1 if z in C.T1_ZONES else 2}.feeder-{z}.p-total") - zone_kw[z]) <= 0.003 * zone_kw[z] + 0.05, z
+            assert all(tags[f"gc.{c}"]["q"] == 192 for c in ("water.loss-m3h", "power.solar-share", "community.villas-kw"))
+        finally:
+            twin.resume()
+    run(loop, check())
+
+
+def test_gc4_a_year_of_history():
+    """GC.4: a year of the community (hourly, ~1,000 tags) generated by the model and written like live values; history
+    queries answer what a hand calculation from the raw values says, the meters agree with each other, and year-long
+    queries take under 2 s. OPCARE_PILOT_HISTORY_DAYS shortens it for a quick local run."""
+    import os
+    from pilot import Pilot
+    from daq_platform.history import HistoryService
+    days = float(os.environ.get("OPCARE_PILOT_HISTORY_DAYS", "365"))
+
+    async def scenario():
+        async with Pilot(history_days=days, cameras=False, chargers=False, calcs=False) as p:
+            h = p.history
+            assert h["tags"] > 1000 and h["values"] >= h["tags"] * (days * 24 - 1), h
+            print(f"\n  history: {h['values']:,} values for {h['tags']:,} tags in {h['seconds']} s")
+            hs = HistoryService(p.store)
+            end = time.time()
+            frm = end - days * 86400
+            iso = lambda s: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(s))   # noqa: E731
+            year = {"from": iso(frm), "to": iso(end)}
+            villas = [f"gc.zone-{vl.zone}.{vl.id}.elec-kwh" for vl in p.twin.community.villas]
+            feeders = [f"gc.ss{1 if z in C.T1_ZONES else 2}.feeder-{z}.energy-import" for z in C.ZONES]
+
+            async def timed(name, q):
+                t0 = time.perf_counter()
+                res = await hs.query({**year, **q})
+                took = time.perf_counter() - t0
+                print(f"  {name}: {took * 1000:.0f} ms ({res['source']}, {sum(len(s['points']) for s in res['series']):,} values)")
+                assert took < 2.0, f"{name} took {took:.2f} s"
+                return res
+            monthly = await timed("300 villas, monthly consumption", {"tags": ",".join(villas), "interval": "1mo", "agg": "delta"})
+            fmonthly = await timed("6 feeders, monthly energy", {"tags": ",".join(feeders), "interval": "1mo", "agg": "delta"})
+            await timed("1 tag, hourly (a year of points)", {"tags": "gc.mv.intake.p-total", "interval": "1h", "agg": "avg,min,max", "max_points": 10000})
+            plant = [t for t in (await p.store.run(p.store.list_tags, None, None, 20000)) if not t["tag_id"].startswith("gc.zone-")][:100]
+            await timed("100 plant tags, daily", {"tags": ",".join(t["tag_id"] for t in plant), "interval": "1d"})
+            await timed("pump station, auto", {"tags": "gc.ps1.outflow,gc.ps1.station-power,gc.ps1.tank-1.level"})
+
+            # the villas' meters add up to the feeders' meters, month by month
+            months = [pt["t"] for pt in monthly["series"][0]["points"]]
+            for m in months[1:]:                                      # whole months (the first may start mid-month)
+                vsum = sum(next(pt["delta"] for pt in s["points"] if pt["t"] == m) for s in monthly["series"])
+                fsum = sum(next(pt["delta"] for pt in s["points"] if pt["t"] == m) for s in fmonthly["series"])
+                assert abs(vsum - fsum) <= 0.0005 * fsum + 6, (m, vsum, fsum)
+
+            # a villa's daily consumption equals the hand calculation from its raw readings
+            tag = villas[17]
+            daily = (await hs.query({**year, "tags": tag, "interval": "1d", "agg": "delta,last"}))["series"][0]["points"]
+            raw = (await hs.query({**year, "tags": tag, "interval": "raw", "limit": 100000}))["series"][0]["points"]
+            from zoneinfo import ZoneInfo
+            from datetime import datetime
+            day_last = {}
+            for pt in raw:
+                d = datetime.fromisoformat(pt["t"].replace("Z", "+00:00")).astimezone(ZoneInfo(C.TZ)).date()
+                day_last[d] = pt["v"]
+            ordered = sorted(day_last)
+            for i, pt in enumerate(daily[1:], start=1):
+                d = ordered[i]
+                assert abs(pt["delta"] - (day_last[d] - day_last[ordered[i - 1]])) < 1e-6, (d, pt)
+
+            # water in = water out + what the tanks gained: the inlet meter against the pump station's outflow
+            wq = {**year, "interval": "1mo"}
+            inlet = (await hs.query({**wq, "tags": "gc.water.inlet.total", "agg": "delta"}))["series"][0]["points"]
+            out = (await hs.query({**wq, "tags": "gc.ps1.outflow", "agg": "sum,count"}))["series"][0]["points"]
+            for a, b in list(zip(inlet, out))[1:-1]:
+                pumped = b["sum"]                                     # hourly averages x 1 h
+                assert abs(a["delta"] - pumped) <= 0.02 * pumped + 2 * 2500, (a["t"], a["delta"], pumped)
+    asyncio.run(scenario())

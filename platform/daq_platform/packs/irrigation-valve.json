@@ -1,0 +1,53 @@
+{
+ "template_id": "irrigation-valve",
+ "name": "Irrigation zone valve",
+ "industry": "Water & pumping",
+ "description": "A zone valve of an irrigation network, with its flow.",
+ "attributes": [
+  {
+   "name": "Area",
+   "type": "number",
+   "unit": "m2"
+  },
+  {
+   "name": "Plant type",
+   "type": "choice",
+   "choices": [
+    "Lawn",
+    "Shrubs",
+    "Trees",
+    "Mixed"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "valve_open",
+   "label": "Valve open",
+   "data_type": "bool",
+   "match": [
+    "valve open",
+    "open",
+    "valve"
+   ],
+   "required": true
+  },
+  {
+   "role": "flow",
+   "label": "Flow",
+   "data_type": "number",
+   "match": [
+    "flow"
+   ],
+   "units": [
+    "m3/h",
+    "l/s",
+    "l/min",
+    "m3/s",
+    "gpm"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

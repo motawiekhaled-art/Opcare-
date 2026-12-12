@@ -1,0 +1,101 @@
+{
+ "template_id": "ev-charger",
+ "name": "EV charger",
+ "industry": "Energy & electrical",
+ "description": "AC or DC charging point (OCPP).",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Serial number",
+   "type": "text"
+  },
+  {
+   "name": "Rated power",
+   "type": "number",
+   "unit": "kW",
+   "required": true
+  },
+  {
+   "name": "Type",
+   "type": "choice",
+   "choices": [
+    "AC",
+    "DC"
+   ]
+  },
+  {
+   "name": "Connectors",
+   "type": "number"
+  }
+ ],
+ "roles": [
+  {
+   "role": "status",
+   "label": "Status",
+   "data_type": "string",
+   "match": [
+    "status",
+    "connector status",
+    "state"
+   ],
+   "required": true
+  },
+  {
+   "role": "power",
+   "label": "Charging power",
+   "data_type": "number",
+   "match": [
+    "power",
+    "active power",
+    "charging power"
+   ],
+   "required": true,
+   "units": [
+    "kW",
+    "W",
+    "MW"
+   ]
+  },
+  {
+   "role": "energy",
+   "label": "Energy register",
+   "data_type": "number",
+   "match": [
+    "energy",
+    "energy register",
+    "kwh"
+   ],
+   "required": true,
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  },
+  {
+   "role": "session_energy",
+   "label": "Session energy",
+   "data_type": "number",
+   "match": [
+    "session energy",
+    "session"
+   ],
+   "units": [
+    "kWh",
+    "MWh",
+    "Wh",
+    "GJ"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

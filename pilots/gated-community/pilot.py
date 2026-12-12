@@ -28,20 +28,6 @@ from opcare_connector_sdk.runtime import SchemaValidator
 from opcare_connector_sdk.testing import find_schemas
 
 TYPES = ["mqtt", "opcua", "modbus", "iec104", "bacnet", "sunspec", "lorawan", "rest", "camera", "ocpp"]
-TEMPLATED = [  # (template, parent, name, asset_id, tag prefix)
-    *[("centrifugal-pump", "ps1-booster-set", f"Booster pump P-{i}", f"ps1-p{i}", f"gc.ps1.p{i}.") for i in range(1, C.PUMPS + 1)],
-    ("power-transformer", "ss1", "Transformer T1 (1,500 kVA)", "ss1-t1", "gc.ss1.t1."), ("power-meter", "ss1", "T1 LV main meter", "ss1-t1-meter", "gc.ss1.t1-meter."),
-    ("power-transformer", "ss2", "Transformer T2 (1,500 kVA)", "ss2-t2", "gc.ss2.t2."), ("power-meter", "ss2", "T2 LV main meter", "ss2-t2-meter", "gc.ss2.t2-meter."),
-    ("water-chiller", "clubhouse-plant", "Chiller CH-1", "club-ch1", "gc.clubhouse.chiller-1."), ("water-chiller", "clubhouse-plant", "Chiller CH-2", "club-ch2", "gc.clubhouse.chiller-2."),
-]
-ATTRS = {"ps1-p1": {"Manufacturer": "Grundfos", "Model": "NB 100-250", "Rated power": 75, "Rated flow": 150, "Rated head": 52, "Drive": "VFD"},
-         "ss1-t1": {"Rated power": 1500, "Primary voltage": 11, "Secondary voltage": 0.4, "Vector group": "Dyn11", "Cooling": "ONAN"},
-         "ss2-t2": {"Rated power": 1500, "Primary voltage": 11, "Secondary voltage": 0.4, "Vector group": "Dyn11", "Cooling": "ONAN"},
-         "club-ch1": {"Cooling capacity": 350, "Refrigerant": "R134a", "Compressor type": "Screw"},
-         "club-ch2": {"Cooling capacity": 350, "Refrigerant": "R134a", "Compressor type": "Screw"}}
-ATTRS["ps1-p2"] = ATTRS["ps1-p3"] = ATTRS["ps1-p1"]
-
-
 def free_port() -> int:
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -50,106 +36,146 @@ def free_port() -> int:
     return p
 
 
-def asset_model(twin: "T.Twin") -> tuple[list[dict], list[tuple]]:
-    """The hierarchy (with direct tag bindings for assets that have no template yet) and the templated assets."""
-    tags = sorted(p.point()["tag_id"] for s in twin.systems.values() for p in s.points
-                  if (twin.with_cameras or s.type != "camera") and (twin.with_chargers or s.type != "ocpp"))
+KIND_TEXT = {"large": "Large villa", "standard": "Standard villa", "townhouse": "Townhouse"}
 
-    def bind(prefix: str) -> list[dict]:
-        return [{"role": t[len(prefix):].replace(".", "_").replace("-", "_"), "tag_id": t} for t in tags if t.startswith(prefix)]
 
-    A = []
-    def add(aid, kind, name, parent=None, prefix=None, **attrs):
-        a = {"asset_id": aid, "kind": kind, "name": name, "parent_id": parent, "attrs": attrs}
-        if prefix:
-            a["tags"] = bind(prefix)
-        A.append(a)
-    add("gc", "site", C.NAME, None, None, Location="New Cairo (fictional)", Villas=len(twin.community.villas))
+def asset_model(twin: "T.Twin") -> tuple[list[dict], list[dict]]:
+    """The hierarchy (site, areas, units) and the equipment, every piece from a template: (hierarchy, equipment) where
+    equipment = [{template, parent, name, asset_id, prefix, attrs}] in creation order (narrow prefixes first, so a
+    station-level asset only finds the tags left for it)."""
+    H, E = [], []
+    def node(aid, kind, name, parent=None, **attrs):
+        H.append({"asset_id": aid, "kind": kind, "name": name, "parent_id": parent, "attrs": attrs})
+    def eq(template, parent, name, aid, prefix, **attrs):
+        E.append({"template": template, "parent": parent, "name": name, "asset_id": aid, "prefix": prefix, "attrs": attrs})
+    node("gc", "site", C.NAME, None, Location="New Cairo (fictional)", Villas=len(twin.community.villas))
     for z in C.ZONES:
-        add(f"zone-{z}", "area", f"Neighbourhood {z.upper()}", "gc")
+        node(f"zone-{z}", "area", f"Neighbourhood {z.upper()}", "gc")
         for vl in twin.community.zone(z):
-            add(f"villa-{vl.id}", "equipment", vl.name, f"zone-{z}", f"gc.zone-{z}.{vl.id}.", Type=vl.kind, Occupied=vl.occupied, Pool=vl.pool)
-    add("ps1", "area", "Pump station PS-1", "gc")
-    add("ps1-booster-set", "unit", "Booster set", "ps1")
-    add("ps1-tanks", "unit", "Ground tanks", "ps1")
+            eq("villa", f"zone-{z}", vl.name, f"villa-{vl.id}", f"gc.zone-{z}.{vl.id}.",
+               **{"Unit type": KIND_TEXT[vl.kind], "Plot number": f"{z.upper()}-{vl.plot:03d}", "Occupied": vl.occupied, "Pool": vl.pool})
+    node("ps1", "area", "Pump station PS-1", "gc")
+    node("ps1-booster-set", "unit", "Booster set", "ps1")
+    node("ps1-tanks", "unit", "Ground tanks", "ps1")
+    pump = {"Manufacturer": "Grundfos", "Model": "NB 100-250", "Rated power": 75, "Rated flow": 150, "Rated head": 52, "Drive": "VFD"}
+    for i in range(1, C.PUMPS + 1):
+        eq("centrifugal-pump", "ps1-booster-set", f"Booster pump P-{i}", f"ps1-p{i}", f"gc.ps1.p{i}.", **pump)
     for i in (1, 2):
-        add(f"ps1-tank-{i}", "equipment", f"Ground tank T-{i} (2,500 m³)", "ps1-tanks", f"gc.ps1.tank-{i}.")
-    add("ps1-meter", "equipment", "Pump station main meter", "ps1", "gc.ps1.meter.")
-    add("ps1-station", "equipment", "Station header and analysers", "ps1-booster-set", None)
-    A[-1]["tags"] = [{"role": r, "tag_id": f"gc.ps1.{s}"} for r, s in (("inflow", "inflow"), ("outflow", "outflow"), ("header_pressure", "header-pressure"),
-                                                                        ("free_chlorine", "chlorine"), ("turbidity", "turbidity"), ("power", "station-power"),
-                                                                        ("energy", "station-energy"), ("tank_low", "tank-low"))]
-    add("water", "area", "Water and sewage network", "gc")
-    add("water-inlet", "equipment", "Utility inlet bulk meter", "water", "gc.water.inlet.")
-    add("sl1", "unit", "Sewage lift station SL-1", "water")
-    add("sl1-well", "equipment", "Wet well", "sl1", None)
-    A[-1]["tags"] = [{"role": "level", "tag_id": "gc.sl1.wet-well-level"}, {"role": "high_level", "tag_id": "gc.sl1.high-level"}, {"role": "pumped_total", "tag_id": "gc.sl1.pumped-total"}]
+        eq("water-tank", "ps1-tanks", f"Ground tank T-{i} (2,500 m³)", f"ps1-tank-{i}", f"gc.ps1.tank-{i}.", Capacity=2500, Height=4.5, Material="Concrete")
+    eq("power-meter", "ps1", "Pump station main meter", "ps1-meter", "gc.ps1.meter.")
+    eq("pumping-station", "ps1", "Station header and analysers", "ps1-station", "gc.ps1.", **{"Design flow": 420, "Design head": 52})
+    node("water", "area", "Water and sewage network", "gc")
+    eq("water-meter", "water", "Utility inlet bulk meter", "water-inlet", "gc.water.inlet.", Size=200)
+    node("sl1", "unit", "Sewage lift station SL-1", "water")
     for i in (1, 2):
-        add(f"sl1-p{i}", "equipment", f"Sewage pump P-{i}", "sl1", f"gc.sl1.p{i}.")
-    add("mv", "area", "11 kV intake", "gc")
-    add("mv-intake", "equipment", "Intake feeder", "mv", "gc.mv.intake.")
-    for ss, zs in (("ss1", C.T1_ZONES), ("ss2", C.T2_ZONES)):
-        add(ss, "area", f"Substation {ss.upper().replace('SS', 'SS-')}", "gc")
+        eq("submersible-pump", "sl1", f"Sewage pump P-{i}", f"sl1-p{i}", f"gc.sl1.p{i}.", **{"Rated power": 15})
+    eq("wet-well", "sl1", "Wet well", "sl1-well", "gc.sl1.", Area=30, Depth=3.5)
+    node("mv", "area", "11 kV intake", "gc")
+    eq("power-meter", "mv", "Intake feeder", "mv-intake", "gc.mv.intake.")
+    tx = {"Rated power": 1500, "Primary voltage": 11, "Secondary voltage": 0.4, "Vector group": "Dyn11", "Cooling": "ONAN"}
+    for ss, t, zs in (("ss1", "t1", C.T1_ZONES), ("ss2", "t2", C.T2_ZONES)):
+        node(ss, "area", f"Substation {ss.upper().replace('SS', 'SS-')}", "gc")
+        eq("power-transformer", ss, f"Transformer {t.upper()} (1,500 kVA)", f"{ss}-{t}", f"gc.{ss}.{t}.", **tx)
+        eq("power-meter", ss, f"{t.upper()} LV main meter", f"{ss}-{t}-meter", f"gc.{ss}.{t}-meter.")
         for z in zs:
-            add(f"{ss}-feeder-{z}", "equipment", f"LV feeder to neighbourhood {z.upper()}", ss, f"gc.{ss}.feeder-{z}.")
-    add("clubhouse", "area", "Clubhouse", "gc")
-    add("clubhouse-plant", "unit", "Chiller plant", "clubhouse")
-    add("clubhouse-hvac", "unit", "Air handling", "clubhouse")
-    for i in range(1, 5):
-        add(f"club-ahu-{i}", "equipment", f"AHU-{i}", "clubhouse-hvac", f"gc.clubhouse.ahu-{i}.")
-    add("club-pool", "equipment", "Swimming pool plant", "clubhouse", "gc.clubhouse.pool.")
+            eq("power-meter", ss, f"LV feeder to neighbourhood {z.upper()}", f"{ss}-feeder-{z}", f"gc.{ss}.feeder-{z}.")
+    node("clubhouse", "area", "Clubhouse", "gc")
+    node("clubhouse-plant", "unit", "Chiller plant", "clubhouse")
+    node("clubhouse-hvac", "unit", "Air handling", "clubhouse")
     for i in (1, 2):
-        add(f"club-lift-{i}", "equipment", f"Lift L-{i}", "clubhouse", f"gc.clubhouse.lift-{i}.")
-    add("club-fire", "equipment", "Fire alarm panel", "clubhouse", "gc.clubhouse.fire-panel.")
-    add("club-pv", "equipment", "Roof PV 100 kWp", "clubhouse", "gc.clubhouse.pv-club.")
-    add("club-meter", "equipment", "Clubhouse main meter", "clubhouse", "gc.clubhouse.meter.")
-    add("club-lighting", "equipment", "Clubhouse lighting", "clubhouse", None)
-    A[-1]["tags"] = [{"role": f"zone_{i}_on", "tag_id": f"gc.clubhouse.lighting-zone-{i}.on"} for i in range(1, 5)]
+        eq("water-chiller", "clubhouse-plant", f"Chiller CH-{i}", f"club-ch{i}", f"gc.clubhouse.chiller-{i}.",
+           **{"Cooling capacity": 350, "Refrigerant": "R134a", "Compressor type": "Screw"})
+    for i in range(1, 5):
+        eq("air-handling-unit", "clubhouse-hvac", f"AHU-{i}", f"club-ahu-{i}", f"gc.clubhouse.ahu-{i}.")
+    eq("pool-plant", "clubhouse", "Swimming pool plant", "club-pool", "gc.clubhouse.pool.", Volume=600, Heated=True)
+    for i in (1, 2):
+        eq("lift", "clubhouse", f"Lift L-{i}", f"club-lift-{i}", f"gc.clubhouse.lift-{i}.", **{"Floors served": 3})
+    eq("fire-alarm-panel", "clubhouse", "Fire alarm panel", "club-fire", "gc.clubhouse.fire-panel.")
+    eq("pv-inverter", "clubhouse", "Roof PV 100 kWp", "club-pv", "gc.clubhouse.pv-club.", **{"Rated power": 100, "PV array": 100})
+    eq("power-meter", "clubhouse", "Clubhouse main meter", "club-meter", "gc.clubhouse.meter.")
+    eq("water-meter", "clubhouse", "Clubhouse water meter", "club-water", "gc.clubhouse.water-meter.", Size=50)
+    for i in range(1, 5):
+        eq("lighting-zone", "clubhouse", f"Lighting zone {i}", f"club-light-{i}", f"gc.clubhouse.lighting-zone-{i}.")
     for b, nm in (("mosque", "Mosque"), ("school", "School")):
-        add(b, "area", nm, "gc")
-        add(f"{b}-hvac", "equipment", f"{nm} HVAC", b, None)
-        A[-1]["tags"] = [{"role": "running", "tag_id": f"gc.{b}.hvac.running"}, {"role": "hall_temperature", "tag_id": f"gc.{b}.hall-temp"}]
-        add(f"{b}-meter", "equipment", f"{nm} main meter", b, f"gc.{b}.meter.")
-    A.append({"asset_id": "school-pv", "kind": "equipment", "name": "Roof PV 60 kWp", "parent_id": "school", "attrs": {}, "tags": bind("gc.school.pv-school.")})
-    A[[a["asset_id"] for a in A].index("school-hvac")]["tags"].append({"role": "occupied", "tag_id": "gc.school.occupied"})
-    add("security", "area", "Gates and security", "gc")
+        node(b, "area", nm, "gc")
+        eq("power-meter", b, f"{nm} main meter", f"{b}-meter", f"gc.{b}.meter.")
+        eq("water-meter", b, f"{nm} water meter", f"{b}-water", f"gc.{b}.water-meter.", Size=40)
+        if b == "school":
+            eq("pv-inverter", b, "Roof PV 60 kWp", "school-pv", "gc.school.pv-school.", **{"Rated power": 60, "PV array": 60})
+        eq("building-hvac", b, f"{nm} HVAC", f"{b}-hvac", f"gc.{b}.", System="Split units")
+    node("security", "area", "Gates and security", "gc")
     for g in ("gate-1", "gate-2"):
-        add(g, "equipment", "Main gate (gate 1)" if g == "gate-1" else "Service gate (gate 2)", "security", f"gc.{g}.")
-    add("perimeter", "unit", "Perimeter fence", "security")
-    add("perimeter-panel", "equipment", "Intrusion panel", "perimeter", "gc.perimeter.panel.")
+        eq("vehicle-gate", "security", "Main gate (gate 1)" if g == "gate-1" else "Service gate (gate 2)", g, f"gc.{g}.",
+           **({"Lanes in": 2, "Lanes out": 2, "ANPR": True} if g == "gate-1" else {"Lanes in": 1, "Lanes out": 1, "ANPR": False}))
+    node("perimeter", "unit", "Perimeter fence", "security")
+    eq("intrusion-panel", "perimeter", "Intrusion panel", "perimeter-panel", "gc.perimeter.panel.")
     for i in range(1, C.PERIMETER_ZONES + 1):
-        add(f"perimeter-zone-{i}", "equipment", f"Fence zone {i}", "perimeter", f"gc.perimeter.zone-{i}.")
+        eq("intrusion-zone", "perimeter", f"Fence zone {i}", f"perimeter-zone-{i}", f"gc.perimeter.zone-{i}.", Detection="Fence sensor cable")
     if twin.with_cameras:
-        add("cctv", "unit", "CCTV", "security")
+        node("cctv", "unit", "CCTV", "security")
         for cid, cname in C.CAMERAS:
-            add(cid, "equipment", cname, "cctv", f"gc.cctv.{cid}.")
-    add("lighting", "area", "Street lighting", "gc")
-    add("lighting-meter", "equipment", "Lighting main meter", "lighting", "gc.lighting.meter.")
+            eq("cctv-camera", "cctv", cname, cid, f"gc.cctv.{cid}.", Type="Thermal" if "fence" in cid else "ANPR" if cid == "cam-gate-1" else "Fixed")
+    node("lighting", "area", "Street lighting", "gc")
+    eq("power-meter", "lighting", "Lighting main meter", "lighting-meter", "gc.lighting.meter.")
     for i in range(1, C.PILLARS + 1):
-        add(f"fp{i:02d}", "equipment", f"Feeder pillar FP-{i:02d}", "lighting", f"gc.lighting.fp{i:02d}.")
-    add("irrigation", "area", "Irrigation", "gc")
+        eq("street-light-pillar", "lighting", f"Feeder pillar FP-{i:02d}", f"fp{i:02d}", f"gc.lighting.fp{i:02d}.", **{"Lamp type": "LED"})
+    node("irrigation", "area", "Irrigation", "gc")
+    eq("water-meter", "irrigation", "Irrigation main meter", "irr-main", "gc.irrigation.main-meter.", Size=100)
     for i in range(1, C.IRRIGATION_ZONES + 1):
-        add(f"irr-zone-{i:02d}", "equipment", f"Irrigation zone {i}", "irrigation", f"gc.irrigation.zone-{i:02d}.")
+        eq("irrigation-valve", "irrigation", f"Irrigation zone {i}", f"irr-zone-{i:02d}", f"gc.irrigation.zone-{i:02d}.")
     for i in range(1, C.SOIL_SENSORS + 1):
-        add(f"soil-{i:02d}", "equipment", f"Soil-moisture sensor {i}", "irrigation", f"gc.irrigation.soil-{i:02d}.")
-    add("waste", "area", "Waste collection", "gc")
+        eq("soil-moisture-sensor", "irrigation", f"Soil-moisture sensor {i}", f"soil-{i:02d}", f"gc.irrigation.soil-{i:02d}.", Zone=str((i - 1) % C.IRRIGATION_ZONES + 1))
+    node("waste", "area", "Waste collection", "gc")
     for i in range(1, C.BINS + 1):
-        add(f"bin-{i:02d}", "equipment", f"Waste bin {i}", "waste", f"gc.waste.bin-{i:02d}.")
-    add("ev", "area", "EV charging", "gc")
-    add("ev-meter", "equipment", "EV chargers meter", "ev", "gc.ev.meter.")
+        eq("waste-bin", "waste", f"Waste bin {i}", f"bin-{i:02d}", f"gc.waste.bin-{i:02d}.", Volume=1100, Stream="General")
+    node("ev", "area", "EV charging", "gc")
+    eq("power-meter", "ev", "EV chargers meter", "ev-meter", "gc.ev.meter.")
     if twin.with_chargers:
         for did, _, _, kw in C.CHARGERS:
-            add(did, "equipment", f"{'DC' if kw > 20 else 'AC'} charger {did.split('-')[-1]} ({kw:g} kW)", "ev", f"gc.ev.{did}.")
-    for a in A:                                          # assets without tags of their own keep an empty binding list out
-        if "tags" in a and not a["tags"]:
-            del a["tags"]
-    return A, TEMPLATED
+            eq("ev-charger", "ev", f"{'DC' if kw > 20 else 'AC'} charger {did.split('-')[-1]} ({kw:g} kW)", did, f"gc.ev.{did}.",
+               **{"Rated power": kw, "Type": "DC" if kw > 20 else "AC", "Connectors": 1 if kw > 20 else 2})
+    return H, E
+
+
+def calculations(twin: "T.Twin") -> list[dict]:
+    """The community's calculated tags (in dependency order). Neighbourhood totals first (50 villas each), then the
+    community and the balances the operator watches: water loss, network loss, solar share, pump efficiency."""
+    out = []
+    def calc(tag, name, expr, unit=None, dt="float"):
+        out.append({"tag_id": f"gc.{tag}", "name": name, "expression": expr, "unit": unit, "data_type": dt, "site": "gc"})
+    for z in C.ZONES:
+        vs = twin.community.zone(z)
+        calc(f"zone-{z}.total.elec-kw", f"Neighbourhood {z.upper()} electricity demand", " + ".join(f"{{gc.zone-{z}.{v.id}.elec-kw}}" for v in vs), "kW")
+        calc(f"zone-{z}.total.water-m3h", f"Neighbourhood {z.upper()} water use",
+             "(" + " + ".join(f"{{gc.zone-{z}.{v.id}.water-lpm}}" for v in vs) + ") * 0.06", "m3/h")
+        calc(f"zone-{z}.total.leaks", f"Neighbourhood {z.upper()} villas with a water leak", " + ".join(f"{{gc.zone-{z}.{v.id}.water-leak}}" for v in vs), None, "int")
+    calc("community.villas-kw", "Villas electricity demand", " + ".join(f"{{gc.zone-{z}.total.elec-kw}}" for z in C.ZONES), "kW")
+    calc("community.villas-water-m3h", "Villas water use", " + ".join(f"{{gc.zone-{z}.total.water-m3h}}" for z in C.ZONES), "m3/h")
+    calc("community.leaking-villas", "Villas with a water leak", " + ".join(f"{{gc.zone-{z}.total.leaks}}" for z in C.ZONES), None, "int")
+    calc("water.metered-m3h", "Metered water use",
+         "{gc.community.villas-water-m3h} + {gc.clubhouse.water-meter.flow} + {gc.mosque.water-meter.flow} + {gc.school.water-meter.flow} + {gc.irrigation.main-meter.flow}", "m3/h")
+    calc("water.loss-m3h", "Water loss (non-revenue water)", "{gc.ps1.outflow} - {gc.water.metered-m3h}", "m3/h")
+    calc("water.loss-pct", "Water loss share", "{gc.water.loss-m3h} / {gc.ps1.outflow} * 100 if {gc.ps1.outflow} > 1 else 0", "%")
+    calc("ps1.tank-volume", "Water stored in the tanks", "({gc.ps1.tank-1.level} + {gc.ps1.tank-2.level}) / 100 * 2500", "m3")
+    calc("ps1.specific-energy", "Pumping energy per m³", "{gc.ps1.station-power} / {gc.ps1.outflow} if {gc.ps1.outflow} > 1 else 0", "kWh/m3")
+    for i in range(1, C.PUMPS + 1):
+        p = f"gc.ps1.p{i}"
+        calc(f"ps1.p{i}.efficiency", f"Pump P-{i} wire-to-water efficiency",
+             f"{{{p}.flow}} / 3600 * ({{{p}.discharge-pressure}} - {{{p}.suction-pressure}}) * 100000 / ({{{p}.power}} * 1000) * 100 if {{{p}.running}} and {{{p}.power}} > 0 else 0", "%")
+    calc("power.network-loss-kw", "11 kV network and transformer losses", "{gc.mv.intake.p-total} - {gc.ss1.t1-meter.p-total} - {gc.ss2.t2-meter.p-total}", "kW")
+    calc("power.solar-kw", "Solar generation", "({gc.clubhouse.pv-club.ac-power} + {gc.school.pv-school.ac-power}) / 1000", "kW")
+    calc("power.solar-share", "Solar share of consumption", "{gc.power.solar-kw} / ({gc.mv.intake.p-total} + {gc.power.solar-kw}) * 100", "%")
+    calc("power.villas-share", "Villas share of the intake", "{gc.community.villas-kw} / {gc.mv.intake.p-total} * 100 if {gc.mv.intake.p-total} > 1 else 0", "%")
+    return out
 
 
 class Pilot:
     def __init__(self, db: str = "sqlite://:memory:", port: int | None = None, cameras: bool = True, chargers: bool = True,
-                 admin_password: str = "Opcare@2026", tokens: dict | None = None):
+                 admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True):
+        """history_days: run the model through that many past days (hourly) before going live, so there is history."""
         self.db, self.port = db, port or free_port()
+        self.history_days, self.with_calcs = history_days, calcs
+        self.cameras, self.chargers = cameras, chargers
         self.twin = T.Twin(cameras=cameras, chargers=chargers)
         self.admin_password = admin_password
         self.tokens = tokens or {}
@@ -161,13 +187,24 @@ class Pilot:
         await self.stop()
 
     async def start(self) -> "Pilot":
+        import time
+
         import uvicorn
+        from model import Model
+        os.environ.setdefault("OPCARE_TIMEZONE", C.TZ)
+        if self.history_days:
+            from backfill import backfill
+            self.store = Store(self.db)
+            model = Model(now=time.time() - self.history_days * 86400)
+            self.history = await backfill(self.store, model, until=time.time())
+            self.twin = T.Twin(cameras=self.cameras, chargers=self.chargers, model=model)
         await self.twin.start()
         self.secrets = pathlib.Path(tempfile.mkdtemp(prefix="gc-secrets-"))
         (self.secrets / "gc-camera-password").write_text("gc-view")
         validator = SchemaValidator(find_schemas())
-        os.environ.setdefault("OPCARE_TIMEZONE", C.TZ)          # daily history in the community's local days
-        self.bus, self.store = InMemoryBus(), Store(self.db)
+        self.bus = InMemoryBus()
+        if not self.history_days:
+            self.store = Store(self.db)
         self.platform = Platform(self.store, self.bus, validator, available_types=set(TYPES), secrets_dir=self.secrets)
         await self.platform.start()
         self.agent = LocalAgent(self.bus, load_connectors(TYPES), validator, secrets_dir=self.secrets)
@@ -187,20 +224,42 @@ class Pilot:
         await asyncio.sleep(0.5)
         self.twin.start_chargers()
         await self.load_assets()
+        if self.with_calcs:
+            await self.load_calcs()
         return self
 
     async def load_assets(self) -> None:
+        """The hierarchy, then every piece of equipment from its template by auto-binding (in groups); tags of a device
+        its template does not name (e.g. breaker status) stay with it as extra roles."""
         svc = AssetService(self.store)
-        hierarchy, templated = asset_model(self.twin)
+        hierarchy, equipment = asset_model(self.twin)
         await svc.import_({"assets": hierarchy, "mode": "replace"}, "pilot-setup")
+        i = 0
+        while i < len(equipment):                       # consecutive items with the same template and parent go in one call
+            j = i
+            while j < len(equipment) and (equipment[j]["template"], equipment[j]["parent"]) == (equipment[i]["template"], equipment[i]["parent"]):
+                j += 1
+            group = equipment[i:j]
+            await svc.instantiate(group[0]["template"], {"parent_id": group[0]["parent"], "items": [
+                {"name": e["name"], "asset_id": e["asset_id"], "prefix": e["prefix"], "attrs": e["attrs"]} for e in group]}, "pilot-setup")
+            i = j
         tags = sorted(c["tag_id"] for cfg in self.twin.sources() for c in cfg["points"])
-        for tid, parent, name, aid, prefix in templated:
-            await svc.instantiate(tid, {"parent_id": parent, "items": [{"name": name, "asset_id": aid, "prefix": prefix, "attrs": ATTRS.get(aid, {})}]}, "pilot-setup")
-            bound = (await self.store.run(self.store.asset_tags, [aid])).get(aid, [])
-            have = {b["tag_id"] for b in bound}
-            extra = [{"role": t[len(prefix):].replace("-", "_").replace(".", "_"), "tag_id": t} for t in tags if t.startswith(prefix) and t not in have]
-            if extra:                                       # the device's other tags (e.g. breaker status) stay with it as extra roles
-                await svc.set_tags(aid, [{"role": b["role"], "tag_id": b["tag_id"]} for b in bound] + extra, "pilot-setup")
+        bound = await self.store.run(self.store.asset_tags, None)
+        on_assets = {b["tag_id"] for lst in bound.values() for b in lst}
+        for e in sorted(equipment, key=lambda e: -len(e["prefix"])):     # the most specific asset takes a leftover tag
+            extra = [{"role": t[len(e["prefix"]):].replace("-", "_").replace(".", "_"), "tag_id": t}
+                     for t in tags if t.startswith(e["prefix"]) and t not in on_assets]
+            if extra:
+                mine = [{"role": b["role"], "tag_id": b["tag_id"]} for b in bound.get(e["asset_id"], [])]
+                await svc.set_tags(e["asset_id"], mine + extra, "pilot-setup")
+                on_assets |= {x["tag_id"] for x in extra}
+
+    async def load_calcs(self) -> None:
+        engine = self.platform.calcs
+        for doc in calculations(self.twin):
+            create = doc["tag_id"] not in engine.calcs
+            clean, calc = await engine.clean(doc, create, None if create else doc["tag_id"])
+            await self.platform.publish_derived(await engine.save(clean, calc, "pilot-setup"))
 
     async def stop(self) -> None:
         self.server.should_exit = True
