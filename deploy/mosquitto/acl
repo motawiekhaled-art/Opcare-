@@ -1,0 +1,2 @@
+# Every account is an Opcare component (platform, edge agents, connectors): the opcare/ tree only.
+pattern readwrite opcare/#

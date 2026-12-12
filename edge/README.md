@@ -16,3 +16,7 @@ production agent for multi-connector edge nodes applies the same rules but start
 (`opcare/connector-{type}`, environment from spec section 3); only `_start` and `_stop` change.
 
 Tests: `python -m pytest edge -q`
+
+On a real site the agent runs connected to the site broker: `python -m edge_agent.bridge --main --connectors all …`
+(the `edge` service of `deploy/docker-compose.yml`, image `edge/Dockerfile`); without `--main` it is a second edge
+node that runs only the sources naming its `edge_id`.

@@ -8,6 +8,9 @@ Environment:
   OPCARE_ADMIN_USER / OPCARE_ADMIN_PASSWORD_FILE  first admin, created only when the database has no users yet
                        (no file: a random password is generated and written once to the log)
   OPCARE_SCHEMA_DIR    directory with the connector spec schemas
+  OPCARE_SECRETS_DIR   optional: folder shared with the main edge agent (same computer) where device passwords entered
+                       on the screens are stored; without it they are managed on the edge nodes themselves
+  OPCARE_AVAILABLE_TYPES  optional: comma-separated connector types installed at the sites (others are refused)
   OPCARE_HTTP_HOST / OPCARE_HTTP_PORT (default 0.0.0.0:8080; put HTTPS in front with the site's reverse proxy)
 """
 from __future__ import annotations
@@ -61,7 +64,9 @@ def main() -> None:
     if e.get("OPCARE_API_TOKENS_FILE"):
         with open(e["OPCARE_API_TOKENS_FILE"]) as fh:
             tokens = json.load(fh)
-    platform = Platform(Store(e["OPCARE_DB_URL"]), bus, SchemaValidator(e.get("OPCARE_SCHEMA_DIR", "/opcare/schemas")))
+    types = {t.strip() for t in e.get("OPCARE_AVAILABLE_TYPES", "").split(",") if t.strip()} or None
+    platform = Platform(Store(e["OPCARE_DB_URL"]), bus, SchemaValidator(e.get("OPCARE_SCHEMA_DIR", "/opcare/schemas")),
+                        available_types=types, secrets_dir=e.get("OPCARE_SECRETS_DIR") or None)
     asyncio.run(serve(platform, tokens, e.get("OPCARE_HTTP_HOST", "0.0.0.0"), int(e.get("OPCARE_HTTP_PORT", "8080"))))
 
 

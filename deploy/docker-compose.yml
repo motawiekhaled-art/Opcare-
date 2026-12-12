@@ -1,0 +1,87 @@
+# Opcare Data Acquisition Platform 1.0 — single-box installation: database, MQTT broker, central platform and the
+# site's main edge agent on one computer. Set up first with `python deploy/setup.py init --site <site-id>`; see
+# docs/INSTALL.md. Further edge nodes connect to this broker over TLS on port 8883 (`setup.py add-edge`).
+name: opcare
+
+services:
+  db:
+    image: ${DB_IMAGE:-timescale/timescaledb:latest-pg16}
+    environment:
+      POSTGRES_USER: opcare
+      POSTGRES_DB: opcare
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?run deploy/setup.py init first}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opcare -d opcare"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  broker:
+    image: ${BROKER_IMAGE:-eclipse-mosquitto:2}
+    volumes:
+      - ./mosquitto:/mosquitto/config:ro
+      - ./secrets/tls:/mosquitto/tls:ro
+      - brokerdata:/mosquitto/data
+    ports:
+      - "127.0.0.1:1883:1883"           # this computer only: the platform (container network) and the main edge agent
+      - "${MQTT_TLS_PORT:-8883}:8883"     # TLS, user name and password: further edge nodes
+    restart: unless-stopped
+
+  platform:
+    build:
+      context: ..
+      dockerfile: platform/Dockerfile
+    image: opcare/daq-platform:${OPCARE_VERSION:-1.0.0}
+    environment:
+      OPCARE_DB_URL: postgresql://opcare@db:5432/opcare
+      PGPASSWORD: ${DB_PASSWORD}
+      OPCARE_MQTT_URL: mqtt://broker:1883
+      OPCARE_MQTT_USERNAME: platform
+      OPCARE_MQTT_PASSWORD_FILE: /run/opcare/mqtt_password
+      OPCARE_ADMIN_USER: ${ADMIN_USER:-admin}
+      OPCARE_ADMIN_PASSWORD_FILE: /run/opcare/admin_password
+      OPCARE_SECRETS_DIR: /secrets
+    volumes:
+      - ./secrets/platform:/run/opcare:ro
+      - devicesecrets:/secrets
+    ports:
+      - "${HTTP_PORT:-8080}:8080"         # put the site's HTTPS reverse proxy in front for access from other computers
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  edge:
+    build:
+      context: ..
+      dockerfile: edge/Dockerfile
+    image: opcare/edge-agent:${OPCARE_VERSION:-1.0.0}
+    network_mode: host                  # listeners (UDP, HL7, SRT …), multicast and broadcast discovery reach the plant network
+    command: ["--broker", "mqtt://127.0.0.1:1883", "--site", "${SITE:?run deploy/setup.py init first}", "--edge-id", "${EDGE_ID:-edge-01}",
+              "--username", "edge", "--password-file", "/run/opcare/mqtt_password", "--log-level", "${LOG_LEVEL:-info}"]
+    volumes:
+      - ./secrets/edge:/run/opcare:ro
+      - devicesecrets:/secrets
+      - edgedata:/data
+    depends_on:
+      broker:
+        condition: service_started
+      platform:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  dbdata:
+  brokerdata:
+  devicesecrets:
+  edgedata:

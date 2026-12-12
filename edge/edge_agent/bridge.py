@@ -1,5 +1,9 @@
-"""Opcare edge bridge: an edge agent for a second edge node of a site, typically the OPC Classic bridge on the
-Windows computer of an OPC DA / HDA server (COM/DCOM only works there).
+"""Opcare edge agent for a real site, connected to the site's MQTT broker: with `--main` the site's main edge node
+(it runs every source without an `edge_id` and answers "Test connection" for unsaved sources), otherwise a second
+edge node such as the OPC Classic bridge on the Windows computer of an OPC DA / HDA server (COM/DCOM only works there).
+
+    python -m edge_agent.bridge --main --broker mqtt://127.0.0.1:1883 --site plant-1 --edge-id edge-01 \
+        --username edge --password-file /run/secrets/mqtt_password --connectors all      # main edge node (deploy/)
 
 It connects to the site's MQTT broker (the main edge node's, over TLS), runs the sources whose configuration names
 its edge id (spec 6 rule 9) with the connectors installed here, and answers "Test connection" and "Browse" for them
@@ -31,7 +35,71 @@ from opcare_connector_sdk.testing import find_schemas
 from .agent import LocalAgent
 
 log = logging.getLogger("daq.bridge")
-CONNECTORS = {"opcda": "opcda_connector:OpcdaConnector"}
+# every connector type and its class (module:class); `--connectors all` loads those that import on this computer
+CONNECTORS = {
+    "ais": "ais_connector:AisConnector",
+    "amqp": "amqp_connector:AmqpConnector",
+    "astm": "astm_connector:AstmConnector",
+    "bacnet": "bacnet_connector:BacnetConnector",
+    "ble": "ble_connector:BleConnector",
+    "camera": "camera_connector:CameraConnector",
+    "can": "can_connector:CanConnector",
+    "coap": "coap_connector:CoapConnector",
+    "datex2": "datex2_connector:Datex2Connector",
+    "dicom": "dicom_connector:DicomConnector",
+    "dlms": "dlms_connector:DlmsConnector",
+    "dnp3": "dnp3_connector:Dnp3Connector",
+    "enip": "enip_connector:EnipConnector",
+    "etp": "etp_connector:EtpConnector",
+    "fhir": "fhir_connector:FhirConnector",
+    "file": "file_connector:FileConnector",
+    "fins": "fins_connector:FinsConnector",
+    "flow": "flow_connector:FlowConnector",
+    "gigevision": "gigevision_connector:GigEVisionConnector",
+    "grpc": "grpc_connector:GrpcConnector",
+    "hart": "hart_connector:HartConnector",
+    "hl7": "hl7_connector:Hl7Connector",
+    "iec104": "iec104_connector:Iec104Connector",
+    "iec61850": "iec61850_connector:Iec61850Connector",
+    "iec62056": "iec62056_connector:Iec62056Connector",
+    "iolink": "iolink_connector:IoLinkConnector",
+    "ipmi": "ipmi_connector:IpmiConnector",
+    "knx": "knx_connector:KnxConnector",
+    "lon": "lon_connector:LonConnector",
+    "lorawan": "lorawan_connector:LoRaWanConnector",
+    "lwm2m": "lwm2m_connector:Lwm2mConnector",
+    "matter": "matter_connector:MatterConnector",
+    "mbus": "mbus_connector:MbusConnector",
+    "melsec": "melsec_connector:MelsecConnector",
+    "modbus": "modbus_connector:ModbusConnector",
+    "mqtt": "mqtt_connector:MqttConnector",
+    "mtconnect": "mtconnect_connector:MTConnectConnector",
+    "netconf": "netconf_connector:NetconfConnector",
+    "nmea2000": "nmea2000_connector:Nmea2000Connector",
+    "ocpp": "ocpp_connector:OcppConnector",
+    "opcda": "opcda_connector:OpcdaConnector",
+    "opcua": "opcua_connector:OpcUaConnector",
+    "profinet": "profinet_connector:ProfinetConnector",
+    "prometheus": "prometheus_connector:PrometheusConnector",
+    "redfish": "redfish_connector:RedfishConnector",
+    "rest": "rest_connector:RestConnector",
+    "s7": "s7_connector:S7Connector",
+    "sdc": "sdc_connector:SdcConnector",
+    "snmp": "snmp_connector:SnmpConnector",
+    "sql": "sql_connector:SqlConnector",
+    "srt": "srt_connector:SrtConnector",
+    "sunspec": "sunspec_connector:SunSpecConnector",
+    "surveillance": "surveillance_connector:SurveillanceConnector",
+    "teltonika": "teltonika_connector:TeltonikaConnector",
+    "transit": "transit_connector:TransitConnector",
+    "udp": "udp_connector:UdpConnector",
+    "webrtc": "webrtc_connector:WebRtcConnector",
+    "websocket": "websocket_connector:WebSocketConnector",
+    "wits0": "wits0_connector:Wits0Connector",
+    "witsml": "witsml_connector:WitsmlConnector",
+    "wmbus": "wmbus_connector:WmbusConnector",
+    "zigbee": "zigbee_connector:ZigbeeConnector",
+}
 
 
 def topic_matches(pattern: str, topic: str) -> bool:
@@ -108,8 +176,8 @@ class BridgeAgent(LocalAgent):
     """LocalAgent for a non-main edge node whose connectors talk MQTT themselves (spec 3 environment)."""
 
     def __init__(self, bus, connectors, validator, site: str, edge_id: str, broker: str, username: str, password_file: str,
-                 ca_file: str | None, data_dir: pathlib.Path, secrets_dir: pathlib.Path, log_level: str = "info"):
-        super().__init__(bus, connectors, validator, site, edge_id, log_level, secrets_dir, main=False)
+                 ca_file: str | None, data_dir: pathlib.Path, secrets_dir: pathlib.Path, log_level: str = "info", main: bool = False):
+        super().__init__(bus, connectors, validator, site, edge_id, log_level, secrets_dir, main=main)
         self.broker, self.username, self.password_file, self.ca_file, self.data_dir = broker, username, password_file, ca_file, data_dir
 
     def _start(self, key: tuple[str, str], ctype: str) -> None:
@@ -126,15 +194,22 @@ class BridgeAgent(LocalAgent):
 
 
 def load_connectors(names: list[str]) -> dict[str, Callable]:
+    """Connector classes by type. "all": every type whose package imports here (opcda needs Windows and pywin32)."""
     out = {}
-    for t in names:
+    every = names == ["all"]
+    for t in (CONNECTORS if every else names):
         mod, cls = CONNECTORS[t].split(":")
-        out[t] = getattr(importlib.import_module(mod), cls)
+        try:
+            out[t] = getattr(importlib.import_module(mod), cls)
+        except ImportError as e:
+            if not every:
+                raise
+            log.info("connector %s not available here (%s)", t, e)
     return out
 
 
 def parse(argv=None) -> argparse.Namespace:
-    ap = argparse.ArgumentParser(prog="opcare-bridge", description="Opcare edge bridge (a second edge node of a site)")
+    ap = argparse.ArgumentParser(prog="opcare-edge", description="Opcare edge agent (the main edge node with --main, or a second edge node)")
     ap.add_argument("--broker", required=True, help="the site broker, e.g. mqtts://edge-01:8883")
     ap.add_argument("--site", required=True)
     ap.add_argument("--edge-id", required=True, help="this node's edge id: sources with this edge_id run here")
@@ -143,10 +218,11 @@ def parse(argv=None) -> argparse.Namespace:
     ap.add_argument("--ca-file", help="the site CA certificate (PEM), when the broker's certificate is not publicly trusted")
     ap.add_argument("--data-dir", default="data")
     ap.add_argument("--secrets-dir", default="secrets")
-    ap.add_argument("--connectors", default="opcda", help="comma-separated connector types installed here")
+    ap.add_argument("--connectors", default="opcda", help="comma-separated connector types installed here, or all")
+    ap.add_argument("--main", action="store_true", help="the site's main edge node: runs every source without an edge_id")
     ap.add_argument("--log-level", default="info")
     a = ap.parse_args(argv)
-    if a.connectors and any(t not in CONNECTORS for t in a.connectors.split(",")):
+    if a.connectors and a.connectors != "all" and any(t not in CONNECTORS for t in a.connectors.split(",")):
         ap.error(f"unknown connector type; available: {', '.join(CONNECTORS)}")
     return a
 
@@ -155,7 +231,7 @@ async def run(a: argparse.Namespace, stop: asyncio.Event | None = None) -> None:
     pw = pathlib.Path(a.password_file).read_text().strip()
     bus = MqttBus(a.broker, f"{a.site}.bridge.{a.edge_id}", a.username, pw, a.ca_file)
     agent = BridgeAgent(bus, load_connectors(a.connectors.split(",")), SchemaValidator(find_schemas()), a.site, a.edge_id,
-                        a.broker, a.username, a.password_file, a.ca_file, pathlib.Path(a.data_dir), pathlib.Path(a.secrets_dir), a.log_level)
+                        a.broker, a.username, a.password_file, a.ca_file, pathlib.Path(a.data_dir), pathlib.Path(a.secrets_dir), a.log_level, main=getattr(a, "main", False))
     await agent.start()
     stop = stop or asyncio.Event()
     try:

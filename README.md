@@ -77,8 +77,14 @@ tools/simulators/           Device simulators (Modbus TCP, SNMP agent, MQTT brok
 tools/demo/                 One-command demo: substation, pump station, switch + UPS, GNSS/weather station, water meters + solar plant (MQTT), bottling line PLC (OPC UA), feeder RTU (DNP3), feeder relay (IEC 61850), substation gateway (IEC 104), building BMS (BACnet), gate and loading-bay cameras, tank farm portal (REST), lab and logger exports (files), ICU monitor gateway (HL7 v2), bed monitor (SDC), chemistry analyzer (ASTM), hospital FHIR server, office floor (KNX IP), building B (LonWorks), tank farm PLCs (EtherNet/IP, Siemens S7), PROFINET devices, press line (MELSEC), bottling line (Omron FINS), pump room CoAP gateway, NB-IoT meter and tracker (LwM2M), plant RabbitMQ and building meters (AMQP 0-9-1 / 1.0), feeder and incomer smart meters (DLMS/COSEM), older meters (IEC 62056-21), plant room M-Bus and building B radio meters (wireless M-Bus), wellpad HART instruments, rig 7 WITS0 / WITSML / ETP feeds, gas plant DCS (OPC DA / HDA through a bridge node), genset CAN bus (J1939, CANopen, DBC), supply vessel NMEA 2000 network, Port Said AIS receiver, Cairo delivery fleet (Teltonika trackers), car park EV chargers (OCPP proxy), rooftop solar and battery (SunSpec), wind turbine WTG07 (IEC 61400-25); IT & cloud: core router flows, plant platform WebSocket feed, gNMI leaf switch, MES gRPC service, S3 bucket; manufacturing: VMC 07 (MTConnect agent), lathe 2 (SHDR adapter), line 3 IO-Link master, machine hall OPC UA server (EUROMAP 77, umati, PackML, Weihenstephan); transport: Main St corridor NTCIP devices (signal controller, message sign, road weather station, detector), ring road traffic centre (DATEX II), city buses (GTFS Realtime + SIRI), Cairo airport ADS-B receiver and ACC tracks (ASTERIX); data centre: row C server BMCs (Redfish), storage head (IPMI), row B exporter (Prometheus: node, UPS, cooling, PDU), edge router 07 (NETCONF); video & imaging: studio A and OB van (SRT), line 3 vision camera (GigE Vision), radiology PACS / RIS and storage receiver (DICOM), port gate streams (WebRTC / WHEP); wireless IoT: farm sensors through ChirpStack and a packet-forwarder gateway (LoRaWAN), cold store Zigbee (Zigbee2MQTT and deCONZ), cold-chain BLE tags (Ruuvi and Theengs gateways), office Matter fabric and Thread border router
 ```
 
-Still to come: alarms, the container-based production edge agent, other connectors,
+Roadmap: asset model and templates, alarms, the container-based production edge agent, other connectors,
 `video/`, `deploy/`.
+
+## Install on a site
+
+`docs/INSTALL.md`: one computer with Docker runs the database, the MQTT broker, the platform and the site's edge agent
+with every connector (`deploy/`). `python deploy/setup.py init --site <id>`, `docker compose -f deploy/docker-compose.yml up -d --build`,
+then prove it with `tools/soak/install_check.py`; `tools/soak/soak.py` is the long soak test.
 
 ## Try it in the browser (nothing to install)
 
