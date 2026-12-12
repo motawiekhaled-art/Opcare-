@@ -66,7 +66,105 @@
     h.push({ts: val.ts, v: typeof v === "boolean" ? (v ? 1 : 0) : v, q});
     if (h.length > 4000) h.splice(0, h.length - 4000);
     history.set(t, h);
+    if (calcDeps.has(t)) setTimeout(() => runCalcs([t]), 0);      // calculated tags follow their inputs
     return val;
+  }
+
+  // ------------------------------------------------------------------ calculated tags (as daq_platform/calcs.py)
+  const calcs = new Map(), calcDeps = new Map(), calcErr = new Map(), calcLast = new Map();
+  const C_FUNCS = {abs: Math.abs, min: Math.min, max: Math.max, round: (x, n = 0) => Math.round(x * 10 ** n) / 10 ** n, floor: Math.floor, ceil: Math.ceil,
+    sqrt: (x) => { if (x < 0) throw new Error("math domain error"); return Math.sqrt(x); }, exp: Math.exp, log: (x) => { if (x <= 0) throw new Error("math domain error"); return Math.log(x); },
+    log10: (x) => { if (x <= 0) throw new Error("math domain error"); return Math.log10(x); }, sin: Math.sin, cos: Math.cos, tan: Math.tan,
+    clamp: (x, lo, hi) => Math.max(lo, Math.min(hi, x)), avg: (...a) => a.reduce((s, x) => s + x, 0) / a.length, sum: (...a) => a.reduce((s, x) => s + x, 0)};
+  const C_CONSTS = {pi: Math.PI, e: Math.E, true: 1, false: 0};
+  function compileExpr(text) {
+    const src = String(text || "").trim();
+    if (!src) throw new Error("the expression is empty");
+    if (src.length > 2000) throw new Error("the expression is longer than 2000 characters");
+    const toks = [], inputs = [];
+    const re = /\s*(?:(\{[^{}]*\})|(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+)|([A-Za-z_][A-Za-z0-9_]*)|(\*\*|\/\/|==|!=|<=|>=|[-+*\/%<>(),]))/gy;
+    let m, pos = 0;
+    while (pos < src.length) {
+      re.lastIndex = pos; m = re.exec(src);
+      if (!m) { if (/^\s+$/.test(src.slice(pos))) break; if (src[pos] === "{" || src.slice(pos).includes("{")) throw new Error("a tag reference is not closed: write tags as {site.device.tag}"); throw new Error(`not a valid expression at '${src.slice(pos, pos + 10)}'`); }
+      pos = re.lastIndex;
+      if (m[1]) { const tag = m[1].slice(1, -1).trim(); if (!/^(?=.{1,200}$)[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*$/.test(tag)) throw new Error(`{${tag}} is not a tag id`); if (!inputs.includes(tag)) inputs.push(tag); toks.push({k: "tag", v: tag}); }
+      else if (m[2]) toks.push({k: "num", v: Number(m[2])});
+      else if (m[3]) toks.push({k: ["and", "or", "not", "if", "else"].includes(m[3]) ? "op" : "id", v: m[3]});
+      else toks.push({k: "op", v: m[4]});
+    }
+    let i = 0;
+    const peek = (v) => toks[i] && toks[i].k === "op" && toks[i].v === v, take = (v) => { if (!peek(v)) throw new Error(`not a valid expression: expected '${v}'`); i++; };
+    const node = (f) => f;
+    function ternary() { const a = orE(); if (peek("if")) { i++; const c = orE(); take("else"); const b = ternary(); return node((env) => c(env) ? a(env) : b(env)); } return a; }
+    function orE() { let a = andE(); while (peek("or")) { i++; const l = a, r = andE(); a = (env) => l(env) || r(env); } return a; }
+    function andE() { let a = notE(); while (peek("and")) { i++; const l = a, r = notE(); a = (env) => l(env) && r(env); } return a; }
+    function notE() { if (peek("not")) { i++; const a = notE(); return (env) => (a(env) ? 0 : 1); } return cmp(); }
+    function cmp() {
+      const first = add(), parts = [];
+      while (toks[i] && toks[i].k === "op" && ["==", "!=", "<", "<=", ">", ">="].includes(toks[i].v)) { const op = toks[i++].v; parts.push([op, add()]); }
+      if (!parts.length) return first;
+      return (env) => { let l = first(env); for (const [op, f] of parts) { const r = f(env); const ok = op === "==" ? l === r : op === "!=" ? l !== r : op === "<" ? l < r : op === "<=" ? l <= r : op === ">" ? l > r : l >= r; if (!ok) return 0; l = r; } return 1; };
+    }
+    function add() { let a = mul(); while (peek("+") || peek("-")) { const op = toks[i++].v, l = a, r = mul(); a = op === "+" ? (env) => l(env) + r(env) : (env) => l(env) - r(env); } return a; }
+    function mul() { let a = unary(); while (peek("*") || peek("/") || peek("//") || peek("%")) { const op = toks[i++].v, l = a, r = unary();
+      a = (env) => { const x = l(env), y = r(env); if (op === "*") return x * y; if (y === 0) throw new Error("division by zero"); return op === "/" ? x / y : op === "//" ? Math.floor(x / y) : x - y * Math.floor(x / y); }; } return a; }
+    function unary() { if (peek("-")) { i++; const a = unary(); return (env) => -a(env); } if (peek("+")) { i++; return unary(); } return power(); }
+    function power() { const a = atom(); if (peek("**")) { i++; const b = unary(); return (env) => a(env) ** b(env); } return a; }
+    function atom() {
+      const t = toks[i++];
+      if (!t) throw new Error("not a valid expression: it ends too early");
+      if (t.k === "num") return () => t.v;
+      if (t.k === "tag") return (env) => env[t.v];
+      if (t.k === "op" && t.v === "(") { const a = ternary(); take(")"); return a; }
+      if (t.k === "id") {
+        if (peek("(")) { if (!(t.v in C_FUNCS)) throw new Error(`unknown function; use one of ${Object.keys(C_FUNCS).sort().join(", ")}`); i++; const args = [];
+          if (!peek(")")) { do { args.push(ternary()); } while (peek(",") && ++i); } take(")"); const f = C_FUNCS[t.v]; return (env) => f(...args.map((g) => g(env))); }
+        if (t.v in C_CONSTS) return () => C_CONSTS[t.v];
+        if (t.v in C_FUNCS) throw new Error(`'${t.v}' is a function: call it, e.g. ${t.v}(...)`);
+        throw new Error(`'${t.v}' is unknown: write tags in braces, e.g. {site.device.tag}`);
+      }
+      throw new Error(`not a valid expression near '${t.v}'`);
+    }
+    const root = ternary();
+    if (i < toks.length) throw new Error(`not a valid expression near '${toks[i].v}'`);
+    return {inputs, run: (env) => root(env)};
+  }
+  function calcCompute(c, get) {
+    const got = c.expr.inputs.map((t) => get(t));
+    if (got.some((g) => !g)) return null;
+    const q = Math.min(...got.map((g) => g.q)), ts = Math.max(...got.map((g) => Date.parse(g.ts)));
+    if (q < 64) return {v: null, q, ts, err: "an input is Bad"};
+    try {
+      const env = {}; c.expr.inputs.forEach((t, k) => { const v = got[k].v; if (typeof v !== "number" && typeof v !== "boolean") throw new Error("an input is not a number"); env[t] = Number(v); });
+      let r = c.expr.run(env);
+      if (typeof r !== "number" || !isFinite(r)) throw new Error("the result is not a finite number");
+      r = c.doc.data_type === "bool" ? Boolean(r) : c.doc.data_type === "int" ? Math.round(r) : r;
+      return {v: r, q, ts, err: null};
+    } catch (e) { return {v: null, q: 0, ts, err: e.message}; }
+  }
+  function calcOrder() {
+    const out = [], state = new Map();
+    const visit = (t, path) => { if (state.get(t) === 2) return; if (state.get(t) === 1) throw new Error(`a loop: ${[...path, t].join(" → ")}`);
+      state.set(t, 1); calcs.get(t).expr.inputs.forEach((x) => { if (calcs.has(x)) visit(x, [...path, t]); }); state.set(t, 2); out.push(t); };
+    [...calcs.keys()].sort().forEach((t) => visit(t, []));
+    return out;
+  }
+  function rebuildDeps() { calcDeps.clear(); calcs.forEach((c, t) => c.expr.inputs.forEach((x) => { if (!calcDeps.has(x)) calcDeps.set(x, []); calcDeps.get(x).push(t); })); }
+  function runCalcs(changed, only) {
+    const todo = new Set(only ? [only] : []), stack = [...changed, ...(only ? [only] : [])];
+    while (stack.length) (calcDeps.get(stack.pop()) || []).forEach((c) => { if (!todo.has(c)) { todo.add(c); stack.push(c); } });
+    for (const t of calcOrder()) {
+      if (!todo.has(t)) continue;
+      const c = calcs.get(t), r = calcCompute(c, (x) => latest.get(x));
+      if (!r) continue;
+      let ts = r.ts; const last = calcLast.get(t) || 0; if (ts <= last) ts = last + 1; calcLast.set(t, ts);
+      if (r.err) calcErr.set(t, r.err); else calcErr.delete(t);
+      const val = {t, v: r.v, q: r.q, ts: iso(ts), rx: iso(now())};
+      latest.set(t, val);
+      const h = history.get(t) || []; h.push({ts: val.ts, v: typeof r.v === "boolean" ? (r.v ? 1 : 0) : r.v, q: r.q}); if (h.length > 4000) h.splice(0, h.length - 4000); history.set(t, h);
+      push({type: "values", values: [val]});
+    }
   }
   function event(src, type, severity, message, extra = {}) {
     const e = {spec: "1.0", id: ulid(), src, type, severity, ts: iso(now()), message, ...extra};
@@ -5552,6 +5650,8 @@
       out.push({tag_id: p.tag_id, source_id: s.config.source_id, site: s.config.site, data_type: p.data_type, unit: p.unit || null,
         v: l ? l.v : null, q: l ? l.q : null, ts: l?.ts || null, rx: l?.rx || null, f: l?.f || null});
     }));
+    calcs.forEach((c, t) => { if ((src && src !== "calc") || (q && !t.includes(q))) return; const l = latest.get(t);
+      out.push({tag_id: t, source_id: "calc", site: c.doc.site, data_type: c.doc.data_type, unit: c.doc.unit || null, v: l ? l.v : null, q: l ? l.q : null, ts: l?.ts || null, rx: l?.rx || null, f: null}); });
     return out.sort((a, b) => a.tag_id.localeCompare(b.tag_id));
   }
 
@@ -5595,6 +5695,9 @@
     if (path.startsWith("/api/assets") && path.endsWith("/auto-bind")) return "viewer";
     if (path.startsWith("/api/assets") && method !== "GET") return "engineer";
     if (path.startsWith("/api/templates/") && method === "DELETE") return "admin";
+    if (path === "/api/history-settings" && method === "PUT") return "admin";
+    if (path.startsWith("/api/calcs/") && method === "DELETE") return "admin";
+    if (path.startsWith("/api/calcs") && method !== "GET") return "engineer";
     if (path.startsWith("/api/templates") && method !== "GET") return "engineer";
     return "viewer";
   }
@@ -5675,7 +5778,8 @@
   const A_ID = /^[a-z0-9][a-z0-9._-]{0,99}$/, A_ROLE = /^[a-z][a-z0-9_]{0,63}$/;
   let aSeeded = false;
   const assetsDb = new Map(), assetTags = new Map();   // asset_id -> asset; asset_id -> [{role, tag_id}]
-  function knownTags() { const k = new Map(); sources.forEach((s) => s.config.points.forEach((pt) => k.set(pt.tag_id, {pt, s}))); return k; }
+  function knownTags() { const k = new Map(); sources.forEach((s) => s.config.points.forEach((pt) => k.set(pt.tag_id, {pt, s})));
+    calcs.forEach((c, t) => k.set(t, {pt: {tag_id: t, data_type: c.doc.data_type, unit: c.doc.unit}, s: {config: {source_id: "calc", site: c.doc.site}}})); return k; }
   function aSeed() {
     for (const a of (window.__DEMO_ASSETS__?.assets || [])) {
       assetsDb.set(a.asset_id, {asset_id: a.asset_id, parent_id: a.parent_id || null, kind: a.kind, name: a.name, description: a.description || "",
@@ -5988,6 +6092,110 @@
     return null;
   }
 
+
+  // ------------------------------------------------------------------ history queries and retention (as daq_platform/history.py)
+  let historySettings = {raw_days: 730, hourly_days: 1825, daily_days: 0};
+  const H_UNITS = {s: 1000, m: 60000, h: 3600000, d: 86400000, w: 604800000};
+  const H_LADDER = ["1s", "5s", "10s", "30s", "1m", "5m", "15m", "30m", "1h", "2h", "3h", "6h", "12h", "1d", "1w", "1mo"];
+  function hInterval(t) { if (t === "1mo") return ["1mo", 30 * 86400000]; const m = /^(\d{1,6})(s|m|h|d|w)$/.exec(t || ""); if (!m || Number(m[1]) === 0) return null; return [`${m[1]}${m[2]}`, Number(m[1]) * H_UNITS[m[2]]]; }
+  function historyQuery(url) {
+    const q = url.searchParams, tags = [...new Set((q.get("tags") || "").split(",").map((t) => t.trim()).filter(Boolean))];
+    if (!tags.length) return err(400, "BAD_REQUEST", "tags: one or more tag ids, comma separated");
+    const to = q.get("to") ? Date.parse(q.get("to")) : now(), from = q.get("from") ? Date.parse(q.get("from")) : to - Number(q.get("minutes") || 60) * 60000;
+    if (!(to > from)) return err(400, "BAD_REQUEST", "to must be after from");
+    const aggs = (q.get("agg") || "avg,min,max").split(",").map((a) => a.trim()).filter(Boolean);
+    const bad = aggs.filter((a) => !["avg", "min", "max", "first", "last", "count", "sum", "delta"].includes(a));
+    if (bad.length) return err(400, "BAD_REQUEST", `agg: ${bad.join(", ")}`);
+    const base = {from: iso(from), to: iso(to), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"};
+    const unit = (t) => { for (const s of sources.values()) { const pt = s.config.points.find((x) => x.tag_id === t); if (pt) return [pt.unit || null, pt.data_type, s.config.source_id]; }
+      const c = calcs.get(t); return c ? [c.doc.unit, c.doc.data_type, "calc"] : [null, null, null]; };
+    const ser = (t, points) => { const [u, dt, src] = unit(t); return {tag_id: t, unit: u, data_type: dt, source_id: src, known: !!src, points}; };
+    const iv = (q.get("interval") || "auto").toLowerCase();
+    if (iv === "raw") return json({...base, interval: "raw", source: "raw", aggregates: [], series: tags.map((t) => ser(t, (history.get(t) || []).filter((h) => { const x = Date.parse(h.ts); return x >= from && x < to; }).map((h) => ({t: h.ts, v: h.v, q: h.q}))))});
+    const maxPts = Math.max(1, Math.min(Number(q.get("max_points") || 1000), 100000));
+    let ivl = iv === "auto" ? null : hInterval(iv);
+    if (iv === "auto") { for (const n of H_LADDER) { const x = hInterval(n); if ((to - from) / x[1] <= maxPts) { ivl = x; break; } } ivl = ivl || hInterval("1mo"); }
+    if (!ivl) return err(400, "BAD_REQUEST", `interval '${iv}': auto, raw, or a number with s, m, h, d or w, or 1mo`);
+    const [label, ms] = ivl;
+    const key = (x) => { if (ms < 86400000) { if (ms < 3600000) return x - x % ms; const d = new Date(x); d.setHours(0, 0, 0, 0); return d.getTime() + Math.floor((x - d.getTime()) / ms) * ms; }
+      const d = new Date(x); d.setHours(0, 0, 0, 0); if (label === "1mo") d.setDate(1); else if (label === "1w") d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getTime(); };
+    const series = tags.map((t) => {
+      const g = new Map();
+      for (const h of history.get(t) || []) { const x = Date.parse(h.ts); if (x < from || x >= to || h.q < 192 || typeof h.v !== "number") continue;
+        const k = key(x), a = g.get(k); if (!a) g.set(k, [1, h.v, h.v, h.v, h.v, h.v]); else { a[0]++; a[1] += h.v; a[2] = Math.min(a[2], h.v); a[3] = Math.max(a[3], h.v); a[5] = h.v; } }
+      let prev = null;
+      return ser(t, [...g.keys()].sort((a, b) => a - b).map((k) => { const a = g.get(k), pt = {t: iso(k)};
+        for (const ag of aggs) pt[ag] = ag === "avg" ? a[1] / a[0] : ag === "min" ? a[2] : ag === "max" ? a[3] : ag === "first" ? a[4] : ag === "last" ? a[5] : ag === "count" ? a[0] : ag === "sum" ? a[1] : a[5] - (prev ?? a[4]);
+        prev = a[5]; return pt; }));
+    });
+    return json({...base, interval: label, interval_ms: ms, source: ms < 3600000 ? "raw" : ms < 86400000 ? "rollup_1h" : "rollup_1d", aggregates: aggs, series});
+  }
+  async function calcsApi(method, p, body, who, url) {
+    let m;
+    const view = (c) => { const l = latest.get(c.doc.tag_id); return {...c.doc, v: l ? l.v : null, q: l ? l.q : null, ts: l ? l.ts : null, error: calcErr.get(c.doc.tag_id) || null}; };
+    if (p === "/api/history" && method === "GET") return historyQuery(url);
+    if (p === "/api/history-settings" && method === "GET") return json({...historySettings, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", timescale: false});
+    if (p === "/api/history-settings" && method === "PUT") {
+      const n = {...historySettings}, errs = [];
+      for (const k of Object.keys(n)) if (k in (body || {})) { const v = body[k]; if (!Number.isInteger(v) || v < 0 || v > 36500) errs.push(`${k}: a whole number of days, 0 (keep everything) to 36500`); else n[k] = v; }
+      if (n.raw_days && n.hourly_days && n.hourly_days < n.raw_days) errs.push("hourly_days: keep hours at least as long as raw values (or 0)");
+      if (n.hourly_days && n.daily_days && n.daily_days < n.hourly_days) errs.push("daily_days: keep days at least as long as hours (or 0)");
+      if (errs.length) return err(422, "SETTINGS_INVALID", errs[0], errs);
+      historySettings = n; audit.unshift({ts: iso(now()), user: who.username, action: "history.settings", target: "history", detail: JSON.stringify(n)});
+      return json({...n, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", timescale: false, deleted: {}});
+    }
+    if (p === "/api/calcs" && method === "GET") return json({calcs: [...calcs.values()].sort((a, b) => a.doc.tag_id.localeCompare(b.doc.tag_id)).map(view)});
+    if (p === "/api/calcs-check" && method === "POST") {
+      let expr; try { expr = compileExpr(body?.expression); } catch (e) { return json({ok: false, error: e.message, inputs: []}); }
+      const inputs = expr.inputs.map((t) => { const l = latest.get(t); return {tag_id: t, v: l ? l.v : null, q: l ? l.q : null, ts: l ? l.ts : null}; });
+      const miss = inputs.filter((x) => x.q === null).map((x) => x.tag_id);
+      if (miss.length) return json({ok: false, error: `no value yet for ${miss.join(", ")}`, inputs});
+      const r = calcCompute({expr, doc: {data_type: body?.data_type || "float"}}, (x) => latest.get(x));
+      return json({ok: !r.err, v: r.v, q: r.q, ts: iso(r.ts), error: r.err, inputs});
+    }
+    const save = (d, create, tid) => {
+      const errs = []; let expr = null;
+      const tag = tid || String(d?.tag_id || "").trim();
+      if (!/^(?=.{1,200}$)[a-z0-9][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)*$/.test(tag)) errs.push(`tag_id: '${tag}' — dot-separated segments of lower-case letters, digits and dashes`);
+      const dt = d?.data_type || "float"; if (!["float", "int", "bool"].includes(dt)) errs.push("data_type: one of float, int, bool");
+      try { expr = compileExpr(d?.expression); if (!expr.inputs.length) errs.push("expression: use at least one tag, e.g. {site.device.tag} * 2"); if (expr.inputs.includes(tag)) errs.push("expression: a calculation cannot use itself"); }
+      catch (e) { errs.push(`expression: ${e.message}`); }
+      if (errs.length) return err(422, "CALC_INVALID", errs[0], errs);
+      if (tagOwner.has(tag)) return err(409, "EXISTS", `${tag} is a tag of source ${tagOwner.get(tag)}`);
+      if (create && calcs.has(tag)) return err(409, "EXISTS", `calculation ${tag} already exists`);
+      const known = new Set([...tagOwner.keys(), ...calcs.keys()]), unknown = expr.inputs.filter((t) => !known.has(t));
+      if (unknown.length) return err(422, "CALC_INVALID", `expression: not configured: ${unknown.join(", ")}`);
+      const site = d?.site || [...sources.values()].find((s) => s.config.points.some((x) => x.tag_id === expr.inputs[0]))?.config.site || tag.split(".")[0];
+      const doc = {tag_id: tag, site, name: String(d?.name || "").trim(), expression: String(d.expression).trim(), data_type: dt, unit: String(d?.unit || "").trim() || null,
+        description: String(d?.description || "").trim(), enabled: true, inputs: expr.inputs, updated: iso(now()), updated_by: who.username};
+      const old = calcs.get(tag); calcs.set(tag, {doc, expr});
+      try { calcOrder(); } catch (e) { if (old) calcs.set(tag, old); else calcs.delete(tag); return err(422, "CALC_INVALID", `expression: ${e.message}`); }
+      rebuildDeps(); runCalcs([], tag);
+      audit.unshift({ts: iso(now()), user: who.username, action: create ? "calcs.create" : "calcs.update", target: tag, detail: doc.expression});
+      return json({...view(calcs.get(tag)), backfilled: 0}, create ? 201 : 200);
+    };
+    if (p === "/api/calcs" && method === "POST") return save(body, true);
+    if ((m = p.match(/^\/api\/calcs\/([^/]+)\/backfill$/)) && method === "POST") {
+      const tag = decodeURIComponent(m[1]); if (!calcs.has(tag)) return err(404, "NOT_FOUND", `calculation ${tag} not found`);
+      return json({tag_id: tag, written: 0});
+    }
+    if ((m = p.match(/^\/api\/calcs\/([^/]+)$/))) {
+      const tag = decodeURIComponent(m[1]); const c = calcs.get(tag);
+      if (!c) return err(404, "NOT_FOUND", `calculation ${tag} not found`);
+      if (method === "GET") return json(view(c));
+      if (method === "PUT") return save(body, false, tag);
+      if (method === "DELETE") {
+        const users = [...calcs.entries()].filter(([t, x]) => t !== tag && x.expr.inputs.includes(tag)).map(([t]) => t);
+        if (users.length) return err(409, "IN_USE", `${tag} is used by the calculation(s) ${users.join(", ")}`);
+        for (const [aid, list] of assetTags) if (list.some((b) => b.tag_id === tag)) return err(409, "IN_USE", `${tag} is bound to the asset ${aid}: unbind it first`);
+        calcs.delete(tag); rebuildDeps(); calcErr.delete(tag); latest.delete(tag);
+        audit.unshift({ts: iso(now()), user: who.username, action: "calcs.delete", target: tag, detail: ""});
+        return json({deleted: tag});
+      }
+    }
+    return null;
+  }
+
   async function handle(method, url, body, token) {
     const p = url.pathname.replace(/^.*\/api\//, "/api/");
     let m;
@@ -6002,6 +6210,7 @@
     }
     const acc = await accountsApi(method, p, body, who, token);
     if (acc) return acc;
+    if (p === "/api/history" || p === "/api/history-settings" || p.startsWith("/api/calcs")) { const r = await calcsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/assets") || p.startsWith("/api/templates")) {
       if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); }
       const r = (await templatesApi(method, p, body, who, url)) || (p.startsWith("/api/assets") ? await assetsApi(method, p, body, who, url) : null); if (r) return r; }

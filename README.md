@@ -81,8 +81,11 @@ Asset model (ISA-95 hierarchy with tag bindings) and equipment templates: the **
 centrifugal pump, water-cooled chiller, 3-phase power meter, air compressor, power transformer. A template's tag roles
 bind automatically to a device's tags, whatever protocol they come from.
 
-Roadmap: calculated tags and history queries, alarms, the container-based production edge agent, other connectors,
-`video/`.
+History: hourly and local-day rollups kept as values arrive, a query API for any range (a year of 50,000 tags answers
+in under 2 s), retention settings; calculated tags (efficiency, totals, conditions) worked out as their inputs change.
+
+Roadmap: pilot site sign-off (Phase 1 gate), alarms and notifications, operator screens, reports, the container-based
+production edge agent, other connectors, `video/`.
 
 ## Install on a site
 

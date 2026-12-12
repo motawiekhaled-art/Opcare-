@@ -31,7 +31,10 @@
   const ROLE_ORDER = ["viewer", "operator", "engineer", "admin"];
   const ACTION_TEXT = {login: "Signed in", logout: "Signed out", login_failed: "Failed sign-in", change_password: "Changed own password",
     create_user: "Added user", update_user: "Changed user", reset_password: "Reset password", delete_user: "Deleted user",
-    create_source: "Added source", update_source: "Changed source", delete_source: "Deleted source", store_secret: "Stored device password"};
+    create_source: "Added source", update_source: "Changed source", delete_source: "Deleted source", store_secret: "Stored device password",
+    "assets.save": "Changed assets", "templates.create": "Added template", "templates.update": "Changed template", "templates.delete": "Deleted template",
+    "calcs.create": "Added calculation", "calcs.update": "Changed calculation", "calcs.delete": "Deleted calculation", "calcs.backfill": "Calculated history",
+    "history.settings": "Changed history retention"};
 
   function generatePassword() {
     const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz", dig = "23456789", all = abc + dig;
@@ -41,15 +44,15 @@
     return chars.join("");
   }
 
-  let state = {users: [], roles: {}, adding: false, resetting: null, deleting: null, formError: null, audit: []};
+  let state = {users: [], roles: {}, adding: false, resetting: null, deleting: null, formError: null, audit: [], history: null, historyError: null};
   const me = () => window.opcareMe || {};
 
   async function open() {
     const root = $("view-admin");
     if (me().role && me().role !== "admin") { root.replaceChildren(h("p", {class: "error"}, "Only administrators can manage users.")); return; }
-    const [u, a] = await Promise.all([api("/api/users"), api("/api/audit")]);
+    const [u, a, hs] = await Promise.all([api("/api/users"), api("/api/audit"), api("/api/history-settings")]);
     if (!u.ok) { root.replaceChildren(h("p", {class: "error"}, msg(u))); return; }
-    state.users = u.data.users; state.roles = u.data.roles; state.audit = a.ok ? a.data : [];
+    state.users = u.data.users; state.roles = u.data.roles; state.audit = a.ok ? a.data : []; state.history = hs.ok ? hs.data : null;
     render();
   }
 
@@ -58,7 +61,7 @@
     root.replaceChildren(
       h("div", {class: "page-head"}, h("div", {}, h("h1", {}, "Administration"),
         h("p", {class: "muted"}, "Who can sign in to the platform, what each person may do, and what was changed."))),
-      h("div", {class: "admin-grid"}, usersPanel(), auditPanel()));
+      h("div", {class: "admin-grid"}, usersPanel(), auditPanel(), state.history ? historyPanel() : null));
   }
 
   // ------------------------------------------------------------------ users
@@ -163,6 +166,35 @@
       h("div", {class: "table-wrap"}, h("table", {class: "grid audit", id: "audit-table"},
         h("thead", {}, h("tr", {}, ["When", "Who", "What", "On", "Details"].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, rows.length ? rows : h("tr", {}, h("td", {colspan: 5, class: "muted"}, "Nothing recorded yet."))))));
+  }
+
+  // ------------------------------------------------------------------ history retention (roadmap 1.3)
+  function historyPanel() {
+    const hs = state.history;
+    const field = (id, label, help) => h("label", {class: "field"}, h("span", {}, label),
+      h("input", {type: "number", id, min: 0, max: 36500, step: 1, value: hs[id.slice(3)], "aria-describedby": `${id}-help`}),
+      h("span", {class: "muted small", id: `${id}-help`}, help));
+    return h("section", {class: "panel", "aria-labelledby": "h-history"},
+      h("div", {class: "panel-head"}, h("h2", {id: "h-history"}, "History retention"),
+        h("span", {class: "muted small"}, `How long history is kept, in days (0: keep everything). Days are counted in ${hs.timezone}.${hs.timescale ? " Raw values are removed by TimescaleDB, a day at a time." : ""}`)),
+      h("form", {id: "history-form", onsubmit: saveHistory},
+        h("div", {class: "form-grid"},
+          field("hs-raw_days", "Raw values", "Every stored value: trends and exports at full detail."),
+          field("hs-hourly_days", "Hourly summaries", "Average, min, max, first, last per hour: trends over months."),
+          field("hs-daily_days", "Daily summaries", "Per local day: trends over years, daily and monthly reports.")),
+        h("div", {class: "row-end"}, h("button", {type: "submit", class: "btn primary", id: "save-history"}, "Save retention"))),
+      state.historyError ? h("div", {class: "error", role: "alert", id: "history-error"}, state.historyError) : null);
+  }
+  async function saveHistory(ev) {
+    ev.preventDefault();
+    const doc = {};
+    for (const k of ["raw_days", "hourly_days", "daily_days"]) doc[k] = Number($(`hs-${k}`).value || 0);
+    const r = await api("/api/history-settings", "PUT", doc);
+    if (!r.ok) { state.historyError = msg(r); render(); return; }
+    state.historyError = null; state.history = r.data;
+    const gone = Object.values(r.data.deleted || {}).reduce((a, b) => a + b, 0);
+    toast(`History retention saved${gone ? `; ${gone.toLocaleString()} old row(s) removed` : ""}.`);
+    render();
   }
 
   window.OpcareAdmin = {open};

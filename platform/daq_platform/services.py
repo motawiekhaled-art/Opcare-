@@ -70,6 +70,12 @@ class Platform:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._subs: list[int] = []
         self._task: asyncio.Task | None = None
+        self._jobs: asyncio.Task | None = None
+        from .calcs import CalcEngine          # here: calcs imports ApiError from this module
+        from .history import HistoryService
+        self.calcs = CalcEngine(store)
+        self.history = HistoryService(store)
+        self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
     async def start(self) -> None:
@@ -78,14 +84,43 @@ class Platform:
         for pattern in ("opcare/v1/+/data/+", "opcare/v1/+/event/+", "opcare/v1/+/status/+",
                         "opcare/v1/+/admin/+/res"):
             self._subs.append(self.bus.subscribe(pattern, self._on_message))
+        await self.calcs.load()
         self._task = asyncio.create_task(self._consume())
+        self._jobs = asyncio.create_task(self._housekeeping())
 
     async def stop(self) -> None:
         for sid in self._subs:
             self.bus.unsubscribe(sid)
-        if self._task:
-            self._task.cancel()
-            await asyncio.gather(self._task, return_exceptions=True)
+        for t in (self._task, self._jobs):
+            if t:
+                t.cancel()
+        await asyncio.gather(*(t for t in (self._task, self._jobs) if t), return_exceptions=True)
+        try:
+            await self.store.run(self.store.flush_rollups)
+        except Exception as exc:                                       # pragma: no cover
+            log.warning("could not write the last history rollups: %s", exc)
+
+    async def _housekeeping(self) -> None:
+        """Every 10 s: write accumulated rollups; every hour: apply history retention."""
+        n = 0
+        while True:
+            await asyncio.sleep(10)
+            try:
+                await self.store.run(self.store.flush_rollups)
+                if n % 360 == 0:
+                    done = await self.history.apply_retention()
+                    if any(done.values()):
+                        log.info("history retention: %s", done)
+            except Exception as exc:
+                log.warning("history housekeeping: %s", exc)
+            n += 1
+
+    async def publish_derived(self, derived: list[dict]) -> None:
+        """Store and stream calculated values (and anything calculated from them)."""
+        if derived:
+            await self.store.run(self.store.write_values, derived)
+            self.stats["calculated"] += len(derived)
+            self.hub.publish({"type": "values", "values": [{k: v[k] for k in ("t", "v", "q", "ts")} for v in derived]})
 
     def _on_message(self, topic: str, payload: bytes) -> None:      # any thread
         self._loop.call_soon_threadsafe(self._queue.put_nowait, (topic, payload))
@@ -108,6 +143,10 @@ class Platform:
                 self.stats["values"] += len(values)
                 self.hub.publish({"type": "values", "values": [
                     {k: v[k] for k in ("t", "v", "q", "ts") if k in v} for v in values]})
+                try:
+                    await self.publish_derived(self.calcs.derive(values))
+                except Exception as exc:                              # a calculation never stops ingest
+                    log.warning("calculated tags: %s", exc)
 
     async def _handle(self, topic: str, payload: bytes) -> list[dict]:
         parts = topic.split("/")

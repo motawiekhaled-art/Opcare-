@@ -23,12 +23,14 @@ containers the host's network.
 git clone https://github.com/motawiekhaled-art/Opcare-.git opcare && cd opcare
 git checkout v1.0.0
 sudo apt-get install -y python3-cryptography          # or: pip install cryptography
-sudo python3 deploy/setup.py init --site plant-1 --hostname daq.plant.local
+sudo python3 deploy/setup.py init --site plant-1 --hostname daq.plant.local --timezone Africa/Cairo
 sudo docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
 - `--site`: the site id used in every tag (`plant-1.…`); lower-case letters, digits and dashes.
 - `--hostname`: the name browsers and edge nodes use for this computer (it goes into the broker's TLS certificate).
+- `--timezone`: the site's time zone (IANA name). Daily history, weekly and monthly totals use its local days. Set it
+  before the first values arrive: daily summaries already kept are not recalculated if it changes.
 - `setup.py` writes `deploy/.env`, `deploy/secrets/` and the broker's password file. Run it with sudo so these files
   belong to the containers' users only. Keep `deploy/secrets/` backed up and private.
 

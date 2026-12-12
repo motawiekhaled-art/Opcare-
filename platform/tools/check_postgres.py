@@ -85,6 +85,7 @@ def main(admin_dsn: str) -> None:
 
     st = Store.__new__(Store)
     st.dialect, st._conn = "postgres", CaptureConn()
+    st._init_history("Africa/Cairo")
     v = lambda t, val, ts: {"t": t, "v": val, "q": 192, "ts": ts, "rx": ts}  # noqa: E731
     cfg = {"spec": "1.0", "revision": 1, "site": "s1", "source_id": "src", "type": "modbus", "name": "O'Brien meters",
            "enabled": True, "connection": {"host": "h"},
@@ -116,10 +117,31 @@ def main(admin_dsn: str) -> None:
     st.delete_user_sessions("ahmed", "tokenhash1")
     st.delete_session("tokenhash9")
     st.delete_user("viewer1")
+    # asset model, templates (roadmap 1.1, 1.2)
+    st.save_assets([{"asset_id": "site-1", "parent_id": None, "kind": "site", "name": "Site 1", "attrs": {"Owner": "O'Brien"}},
+                    {"asset_id": "pump-1", "parent_id": "site-1", "kind": "equipment", "name": "Pump 1", "attrs": {"Rated power": 90}, "template": "centrifugal-pump"}],
+                   "khaled", {"pump-1": [{"role": "flow", "tag_id": "s1.a"}]}, [])
+    st.save_template({"template_id": "my-pump", "name": "My pump", "kind": "equipment", "roles": [{"role": "flow"}]}, "khaled")
+    st.save_template({"template_id": "my-pump", "name": "My pump v2", "kind": "equipment", "roles": [{"role": "flow"}]}, "khaled")
+    # history rollups, settings, calculated tags (roadmap 1.3)
+    st.flush_rollups()
+    st.write_values([v("s1.a", 4.0, "2026-11-03T18:00:04.000Z")])
+    st.flush_rollups()                                                     # merge path (ON CONFLICT DO UPDATE)
+    st.set_setting("history", {"raw_days": 365, "hourly_days": 730, "daily_days": 0}, "khaled")
+    st.save_calc({"tag_id": "s1.double-a", "site": "s1", "name": "2 × a", "expression": "{s1.a} * 2", "data_type": "float", "unit": "kW"}, "khaled")
+    st.save_calc({"tag_id": "s1.gone", "site": "s1", "expression": "{s1.a}", "data_type": "float"}, "khaled")
+    st.delete_calc("s1.gone")
+    st.retention(10 ** 6, 10 ** 6, 10 ** 6, False)
     queries = len(st._conn.log)
     st.list_sources(); st.list_tags(); st.list_tags("src", "s1.", 10); st.history("s1.a", 0, 10 ** 14, 100)
     st.events(10, 0); st.seq_stats(); st.audit_log(10); st.get_source("src")
     st.list_users(); st.get_user("ahmed"); st.count_admins(); st.count_users(); st.get_session("tokenhash1")
+    st.list_assets(); st.get_asset("pump-1"); st.asset_tags(["pump-1"]); st.asset_tags(None); st.known_tags(["s1.a", "s1.x"])
+    st.list_templates(); st.template_usage(); st.bound_tags(); st.candidate_tags("s1.", "src"); st.candidate_tags(None, "src")
+    st.rollups("rollup_1h", ["s1.a", "s1.c"], 0, 10 ** 14); st.rollups("rollup_1d", ["s1.a"], 0, 10 ** 14)
+    st.raw_buckets(["s1.a", "s1.c"], 0, 10 ** 14, 300000); st.values_at("s1.a", [1762192801000, 1762192803000])
+    st.raw_series(["s1.a", "s1.b"], 0, 10 ** 14, 100); st.tag_info(["s1.a", "s1.double-a"]); st.latest_of(["s1.a", "s1.b"])
+    st.get_setting("history"); st.list_calcs(); st.tag_owner("s1.a"); st.asset_of_tag("s1.a"); st.timescale()
 
     statements = [render(s, p) for s, p in st._conn.log if s != "COMMIT"]
     psql(dsn, "BEGIN;\n" + "\n".join(statements[:queries]) + "\nCOMMIT;")
@@ -127,22 +149,31 @@ def main(admin_dsn: str) -> None:
         psql(dsn, q)                                                        # every query must run
 
     checks = {
-        "latest s1.a is the newest value": ("SELECT v FROM latest WHERE tag_id = 's1.a'", "2.5"),
+        "latest s1.a is the newest value": ("SELECT v FROM latest WHERE tag_id = 's1.a'", "4.0"),
         "history keeps late value": ("SELECT string_agg(v_num::text, ',' ORDER BY ts_ms) FROM readings WHERE tag_id = 's1.a'",
-                                     "1.5,9.9,2.5"),
+                                     "1.5,9.9,2.5,4"),
         "string and bool stored": ("SELECT v_text || '/' || (SELECT v_num FROM readings WHERE tag_id='s1.c') FROM readings WHERE tag_id = 's1.b'",
                                    "ABC/1"),
         "source updated to revision 2": ("SELECT revision || ' ' || name FROM sources WHERE source_id = 'src'",
                                          "2 O'Brien meters"),
         "config stored as JSONB": ("SELECT config->'connection'->>'host' FROM sources", "h"),
         "status upserted": ("SELECT state FROM source_status WHERE source_id = 'src'", "degraded"),
-        "tags replaced on update": ("SELECT count(*) FROM tags", "3"),
+        "tags replaced on update": ("SELECT count(*) FROM tags WHERE source_id = 'src'", "3"),
         "event stored": ("SELECT body->>'type' FROM events", "conn.lost"),
         "audit stored": ("SELECT action FROM audit_log", "create_source"),
         "user stored and updated": ("SELECT role || ' ' || password_hash || ' ' || active::text || ' ' || (last_login_ms IS NOT NULL)::text FROM users",
                                     "admin scrypt$new true true"),
         "deleted user and its session gone": ("SELECT (SELECT count(*) FROM users WHERE username = 'viewer1') + (SELECT count(*) FROM sessions WHERE username = 'viewer1')", "0"),
         "session kept and extended": ("SELECT token_hash || ' ' || expires_ms FROM sessions", "tokenhash1 100000000000005"),
+        "asset, attributes and binding stored": ("SELECT a.name || ' ' || (a.attrs->>'Rated power') || ' ' || b.role FROM assets a JOIN asset_tags b USING (asset_id)", "Pump 1 90 flow"),
+        "template upserted": ("SELECT doc->>'name' FROM asset_templates", "My pump v2"),
+        "hourly rollup merged (late value counted, duplicate not)":
+            ("SELECT n || ' ' || sum || ' ' || min || ' ' || max || ' ' || first_v || ' ' || last_v FROM rollup_1h WHERE tag_id = 's1.a'", "4 17.9 1.5 9.9 1.5 4"),
+        "local-day rollup (Cairo midnight)": ("SELECT bucket_ms || ' ' || n FROM rollup_1d WHERE tag_id = 's1.a'", "1793656800000 4"),
+        "bool rolled up as 0/1, text not": ("SELECT string_agg(tag_id || '=' || sum, ',' ORDER BY tag_id) FROM rollup_1h", "s1.a=17.9,s1.c=1"),
+        "setting stored": ("SELECT value->>'raw_days' FROM settings WHERE key = 'history'", "365"),
+        "calculated tag registered as a tag": ("SELECT string_agg(t.tag_id || ':' || t.source_id || ':' || t.unit, ',') FROM tags t WHERE source_id = 'calc'", "s1.double-a:calc:kW"),
+        "deleted calculation gone": ("SELECT count(*) FROM calcs WHERE tag_id = 's1.gone'", "0"),
     }
     failed = 0
     for name, (sql, want) in checks.items():
@@ -154,7 +185,7 @@ def main(admin_dsn: str) -> None:
     st2.dialect, st2._conn = "postgres", CaptureConn()
     st2.delete_source("src")
     psql(dsn, "BEGIN;\n" + "\n".join(render(s, p) for s, p in st2._conn.log if s != "COMMIT") + "\nCOMMIT;")
-    gone = psql(dsn, "SELECT (SELECT count(*) FROM sources) + (SELECT count(*) FROM tags) + (SELECT count(*) FROM source_status)")
+    gone = psql(dsn, "SELECT (SELECT count(*) FROM sources) + (SELECT count(*) FROM tags WHERE source_id <> 'calc') + (SELECT count(*) FROM source_status)")
     print(("PASS " if gone == "0" else "FAIL ") + f"delete removes source, tags and status: {gone}")
     failed += gone != "0"
     timescale = psql(dsn, "SELECT count(*) FROM pg_extension WHERE extname = 'timescaledb'")
