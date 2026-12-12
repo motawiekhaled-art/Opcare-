@@ -1,0 +1,79 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-tmc",
+  "source_id": "cairo-bus",
+  "type": "transit",
+  "name": "Cairo buses real-time",
+  "enabled": true,
+  "connection": {
+    "feeds": [
+      {
+        "id": "gtfs",
+        "url": "https://rt.example.eg/gtfs-rt/all.pb"
+      },
+      {
+        "id": "sm",
+        "url": "https://siri.example.eg/siri/service",
+        "format": "siri",
+        "siri_request": {
+          "type": "sm"
+        }
+      }
+    ],
+    "auth": "query",
+    "query_name": "api_key",
+    "query_value_ref": "bus-key"
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 30000
+  },
+  "points": [
+    {
+      "tag_id": "cairo-tmc.bus-101.delay",
+      "address": {
+        "vehicle": "BUS-101",
+        "field": "delay"
+      },
+      "data_type": "int",
+      "unit": "s"
+    },
+    {
+      "tag_id": "cairo-tmc.route-22.mean-delay",
+      "address": {
+        "route": "R22",
+        "field": "mean_delay"
+      },
+      "data_type": "float",
+      "unit": "s"
+    },
+    {
+      "tag_id": "cairo-tmc.tahrir.next-bus",
+      "address": {
+        "feed": "sm",
+        "stop": "S105",
+        "field": "next_arrival"
+      },
+      "data_type": "int",
+      "unit": "s"
+    },
+    {
+      "tag_id": "cairo-tmc.alerts",
+      "address": {
+        "alerts": "active"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "cairo-tmc.feed-age",
+      "address": {
+        "summary": "age"
+      },
+      "data_type": "int",
+      "unit": "s"
+    }
+  ]
+}

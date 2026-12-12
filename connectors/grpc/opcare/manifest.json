@@ -1,0 +1,22 @@
+{
+  "spec": "1.0",
+  "type": "grpc",
+  "name": "gRPC client: gNMI streaming telemetry and generic gRPC services read through server reflection",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "poll",
+      "subscribe"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": true,
+    "tls": true
+  },
+  "limits": {
+    "max_points": 50000,
+    "min_scan_ms": 100
+  }
+}

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MTConnectDevices xmlns="urn:mtconnect.org:MTConnectDevices:2.2">
+<Header creationTime="2026-01-01T00:00:00Z" sender="opcare" instanceId="1" version="2.2.0" bufferSize="131072" assetBufferSize="1024" assetCount="0"/>
+<Devices>
+<Device id="d1" name="VMC-3Axis" uuid="opcare-vmc-01">
+<Description manufacturer="Opcare" model="SIM-d1">Simulated VMC-3Axis</Description>
+<DataItems>
+<DataItem id="avail" name="avail" category="EVENT" type="AVAILABILITY"/>
+</DataItems>
+<Components>
+<Controller id="d1_controller">
+<DataItems>
+<DataItem id="estop" name="estop" category="EVENT" type="EMERGENCY_STOP"/>
+<DataItem id="mode" name="mode" category="EVENT" type="CONTROLLER_MODE"/>
+<DataItem id="system" name="system" category="CONDITION" type="SYSTEM"/>
+</DataItems>
+<Components>
+<Path id="d1_pathpath1" name="path1">
+<DataItems>
+<DataItem id="execution" name="execution" category="EVENT" type="EXECUTION"/>
+<DataItem id="program" name="program" category="EVENT" type="PROGRAM"/>
+<DataItem id="part_count" name="PartCount" category="EVENT" type="PART_COUNT" subType="ALL"/>
+<DataItem id="path_feedrate" name="Fact" category="SAMPLE" type="PATH_FEEDRATE" subType="ACTUAL" units="MILLIMETER/SECOND"/>
+<DataItem id="macros" name="macros" category="EVENT" type="VARIABLE" representation="DATA_SET"/>
+</DataItems>
+</Path>
+</Components>
+</Controller>
+<Axes id="d1_axes">
+<Components>
+<Linear id="d1_linearx" name="X">
+<DataItems>
+<DataItem id="Xact" name="Xact" category="SAMPLE" type="POSITION" subType="ACTUAL" units="MILLIMETER"/>
+<DataItem id="Xload" name="Xload" category="SAMPLE" type="LOAD" units="PERCENT"/>
+</DataItems>
+</Linear>
+<Linear id="d1_lineary" name="Y">
+<DataItems>
+<DataItem id="Yact" name="Yact" category="SAMPLE" type="POSITION" subType="ACTUAL" units="MILLIMETER"/>
+</DataItems>
+</Linear>
+<Linear id="d1_linearz" name="Z">
+<DataItems>
+<DataItem id="Zact" name="Zact" category="SAMPLE" type="POSITION" subType="ACTUAL" units="MILLIMETER"/>
+<DataItem id="servo_z" name="servo_z" category="CONDITION" type="ACTUATOR"/>
+</DataItems>
+</Linear>
+<Rotary id="d1_rotaryc" name="C">
+<DataItems>
+<DataItem id="Srpm" name="Srpm" category="SAMPLE" type="ROTARY_VELOCITY" subType="ACTUAL" units="REVOLUTION/MINUTE"/>
+<DataItem id="Sload" name="Sload" category="SAMPLE" type="LOAD" units="PERCENT"/>
+<DataItem id="Stemp" name="Stemp" category="SAMPLE" type="TEMPERATURE" units="CELSIUS"/>
+<DataItem id="Stemp_cond" name="Stemp_cond" category="CONDITION" type="TEMPERATURE"/>
+<DataItem id="Svib" name="Svib" category="SAMPLE" type="DISPLACEMENT" units="MILLIMETER" representation="TIME_SERIES" sampleRate="10"/>
+</DataItems>
+</Rotary>
+</Components>
+</Axes>
+<Systems id="d1_systems">
+<Components>
+<Electric id="d1_electric">
+<DataItems>
+<DataItem id="power" name="power" category="SAMPLE" type="WATTAGE" units="WATT"/>
+</DataItems>
+</Electric>
+</Components>
+</Systems>
+</Components>
+</Device>
+</Devices>
+</MTConnectDevices>

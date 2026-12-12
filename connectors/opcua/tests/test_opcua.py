@@ -284,6 +284,46 @@ def test_test_connection_trust_flow_auth_and_browse_continuation():
 
 
 # ===================================================================== independent server (CI: opcua-interop)
+def test_history_backfill_after_an_outage():
+    """HistoryRead (draft.17): points with history: true are back-filled from the server's raw history — first the
+    last hour, then after an outage the gap since the last value — published as records with their own time stamps;
+    a variable without history raises one event; continuation points are followed."""
+    from datetime import datetime, timedelta, timezone
+
+    async def run():
+        srv = plant_server()
+        srv.max_history_page = 7
+        now = datetime.now(timezone.utc)
+        srv.historize("Boiler1.Temperature", [(now - timedelta(minutes=m), 70.0 + m / 10) for m in range(90, 0, -2)])
+        await srv.start()
+        data_dir = tempfile.mkdtemp()
+        pts = [{"tag_id": "site-a.boiler1.temp", "address": {"node_id": f"nsu={NS};s=Boiler1.Temperature", "history": True}, "data_type": "float"},
+               {"tag_id": "site-a.pump1.speed", "address": {"node_id": "ns=1;s=Pump1.Speed", "history": True}, "data_type": "int"}]
+        conf = cfg(srv.url, points=pts, acq={"history_backfill_s": 3600})
+        async with Harness(OpcUaConnector(), site=SITE, data_dir=data_dir) as h:
+            h.config(conf)
+            await h.wait_for(lambda: any(e["type"] == "opcua.history_backfilled" for e in h.mq.msgs("event")), what="back-fill")
+            await h.wait_for(lambda: len([x for b in h.mq.msgs("data") for x in b["values"] if x["t"] == "site-a.boiler1.temp"]) >= 28, what="history values")
+            temps = [x for b in h.mq.msgs("data") for x in b["values"] if x["t"] == "site-a.boiler1.temp"]
+            old = [x for x in temps if x["ts"] < (now - timedelta(seconds=30)).isoformat()]
+            assert 28 <= len(old) <= 31                                   # 60 minutes every 2 minutes, through continuation points
+            assert old == sorted(old, key=lambda x: x["ts"]) and old[0]["v"] == pytest.approx(76.0, abs=0.3)
+            assert any(e["type"] == "opcua.history_unavailable" and "site-a.pump1.speed" in e["message"] for e in h.mq.msgs("event"))
+            assert "HistoryRead" in srv.requests and not {"Write", "HistoryUpdate", "Call"} & set(srv.requests)
+        # an outage: the server keeps recording; the next connection fills the gap since the last value
+        for k in range(1, 6):
+            srv.set("Boiler1.Temperature", 90.0 + k, ts=datetime.now(timezone.utc) + timedelta(milliseconds=k))
+        async with Harness(OpcUaConnector(), site=SITE, data_dir=data_dir) as h:
+            h.config(conf)
+            await h.wait_for(lambda: any(e["type"] == "opcua.history_backfilled" for e in h.mq.msgs("event")), what="gap back-fill")
+            await h.wait_for(lambda: len([x for b in h.mq.msgs("data") for x in b["values"] if x["t"] == "site-a.boiler1.temp"]) >= 5, what="gap values")
+            gap = [x["v"] for b in h.mq.msgs("data") for x in b["values"] if x["t"] == "site-a.boiler1.temp"]
+            assert gap[:5] == [91.0, 92.0, 93.0, 94.0, 95.0]               # only the gap, none of the hour before
+            assert h.schema_errors() == []
+        await srv.stop()
+    asyncio.run(run())
+
+
 def test_interop_with_independent_asyncua_server():
     asyncua = pytest.importorskip("asyncua", reason="asyncua not installed (installed only in the CI interop job)")
     from asyncua import Server, ua
@@ -344,4 +384,36 @@ def test_interop_with_independent_asyncua_server():
             assert items["Temperature"]["address"] == {"node_id": f"nsu={NS};s=Boiler1.Temperature"}
             assert items["Speed"]["data_type"] == "int"
     assert asyncua
+    asyncio.run(run())
+
+
+def test_interop_history_on_asyncua():
+    """HistoryRead against asyncua's own history store (test-only)."""
+    pytest.importorskip("asyncua", reason="asyncua not installed (installed only in the CI interop job)")
+    from asyncua import Server, ua
+
+    async def run():
+        port = free_port()
+        srv = Server()
+        await srv.init()
+        url = f"opc.tcp://127.0.0.1:{port}/history"
+        srv.set_endpoint(url)
+        srv.set_security_policy([ua.SecurityPolicyType.NoSecurity])
+        idx = await srv.register_namespace(NS)
+        level = await srv.nodes.objects.add_variable(ua.NodeId("Tank.Level", idx), "Level", 1.0)
+        async with srv:
+            await srv.historize_node_data_change(level, period=None, count=1000)
+            for k in range(2, 12):
+                await level.write_value(float(k))
+                await asyncio.sleep(0.02)
+            pts = [{"tag_id": "site-a.tank.level", "address": {"node_id": f"nsu={NS};s=Tank.Level", "history": True}, "data_type": "float"}]
+            async with Harness(OpcUaConnector(), site=SITE) as h:
+                h.config(cfg(url, points=pts, acq={"history_backfill_s": 600, "history_max_values": 10}))
+                try:
+                    await h.wait_for(lambda: any(e["type"] == "opcua.history_backfilled" for e in h.mq.msgs("event")), timeout=10, what="asyncua history")
+                except AssertionError:
+                    raise AssertionError([(e["message"], e.get("attrs")) for e in h.mq.msgs("event")]) from None
+                await h.wait_for(lambda: len([x for b in h.mq.msgs("data") for x in b["values"]]) >= 10, timeout=10, what="values")
+                vals = [x["v"] for b in h.mq.msgs("data") for x in b["values"]]
+                assert vals[:10] == [float(k) for k in range(2, 12)] or vals[:11] == [float(k) for k in range(1, 12)], vals
     asyncio.run(run())

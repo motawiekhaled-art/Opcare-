@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/grpc.config.schema.json",
+  "title": "gRPC configuration (gNMI streaming telemetry, or generic gRPC services read through server reflection)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "grpc"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "gnmi",
+                "generic"
+              ],
+              "default": "gnmi"
+            },
+            "host": {
+              "$ref": "../common.schema.json#/$defs/host"
+            },
+            "port": {
+              "$ref": "../common.schema.json#/$defs/port"
+            },
+            "tls": {
+              "$ref": "../common.schema.json#/$defs/tls"
+            },
+            "authority": {
+              "type": "string",
+              "maxLength": 260
+            },
+            "auth": {
+              "enum": [
+                "none",
+                "password",
+                "bearer"
+              ],
+              "default": "none"
+            },
+            "username": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "token_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "metadata": {
+              "type": "object",
+              "maxProperties": 20,
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "propertyNames": {
+                "pattern": "^[a-z0-9][a-z0-9_.-]{0,63}$",
+                "not": {
+                  "enum": [
+                    "authorization",
+                    "username",
+                    "password",
+                    "te",
+                    "content-type"
+                  ]
+                }
+              }
+            },
+            "encoding": {
+              "enum": [
+                "JSON_IETF",
+                "JSON",
+                "PROTO",
+                "ASCII"
+              ],
+              "default": "JSON_IETF"
+            },
+            "gnmi_method": {
+              "enum": [
+                "subscribe",
+                "get"
+              ],
+              "default": "subscribe"
+            },
+            "data_type": {
+              "enum": [
+                "ALL",
+                "CONFIG",
+                "STATE",
+                "OPERATIONAL"
+              ],
+              "default": "ALL"
+            },
+            "target": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "updates_only": {
+              "type": "boolean",
+              "default": false
+            },
+            "silence_s": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 86400,
+              "default": 0
+            },
+            "call_timeout_ms": {
+              "type": "integer",
+              "minimum": 500,
+              "maximum": 120000,
+              "default": 10000
+            }
+          },
+          "required": [
+            "host",
+            "port"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "password"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "username",
+                  "password_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "bearer"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "token_ref"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 1024,
+                    "pattern": "^([A-Za-z][A-Za-z0-9_-]*:)?/"
+                  },
+                  "mode": {
+                    "enum": [
+                      "sample",
+                      "on_change",
+                      "target_defined"
+                    ],
+                    "default": "sample"
+                  },
+                  "sample_interval_ms": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 86400000
+                  },
+                  "rate": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "rate_factor": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "default": 1
+                  },
+                  "method": {
+                    "type": "string",
+                    "maxLength": 256,
+                    "pattern": "^/?[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/(Get|List|Read|Query|Search|Watch|Subscribe|Stream|Fetch|Describe|Lookup|Find|Count|Check|Monitor)([A-Z0-9_][A-Za-z0-9_]*)?$"
+                  },
+                  "request": {
+                    "type": "object",
+                    "maxProperties": 50
+                  },
+                  "pointer": {
+                    "type": "string",
+                    "pattern": "^(/[^/]*)*$",
+                    "maxLength": 512
+                  }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "path"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "method"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "pointer"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "method",
+                          "pointer"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "path"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "mode"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "rate"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

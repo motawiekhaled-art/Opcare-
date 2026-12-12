@@ -156,6 +156,18 @@
               ],
               "default": "subscribe"
             },
+            "history_backfill_s": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 2592000,
+              "default": 3600
+            },
+            "history_max_values": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 100000,
+              "default": 1000
+            },
             "publishing_interval_ms": {
               "type": "integer",
               "minimum": 50,
@@ -192,6 +204,10 @@
                   "node_id": {
                     "type": "string",
                     "pattern": "^(ns=\\d+|nsu=[^;]+);[isgb]=.+$|^i=\\d+$"
+                  },
+                  "history": {
+                    "type": "boolean",
+                    "default": false
                   }
                 },
                 "required": [

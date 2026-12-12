@@ -133,7 +133,7 @@ def test_medical_sources_test_browse_save_values_without_patient_data():
             med = next(t for t in cat["types"] if t["id"] == "med")
             status = {p["name"]: p["status"] for p in med["protocols"]}
             assert status == {"HL7 v2 (MLLP)": "available", "IEEE 11073 SDC": "available", "ASTM / LIS2-A2 (laboratory analyzers)": "available",
-                              "HL7 FHIR R4 (REST)": "available", "DICOM": "planned"}, status
+                              "HL7 FHIR R4 (REST)": "available", "DICOM (PACS, modalities, worklists)": "specified"}, status   # dicom is not run here
             assert (await s.call("PUT", f"{s.base}/api/secrets/ehr-token", "t-eng", {"value": "tok-fhir"}))[0] in (200, 204)
             cfgs = configs(s)
 

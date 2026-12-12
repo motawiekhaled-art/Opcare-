@@ -1,0 +1,88 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-dc1",
+  "source_id": "row-c-bmcs",
+  "type": "redfish",
+  "name": "Row C server BMCs (Redfish)",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "srv-c07",
+        "url": "https://10.40.7.11",
+        "name": "srv-c07 (R740)"
+      },
+      {
+        "id": "srv-c08",
+        "url": "https://10.40.7.12",
+        "username": "monitor",
+        "password_ref": "bmc-c08"
+      }
+    ],
+    "username": "monitor",
+    "password_ref": "bmc-ro",
+    "auth": "session",
+    "tls": {
+      "ca_cert_ref": "bmc-ca"
+    },
+    "log_scan_ms": 60000
+  },
+  "acquisition": {
+    "default_scan_ms": 30000
+  },
+  "points": [
+    {
+      "tag_id": "cairo-dc1.row-c-bmcs.c07-cpu1",
+      "address": {
+        "device": "srv-c07",
+        "sensor": "CPU1 Temp"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "cairo-dc1.row-c-bmcs.c07-inlet",
+      "address": {
+        "device": "srv-c07",
+        "sensor": "System Board Inlet Temp"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "cairo-dc1.row-c-bmcs.c07-health",
+      "address": {
+        "device": "srv-c07",
+        "summary": "rollup_health"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "cairo-dc1.row-c-bmcs.c07-watts",
+      "address": {
+        "device": "srv-c07",
+        "summary": "power_watts"
+      },
+      "data_type": "float",
+      "unit": "W"
+    },
+    {
+      "tag_id": "cairo-dc1.row-c-bmcs.c08-fan3-health",
+      "address": {
+        "device": "srv-c08",
+        "sensor": "Fan 3",
+        "field": "health"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "cairo-dc1.row-c-bmcs.c08-bios",
+      "address": {
+        "device": "srv-c08",
+        "resource": "/redfish/v1/Systems/System.Embedded.1"
+      },
+      "data_type": "string"
+    }
+  ]
+}

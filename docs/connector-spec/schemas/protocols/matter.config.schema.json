@@ -1,0 +1,315 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/matter.config.schema.json",
+  "title": "Matter / Thread configuration (nodes through python-matter-server's WebSocket API, Thread health from an OpenThread Border Router's REST API)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "matter"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^wss?://[^\\s/]+(/[^\\s]*)?$",
+              "maxLength": 1024
+            },
+            "token_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "ca_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "insecure_skip_verify": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "otbr": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "pattern": "^https?://[^\\s/?#]+(/[^\\s]*)?$",
+                  "maxLength": 1024
+                },
+                "poll_s": {
+                  "type": "integer",
+                  "minimum": 5,
+                  "maximum": 3600,
+                  "default": 30
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "additionalProperties": false
+            },
+            "devices": {
+              "type": "array",
+              "maxItems": 1000,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "node_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740992
+                  },
+                  "endpoint": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65534
+                  }
+                },
+                "required": [
+                  "id",
+                  "node_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "measurement": {
+                    "enum": [
+                      "air_quality",
+                      "battery",
+                      "battery_voltage",
+                      "co2",
+                      "contact",
+                      "cooling_setpoint",
+                      "cover_position",
+                      "current",
+                      "energy",
+                      "flow",
+                      "heating_setpoint",
+                      "humidity",
+                      "illuminance",
+                      "level",
+                      "lock_state",
+                      "occupancy",
+                      "on_off",
+                      "pm10",
+                      "pm25",
+                      "power",
+                      "pressure",
+                      "rssi",
+                      "temperature",
+                      "thermostat_temperature",
+                      "tvoc",
+                      "voltage"
+                    ]
+                  },
+                  "endpoint": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65534
+                  },
+                  "path": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,5}/[0-9]{1,10}/[0-9]{1,10}$"
+                  },
+                  "metric": {
+                    "enum": [
+                      "online",
+                      "vendor",
+                      "product",
+                      "software_version",
+                      "serial_number",
+                      "last_update_s",
+                      "updates",
+                      "is_bridge"
+                    ]
+                  },
+                  "server": {
+                    "enum": [
+                      "online",
+                      "nodes",
+                      "nodes_offline",
+                      "sdk_version",
+                      "schema_version",
+                      "thread_credentials_set"
+                    ]
+                  },
+                  "thread": {
+                    "enum": [
+                      "online",
+                      "state",
+                      "routers",
+                      "partition_id",
+                      "leader_router_id",
+                      "network_name",
+                      "ext_pan_id",
+                      "rloc16"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "device",
+                          "measurement"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "path"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "metric"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "server"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "thread"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "device",
+                          "path"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "measurement"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "endpoint"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "metric"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "server"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "thread"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "device",
+                          "metric"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "measurement"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "path"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "endpoint"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "server"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "thread"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "server"
+                        ],
+                        "maxProperties": 1
+                      },
+                      {
+                        "required": [
+                          "thread"
+                        ],
+                        "maxProperties": 1
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

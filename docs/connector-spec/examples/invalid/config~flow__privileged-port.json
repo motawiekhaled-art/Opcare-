@@ -1,0 +1,104 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "core-network",
+  "type": "flow",
+  "name": "Core network flows",
+  "enabled": true,
+  "connection": {
+    "bind_address": "0.0.0.0",
+    "bind_port": 514,
+    "sflow_port": 6343,
+    "window_s": 60,
+    "devices": [
+      {
+        "id": "core-rtr",
+        "name": "Core router",
+        "host": "10.0.0.1",
+        "sampling_rate": 1000
+      },
+      {
+        "id": "ot-fw",
+        "name": "OT firewall",
+        "host": "10.20.0.1"
+      },
+      {
+        "id": "plant-sw",
+        "name": "Plant switches (sFlow)",
+        "host": "10.30.0.0/24",
+        "silence_s": 300
+      }
+    ]
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 10000
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.net.wan-in-bps",
+      "address": {
+        "device": "core-rtr",
+        "metric": "bits_per_s",
+        "filter": {
+          "in_interface": 2
+        }
+      },
+      "data_type": "float",
+      "unit": "bit/s"
+    },
+    {
+      "tag_id": "hq-cairo.net.top-talkers",
+      "address": {
+        "device": "core-rtr",
+        "metric": "top_sources",
+        "top_n": 5
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "hq-cairo.net.ot-modbus-bps",
+      "address": {
+        "device": "ot-fw",
+        "metric": "bits_per_s",
+        "filter": {
+          "protocol": "tcp",
+          "port": 502,
+          "dst": "10.21.0.0/16"
+        }
+      },
+      "data_type": "float",
+      "unit": "bit/s"
+    },
+    {
+      "tag_id": "hq-cairo.net.ot-conversations",
+      "address": {
+        "device": "ot-fw",
+        "metric": "conversations"
+      },
+      "data_type": "float"
+    },
+    {
+      "tag_id": "hq-cairo.net.sw-uplink-util",
+      "address": {
+        "device": "plant-sw",
+        "interface": 49,
+        "counter": "in_utilization"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "hq-cairo.net.sw-uplink-status",
+      "address": {
+        "device": "plant-sw",
+        "interface": 49,
+        "counter": "status"
+      },
+      "data_type": "string"
+    }
+  ]
+}

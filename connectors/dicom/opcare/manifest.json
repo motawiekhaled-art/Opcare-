@@ -1,0 +1,10 @@
+{
+  "spec": "1.0",
+  "type": "dicom",
+  "name": "DICOM node health, query counts and a counting storage receiver (Opcare stack)",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": { "modes": ["poll", "subscribe"], "browse": true, "read_now": true, "device_timestamps": false, "tls": true },
+  "limits": { "max_points": 1000, "min_scan_ms": 10000 }
+}

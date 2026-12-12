@@ -1,0 +1,13 @@
+-- Test-only stand-ins for the NTCIP 8004 and ISO 26048-1 modules that the published NTCIP MIBs import, so that
+-- net-snmp can parse the ITE MIB files in CI (Opcare DAQ). Node numbers as published in NTCIP 8004 v02:
+-- nema(1206) transportation(4) { protocols(1) devices(2) } devices { asc(1) rampMeter(2) dms(3) tss(4) ess(5) global(6) }.
+-- Textual conventions are reduced to their base types; nothing here is used outside the tests.
+NTCIP8004-A-2004 DEFINITIONS ::= BEGIN
+IMPORTS enterprises FROM RFC1155-SMI;
+nema OBJECT IDENTIFIER ::= { enterprises 1206 }
+transportation OBJECT IDENTIFIER ::= { nema 4 }
+protocols OBJECT IDENTIFIER ::= { transportation 1 }
+devices OBJECT IDENTIFIER ::= { transportation 2 }
+profiles OBJECT IDENTIFIER ::= { protocols 9 }
+global OBJECT IDENTIFIER ::= { devices 6 }
+END

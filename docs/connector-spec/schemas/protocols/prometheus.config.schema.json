@@ -1,0 +1,293 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/prometheus.config.schema.json",
+  "title": "Prometheus / OpenMetrics configuration (scraping exporters' metrics endpoints with HTTP GET)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "prometheus"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "targets": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https?://[^\\s/?#]+(/[^\\s]*)?$",
+                    "maxLength": 1024
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "id",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "auth": {
+              "enum": [
+                "none",
+                "basic",
+                "bearer",
+                "header"
+              ],
+              "default": "none"
+            },
+            "username": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "token_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "header_name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]{1,64}$"
+            },
+            "header_value_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "ca_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "client_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "client_key_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "insecure_skip_verify": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 500,
+              "maximum": 120000,
+              "default": 10000
+            },
+            "max_bytes": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 268435456,
+              "default": 16777216
+            }
+          },
+          "required": [
+            "targets"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "basic"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "username",
+                  "password_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "bearer"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "token_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "header"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "header_name",
+                  "header_value_ref"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9_-]{0,62}$"
+                  },
+                  "metric": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z_:][a-zA-Z0-9_:]{0,199}$"
+                  },
+                  "labels": {
+                    "type": "object",
+                    "maxProperties": 30,
+                    "propertyNames": {
+                      "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,99}$"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "maxLength": 1024
+                    }
+                  },
+                  "aggregate": {
+                    "enum": [
+                      "first",
+                      "sum",
+                      "mean",
+                      "min",
+                      "max",
+                      "count"
+                    ]
+                  },
+                  "rate": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "quantile": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1
+                  },
+                  "summary": {
+                    "enum": [
+                      "up",
+                      "series",
+                      "families",
+                      "bytes",
+                      "scrape_duration_s",
+                      "age_s"
+                    ]
+                  }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "metric"
+                        ],
+                        "not": {
+                          "required": [
+                            "summary"
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "summary"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "metric"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "labels"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "aggregate"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "rate"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "quantile"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "required": [
+                        "rate",
+                        "quantile"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

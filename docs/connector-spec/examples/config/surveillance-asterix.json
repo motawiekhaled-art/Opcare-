@@ -1,0 +1,44 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-tmc",
+  "source_id": "cairo-asterix",
+  "type": "surveillance",
+  "name": "Cairo ACC system tracks (ASTERIX)",
+  "enabled": true,
+  "connection": {
+    "input": "asterix",
+    "port": 8600,
+    "multicast_group": "239.1.2.3",
+    "senders": [
+      "10.40.0.5"
+    ],
+    "radar": {
+      "lat": 30.11,
+      "lon": 31.39
+    }
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 1000
+  },
+  "points": [
+    {
+      "tag_id": "cairo-tmc.track-4003.callsign",
+      "address": {
+        "track": "25/100/4003",
+        "field": "callsign"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "cairo-tmc.acc.tracks",
+      "address": {
+        "summary": "aircraft"
+      },
+      "data_type": "int"
+    }
+  ]
+}

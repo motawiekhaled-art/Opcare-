@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/flow.config.schema.json",
+  "title": "Flow collector configuration (NetFlow v5 / v9, IPFIX, sFlow v5 exported to the edge node)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "flow"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "bind_address": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind_port": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535,
+              "default": 2055
+            },
+            "sflow_port": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535
+            },
+            "window_s": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 3600,
+              "default": 60
+            },
+            "top_n": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 5
+            },
+            "test_listen_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 300,
+              "default": 10
+            },
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "host": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 64
+                  },
+                  "source_id": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      {
+                        "type": "string",
+                        "maxLength": 64
+                      }
+                    ]
+                  },
+                  "sampling_rate": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000000
+                  },
+                  "silence_s": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 86400,
+                    "default": 120
+                  }
+                },
+                "required": [
+                  "id",
+                  "host"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "metric": {
+                    "enum": [
+                      "bytes_per_s",
+                      "bits_per_s",
+                      "packets_per_s",
+                      "flows_per_s",
+                      "conversations",
+                      "top_sources",
+                      "top_destinations",
+                      "top_conversations",
+                      "top_ports"
+                    ]
+                  },
+                  "filter": {
+                    "type": "object",
+                    "properties": {
+                      "protocol": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[a-z0-9-]{1,16}$"
+                          },
+                          {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 255
+                          }
+                        ]
+                      },
+                      "src": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "dst": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "host": {
+                        "type": "string",
+                        "maxLength": 64
+                      },
+                      "port": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 65535
+                      },
+                      "src_port": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 65535
+                      },
+                      "dst_port": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 65535
+                      },
+                      "in_interface": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "out_interface": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      },
+                      "interface": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "top_n": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  },
+                  "interface": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "counter": {
+                    "enum": [
+                      "in_bps",
+                      "out_bps",
+                      "in_pps",
+                      "out_pps",
+                      "in_utilization",
+                      "out_utilization",
+                      "in_errors",
+                      "out_errors",
+                      "in_discards",
+                      "out_discards",
+                      "status",
+                      "speed"
+                    ]
+                  }
+                },
+                "required": [
+                  "device"
+                ],
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "metric"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "interface",
+                          "counter"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

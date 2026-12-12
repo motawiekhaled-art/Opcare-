@@ -103,7 +103,27 @@
         "ais",
         "teltonika",
         "ocpp",
-        "sunspec"
+        "sunspec",
+        "flow",
+        "websocket",
+        "grpc",
+        "mtconnect",
+        "iolink",
+        "datex2",
+        "transit",
+        "surveillance",
+        "redfish",
+        "ipmi",
+        "prometheus",
+        "netconf",
+        "srt",
+        "gigevision",
+        "dicom",
+        "webrtc",
+        "lorawan",
+        "zigbee",
+        "ble",
+        "matter"
       ]
     },
     "errorCode": {

@@ -1,0 +1,96 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-studios",
+  "source_id": "contribution",
+  "type": "srt",
+  "name": "Contribution feeds",
+  "enabled": true,
+  "connection": {
+    "streams": [
+      {
+        "id": "studio-a",
+        "name": "Studio A encoder",
+        "mode": "caller",
+        "host": "10.20.1.15",
+        "port": 9000,
+        "passphrase_ref": "srt-studio-a",
+        "key_length": 32,
+        "latency_ms": 200
+      },
+      {
+        "id": "ob-van",
+        "name": "OB van uplink",
+        "mode": "listener",
+        "port": 9001,
+        "stream_id": "#!::r=live/ob-van",
+        "latency_ms": 500
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 5000,
+    "sample_s": 5
+  },
+  "points": [
+    {
+      "tag_id": "cairo-studios.contribution.studio-a-online",
+      "address": {
+        "stream": "studio-a",
+        "metric": "online"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "cairo-studios.contribution.studio-a-bitrate",
+      "address": {
+        "stream": "studio-a",
+        "metric": "bitrate_kbps"
+      },
+      "data_type": "float",
+      "unit": "kbit/s"
+    },
+    {
+      "tag_id": "cairo-studios.contribution.studio-a-loss",
+      "address": {
+        "stream": "studio-a",
+        "metric": "loss_pct"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "cairo-studios.contribution.studio-a-rtt",
+      "address": {
+        "stream": "studio-a",
+        "metric": "rtt_ms"
+      },
+      "data_type": "float",
+      "unit": "ms"
+    },
+    {
+      "tag_id": "cairo-studios.contribution.studio-a-resolution",
+      "address": {
+        "stream": "studio-a",
+        "metric": "resolution"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "cairo-studios.contribution.ob-van-online",
+      "address": {
+        "stream": "ob-van",
+        "metric": "online"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "cairo-studios.contribution.ob-van-cc-errors",
+      "address": {
+        "stream": "ob-van",
+        "metric": "cc_errors"
+      },
+      "data_type": "int"
+    }
+  ]
+}
