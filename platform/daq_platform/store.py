@@ -340,7 +340,10 @@ class Store:
         done = {}
         # a rollup goes when all of its hour / local day is older than the limit
         def day_cutoff(limit_ms: int) -> int:                  # the local midnight at or before the limit (days of 23 or 25 h too)
-            local = datetime.fromtimestamp(limit_ms / 1000, self.tz)
+            try:
+                local = datetime.fromtimestamp(limit_ms / 1000, self.tz)
+            except (ValueError, OverflowError, OSError):      # before year 1: nothing that old to round to
+                return limit_ms
             return int(datetime.combine(local.date(), dtime(0), tzinfo=self.tz).timestamp() * 1000)
         for table, col, days, cutoff in (("readings", "ts_ms", 0 if timescale_raw else raw_days, lambda t: t),
                                          ("rollup_1h", "bucket_ms", hourly_days, lambda t: t - 3600000),
