@@ -105,6 +105,27 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions (username);
 
+-- Asset model (ISA-95 hierarchy: enterprise > site > area > unit > equipment) and the tags bound to each asset.
+CREATE TABLE IF NOT EXISTS assets (
+    asset_id    TEXT PRIMARY KEY,
+    parent_id   TEXT,
+    kind        TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    description TEXT,
+    attrs       JSONB,
+    sort        INTEGER NOT NULL DEFAULT 0,
+    template    TEXT,
+    updated_ms  BIGINT NOT NULL,
+    updated_by  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assets_parent ON assets (parent_id);
+CREATE TABLE IF NOT EXISTS asset_tags (
+    asset_id TEXT NOT NULL,
+    role     TEXT NOT NULL,
+    tag_id   TEXT NOT NULL UNIQUE,
+    PRIMARY KEY (asset_id, role)
+);
+
 -- TimescaleDB: hypertable with 1-day chunks, compression after 7 days, 2-year retention (MVP defaults).
 -- Set up once only: compression settings cannot be changed again after chunks have been compressed.
 DO $$

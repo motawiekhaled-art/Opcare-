@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def iso_to_ms(ts: str) -> int:
@@ -292,3 +292,79 @@ class Store:
 
     def delete_user_sessions(self, username: str, keep: str | None = None) -> None:
         self._x("DELETE FROM sessions WHERE username = ? AND token_hash <> ?", (username, keep or ""))
+
+    # ------------------------------------------------------------ assets (ISA-95 hierarchy)
+    ASSET_COLS = "asset_id, parent_id, kind, name, description, attrs, sort, template, updated_ms, updated_by"
+
+    def _asset(self, row) -> dict:
+        aid, parent, kind, name, desc, attrs, sort, template, ums, uby = row
+        return {"asset_id": aid, "parent_id": parent, "kind": kind, "name": name, "description": desc or "",
+                "attrs": self._json(attrs) or {}, "sort": sort, "template": template, "updated": ms_to_iso(ums), "updated_by": uby}
+
+    def list_assets(self) -> list[dict]:
+        counts = dict(self._q("SELECT asset_id, COUNT(*) FROM asset_tags GROUP BY asset_id"))
+        out = []
+        for row in self._q(f"SELECT {self.ASSET_COLS} FROM assets ORDER BY sort, name"):
+            a = self._asset(row)
+            a["tags"] = counts.get(a["asset_id"], 0)
+            out.append(a)
+        return out
+
+    def get_asset(self, asset_id: str) -> dict | None:
+        rows = self._q(f"SELECT {self.ASSET_COLS} FROM assets WHERE asset_id = ?", (asset_id,))
+        return self._asset(rows[0]) if rows else None
+
+    def save_assets(self, assets: list[dict], user: str, bindings: dict[str, list[dict]] | None = None,
+                    delete_ids: list[str] | None = None) -> None:
+        """Insert or update assets, replace the tag bindings of the assets named in `bindings`, and delete `delete_ids`
+        (with their bindings), in one transaction."""
+        t = now_ms()
+        try:
+            for aid in delete_ids or []:
+                self._x("DELETE FROM asset_tags WHERE asset_id = ?", (aid,), commit=False)
+                self._x("DELETE FROM assets WHERE asset_id = ?", (aid,), commit=False)
+            if assets:
+                self._x("""INSERT INTO assets (asset_id, parent_id, kind, name, description, attrs, sort, template, updated_ms, updated_by)
+                           VALUES (?, ?, ?, ?, ?, {J}, ?, ?, ?, ?)
+                           ON CONFLICT (asset_id) DO UPDATE SET parent_id = excluded.parent_id, kind = excluded.kind,
+                             name = excluded.name, description = excluded.description, attrs = excluded.attrs,
+                             sort = excluded.sort, template = excluded.template, updated_ms = excluded.updated_ms,
+                             updated_by = excluded.updated_by""",
+                        many=[(a["asset_id"], a.get("parent_id"), a["kind"], a["name"], a.get("description") or "",
+                               json.dumps(a.get("attrs") or {}), int(a.get("sort") or 0), a.get("template"), t, user) for a in assets],
+                        commit=False)
+            for aid, tags in (bindings or {}).items():
+                self._x("DELETE FROM asset_tags WHERE asset_id = ?", (aid,), commit=False)
+                for b in tags:
+                    self._x("DELETE FROM asset_tags WHERE tag_id = ?", (b["tag_id"],), commit=False)
+                if tags:
+                    self._x("INSERT INTO asset_tags (asset_id, role, tag_id) VALUES (?, ?, ?)",
+                            many=[(aid, b["role"], b["tag_id"]) for b in tags], commit=False)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def asset_tags(self, asset_ids: list[str] | None = None) -> dict[str, list[dict]]:
+        """Bindings with each tag's latest value: {asset_id: [{role, tag_id, data_type, unit, source_id, v, q, ts}]}."""
+        sql = """SELECT b.asset_id, b.role, b.tag_id, t.data_type, t.unit, t.source_id, l.v, l.q, l.ts_ms
+                 FROM asset_tags b LEFT JOIN tags t ON t.tag_id = b.tag_id LEFT JOIN latest l ON l.tag_id = b.tag_id"""
+        params: tuple = ()
+        if asset_ids is not None:
+            if not asset_ids:
+                return {}
+            sql += f" WHERE b.asset_id IN ({', '.join('?' * len(asset_ids))})"
+            params = tuple(asset_ids)
+        out: dict[str, list[dict]] = {}
+        for aid, role, tag, dt, unit, src, v, q, ts in self._q(sql + " ORDER BY b.asset_id, b.role", params):
+            out.setdefault(aid, []).append({"role": role, "tag_id": tag, "data_type": dt, "unit": unit, "source_id": src,
+                                            "v": json.loads(v) if v is not None else None, "q": q, "ts": ms_to_iso(ts) if ts else None,
+                                            "known": dt is not None})
+        return out
+
+    def known_tags(self, tag_ids: list[str]) -> set[str]:
+        found: set[str] = set()
+        for i in range(0, len(tag_ids), 500):
+            part = tag_ids[i:i + 500]
+            found |= {r[0] for r in self._q(f"SELECT tag_id FROM tags WHERE tag_id IN ({', '.join('?' * len(part))})", tuple(part))}
+        return found

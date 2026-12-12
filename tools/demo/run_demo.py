@@ -1582,6 +1582,10 @@ async def main() -> int:
     else:
         await platform.save_source(cfg, "demo-setup", create=True)
 
+    from daq_platform.assets import AssetService
+    if not await store.run(store.list_assets):            # the demo's asset model (roadmap step 1.1)
+        await AssetService(store).import_(json.loads((pathlib.Path(__file__).parent / "demo_assets.json").read_text()), "demo-setup")
+
     accounts = Accounts(store)
     await accounts.ensure_admin(args.admin_user, args.admin_password, "Khaled (administrator)")
     hint = {"username": args.admin_user, "password": args.admin_password} if args.login_hint else None
