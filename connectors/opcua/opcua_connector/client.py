@@ -42,7 +42,7 @@ GUARD_NAMES = {"GetEndpointsRequest": "GetEndpoints", "OpenSecureChannelRequest"
                "ActivateSessionRequest": "ActivateSession", "CloseSessionRequest": "CloseSession",
                "ReadRequest": "Read", "BrowseRequest": "Browse", "BrowseNextRequest": "BrowseNext",
                "CreateSubscriptionRequest": "CreateSubscription", "CreateMonitoredItemsRequest": "CreateMonitoredItems",
-               "DeleteSubscriptionsRequest": "DeleteSubscriptions", "PublishRequest": "Publish"}
+               "DeleteSubscriptionsRequest": "DeleteSubscriptions", "PublishRequest": "Publish", "HistoryReadRequest": "HistoryRead"}
 
 
 def status_name(code: int) -> str:
@@ -364,14 +364,42 @@ class UaClient:
             out += res["results"] or []
         return out
 
+    async def history_raw(self, node: NodeId, start: datetime, end: datetime, max_values: int = 1000, max_pages: int = 100) -> tuple[int, list[U.DataValue]]:
+        """HistoryRead of raw values (ReadRawModifiedDetails, never modified values) between start and end, following
+        continuation points; the last one is released. Returns (status of the node, values in server order)."""
+        details = U.extension("ReadRawModifiedDetails", {"is_read_modified": False, "start_time": start, "end_time": end,
+                                                          "num_values_per_node": max_values, "return_bounds": False})
+        values: list[U.DataValue] = []
+        cp = None
+        for _ in range(max_pages):
+            res = await self.request("HistoryReadRequest", {"history_read_details": details, "timestamps_to_return": 0,
+                                                            "release_continuation_points": False,
+                                                            "nodes_to_read": [{"node_id": self.resolve(node), "continuation_point": cp}]})
+            r = (res["results"] or [{}])[0]
+            status = r.get("status_code", 0)
+            if status & 0x80000000:
+                return status, values
+            _, hd = U.from_extension(r.get("history_data"))
+            values += (hd or {}).get("data_values") or []
+            cp = r.get("continuation_point")
+            if not cp:
+                return status, values
+        await self.request("HistoryReadRequest", {"history_read_details": details, "timestamps_to_return": 0, "release_continuation_points": True,
+                                                  "nodes_to_read": [{"node_id": self.resolve(node), "continuation_point": cp}]})
+        return 0, values
+
     async def read_namespaces(self) -> list[str]:
         dv = (await self.read([NodeId(2255)]))[0]
         return list(dv.value.value) if dv.value and dv.value.is_array else ["http://opcfoundation.org/UA/"]
 
     async def browse(self, node: NodeId, max_refs: int = 500) -> list[dict]:
+        return await self.browse_refs(node, 0, 33, max_refs)
+
+    async def browse_refs(self, node: NodeId, direction: int = 0, ref_type: int = 33, max_refs: int = 500) -> list[dict]:
+        """References of a node: direction 0 forward, 1 inverse; ref_type and its subtypes (33 hierarchical, 45 HasSubtype)."""
         res = await self.request("BrowseRequest", {
             "view": {"view_id": NULL_NODE}, "requested_max_references_per_node": max_refs,
-            "nodes_to_browse": [{"node_id": self.resolve(node), "browse_direction": 0, "reference_type_id": NodeId(33),
+            "nodes_to_browse": [{"node_id": self.resolve(node), "browse_direction": direction, "reference_type_id": NodeId(ref_type),
                                  "include_subtypes": True, "node_class_mask": 0, "result_mask": 63}]})
         result = res["results"][0]
         refs = list(result["references"] or [])

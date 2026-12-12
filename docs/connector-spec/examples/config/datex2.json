@@ -1,0 +1,94 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-tmc",
+  "source_id": "ring-road-datex",
+  "type": "datex2",
+  "name": "Ring road DATEX II",
+  "enabled": true,
+  "connection": {
+    "feeds": [
+      {
+        "id": "measured",
+        "url": "https://nap.example.eg/datex2/v3/measured.xml.gz"
+      },
+      {
+        "id": "sites",
+        "url": "https://nap.example.eg/datex2/v3/sites.xml"
+      },
+      {
+        "id": "events",
+        "url": "https://nap.example.eg/datex2/v3/situations.xml"
+      },
+      {
+        "id": "vms",
+        "url": "https://nap.example.eg/datex2/v2/vms.xml"
+      }
+    ],
+    "auth": "header",
+    "header_name": "X-Api-Key",
+    "header_value_ref": "nap-key",
+    "lang": "en"
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900,
+    "default_scan_ms": 60000
+  },
+  "points": [
+    {
+      "tag_id": "cairo-tmc.ring-north.flow",
+      "address": {
+        "site": "RR-N-0101",
+        "quantity": "flow"
+      },
+      "data_type": "float",
+      "unit": "veh/h"
+    },
+    {
+      "tag_id": "cairo-tmc.ring-north.speed",
+      "address": {
+        "site": "RR-N-0101",
+        "quantity": "speed"
+      },
+      "data_type": "float",
+      "unit": "km/h"
+    },
+    {
+      "tag_id": "cairo-tmc.ring-north.lane1-speed",
+      "address": {
+        "site": "RR-N-0101",
+        "index": 2
+      },
+      "data_type": "float",
+      "unit": "km/h"
+    },
+    {
+      "tag_id": "cairo-tmc.incidents.active",
+      "address": {
+        "feed": "events",
+        "situation": "active"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "cairo-tmc.incidents.accidents",
+      "address": {
+        "feed": "events",
+        "situation": "active",
+        "record_type": "Accident"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "cairo-tmc.vms-rr-n-01.text",
+      "address": {
+        "feed": "vms",
+        "vms_unit": "VMS-RR-N-01",
+        "field": "text"
+      },
+      "data_type": "string"
+    }
+  ]
+}

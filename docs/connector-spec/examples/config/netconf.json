@@ -1,0 +1,70 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-dc1",
+  "source_id": "edge-routers",
+  "type": "netconf",
+  "name": "Edge routers (NETCONF)",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "edge-rtr-07",
+        "host": "10.40.1.7",
+        "host_key_fingerprint": "SHA256:qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"
+      },
+      {
+        "id": "edge-rtr-08",
+        "host": "10.40.1.8",
+        "private_key_ref": "nc-key"
+      }
+    ],
+    "username": "monitor",
+    "password_ref": "nc-ro",
+    "namespaces": {
+      "oc-if": "http://openconfig.net/yang/interfaces"
+    },
+    "notifications": true
+  },
+  "acquisition": {
+    "default_scan_ms": 30000
+  },
+  "points": [
+    {
+      "tag_id": "cairo-dc1.edge-routers.r07-uplink-in",
+      "address": {
+        "device": "edge-rtr-07",
+        "path": "/ietf-interfaces:interfaces/interface[name='ge-0/0/0']/statistics/in-octets",
+        "rate": true
+      },
+      "data_type": "float",
+      "unit": "B/s"
+    },
+    {
+      "tag_id": "cairo-dc1.edge-routers.r07-cust-a",
+      "address": {
+        "device": "edge-rtr-07",
+        "path": "/ietf-interfaces:interfaces/interface[name='ge-0/0/2']/oper-status"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "cairo-dc1.edge-routers.r07-hostname",
+      "address": {
+        "device": "edge-rtr-07",
+        "path": "/ietf-system:system/hostname",
+        "datastore": "running"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "cairo-dc1.edge-routers.r08-ports-up",
+      "address": {
+        "device": "edge-rtr-08",
+        "path": "/oc-if:interfaces/interface/state/oper-status",
+        "aggregate": "count"
+      },
+      "data_type": "int"
+    }
+  ]
+}

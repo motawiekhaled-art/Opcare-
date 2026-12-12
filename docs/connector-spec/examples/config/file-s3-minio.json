@@ -1,0 +1,77 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "lab-exports-minio",
+  "type": "file",
+  "name": "Laboratory exports (S3 bucket)",
+  "enabled": true,
+  "connection": {
+    "kind": "s3",
+    "bucket": "plant-exports",
+    "endpoint": "https://minio.plant.local:9000",
+    "root": "lims",
+    "access_key_id": "opcare-ro",
+    "secret_access_key_ref": "minio-secret",
+    "tls": {
+      "ca_cert_ref": "plant-ca"
+    }
+  },
+  "acquisition": {
+    "default_scan_ms": 60000,
+    "files": [
+      {
+        "id": "lab",
+        "pattern": "lims/results_*.csv",
+        "format": "csv",
+        "mode": "latest",
+        "delimiter": ";",
+        "decimal": ",",
+        "skip_rows": 2,
+        "encoding": "utf-8-sig",
+        "key_column": "parameter",
+        "value_column": "result",
+        "time_column": "time",
+        "time_format": "%d.%m.%Y %H:%M:%S",
+        "scan_ms": 300000
+      },
+      {
+        "id": "logger",
+        "pattern": "logger/*.log",
+        "format": "csv",
+        "mode": "new_rows",
+        "key_column": "tag",
+        "value_column": "value",
+        "time_column": "ts",
+        "scan_ms": 10000
+      }
+    ]
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.lab.ph",
+      "address": {
+        "file": "lab",
+        "key": "pH"
+      },
+      "data_type": "float"
+    },
+    {
+      "tag_id": "hq-cairo.lab.turbidity",
+      "address": {
+        "file": "lab",
+        "key": "turbidity"
+      },
+      "data_type": "float",
+      "unit": "NTU"
+    },
+    {
+      "tag_id": "hq-cairo.logger.fic101",
+      "address": {
+        "file": "logger",
+        "key": "FIC101"
+      },
+      "data_type": "float"
+    }
+  ]
+}

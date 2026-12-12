@@ -22,6 +22,7 @@ from opcare_connector_sdk import ALLOW, Connector, ConnectorError, PointTable, Q
 
 from . import mms as M
 from . import model as X
+from . import names as N
 from .client import MmsClient
 
 DEVICE = "ied"
@@ -422,7 +423,8 @@ class Iec61850Connector(Connector):
         if "/" not in path:
             names = await c.get_name_list(M.CLASS_NAMED_VARIABLE, path)
             lns = sorted({n.split("$")[0] for n in names}, key=lambda x: (x != "LLN0", x))
-            return [{"path": f"{path}/{ln}", "name": ln, "kind": "object", "has_children": True, "info": {"node": "logical node"}}
+            return [{"path": f"{path}/{ln}", "name": ln,
+                     "kind": "object", "has_children": True, "info": {"node": "logical node", **N.ln_info(ln)}}
                     for ln in lns]
         ld, rest = path.split("/", 1)
         ln, *do = rest.split(".")
@@ -437,7 +439,8 @@ class Iec61850Connector(Connector):
                     for name, _ in fspec.components:
                         items.append(await self._rcb_item(c, ld, ln, fc, name))
             items = [{"path": f"{ld}/{ln}.{n}", "name": n, "kind": "object", "has_children": True,
-                      "info": {"node": "data object", "fc": "/".join(fcs)}} for n, fcs in seen.items()] + items
+                      "info": {"node": "data object", "fc": "/".join(fcs), **({"description": N.do_description(n)} if N.do_description(n) else {})}}
+                     for n, fcs in seen.items()] + items
             return items
         out = []
         for fc, fspec in t.components:
@@ -457,7 +460,8 @@ class Iec61850Connector(Connector):
                 item = {"path": f"{ref}#{fc}", "name": ".".join(lpath[len(do):]) or lpath[-1], "kind": "variable",
                         "has_children": False, "address": {"object_ref": ref, "fc": fc}, "data_type": dt,
                         "info": {"fc": fc, "type": lspec.kind + (f"({lspec.size})" if lspec.size else ""),
-                                 "sample": X.sample(flat.get(lpath))}}
+                                 "sample": X.sample(flat.get(lpath)),
+                                 **({"meaning": N.CDC_ATTRIBUTES[lpath[-1]]} if lpath[-1] in N.CDC_ATTRIBUTES else {})}}
                 if q_raw is not None:
                     item["info"]["quality"] = X.quality(q_raw)[0]
                 out.append(item)

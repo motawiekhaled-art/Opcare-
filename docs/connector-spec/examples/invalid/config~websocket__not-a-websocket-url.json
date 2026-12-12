@@ -1,0 +1,86 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "hq-cairo",
+  "source_id": "plant-platform",
+  "type": "websocket",
+  "name": "Plant data platform feed",
+  "enabled": true,
+  "connection": {
+    "url": "https://platform.example.com/v1/stream",
+    "auth": "bearer",
+    "token_ref": "platform-token",
+    "subscribe": [
+      "{\"action\": \"subscribe\", \"channels\": [\"plant\", \"weather\"]}"
+    ],
+    "ping_s": 30,
+    "silence_s": 60,
+    "tls": {
+      "enabled": true
+    }
+  },
+  "acquisition": {
+    "batch_max_values": 500,
+    "batch_max_ms": 1000,
+    "integrity_s": 900
+  },
+  "points": [
+    {
+      "tag_id": "hq-cairo.feed.flow",
+      "address": {
+        "pointer": "/values/flow",
+        "time_pointer": "/ts",
+        "match": [
+          {
+            "pointer": "/type",
+            "equals": "telemetry"
+          }
+        ]
+      },
+      "data_type": "float",
+      "unit": "m3/h"
+    },
+    {
+      "tag_id": "hq-cairo.feed.pump-running",
+      "address": {
+        "pointer": "/values/pump_running",
+        "match": [
+          {
+            "pointer": "/type",
+            "equals": "telemetry"
+          }
+        ]
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "hq-cairo.feed.tt-101",
+      "address": {
+        "pointer": "/items/[tag=TT-101]/v",
+        "match": [
+          {
+            "pointer": "/type",
+            "equals": "batch"
+          }
+        ]
+      },
+      "data_type": "float",
+      "unit": "degC"
+    },
+    {
+      "tag_id": "hq-cairo.feed.roof-temp",
+      "address": {
+        "pointer": "/data/temp_c",
+        "time_pointer": "/time",
+        "match": [
+          {
+            "pointer": "/type",
+            "equals": "weather"
+          }
+        ]
+      },
+      "data_type": "float",
+      "unit": "degC"
+    }
+  ]
+}

@@ -136,6 +136,8 @@ class FileConnector(Connector):
             errs.append("connection: SFTP needs password_ref or private_key_ref")
         if conn["kind"] == "sftp" and not conn.get("username"):
             errs.append("connection/username: needed for SFTP")
+        if conn["kind"] == "s3" and not (conn.get("bucket") and conn.get("access_key_id") and conn.get("secret_access_key_ref")):
+            errs.append("connection: S3 needs bucket, access_key_id and secret_access_key_ref")
         files = {f["id"]: f for f in acq.get("files", [])}
         if not files:
             errs.append("acquisition/files: at least one file entry is needed")
@@ -181,6 +183,11 @@ class FileConnector(Connector):
         kind = conn["kind"]
         if kind == "local":
             return fs.LocalFs(conn, guard)
+        if kind == "s3":
+            tls = conn.get("tls") or {}
+            return fs.S3Fs(conn, guard, self.secret(conn["secret_access_key_ref"]).strip(),
+                           self.secret(conn["session_token_ref"]).strip() if conn.get("session_token_ref") else None,
+                           self.secret(tls["ca_cert_ref"]) if tls.get("ca_cert_ref") else None)
         pw = self.secret(conn["password_ref"]) if conn.get("password_ref") else None
         if kind in ("ftp", "ftps"):
             tls = conn.get("tls") or {}

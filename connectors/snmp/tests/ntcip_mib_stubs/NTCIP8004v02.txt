@@ -1,0 +1,18 @@
+-- Test-only stand-in (see NTCIP8004-STUBS.txt).
+NTCIP8004v02 DEFINITIONS ::= BEGIN
+IMPORTS enterprises FROM SNMPv2-SMI;
+nema OBJECT IDENTIFIER ::= { enterprises 1206 }
+transportation OBJECT IDENTIFIER ::= { nema 4 }
+devices OBJECT IDENTIFIER ::= { transportation 2 }
+tss OBJECT IDENTIFIER ::= { devices 4 }
+ess OBJECT IDENTIFIER ::= { devices 5 }
+OerString ::= OCTET STRING
+OwnerString ::= OCTET STRING
+BITMAP8 ::= INTEGER
+BITMAP16 ::= INTEGER
+BITMAP32 ::= INTEGER
+NtcipOwnerString ::= OCTET STRING
+NtcipIntegerBitmap8 ::= INTEGER
+NtcipIntegerBitmap16 ::= INTEGER
+NtcipTwoColors ::= OCTET STRING
+END

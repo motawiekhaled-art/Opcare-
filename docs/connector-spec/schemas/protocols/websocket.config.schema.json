@@ -1,0 +1,244 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/websocket.config.schema.json",
+  "title": "WebSocket API configuration (JSON messages pushed over ws:// or wss://; fixed subscribe messages)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "websocket"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^wss?://[^\\s/?#]+(/[^\\s]*)?$",
+              "maxLength": 1024
+            },
+            "headers": {
+              "type": "object",
+              "maxProperties": 20,
+              "additionalProperties": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "propertyNames": {
+                "pattern": "^[A-Za-z0-9-]{1,64}$",
+                "not": {
+                  "enum": [
+                    "Authorization",
+                    "authorization"
+                  ]
+                }
+              }
+            },
+            "subprotocol": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "auth": {
+              "enum": [
+                "none",
+                "basic",
+                "bearer",
+                "api_key"
+              ],
+              "default": "none"
+            },
+            "username": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "token_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "api_key_name": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            },
+            "api_key_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "api_key_in": {
+              "enum": [
+                "header",
+                "query"
+              ],
+              "default": "header"
+            },
+            "tls": {
+              "$ref": "../common.schema.json#/$defs/tls"
+            },
+            "subscribe": {
+              "type": "array",
+              "maxItems": 10,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 65536
+              }
+            },
+            "split_arrays": {
+              "type": "boolean",
+              "default": true
+            },
+            "ping_s": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3600,
+              "default": 30
+            },
+            "silence_s": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 86400,
+              "default": 60
+            },
+            "connect_timeout_ms": {
+              "type": "integer",
+              "minimum": 500,
+              "maximum": 60000,
+              "default": 10000
+            },
+            "test_listen_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120,
+              "default": 10
+            },
+            "time_zone": {
+              "type": "string",
+              "default": "UTC",
+              "maxLength": 64
+            }
+          },
+          "required": [
+            "url"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "basic"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "username",
+                  "password_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "bearer"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "token_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "api_key"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "api_key_name",
+                  "api_key_ref"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "pointer": {
+                    "type": "string",
+                    "pattern": "^(/[^/]*)*$",
+                    "maxLength": 512
+                  },
+                  "time_pointer": {
+                    "type": "string",
+                    "pattern": "^(/[^/]*)*$",
+                    "maxLength": 512
+                  },
+                  "match": {
+                    "type": "array",
+                    "maxItems": 5,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "pointer": {
+                          "type": "string",
+                          "pattern": "^(/[^/]*)*$",
+                          "maxLength": 512
+                        },
+                        "equals": {
+                          "type": [
+                            "string",
+                            "number",
+                            "boolean"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "pointer"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "pointer"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

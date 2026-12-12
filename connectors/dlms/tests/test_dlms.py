@@ -123,6 +123,7 @@ def test_registers_profile_backfill_and_read_only(mode, auth):
                 assert v["energy-import"]["v"] > 1e9 and v["serial"]["v"] == "OPC2026000417" and v["unit-code"]["v"] == 35
                 assert v["meter-time"]["v"].endswith("Z")
                 assert (v["missing"]["q"], v["missing"]["f"]) == (4, ["NOT_FOUND"])
+                await h.wait_for(lambda: len([m for m in h.mq.values() if m["t"] == f"{SITE}.dlms.profile-import"]) >= 23, 15, "profile back-fill")
                 rows = [m for m in h.mq.values() if m["t"] == f"{SITE}.dlms.profile-import"]
                 assert 23 <= len(rows) <= 25                                       # 6 h of 15-minute rows, back-filled
                 times = [datetime.fromisoformat(m["ts"].replace("Z", "+00:00")) for m in rows]

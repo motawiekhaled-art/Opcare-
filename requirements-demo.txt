@@ -7,3 +7,5 @@ referencing>=0.30
 cryptography>=42
 # tzdata (Apache-2.0): time zone database for IEC 104 station clocks on Windows, which has none of its own
 tzdata>=2024.1
+# asyncssh (EPL-2.0, used unmodified as a library): SSH for the NETCONF connector and the demo's edge router
+asyncssh==2.*

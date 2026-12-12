@@ -1,0 +1,298 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/ocpp.config.schema.json",
+  "title": "OCPP 1.6J / 2.0.1 read-only proxy configuration (chargers connect to the edge node, which forwards to the central system)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "ocpp"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "bind_address": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind_port": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535,
+              "default": 9000
+            },
+            "path_prefix": {
+              "type": "string",
+              "pattern": "^(/[A-Za-z0-9._~-]{1,64}){0,4}/?$",
+              "default": ""
+            },
+            "server_tls": {
+              "type": "object",
+              "properties": {
+                "cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "key_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                }
+              },
+              "required": [
+                "cert_ref",
+                "key_ref"
+              ],
+              "additionalProperties": false
+            },
+            "upstream": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "pattern": "^wss?://[^\\s/?#]+(/[^\\s?#]*)?$",
+                  "maxLength": 512
+                },
+                "tls": {
+                  "$ref": "../common.schema.json#/$defs/tls"
+                },
+                "forward_authorization": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "connect_timeout_ms": {
+                  "type": "integer",
+                  "minimum": 500,
+                  "maximum": 60000,
+                  "default": 10000
+                }
+              },
+              "required": [
+                "url"
+              ],
+              "additionalProperties": false
+            },
+            "unknown_chargers": {
+              "enum": [
+                "forward",
+                "refuse"
+              ],
+              "default": "forward"
+            },
+            "allowed_networks": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 64
+              }
+            },
+            "test_listen_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600,
+              "default": 30
+            },
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 5000,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "charge_point_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[^/\\s]([^/]*[^/\\s])?$"
+                  },
+                  "silence_s": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 604800,
+                    "default": 900
+                  }
+                },
+                "required": [
+                  "id",
+                  "charge_point_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "upstream",
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "connector": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 64
+                  },
+                  "field": {
+                    "enum": [
+                      "status",
+                      "error_code",
+                      "charging",
+                      "transaction_id",
+                      "session_energy",
+                      "session_duration",
+                      "online",
+                      "vendor",
+                      "model",
+                      "serial",
+                      "firmware",
+                      "boot_reason"
+                    ]
+                  },
+                  "measurand": {
+                    "enum": [
+                      "Energy.Active.Import.Register",
+                      "Energy.Active.Export.Register",
+                      "Energy.Reactive.Import.Register",
+                      "Energy.Reactive.Export.Register",
+                      "Energy.Active.Import.Interval",
+                      "Energy.Active.Export.Interval",
+                      "Energy.Reactive.Import.Interval",
+                      "Energy.Reactive.Export.Interval",
+                      "Energy.Active.Net",
+                      "Energy.Reactive.Net",
+                      "Energy.Apparent.Net",
+                      "Energy.Apparent.Import",
+                      "Energy.Apparent.Export",
+                      "Power.Active.Import",
+                      "Power.Active.Export",
+                      "Power.Reactive.Import",
+                      "Power.Reactive.Export",
+                      "Power.Offered",
+                      "Power.Factor",
+                      "Current.Import",
+                      "Current.Export",
+                      "Current.Offered",
+                      "Voltage",
+                      "Frequency",
+                      "SoC",
+                      "Temperature",
+                      "RPM",
+                      "Display.PresentSOC",
+                      "Display.MinimumSOC",
+                      "Display.TargetSOC",
+                      "Display.MaximumSOC",
+                      "Display.RemainingTimeMin",
+                      "Display.RemainingTimeBulk",
+                      "Display.RemainingTimeFull"
+                    ]
+                  },
+                  "phase": {
+                    "enum": [
+                      "L1",
+                      "L2",
+                      "L3",
+                      "N",
+                      "L1-N",
+                      "L2-N",
+                      "L3-N",
+                      "L1-L2",
+                      "L2-L3",
+                      "L3-L1"
+                    ]
+                  },
+                  "location": {
+                    "enum": [
+                      "Outlet",
+                      "Inlet",
+                      "Body",
+                      "Cable",
+                      "EV",
+                      "Upstream"
+                    ]
+                  },
+                  "factor": {
+                    "type": "number"
+                  },
+                  "offset": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "device"
+                ],
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "field"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "measurand"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "if": {
+                      "required": [
+                        "field"
+                      ]
+                    },
+                    "then": {
+                      "not": {
+                        "anyOf": [
+                          {
+                            "required": [
+                              "phase"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "location"
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

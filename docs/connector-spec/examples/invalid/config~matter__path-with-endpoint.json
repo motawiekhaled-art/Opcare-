@@ -1,0 +1,96 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "ain-sokhna-farm",
+  "source_id": "building-matter",
+  "type": "matter",
+  "name": "Office building Matter fabric",
+  "enabled": true,
+  "connection": {
+    "url": "ws://10.40.0.9:5580/ws",
+    "otbr": {
+      "url": "http://10.40.0.9:8081",
+      "poll_s": 60
+    },
+    "devices": [
+      {
+        "id": "roof-weather",
+        "node_id": 11
+      },
+      {
+        "id": "compressor",
+        "node_id": 12
+      },
+      {
+        "id": "freezer-1",
+        "node_id": 14,
+        "endpoint": 3
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 1000
+  },
+  "points": [
+    {
+      "tag_id": "ain-sokhna-farm.roof.temperature",
+      "address": {
+        "device": "roof-weather",
+        "measurement": "temperature",
+        "path": "1/1026/0"
+      },
+      "data_type": "float",
+      "unit": "degC"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.roof.battery",
+      "address": {
+        "device": "roof-weather",
+        "measurement": "battery"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.compressor.power",
+      "address": {
+        "device": "compressor",
+        "measurement": "power"
+      },
+      "data_type": "float",
+      "unit": "W"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.compressor.energy",
+      "address": {
+        "device": "compressor",
+        "measurement": "energy"
+      },
+      "data_type": "float",
+      "unit": "kWh"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.freezer-1.temperature",
+      "address": {
+        "device": "freezer-1",
+        "measurement": "temperature"
+      },
+      "data_type": "float",
+      "unit": "degC"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.matter.nodes-offline",
+      "address": {
+        "server": "nodes_offline"
+      },
+      "data_type": "int"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.thread.role",
+      "address": {
+        "thread": "state"
+      },
+      "data_type": "string"
+    }
+  ]
+}

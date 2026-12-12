@@ -1,0 +1,8 @@
+-- Test-only stand-in (see NTCIP8004-STUBS.txt).
+ISO26048-1-Global-TC DEFINITIONS ::= BEGIN
+ITSDirection ::= INTEGER
+ITSInteger8 ::= INTEGER
+ITSLatitude84 ::= INTEGER
+ITSLongitude84 ::= INTEGER
+ITSBitmap ::= OCTET STRING
+END

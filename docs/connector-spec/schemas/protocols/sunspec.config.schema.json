@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/sunspec.config.schema.json",
+  "title": "SunSpec Modbus configuration (solar inverters, batteries, meters and other DER; models discovered on the device)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "sunspec"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "transport": {
+              "enum": [
+                "tcp",
+                "rtu"
+              ],
+              "default": "tcp"
+            },
+            "host": {
+              "$ref": "../common.schema.json#/$defs/host"
+            },
+            "port": {
+              "$ref": "../common.schema.json#/$defs/port",
+              "default": 502
+            },
+            "serial": {
+              "type": "object",
+              "properties": {
+                "device": {
+                  "type": "string"
+                },
+                "baud": {
+                  "type": "integer",
+                  "minimum": 300,
+                  "maximum": 921600,
+                  "default": 9600
+                },
+                "parity": {
+                  "enum": [
+                    "N",
+                    "E",
+                    "O"
+                  ],
+                  "default": "N"
+                },
+                "data_bits": {
+                  "enum": [
+                    7,
+                    8
+                  ],
+                  "default": 8
+                },
+                "stop_bits": {
+                  "enum": [
+                    1,
+                    2
+                  ],
+                  "default": 1
+                }
+              },
+              "required": [
+                "device"
+              ],
+              "additionalProperties": false
+            },
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 247,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "unit_id": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 247
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "base_address": {
+                    "enum": [
+                      0,
+                      40000,
+                      50000
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "unit_id"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "max_registers_per_read": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 125,
+              "default": 125
+            },
+            "inter_request_delay_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "not": {
+                  "properties": {
+                    "transport": {
+                      "const": "rtu"
+                    }
+                  },
+                  "required": [
+                    "transport"
+                  ]
+                }
+              },
+              "then": {
+                "required": [
+                  "host"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "transport": {
+                    "const": "rtu"
+                  }
+                },
+                "required": [
+                  "transport"
+                ]
+              },
+              "then": {
+                "required": [
+                  "serial"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "model": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65534
+                  },
+                  "instance": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 32,
+                    "default": 1
+                  },
+                  "point": {
+                    "type": "string",
+                    "pattern": "^([A-Za-z0-9_]{1,40}(\\[[0-9]{1,4}\\])?\\.){0,4}[A-Za-z0-9_]{1,40}$"
+                  }
+                },
+                "required": [
+                  "device",
+                  "model",
+                  "point"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

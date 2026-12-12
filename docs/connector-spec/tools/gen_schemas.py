@@ -58,7 +58,7 @@ ERROR_CODES = ["CFG_INVALID", "CFG_UNSUPPORTED_SPEC", "SECRET_MISSING", "CONN_RE
 QUALITY = [192, 216, 64, 68, 80, 84, 0, 4, 12, 24, 28]
 TYPES = ["modbus", "opcua", "mqtt", "iec61850", "iec104", "dnp3", "camera", "udp", "snmp", "bacnet", "sql", "rest", "file",
          "hl7", "astm", "sdc", "fhir", "knx", "lon", "enip", "profinet", "s7", "melsec", "fins", "coap", "lwm2m", "amqp", "dlms",
-         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika"]
+         "iec62056", "mbus", "wmbus", "hart", "wits0", "witsml", "etp", "opcda", "can", "nmea2000", "ais", "teltonika", "ocpp", "sunspec", "flow", "websocket", "grpc", "mtconnect", "iolink", "datex2", "transit", "surveillance", "redfish", "ipmi", "prometheus", "netconf", "srt", "gigevision", "dicom", "webrtc", "lorawan", "zigbee", "ble", "matter"]
 
 # ---------------------------------------------------------------- common
 common = {
@@ -332,8 +332,9 @@ protocol("opcua", "OPC UA client configuration",
            "insecure_skip_verify": {"type": "boolean", "default": False},
            "session_timeout_ms": integer(10000, 3600000, 60000)},
           ["endpoint_url"]),
-         ({"node_id": {"type": "string", "pattern": r"^(ns=\d+|nsu=[^;]+);[isgb]=.+$|^i=\d+$"}}, ["node_id"]),
+         ({"node_id": {"type": "string", "pattern": r"^(ns=\d+|nsu=[^;]+);[isgb]=.+$|^i=\d+$"}, "history": {"type": "boolean", "default": False}}, ["node_id"]),
          acq_extra={"mode": enum(["subscribe", "poll"], "subscribe"),
+                    "history_backfill_s": integer(60, 2592000, 3600), "history_max_values": integer(10, 100000, 1000),
                     "publishing_interval_ms": integer(50, 3600000, 1000),
                     "sampling_interval_ms": integer(-1, 3600000, -1), "queue_size": integer(1, 1000, 10),
                     "max_items_per_subscription": integer(1, 10000, 1000)},
@@ -859,6 +860,529 @@ protocol("teltonika", "Teltonika tracker configuration (AVL Codec 8 / 8E over TC
           ["device"]),
          addr_rules=[{"oneOf": [{"required": ["field"]}, {"required": ["io"]}]}])
 
+OCPP_MEASURANDS = ["Energy.Active.Import.Register", "Energy.Active.Export.Register", "Energy.Reactive.Import.Register", "Energy.Reactive.Export.Register",
+                   "Energy.Active.Import.Interval", "Energy.Active.Export.Interval", "Energy.Reactive.Import.Interval", "Energy.Reactive.Export.Interval",
+                   "Energy.Active.Net", "Energy.Reactive.Net", "Energy.Apparent.Net", "Energy.Apparent.Import", "Energy.Apparent.Export",
+                   "Power.Active.Import", "Power.Active.Export", "Power.Reactive.Import", "Power.Reactive.Export", "Power.Offered", "Power.Factor",
+                   "Current.Import", "Current.Export", "Current.Offered", "Voltage", "Frequency", "SoC", "Temperature", "RPM",
+                   "Display.PresentSOC", "Display.MinimumSOC", "Display.TargetSOC", "Display.MaximumSOC", "Display.RemainingTimeMin",
+                   "Display.RemainingTimeBulk", "Display.RemainingTimeFull"]
+protocol("ocpp", "OCPP 1.6J / 2.0.1 read-only proxy configuration (chargers connect to the edge node, which forwards to the central system)",
+         ({"bind_address": {"type": "string", "maxLength": 64}, "bind_port": integer(1024, 65535, 9000),
+           "path_prefix": {"type": "string", "pattern": r"^(/[A-Za-z0-9._~-]{1,64}){0,4}/?$", "default": ""},
+           "server_tls": obj({"cert_ref": SECRET, "key_ref": SECRET}, ["cert_ref", "key_ref"]),
+           "upstream": obj({"url": {"type": "string", "pattern": r"^wss?://[^\s/?#]+(/[^\s?#]*)?$", "maxLength": 512},
+                            "tls": TLS, "forward_authorization": {"type": "boolean", "default": True},
+                            "connect_timeout_ms": integer(500, 60000, 10000)}, ["url"]),
+           "unknown_chargers": enum(["forward", "refuse"], "forward"),
+           "allowed_networks": {"type": "array", "maxItems": 32, "items": {"type": "string", "minLength": 2, "maxLength": 64}},
+           "test_listen_s": integer(1, 600, 30),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 5000, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128},
+                "charge_point_id": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": r"^[^/\s]([^/]*[^/\s])?$"},
+                "silence_s": integer(2, 604800, 900)}, ["id", "charge_point_id"])}},
+          ["upstream", "devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "connector": integer(0, 64),
+           "field": enum(["status", "error_code", "charging", "transaction_id", "session_energy", "session_duration", "online",
+                          "vendor", "model", "serial", "firmware", "boot_reason"]),
+           "measurand": enum(OCPP_MEASURANDS),
+           "phase": enum(["L1", "L2", "L3", "N", "L1-N", "L2-N", "L3-N", "L1-L2", "L2-L3", "L3-L1"]),
+           "location": enum(["Outlet", "Inlet", "Body", "Cable", "EV", "Upstream"]),
+           "factor": {"type": "number"}, "offset": {"type": "number"}},
+          ["device"]),
+         addr_rules=[{"oneOf": [{"required": ["field"]}, {"required": ["measurand"]}]},
+                     {"if": {"required": ["field"]}, "then": {"not": {"anyOf": [{"required": ["phase"]}, {"required": ["location"]}]}}}])
+
+protocol("sunspec", "SunSpec Modbus configuration (solar inverters, batteries, meters and other DER; models discovered on the device)",
+         ({"transport": enum(["tcp", "rtu"], "tcp"), "host": P("host"), "port": {**P("port"), "default": 502},
+           "serial": obj({"device": {"type": "string"}, "baud": integer(300, 921600, 9600),
+                          "parity": enum(["N", "E", "O"], "N"), "data_bits": enum([7, 8], 8),
+                          "stop_bits": enum([1, 2], 1)}, ["device"]),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 247, "items": obj(
+               {"id": DEVICE_ID, "unit_id": integer(0, 247), "name": {"type": "string", "maxLength": 128},
+                "base_address": {"enum": [0, 40000, 50000]}}, ["id", "unit_id"])},
+           "max_registers_per_read": integer(1, 125, 125), "inter_request_delay_ms": integer(0, 10000)},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1}, "model": integer(1, 65534), "instance": integer(1, 32, 1),
+           "point": {"type": "string", "pattern": r"^([A-Za-z0-9_]{1,40}(\[[0-9]{1,4}\])?\.){0,4}[A-Za-z0-9_]{1,40}$"}},
+          ["device", "model", "point"]),
+         conn_rules=[
+             {"if": {"not": {"properties": {"transport": {"const": "rtu"}}, "required": ["transport"]}}, "then": {"required": ["host"]}},
+             {"if": {"properties": {"transport": {"const": "rtu"}}, "required": ["transport"]}, "then": {"required": ["serial"]}}])
+
+FLOW_FILTER = obj({"protocol": {"anyOf": [{"type": "string", "pattern": r"^[a-z0-9-]{1,16}$"}, integer(0, 255)]},
+                   "src": {"type": "string", "maxLength": 64}, "dst": {"type": "string", "maxLength": 64}, "host": {"type": "string", "maxLength": 64},
+                   "port": integer(0, 65535), "src_port": integer(0, 65535), "dst_port": integer(0, 65535),
+                   "in_interface": integer(0, 4294967295), "out_interface": integer(0, 4294967295), "interface": integer(0, 4294967295)})
+protocol("flow", "Flow collector configuration (NetFlow v5 / v9, IPFIX, sFlow v5 exported to the edge node)",
+         ({"bind_address": {"type": "string", "maxLength": 64}, "bind_port": integer(1024, 65535, 2055), "sflow_port": integer(1024, 65535),
+           "window_s": integer(10, 3600, 60), "top_n": integer(1, 50, 5), "test_listen_s": integer(1, 300, 10),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj(
+               {"id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "host": {"type": "string", "minLength": 2, "maxLength": 64},
+                "source_id": {"anyOf": [integer(0, 4294967295), {"type": "string", "maxLength": 64}]},
+                "sampling_rate": integer(1, 1000000), "silence_s": integer(5, 86400, 120)}, ["id", "host"])}},
+          ["devices"]),
+         ({"device": {"type": "string", "minLength": 1},
+           "metric": enum(["bytes_per_s", "bits_per_s", "packets_per_s", "flows_per_s", "conversations", "top_sources", "top_destinations",
+                           "top_conversations", "top_ports"]),
+           "filter": FLOW_FILTER, "top_n": integer(1, 50),
+           "interface": integer(0, 4294967295),
+           "counter": enum(["in_bps", "out_bps", "in_pps", "out_pps", "in_utilization", "out_utilization", "in_errors", "out_errors",
+                            "in_discards", "out_discards", "status", "speed"])},
+          ["device"]),
+         addr_rules=[{"oneOf": [{"required": ["metric"]}, {"required": ["interface", "counter"]}]}])
+
+JSON_POINTER = {"type": "string", "pattern": r"^(/[^/]*)*$", "maxLength": 512}
+protocol("websocket", "WebSocket API configuration (JSON messages pushed over ws:// or wss://; fixed subscribe messages)",
+         ({"url": {"type": "string", "pattern": r"^wss?://[^\s/?#]+(/[^\s]*)?$", "maxLength": 1024},
+           "headers": {"type": "object", "maxProperties": 20, "additionalProperties": {"type": "string", "maxLength": 1024},
+                       "propertyNames": {"pattern": r"^[A-Za-z0-9-]{1,64}$", "not": {"enum": ["Authorization", "authorization"]}}},
+           "subprotocol": {"type": "string", "maxLength": 128},
+           "auth": enum(["none", "basic", "bearer", "api_key"], "none"), "username": {"type": "string", "maxLength": 256},
+           "password_ref": SECRET, "token_ref": SECRET, "api_key_name": {"type": "string", "pattern": r"^[A-Za-z0-9_-]{1,64}$"},
+           "api_key_ref": SECRET, "api_key_in": enum(["header", "query"], "header"), "tls": TLS,
+           "subscribe": {"type": "array", "maxItems": 10, "items": {"type": "string", "minLength": 1, "maxLength": 65536}},
+           "split_arrays": {"type": "boolean", "default": True}, "ping_s": integer(0, 3600, 30), "silence_s": integer(5, 86400, 60),
+           "connect_timeout_ms": integer(500, 60000, 10000), "test_listen_s": integer(1, 120, 10), "time_zone": {"type": "string", "default": "UTC", "maxLength": 64}},
+          ["url"]),
+         ({"pointer": JSON_POINTER, "time_pointer": JSON_POINTER,
+           "match": {"type": "array", "maxItems": 5, "items": obj({"pointer": JSON_POINTER, "equals": {"type": ["string", "number", "boolean"]}}, ["pointer"])}},
+          ["pointer"]),
+         conn_rules=[{"if": {"properties": {"auth": {"const": "basic"}}, "required": ["auth"]}, "then": {"required": ["username", "password_ref"]}},
+                     {"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]}},
+                     {"if": {"properties": {"auth": {"const": "api_key"}}, "required": ["auth"]}, "then": {"required": ["api_key_name", "api_key_ref"]}}])
+
+GNMI_PATH = {"type": "string", "minLength": 2, "maxLength": 1024, "pattern": r"^([A-Za-z][A-Za-z0-9_-]*:)?/"}
+GRPC_READ_VERBS = "Get|List|Read|Query|Search|Watch|Subscribe|Stream|Fetch|Describe|Lookup|Find|Count|Check|Monitor"   # spec 12 rule 10
+GRPC_METHOD = {"type": "string", "maxLength": 256,
+               "pattern": r"^/?[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*/(" + GRPC_READ_VERBS + r")([A-Z0-9_][A-Za-z0-9_]*)?$"}
+protocol("grpc", "gRPC configuration (gNMI streaming telemetry, or generic gRPC services read through server reflection)",
+         ({"mode": enum(["gnmi", "generic"], "gnmi"), "host": P("host"), "port": P("port"),
+           "tls": TLS, "authority": {"type": "string", "maxLength": 260},
+           "auth": enum(["none", "password", "bearer"], "none"), "username": {"type": "string", "maxLength": 256},
+           "password_ref": SECRET, "token_ref": SECRET,
+           "metadata": {"type": "object", "maxProperties": 20, "additionalProperties": {"type": "string", "maxLength": 1024},
+                        "propertyNames": {"pattern": r"^[a-z0-9][a-z0-9_.-]{0,63}$",
+                                          "not": {"enum": ["authorization", "username", "password", "te", "content-type"]}}},
+           "encoding": enum(["JSON_IETF", "JSON", "PROTO", "ASCII"], "JSON_IETF"),
+           "gnmi_method": enum(["subscribe", "get"], "subscribe"), "data_type": enum(["ALL", "CONFIG", "STATE", "OPERATIONAL"], "ALL"),
+           "target": {"type": "string", "maxLength": 256}, "updates_only": {"type": "boolean", "default": False},
+           "silence_s": integer(0, 86400, 0), "call_timeout_ms": integer(500, 120000, 10000)},
+          ["host", "port"]),
+         ({"path": GNMI_PATH, "mode": enum(["sample", "on_change", "target_defined"], "sample"), "sample_interval_ms": integer(100, 86400000),
+           "rate": {"type": "boolean", "default": False}, "rate_factor": {"type": "number", "exclusiveMinimum": 0, "default": 1},
+           "method": GRPC_METHOD, "request": {"type": "object", "maxProperties": 50}, "pointer": JSON_POINTER},
+          []),
+         conn_rules=[{"if": {"properties": {"auth": {"const": "password"}}, "required": ["auth"]}, "then": {"required": ["username", "password_ref"]}},
+                     {"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]}}],
+         addr_rules=[{"oneOf": [{"required": ["path"], "not": {"anyOf": [{"required": ["method"]}, {"required": ["pointer"]}]}},
+                                {"required": ["method", "pointer"], "not": {"anyOf": [{"required": ["path"]}, {"required": ["mode"]}, {"required": ["rate"]}]}}]}])
+
+MTC_REF = {"type": "string", "minLength": 1, "maxLength": 128}
+protocol("mtconnect", "MTConnect configuration (an agent's REST interface, or an SHDR adapter)",
+         ({"mode": enum(["agent", "adapter"], "agent"),
+           "url": {"type": "string", "pattern": r"^https?://[^\s/?#]+(/[^\s?#]*)?$", "maxLength": 512}, "device": MTC_REF,
+           "streaming": {"type": "boolean", "default": True}, "interval_ms": integer(0, 600000, 1000), "heartbeat_ms": integer(100, 600000, 10000),
+           "count": integer(1, 100000, 1000), "auth": enum(["none", "basic", "bearer"], "none"), "username": {"type": "string", "maxLength": 256},
+           "password_ref": SECRET, "token_ref": SECRET, "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}}),
+           "host": P("host"), "port": P("port"), "timeout_ms": integer(500, 120000, 10000), "test_listen_s": integer(1, 60, 3)},
+          []),
+         ({"device": MTC_REF, "data_item": MTC_REF, "key": MTC_REF, "kind": enum(["value", "condition", "message", "time_series", "data_set", "table"], "value"),
+           "field": enum(["value", "level", "message", "native_code", "active"]), "entry": {"type": "string", "maxLength": 128},
+           "cell": {"type": "string", "maxLength": 128}, "series": enum(["last", "mean", "min", "max"], "last")},
+          []),
+         conn_rules=[{"if": {"properties": {"mode": {"const": "adapter"}}, "required": ["mode"]}, "then": {"required": ["host"]}, "else": {"required": ["url"]}},
+                     {"if": {"properties": {"auth": {"const": "basic"}}, "required": ["auth"]}, "then": {"required": ["username", "password_ref"]}},
+                     {"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]}}],
+         addr_rules=[{"oneOf": [{"required": ["device", "data_item"], "not": {"anyOf": [{"required": ["key"]}, {"required": ["kind"]}]}},
+                                {"required": ["key"], "not": {"anyOf": [{"required": ["device"]}, {"required": ["data_item"]}]}}]},
+                     {"if": {"required": ["cell"]}, "then": {"required": ["entry"]}}])
+
+protocol("iolink", "IO-Link configuration (an IO-Link master's JSON REST API or ifm IoT Core)",
+         ({"api": enum(["json", "iotcore"], "json"), "url": {"type": "string", "pattern": r"^https?://[^\s/?#]+(/[^\s?#]*)?$", "maxLength": 512},
+           "auth": enum(["none", "basic"], "none"), "username": {"type": "string", "maxLength": 256}, "password_ref": SECRET,
+           "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}}), "timeout_ms": integer(200, 60000, 5000),
+           "devices": {"type": "array", "minItems": 1, "maxItems": 64, "items": obj({
+               "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "master": integer(1, 255, 1), "port": integer(1, 64),
+               "iodd_ref": SECRET}, ["id", "port"])}},
+          ["url", "devices"]),
+         ({"device": DEVICE_ID, "item": {"type": "string", "minLength": 1, "maxLength": 128},
+           "bit_offset": integer(0, 2047), "bit_length": integer(1, 2048), "type": enum(["uint", "int", "float32", "bool", "string", "octets"]),
+           "gradient": {"type": "number"}, "offset": {"type": "number"},
+           "index": integer(0, 65535), "subindex": integer(0, 255), "status": {"const": True}},
+          ["device"]),
+         conn_rules=[{"if": {"properties": {"auth": {"const": "basic"}}, "required": ["auth"]}, "then": {"required": ["username", "password_ref"]}}],
+         addr_rules=[{"oneOf": [{"required": ["status"], "not": {"anyOf": [{"required": ["item"]}, {"required": ["bit_offset"]}, {"required": ["index"]}]}},
+                                {"required": ["index"], "not": {"anyOf": [{"required": ["status"]}, {"required": ["item"]}, {"required": ["bit_offset"]}]}},
+                                {"required": ["item"], "not": {"anyOf": [{"required": ["index"]}, {"required": ["status"]}, {"required": ["bit_offset"]}]}},
+                                {"required": ["bit_offset", "type"], "not": {"anyOf": [{"required": ["index"]}, {"required": ["status"]}, {"required": ["item"]}]}}]}])
+
+HTTP_URL = {"type": "string", "pattern": r"^https?://[^\s/?#]+(/[^\s]*)?$", "maxLength": 1024}
+HTTP_AUTH = {"auth": enum(["none", "basic", "bearer", "header"], "none"), "username": {"type": "string", "maxLength": 256},
+             "password_ref": SECRET, "token_ref": SECRET, "header_name": {"type": "string", "pattern": r"^[A-Za-z0-9-]{1,64}$"},
+             "header_value_ref": SECRET,
+             "tls": obj({"ca_cert_ref": SECRET, "client_cert_ref": SECRET, "client_key_ref": SECRET,
+                         "insecure_skip_verify": {"type": "boolean", "default": False}})}
+HTTP_AUTH_RULES = [{"if": {"properties": {"auth": {"const": "basic"}}, "required": ["auth"]}, "then": {"required": ["username", "password_ref"]}},
+                   {"if": {"properties": {"auth": {"const": "bearer"}}, "required": ["auth"]}, "then": {"required": ["token_ref"]}},
+                   {"if": {"properties": {"auth": {"const": "header"}}, "required": ["auth"]}, "then": {"required": ["header_name", "header_value_ref"]}}]
+FEED_ID = {"type": "string", "pattern": r"^[a-z0-9][a-z0-9_-]{0,62}$"}
+protocol("datex2", "DATEX II configuration (road traffic and travel information feeds, v2 and v3, read by HTTP GET)",
+         ({"feeds": {"type": "array", "minItems": 1, "maxItems": 20, "items": obj({"id": FEED_ID, "url": HTTP_URL,
+                                                                                   "name": {"type": "string", "maxLength": 128}}, ["id", "url"])},
+           **HTTP_AUTH, "lang": {"type": "string", "pattern": r"^[a-z]{2}$"}, "timeout_ms": integer(1000, 300000, 30000),
+           "max_bytes": integer(1024, 268435456, 67108864), "situation_events": {"type": "boolean", "default": True},
+           "max_events_per_poll": integer(0, 10000, 200)},
+          ["feeds"]),
+         ({"feed": FEED_ID, "site": {"type": "string", "minLength": 1, "maxLength": 256},
+           "index": {"anyOf": [integer(0, 100000), {"type": "string", "minLength": 1, "maxLength": 32}]},
+           "quantity": {"type": "string", "pattern": r"^[A-Za-z_][A-Za-z0-9_]{0,63}$"},
+           "aggregate": enum(["first", "sum", "mean", "min", "max"]),
+           "situation": enum(["active", "count", "max_severity"]),
+           "record_type": {"type": "string", "pattern": r"^[A-Za-z]{1,64}$"},
+           "vms_unit": {"type": "string", "minLength": 1, "maxLength": 256}, "vms": {"anyOf": [integer(1, 1000), {"type": "string", "maxLength": 32}]},
+           "field": enum(["text", "working"])},
+          []),
+         conn_rules=HTTP_AUTH_RULES,
+         addr_rules=[{"oneOf": [{"required": ["site"], "not": {"anyOf": [{"required": ["situation"]}, {"required": ["vms_unit"]}]}},
+                                {"required": ["situation"], "not": {"anyOf": [{"required": ["site"]}, {"required": ["vms_unit"]}]}},
+                                {"required": ["vms_unit"], "not": {"anyOf": [{"required": ["site"]}, {"required": ["situation"]}]}}]},
+                     {"if": {"required": ["site"]}, "then": {"anyOf": [{"required": ["quantity"]}, {"required": ["index"]}]}}])
+
+TRANSIT_AUTH = {**HTTP_AUTH, "auth": enum(["none", "basic", "bearer", "header", "query"], "none"),
+                "query_name": {"type": "string", "pattern": r"^[A-Za-z0-9_.-]{1,64}$"}, "query_value_ref": SECRET}
+protocol("transit", "Public transport configuration (GTFS Realtime and SIRI feeds)",
+         ({"feeds": {"type": "array", "minItems": 1, "maxItems": 20, "items": obj({
+             "id": FEED_ID, "url": HTTP_URL, "name": {"type": "string", "maxLength": 128}, "format": enum(["auto", "gtfs-rt", "siri"], "auto"),
+             "siri_request": obj({"type": enum(["vm", "et", "sm", "sx"]), "requestor": {"type": "string", "minLength": 1, "maxLength": 128},
+                                  "stop": {"type": "string", "maxLength": 128}, "line": {"type": "string", "maxLength": 128}}, ["type"],
+                                 allOf=[{"if": {"properties": {"type": {"const": "sm"}}}, "then": {"required": ["stop"]}}])}, ["id", "url"])},
+           **TRANSIT_AUTH, "lang": {"type": "string", "pattern": r"^[a-z]{2}$"}, "timeout_ms": integer(1000, 300000, 20000),
+           "max_bytes": integer(1024, 268435456, 67108864), "alert_events": {"type": "boolean", "default": True},
+           "max_events_per_poll": integer(0, 10000, 100)},
+          ["feeds"]),
+         ({"feed": FEED_ID, "vehicle": {"type": "string", "minLength": 1, "maxLength": 128}, "trip": {"type": "string", "minLength": 1, "maxLength": 256},
+           "route": {"type": "string", "minLength": 1, "maxLength": 128}, "stop": {"type": "string", "minLength": 1, "maxLength": 128},
+           "at_stop": {"type": "string", "minLength": 1, "maxLength": 128},
+           "alerts": enum(["active", "count"]), "summary": enum(["entities", "vehicles", "trips", "alerts", "age"]),
+           "field": enum(["lat", "lon", "bearing", "speed", "status", "stop", "route", "trip", "occupancy", "delay", "label", "age", "arrival",
+                          "departure", "vehicle", "vehicles", "mean_delay", "max_delay", "alerts", "canceled_trips", "next_arrival", "next_route",
+                          "next_trip", "arrivals_next_hour"])},
+          []),
+         conn_rules=HTTP_AUTH_RULES + [{"if": {"properties": {"auth": {"const": "query"}}, "required": ["auth"]},
+                                        "then": {"required": ["query_name", "query_value_ref"]}}],
+         addr_rules=[{"oneOf": [{"required": ["vehicle"], "not": {"anyOf": [{"required": k} for k in (["trip"], ["alerts"], ["summary"])]}},
+                                {"required": ["trip"], "not": {"anyOf": [{"required": k} for k in (["vehicle"], ["alerts"], ["summary"])]}},
+                                {"required": ["route"], "not": {"anyOf": [{"required": k} for k in (["vehicle"], ["trip"], ["stop"], ["alerts"], ["summary"])]}},
+                                {"required": ["stop"], "not": {"anyOf": [{"required": k} for k in (["vehicle"], ["trip"], ["alerts"], ["summary"])]}},
+                                {"required": ["alerts"], "not": {"anyOf": [{"required": k} for k in (["vehicle"], ["trip"], ["stop"], ["summary"])]}},
+                                {"required": ["summary"], "not": {"anyOf": [{"required": k} for k in (["vehicle"], ["trip"], ["route"], ["stop"], ["alerts"])]}}]}])
+
+LATLON = obj({"lat": {"type": "number", "minimum": -90, "maximum": 90}, "lon": {"type": "number", "minimum": -180, "maximum": 180},
+               "elevation_m": {"type": "number"}}, ["lat", "lon"])
+protocol("surveillance", "Air traffic surveillance configuration (ADS-B / Mode S receivers: Beast, AVR, SBS-1; ASTERIX CAT021/048/062 over UDP)",
+         ({"input": enum(["beast", "avr", "sbs", "asterix"]), "host": P("host"), "port": P("port"),
+           "bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64},
+           "multicast_group": {"type": "string", "pattern": r"^2(2[4-9]|3[0-9])(\.[0-9]{1,3}){3}$"},
+           "interface": {"type": "string", "default": "0.0.0.0", "maxLength": 64},
+           "senders": {"type": "array", "maxItems": 50, "items": {"type": "string", "maxLength": 64}},
+           "receiver": LATLON, "radar": LATLON, "max_range_km": integer(10, 2000, 500), "max_age_s": integer(5, 3600, 60),
+           "idle_timeout_s": integer(5, 3600, 60), "timeout_ms": integer(200, 60000, 5000), "test_listen_s": integer(1, 30, 5),
+           "watch": {"type": "array", "maxItems": 200, "items": {"type": "string", "pattern": r"^[A-Za-z0-9*?]{1,10}$"}}},
+          ["input"]),
+         ({"aircraft": {"type": "string", "pattern": r"^[0-9A-Fa-f]{6}$"}, "callsign": {"type": "string", "pattern": r"^[A-Za-z0-9]{1,8}$"},
+           "track": {"type": "string", "pattern": r"^[0-9]{1,3}/[0-9]{1,3}/[0-9]{1,5}$"},
+           "field": enum(["callsign", "lat", "lon", "altitude", "geo_altitude", "ground_speed", "track", "heading", "vertical_rate", "squawk",
+                          "emergency", "on_ground", "category", "age", "distance", "messages"]),
+           "summary": enum(["aircraft", "positions", "messages", "messages_per_s", "max_range_km", "emergencies"])},
+          []),
+         conn_rules=[{"if": {"properties": {"input": {"enum": ["beast", "avr", "sbs"]}}}, "then": {"required": ["host"]}}],
+         addr_rules=[{"oneOf": [{"required": ["aircraft", "field"], "not": {"anyOf": [{"required": ["callsign"]}, {"required": ["track"]}, {"required": ["summary"]}]}},
+                                {"required": ["callsign", "field"], "not": {"anyOf": [{"required": ["aircraft"]}, {"required": ["track"]}, {"required": ["summary"]}]}},
+                                {"required": ["track", "field"], "not": {"anyOf": [{"required": ["aircraft"]}, {"required": ["callsign"]}, {"required": ["summary"]}]}},
+                                {"required": ["summary"], "not": {"anyOf": [{"required": ["aircraft"]}, {"required": ["callsign"]}, {"required": ["track"]}, {"required": ["field"]}]}}]}])
+
+# ------------------------------------------------------------------ data centres and telecom (15.51-15.54)
+BMC_CRED = {"username": {"type": "string", "minLength": 1, "maxLength": 64}, "password_ref": SECRET}
+protocol("redfish", "Redfish configuration (server BMCs and chassis managers: DMTF Redfish over HTTPS, read with GET)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj({
+             "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128},
+             "url": {"type": "string", "pattern": r"^https?://[^\s/?#]+/?$", "maxLength": 256}, **BMC_CRED}, ["id", "url"])},
+           **BMC_CRED, "auth": enum(["session", "basic"], "session"),
+           "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}}),
+           "timeout_ms": integer(1000, 120000, 15000), "log_events": {"type": "boolean", "default": True},
+           "health_events": {"type": "boolean", "default": True}, "log_scan_ms": integer(5000, 3600000, 60000),
+           "max_events_per_poll": integer(0, 10000, 100)},
+          ["devices"]),
+         ({"device": DEVICE_ID, "system": {"type": "string", "minLength": 1, "maxLength": 128}, "chassis": {"type": "string", "minLength": 1, "maxLength": 128},
+           "sensor": {"type": "string", "minLength": 1, "maxLength": 256},
+           "field": enum(["reading", "health", "state", "upper_warning", "upper_critical", "upper_fatal", "lower_warning", "lower_critical", "units"]),
+           "summary": enum(["system_health", "rollup_health", "chassis_health", "power_state", "power_watts", "power_capacity_watts", "model",
+                            "serial", "bios_version", "firmware_version", "manager_health", "log_entries"]),
+           "resource": {"type": "string", "pattern": r"^/redfish/v1(/[^\s?#]*)?$", "maxLength": 512}, "pointer": JSON_POINTER},
+          ["device"]),
+         addr_rules=[{"oneOf": [{"required": ["sensor"], "not": {"anyOf": [{"required": ["summary"]}, {"required": ["resource"]}]}},
+                                {"required": ["summary"], "not": {"anyOf": [{"required": ["sensor"]}, {"required": ["resource"]}, {"required": ["field"]}]}},
+                                {"required": ["resource", "pointer"], "not": {"anyOf": [{"required": ["sensor"]}, {"required": ["summary"]}, {"required": ["field"]}]}}]}])
+
+protocol("ipmi", "IPMI configuration (BMCs over IPMI 2.0 RMCP+ on UDP 623; read commands only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj({
+             "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "host": P("host"), "port": {**P("port"), "default": 623},
+             **BMC_CRED, "kg_ref": SECRET}, ["id", "host"])},
+           **BMC_CRED, "kg_ref": SECRET, "privilege": enum(["user", "operator"], "user"), "cipher_suite": {"enum": [3, 17]},
+           "timeout_ms": integer(200, 30000, 2000), "retries": integer(0, 5, 2), "sel_events": {"type": "boolean", "default": True},
+           "sel_scan_ms": integer(5000, 3600000, 30000), "max_events_per_poll": integer(0, 10000, 100)},
+          ["devices"]),
+         ({"device": DEVICE_ID, "sensor": {"type": "string", "minLength": 1, "maxLength": 64}, "sensor_number": integer(0, 255),
+           "owner": integer(0, 255), "lun": integer(0, 3), "field": enum(["reading", "state", "status"]),
+           "chassis": enum(["power_on", "power_overload", "power_interlock", "power_fault", "power_control_fault", "restore_policy",
+                            "last_power_event", "intrusion", "front_panel_lockout", "drive_fault", "cooling_fault"]),
+           "summary": enum(["power_watts", "sel_entries", "sel_free_bytes", "sdr_records", "firmware", "manufacturer_id", "product_id"])},
+          ["device"]),
+         addr_rules=[{"oneOf": [{"required": ["sensor"], "not": {"anyOf": [{"required": k} for k in (["sensor_number"], ["chassis"], ["summary"])]}},
+                                {"required": ["sensor_number"], "not": {"anyOf": [{"required": k} for k in (["sensor"], ["chassis"], ["summary"])]}},
+                                {"required": ["chassis"], "not": {"anyOf": [{"required": k} for k in (["sensor"], ["sensor_number"], ["summary"], ["field"])]}},
+                                {"required": ["summary"], "not": {"anyOf": [{"required": k} for k in (["sensor"], ["sensor_number"], ["chassis"], ["field"])]}}]}])
+
+PROM_NAME = {"type": "string", "pattern": r"^[a-zA-Z_:][a-zA-Z0-9_:]{0,199}$"}
+protocol("prometheus", "Prometheus / OpenMetrics configuration (scraping exporters' metrics endpoints with HTTP GET)",
+         ({"targets": {"type": "array", "minItems": 1, "maxItems": 200, "items": obj({"id": FEED_ID, "url": HTTP_URL,
+                                                                                     "name": {"type": "string", "maxLength": 128}}, ["id", "url"])},
+           **HTTP_AUTH, "timeout_ms": integer(500, 120000, 10000), "max_bytes": integer(1024, 268435456, 16777216)},
+          ["targets"]),
+         ({"target": FEED_ID, "metric": PROM_NAME,
+           "labels": {"type": "object", "maxProperties": 30, "propertyNames": {"pattern": r"^[a-zA-Z_][a-zA-Z0-9_]{0,99}$"},
+                      "additionalProperties": {"type": "string", "maxLength": 1024}},
+           "aggregate": enum(["first", "sum", "mean", "min", "max", "count"]), "rate": {"type": "boolean", "default": False},
+           "quantile": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+           "summary": enum(["up", "series", "families", "bytes", "scrape_duration_s", "age_s"])},
+          []),
+         conn_rules=HTTP_AUTH_RULES,
+         addr_rules=[{"oneOf": [{"required": ["metric"], "not": {"required": ["summary"]}},
+                                {"required": ["summary"], "not": {"anyOf": [{"required": k} for k in (["metric"], ["labels"], ["aggregate"], ["rate"], ["quantile"])]}}]},
+                     {"not": {"required": ["rate", "quantile"]}}])
+
+protocol("netconf", "NETCONF configuration (routers, optical and telecom equipment: RFC 6241 over SSH; get and get-config only)",
+         ({"devices": {"type": "array", "minItems": 1, "maxItems": 500, "items": obj({
+             "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "host": P("host"), "port": {**P("port"), "default": 830},
+             **BMC_CRED, "private_key_ref": SECRET,
+             "host_key_fingerprint": {"type": "string", "pattern": r"^SHA256:[A-Za-z0-9+/]{43}=?$"}}, ["id", "host"])},
+           **BMC_CRED, "private_key_ref": SECRET,
+           "namespaces": {"type": "object", "maxProperties": 100, "propertyNames": {"pattern": r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$"},
+                          "additionalProperties": {"type": "string", "minLength": 1, "maxLength": 512}},
+           "timeout_ms": integer(1000, 300000, 30000), "max_bytes": integer(1024, 268435456, 33554432),
+           "notifications": {"type": "boolean", "default": False}, "stream": {"type": "string", "minLength": 1, "maxLength": 128, "default": "NETCONF"},
+           "max_events_per_poll": integer(0, 10000, 100)},
+          ["devices"]),
+         ({"device": DEVICE_ID,
+           "path": {"type": "string", "pattern": r"^/[A-Za-z_][A-Za-z0-9_.-]*:[A-Za-z_][^\s]*$", "maxLength": 1024},
+           "datastore": enum(["operational", "running"], "operational"),
+           "aggregate": enum(["first", "sum", "mean", "min", "max", "count"]), "rate": {"type": "boolean", "default": False}},
+          ["device", "path"]),
+         addr_rules=[{"not": {"required": ["rate", "aggregate"], "properties": {"rate": {"const": True}, "aggregate": {"const": "count"}}}}])
+
+# ------------------------------------------------------------------ video and imaging (15.55-15.58)
+NETWORK = {"type": "string", "minLength": 2, "maxLength": 64, "pattern": r"^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$"}
+SRT_METRICS = ["online", "bitrate_kbps", "packets_received", "packets_lost", "packets_dropped", "packets_retransmitted", "loss_pct", "rtt_ms",
+               "latency_ms", "codec", "resolution", "width", "height", "fps", "audio_codec", "programs", "cc_errors", "encrypted",
+               "peer_version", "stream_id", "uptime_s"]
+SRT_STREAM = obj({
+    "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128},
+    "mode": enum(["caller", "listener"], "caller"), "host": P("host"), "port": {**P("port"), "default": 9000},
+    "bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64},
+    "allowed_senders": {"type": "array", "minItems": 1, "maxItems": 16, "items": NETWORK},
+    "stream_id": {"type": "string", "minLength": 1, "maxLength": 512},
+    "passphrase_ref": SECRET, "key_length": {"enum": [16, 24, 32], "default": 16},
+    "latency_ms": integer(20, 8000, 120), "monitor": enum(["continuous", "sample"], "continuous")}, ["id"])
+SRT_STREAM["allOf"] = [{"if": {"properties": {"mode": {"const": "listener"}}, "required": ["mode"]},
+                        "then": {"required": ["port", "allowed_senders"], "properties": {"monitor": {"const": "continuous"}}},
+                        "else": {"required": ["host"]}}]
+protocol("srt", "SRT stream configuration (contribution and distribution streams: an SRT receiver that measures the stream, no decoding)",
+         ({"streams": {"type": "array", "minItems": 1, "maxItems": 64, "items": SRT_STREAM}}, ["streams"]),
+         ({"stream": DEVICE_ID, "metric": enum(SRT_METRICS)}, ["stream", "metric"]),
+         acq_extra={"sample_s": integer(1, 60, 5)})
+
+GIGE_INFO = ["online", "manufacturer", "model", "device_version", "serial", "user_name", "mac", "ip", "spec_version", "control",
+             "controller_ip", "heartbeat_timeout_ms", "stream_destination", "stream_packet_size", "xml_url"]
+GIGE_STREAM = ["streaming", "fps", "frames", "frames_incomplete", "frames_skipped", "packets_lost", "bandwidth_mbps", "width", "height",
+               "pixel_format", "payload_type"]
+protocol("gigevision", "GigE Vision configuration (machine vision cameras: GVCP reads with monitor access and the multicast GVSP stream)",
+         ({"cameras": {"type": "array", "minItems": 1, "maxItems": 64, "items": obj({
+             "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "host": P("host"), "port": {**P("port"), "default": 3956},
+             "stream": obj({"group": {"type": "string", "pattern": r"^[0-9]{1,3}(\.[0-9]{1,3}){3}$"}, "port": integer(1024, 65535),
+                            "interface": {"type": "string", "default": "0.0.0.0", "pattern": r"^[0-9]{1,3}(\.[0-9]{1,3}){3}$"}}, ["group", "port"])},
+             ["id", "host"])},
+           "timeout_ms": integer(100, 10000, 1000), "retries": integer(0, 5, 2), "xml_cache": {"type": "boolean", "default": True}},
+          ["cameras"]),
+         ({"camera": DEVICE_ID, "feature": {"type": "string", "pattern": r"^[A-Za-z_][A-Za-z0-9_]{0,127}$"},
+           "info": enum(GIGE_INFO), "stream": enum(GIGE_STREAM), "register": integer(0, 0xFFFFFFFC)},
+          ["camera"]),
+         acq_extra={"stream_window_s": integer(1, 60, 5)},
+         addr_rules=[{"oneOf": [{"required": [k], "not": {"anyOf": [{"required": [o]} for o in ("feature", "info", "stream", "register") if o != k]}}
+                                for k in ("feature", "info", "stream", "register")]}])
+
+AE_TITLE = {"type": "string", "pattern": r"^[ -\[\]-~]{0,15}[!-\[\]-~]$"}
+DICOM_MATCH = ["Modality", "ModalitiesInStudy", "StudyDate", "StudyTime", "SeriesDate", "StationName", "InstitutionName", "StudyDescription",
+               "SeriesDescription", "BodyPartExamined", "ScheduledStationAETitle", "ScheduledProcedureStepStartDate", "ScheduledProcedureStepStartTime",
+               "ScheduledProcedureStepStatus", "ScheduledStationName", "ScheduledProcedureStepDescription"]
+protocol("dicom", "DICOM configuration (PACS, modalities and worklists: C-ECHO and C-FIND counts, and a counting storage receiver)",
+         ({"ae_title": {**AE_TITLE, "default": "OPCARE_DAQ"},
+           "nodes": {"type": "array", "maxItems": 100, "items": obj({
+               "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "host": P("host"), "port": {**P("port"), "default": 104},
+               "called_ae": AE_TITLE,
+               "tls": obj({"enabled": {"type": "boolean", "default": False}, "ca_cert_ref": SECRET, "client_cert_ref": SECRET,
+                           "client_key_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}})},
+               ["id", "host", "called_ae"])},
+           "timeout_ms": integer(1000, 120000, 10000), "max_pdu": integer(4096, 1048576, 16384),
+           "time_zone": {"type": "string", "default": "UTC", "maxLength": 64, "pattern": r"^[A-Za-z0-9_+\-/]+$"},
+           "receiver": obj({"bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64}, "port": {**P("port"), "default": 11112},
+                            "ae_title": AE_TITLE, "max_pdu": integer(4096, 1048576, 65536),
+                            "allowed_callers": {"type": "array", "minItems": 1, "maxItems": 100,
+                                                "items": obj({"host": NETWORK, "ae_title": AE_TITLE}, ["host"])}},
+                           ["allowed_callers"])},
+          []),
+         ({"node": DEVICE_ID, "metric": enum(["online", "echo_ms"]),
+           "query": obj({"model": enum(["study", "patient", "worklist"], "study"), "level": enum(["STUDY", "SERIES"]),
+                         "match": {"type": "object", "maxProperties": 10, "propertyNames": {"enum": DICOM_MATCH},
+                                   "additionalProperties": {"type": "string", "maxLength": 64, "pattern": r"^[^\\]*$"}}}),
+           "result": enum(["count", "instances", "newest_age_min"], "count"),
+           "receiver": enum(["images", "studies", "series", "images_today", "studies_today", "bytes", "images_per_min", "last_age_s",
+                             "associations", "rejected"]),
+           "modality": {"type": "string", "pattern": r"^[A-Z0-9 _]{0,16}$"}, "calling_ae": AE_TITLE,
+           "station": {"type": "string", "maxLength": 16}},
+          []),
+         acq_extra={"max_matches": integer(1, 100000, 5000), "receiver_publish_ms": integer(1000, 3600000, 5000)},
+         addr_rules=[{"oneOf": [{"required": ["node", "metric"], "not": {"anyOf": [{"required": [k]} for k in ("query", "result", "receiver", "modality", "calling_ae", "station")]}},
+                                {"required": ["node", "query"], "not": {"anyOf": [{"required": [k]} for k in ("metric", "receiver", "modality", "calling_ae", "station")]}},
+                                {"required": ["receiver"], "not": {"anyOf": [{"required": [k]} for k in ("node", "metric", "query", "result")]}}]}])
+
+WEBRTC_METRICS = ["online", "receiving", "resolution", "video_codec", "video_width", "video_height", "video_fps", "video_bitrate_kbps",
+                  "video_packets_lost", "video_loss_pct", "video_jitter_ms", "video_freezes", "audio_codec", "audio_bitrate_kbps",
+                  "audio_packets_lost", "audio_loss_pct", "audio_jitter_ms", "connect_ms", "ice_ms", "dtls_ms", "uptime_s"]
+protocol("webrtc", "WebRTC configuration (live streams by WHEP: a receive-only viewer that measures the session and its media)",
+         ({"endpoints": {"type": "array", "minItems": 1, "maxItems": 64, "items": obj({
+             "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "url": HTTP_URL, "token_ref": SECRET,
+             "video": {"type": "boolean", "default": True}, "audio": {"type": "boolean", "default": True},
+             "video_codecs": {"type": "array", "minItems": 1, "maxItems": 6, "uniqueItems": True, "items": {"enum": ["H264", "VP8", "VP9", "H265", "AV1"]}},
+             "monitor": enum(["continuous", "sample"], "continuous")}, ["id", "url"])},
+           "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}}),
+           "timeout_ms": integer(1000, 60000, 10000)},
+          ["endpoints"]),
+         ({"endpoint": DEVICE_ID, "metric": enum(WEBRTC_METRICS)}, ["endpoint", "metric"]),
+         acq_extra={"sample_s": integer(1, 60, 5), "stream_window_s": integer(1, 60, 5)})
+
+# ------------------------------------------------------------------ wireless IoT (15.59-15.62)
+HEX16 = {"type": "string", "pattern": r"^[0-9A-Fa-f]{16}$"}
+HEX8 = {"type": "string", "pattern": r"^[0-9A-Fa-f]{8}$"}
+MQTT_SIDE = {"broker_url": {"type": "string", "pattern": r"^mqtts?://[^\s/]+(:[0-9]+)?/?$"}, "protocol_version": enum(["3.1.1", "5.0"], "3.1.1"),
+             "client_id": {"type": "string", "maxLength": 128}, "username": {"type": "string", "maxLength": 256}, "password_ref": SECRET,
+             "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}}),
+             "keepalive_s": integer(5, 3600, 60)}
+LORA_DEVICE_METRICS = ["online", "last_seen_s", "uplinks", "joins", "rssi", "snr", "sf", "frequency_mhz", "gateways", "fcnt", "frames_lost",
+                       "loss_pct", "fport", "confirmed", "adr", "battery", "margin", "airtime_ms", "mic_ok"]
+LORA_GATEWAY_METRICS = ["online", "last_seen_s", "uplinks", "rx_packets", "rx_ok", "rx_forwarded", "ack_pct", "latitude", "longitude"]
+LAYOUT_FIELD = obj({"name": {"type": "string", "pattern": r"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$"}, "offset": integer(0, 241),
+                    "type": enum(["u8", "s8", "u16", "s16", "u24", "s24", "u32", "s32", "f32"], "u8"), "endian": enum(["big", "little"], "big"),
+                    "scale": {"type": "number", "default": 1}, "add": {"type": "number", "default": 0}, "fport": integer(1, 223),
+                    "bit": integer(0, 31), "bits": integer(1, 32)}, ["name", "offset"])
+protocol("lorawan", "LoRaWAN configuration (uplinks from ChirpStack or The Things Stack over MQTT, or from Semtech UDP packet forwarders)",
+         ({"source": enum(["chirpstack", "tts", "semtech_udp"]), **MQTT_SIDE,
+           "chirpstack": obj({"application_ids": {"type": "array", "minItems": 1, "maxItems": 50,
+                                                  "items": {"type": "string", "pattern": r"^([0-9a-fA-F-]{36}|\+)$"}}}),
+           "tts": obj({"application_id": {"type": "string", "pattern": r"^[a-z0-9](-?[a-z0-9]){1,35}$"}, "tenant": {"type": "string", "default": "ttn", "maxLength": 64}},
+                      ["application_id"]),
+           "semtech_udp": obj({"bind_host": {"type": "string", "default": "0.0.0.0", "maxLength": 64}, "port": {**P("port"), "default": 1700},
+                               "allowed_senders": {"type": "array", "minItems": 1, "maxItems": 64, "items": NETWORK},
+                               "gateways": {"type": "array", "maxItems": 500, "items": HEX16}}, ["allowed_senders"]),
+           "devices": {"type": "array", "maxItems": 5000, "items": obj({
+               "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "dev_eui": HEX16, "dev_addr": HEX8,
+               "decoder": enum(["network", "cayenne", "layout", "none"]), "layout": {"type": "array", "minItems": 1, "maxItems": 64, "items": LAYOUT_FIELD},
+               "app_s_key_ref": SECRET, "nwk_s_key_ref": SECRET, "offline_after_s": integer(60, 604800)}, ["id"])}},
+          ["source"]),
+         ({"device": DEVICE_ID, "metric": enum(sorted(set(LORA_DEVICE_METRICS) | set(LORA_GATEWAY_METRICS))),
+           "field": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": r"^[^\s]+$"}, "gateway": HEX16},
+          []),
+         acq_extra={"offline_after_s": integer(60, 604800, 3600), "gateway_offline_s": integer(30, 3600, 120), "listen_s": integer(1, 30, 3)},
+         conn_rules=[{"if": {"properties": {"source": {"const": "chirpstack"}}}, "then": {"required": ["broker_url", "chirpstack"]}},
+                     {"if": {"properties": {"source": {"const": "tts"}}}, "then": {"required": ["broker_url", "tts"]}},
+                     {"if": {"properties": {"source": {"const": "semtech_udp"}}}, "then": {"required": ["semtech_udp"]}}],
+         addr_rules=[{"oneOf": [{"required": ["device", "metric"], "not": {"anyOf": [{"required": ["field"]}, {"required": ["gateway"]}]},
+                                 "properties": {"metric": {"enum": LORA_DEVICE_METRICS}}},
+                                {"required": ["device", "field"], "not": {"anyOf": [{"required": ["metric"]}, {"required": ["gateway"]}]}},
+                                {"required": ["gateway", "metric"], "not": {"required": ["device"]}, "properties": {"metric": {"enum": LORA_GATEWAY_METRICS}}}]}])
+
+ZB_DEVICE_METRICS = ["online", "last_seen_s", "messages", "linkquality", "battery", "interview_ok", "supported", "model", "vendor", "power_source"]
+ZB_NETWORK_METRICS = ["bridge_online", "devices", "devices_offline", "permit_join", "channel", "pan_id", "version"]
+protocol("zigbee", "Zigbee configuration (devices through Zigbee2MQTT over MQTT, or deCONZ / Phoscon REST and event WebSocket)",
+         ({"source": enum(["zigbee2mqtt", "deconz"]), **MQTT_SIDE,
+           "zigbee2mqtt": obj({"base_topic": {"type": "string", "default": "zigbee2mqtt", "pattern": r"^[^#+\s]{1,128}$"}}),
+           "deconz": obj({"url": HTTP_URL, "api_key_ref": SECRET, "poll_s": integer(5, 3600, 60),
+                          "websocket_url": {"type": "string", "pattern": r"^wss?://[^\s]+$"},
+                          "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}})}, ["url", "api_key_ref"]),
+           "devices": {"type": "array", "maxItems": 2000, "items": obj({
+               "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "friendly_name": {"type": "string", "minLength": 1, "maxLength": 128},
+               "ieee_address": {"type": "string", "pattern": r"^0x[0-9a-fA-F]{16}$"},
+               "mac": {"type": "string", "pattern": r"^([0-9a-fA-F]{2}:){7}[0-9a-fA-F]{2}$"}}, ["id"])}},
+          ["source"]),
+         ({"device": DEVICE_ID, "property": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": r"^[^\s]+$"},
+           "metric": enum(ZB_DEVICE_METRICS), "network": enum(ZB_NETWORK_METRICS)}, []),
+         acq_extra={"offline_after_s": integer(60, 604800), "listen_s": integer(1, 30, 2)},
+         conn_rules=[{"if": {"properties": {"source": {"const": "zigbee2mqtt"}}}, "then": {"required": ["broker_url"]}},
+                     {"if": {"properties": {"source": {"const": "deconz"}}}, "then": {"required": ["deconz"]}}],
+         addr_rules=[{"oneOf": [{"required": ["device", "property"], "not": {"anyOf": [{"required": ["metric"]}, {"required": ["network"]}]}},
+                                {"required": ["device", "metric"], "not": {"anyOf": [{"required": ["property"]}, {"required": ["network"]}]}},
+                                {"required": ["network"], "not": {"anyOf": [{"required": ["device"]}, {"required": ["property"]}, {"required": ["metric"]}]}}]}])
+
+BLE_DEVICE_METRICS = ["online", "last_seen_s", "rssi", "gateway", "gateways", "adverts", "tx_power", "distance_m", "format", "decode_errors"]
+BLE_GATEWAY_METRICS = ["online", "last_seen_s", "adverts", "devices"]
+MAC48 = {"type": "string", "pattern": r"^([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}$"}
+UUID = {"type": "string", "pattern": r"^[0-9A-Fa-f]{8}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{12}$"}
+protocol("ble", "Bluetooth LE sensor configuration (advertisements heard by gateways that publish them over MQTT)",
+         ({**MQTT_SIDE,
+           "gateways": {"type": "array", "minItems": 1, "maxItems": 200, "items": obj({
+               "id": DEVICE_ID, "kind": enum(["ruuvi_gateway", "theengs", "raw_json"]), "mac": MAC48,
+               "topic": {"type": "string", "minLength": 1, "maxLength": 256, "pattern": r"^[^\s]+$"},
+               "mac_field": {"type": "string", "maxLength": 64}, "rssi_field": {"type": "string", "maxLength": 64},
+               "data_field": {"type": "string", "maxLength": 64}, "gateway_field": {"type": "string", "maxLength": 64}}, ["id", "kind"])},
+           "devices": {"type": "array", "maxItems": 5000, "items": obj({
+               "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "mac": MAC48,
+               "ibeacon": obj({"uuid": UUID, "major": integer(0, 65535), "minor": integer(0, 65535)}, ["uuid"]),
+               "eddystone": obj({"namespace": {"type": "string", "pattern": r"^[0-9A-Fa-f]{20}$"}, "instance": {"type": "string", "pattern": r"^[0-9A-Fa-f]{12}$"}},
+                                ["namespace"]),
+               "decoder": enum(["auto", "bthome", "ruuvi", "ibeacon", "eddystone"], "auto"), "bindkey_ref": SECRET,
+               "offline_after_s": integer(10, 86400)}, ["id"])}},
+          ["broker_url", "gateways"]),
+         ({"device": DEVICE_ID, "field": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": r"^[^\s]+$"},
+           "metric": enum(sorted(set(BLE_DEVICE_METRICS) | set(BLE_GATEWAY_METRICS))),
+           "gateway": {"type": "string", "minLength": 1, "maxLength": 64}}, []),
+         acq_extra={"offline_after_s": integer(10, 86400, 300), "gateway_offline_s": integer(10, 3600, 120), "rssi_window_s": integer(1, 600, 30),
+                    "path_loss_exponent": {"type": "number", "minimum": 1.5, "maximum": 5, "default": 2}, "listen_s": integer(1, 30, 3)},
+         addr_rules=[{"oneOf": [{"required": ["device", "field"], "not": {"anyOf": [{"required": ["metric"]}, {"required": ["gateway"]}]}},
+                                {"required": ["device", "metric"], "not": {"anyOf": [{"required": ["field"]}, {"required": ["gateway"]}]},
+                                 "properties": {"metric": {"enum": BLE_DEVICE_METRICS}}},
+                                {"required": ["gateway", "metric"], "not": {"required": ["device"]}, "properties": {"metric": {"enum": BLE_GATEWAY_METRICS}}}]}])
+
+MATTER_MEASUREMENTS = ['air_quality', 'battery', 'battery_voltage', 'co2', 'contact', 'cooling_setpoint', 'cover_position', 'current', 'energy', 'flow', 'heating_setpoint', 'humidity', 'illuminance', 'level', 'lock_state', 'occupancy', 'on_off', 'pm10', 'pm25', 'power', 'pressure', 'rssi', 'temperature', 'thermostat_temperature', 'tvoc', 'voltage']
+MATTER_NODE_METRICS = ['online', 'vendor', 'product', 'software_version', 'serial_number', 'last_update_s', 'updates', 'is_bridge']
+MATTER_SERVER_METRICS = ['online', 'nodes', 'nodes_offline', 'sdk_version', 'schema_version', 'thread_credentials_set']
+THREAD_METRICS = ['online', 'state', 'routers', 'partition_id', 'leader_router_id', 'network_name', 'ext_pan_id', 'rloc16']
+protocol("matter", "Matter / Thread configuration (nodes through python-matter-server's WebSocket API, Thread health from an OpenThread Border Router's REST API)",
+         ({"url": {"type": "string", "pattern": r"^wss?://[^\s/]+(/[^\s]*)?$", "maxLength": 1024}, "token_ref": SECRET,
+           "tls": obj({"ca_cert_ref": SECRET, "insecure_skip_verify": {"type": "boolean", "default": False}}),
+           "otbr": obj({"url": HTTP_URL, "poll_s": integer(5, 3600, 30)}, ["url"]),
+           "devices": {"type": "array", "maxItems": 1000, "items": obj({
+               "id": DEVICE_ID, "name": {"type": "string", "maxLength": 128}, "node_id": integer(1, 2 ** 53),
+               "endpoint": integer(0, 65534)}, ["id", "node_id"])}},
+          ["url"]),
+         ({"device": DEVICE_ID, "measurement": enum(MATTER_MEASUREMENTS), "endpoint": integer(0, 65534),
+           "path": {"type": "string", "pattern": r"^[0-9]{1,5}/[0-9]{1,10}/[0-9]{1,10}$"}, "metric": enum(MATTER_NODE_METRICS),
+           "server": enum(MATTER_SERVER_METRICS), "thread": enum(THREAD_METRICS)}, []),
+         addr_rules=[{"oneOf": [{"required": ["device", "measurement"], "not": {"anyOf": [{"required": ["path"]}, {"required": ["metric"]}, {"required": ["server"]}, {"required": ["thread"]}]}},
+                                {"required": ["device", "path"], "not": {"anyOf": [{"required": ["measurement"]}, {"required": ["endpoint"]}, {"required": ["metric"]}, {"required": ["server"]}, {"required": ["thread"]}]}},
+                                {"required": ["device", "metric"], "not": {"anyOf": [{"required": ["measurement"]}, {"required": ["path"]}, {"required": ["endpoint"]}, {"required": ["server"]}, {"required": ["thread"]}]}},
+                                {"required": ["server"], "maxProperties": 1},
+                                {"required": ["thread"], "maxProperties": 1}]}])
+
 INDIVIDUAL ={"type": "string", "pattern": r"^(1[0-5]|[0-9])\.(1[0-5]|[0-9])\.([0-9]{1,3})$"}
 protocol("knx", "KNX IP client configuration (KNXnet/IP tunnelling or routing; group value reads only)",
          ({"mode": enum(["tunnel", "routing"], "tunnel"),
@@ -938,11 +1462,14 @@ protocol("rest", "REST / HTTP JSON API client configuration (GET only)",
               "format": enum(["json", "csv"], "json"), "decimal": enum([".", ","], "."), "scan_ms": SCAN},
              ["id", "path"])}})
 
-protocol("file", "File reader configuration (CSV / JSON from folders, FTP, FTPS, SFTP; read-only)",
-         ({"kind": enum(["local", "ftp", "ftps", "sftp"], "local"), "root": {"type": "string", "minLength": 1, "maxLength": 1024},
+protocol("file", "File reader configuration (CSV / JSON from folders, FTP, FTPS, SFTP, S3 object storage; read-only)",
+         ({"kind": enum(["local", "ftp", "ftps", "sftp", "s3"], "local"), "root": {"type": "string", "minLength": 1, "maxLength": 1024},
            "host": P("host"), "port": P("port"), "username": {"type": "string"}, "password_ref": SECRET,
            "private_key_ref": SECRET, "host_key_fingerprint": {"type": "string", "pattern": r"^SHA256:[A-Za-z0-9+/]{43}=?$"},
-           "tls": TLS, "time_zone": TIME_ZONE, "timeout_ms": integer(100, 120000, 15000)},
+           "tls": TLS, "time_zone": TIME_ZONE, "timeout_ms": integer(100, 120000, 15000),
+           "bucket": {"type": "string", "pattern": r"^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$"}, "region": {"type": "string", "pattern": r"^[a-z0-9-]{2,32}$", "default": "us-east-1"},
+           "endpoint": {"type": "string", "pattern": r"^https?://[^\s/]+/?$", "maxLength": 512}, "path_style": {"type": "boolean"},
+           "access_key_id": {"type": "string", "pattern": r"^[A-Za-z0-9+/=_-]{3,128}$"}, "secret_access_key_ref": SECRET, "session_token_ref": SECRET},
           ["kind", "root"]),
          ({"file": RECORD_ID, "column": COLUMN, "key": {"type": "string", "maxLength": 256},
            "pointer": {"type": "string", "pattern": r"^(/.*)?$", "maxLength": 512}},
@@ -957,7 +1484,8 @@ protocol("file", "File reader configuration (CSV / JSON from folders, FTP, FTPS,
               "skip_rows": integer(0, 100, 0), "key_column": COLUMN, "value_column": COLUMN, "time_column": COLUMN,
               "time_format": {"type": "string", "maxLength": 64}, "scan_ms": SCAN, "max_file_mb": integer(1, 1024, 64)},
              ["id", "pattern"])}},
-         conn_rules=[{"if": {"properties": {"kind": {"enum": ["ftp", "ftps", "sftp"]}}}, "then": {"required": ["host"]}}])
+         conn_rules=[{"if": {"properties": {"kind": {"enum": ["ftp", "ftps", "sftp"]}}}, "then": {"required": ["host"]}},
+                     {"if": {"properties": {"kind": {"const": "s3"}}}, "then": {"required": ["bucket", "access_key_id", "secret_access_key_ref"]}}])
 
 # ---- clinical profiles (draft.8, sections 14a and 15.14-15.17)
 PRIVACY = obj({"mode": enum(["pseudonymize", "drop", "keep"], "pseudonymize"), "key_ref": SECRET})
@@ -1063,7 +1591,8 @@ protocol("snmp", "SNMP manager configuration",
           ["version", "devices"]),
          ({"device": {"type": "string"},
            "oid": {"type": "string", "maxLength": 300, "pattern": r"^\.?[0-2](\.(0|[1-9][0-9]{0,9}))+$"},
-           "transform": enum(["none", "rate"], "none")},
+           "transform": enum(["none", "rate", "multi", "message_id"], "none"),
+           "bit": integer(0, 63)},
           ["device", "oid"]),
          conn_rules=[
              {"if": {"properties": {"version": {"enum": ["1", "2c"]}}}, "then": {"required": ["community_ref"]}},

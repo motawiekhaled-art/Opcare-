@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "datex2",
+  "name": "DATEX II client: traffic data, situations and VMS (v2 and v3)",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "poll"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": true,
+    "tls": true
+  },
+  "limits": {
+    "max_points": 50000,
+    "min_scan_ms": 1000
+  }
+}

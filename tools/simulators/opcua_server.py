@@ -52,6 +52,7 @@ class Node:
     type_definition: NodeId = field(default_factory=lambda: NodeId(58))       # BaseObjectType
     children: list = field(default_factory=list)
     ref_type: int = 35
+    supertype: NodeId | None = None                                            # object types (HasSubtype, inverse)
 
 
 @dataclass
@@ -109,6 +110,8 @@ class OpcUaServer:
         self.renewals = 0
         self.browse_page = 0                              # >0: force continuation points of that size
         self._continuations: dict[bytes, list] = {}
+        self.history: dict[NodeId, list[DataValue]] = {}       # historized variables (HistoryRead of raw values)
+        self.max_history_page = 0                              # >0: force continuation points of that size
         self._build_base()
 
     # ------------------------------------------------------------ address space
@@ -139,10 +142,25 @@ class OpcUaServer:
             parent = nid
         return parent
 
+    def namespace(self, uri: str) -> int:
+        """The index of a namespace URI (added to the NamespaceArray when new)."""
+        if uri not in self.namespaces:
+            self.namespaces.append(uri)
+            self.nodes[NodeId(2255)].value = Variant(U.STRING, list(self.namespaces), True)
+        return self.namespaces.index(uri)
+
+    def add_object_type(self, nid: NodeId, name: str, supertype: NodeId | None = None) -> NodeId:
+        self._add(Node(nid, 8, name, supertype=supertype or NodeId(58)), None)
+        return nid
+
+    def add_object(self, nid: NodeId, name: str, parent: NodeId | None = None, type_definition: NodeId | None = None, ref_type: int = 47) -> NodeId:
+        self._add(Node(nid, OBJECT, name, type_definition=type_definition or NodeId(58), ref_type=ref_type), parent or NodeId(85))
+        return nid
+
     def add_variable(self, ident, value, folder: str | None = None, vtype: int | None = None, name: str | None = None,
-                     status: int = GOOD) -> NodeId:
+                     status: int = GOOD, parent: NodeId | None = None) -> NodeId:
         nid = ident if isinstance(ident, NodeId) else NodeId(ident, 1)
-        parent = self.folder(folder) if folder else NodeId(85)
+        parent = parent or (self.folder(folder) if folder else NodeId(85))
         t = vtype or (U.DOUBLE if isinstance(value, float) else TYPE_OF.get(type(value), U.DOUBLE))
         is_array = isinstance(value, list)
         self._add(Node(nid, VARIABLE, name or str(nid.identifier).split(".")[-1], Variant(t, value, is_array),
@@ -157,10 +175,21 @@ class OpcUaServer:
             n.value = Variant(n.value.type if n.value and n.value.type else TYPE_OF.get(type(value), U.DOUBLE), value,
                               isinstance(value, list))
         n.status, n.source_ts = status, ts or datetime.now(timezone.utc)
+        if nid in self.history:
+            self.history[nid].append(DataValue(n.value, n.status, n.source_ts, datetime.now(timezone.utc)))
         for s in self.sessions.values():
             for sub in s.subs.values():
                 if any(i.node == nid for i in sub.items.values()):
                     sub.changed.set()
+
+    def historize(self, ident, past: list[tuple[datetime, object]] | None = None) -> None:
+        """Keep the history of a variable (and seed it with (time, value) pairs) for HistoryRead."""
+        nid = ident if isinstance(ident, NodeId) else NodeId(ident, 1)
+        n = self.nodes[nid]
+        h = self.history.setdefault(nid, [])
+        for t, v in past or []:
+            h.append(DataValue(Variant(n.value.type, v), GOOD, t, t))
+        h.sort(key=lambda d: d.source_ts)
 
     # ------------------------------------------------------------ network
     @property
@@ -437,6 +466,37 @@ class OpcUaServer:
     async def _svc_Read(self, ch, obj, session):
         return "ReadResponse", {"results": [self._attr(rv) for rv in obj["nodes_to_read"] or []]}
 
+    async def _svc_HistoryRead(self, ch, obj, session):
+        name, det = U.from_extension(obj["history_read_details"])
+        if name != "ReadRawModifiedDetails" or det["is_read_modified"]:
+            raise _Fault(0x80710000)                              # Bad_HistoryOperationUnsupported
+        results = []
+        for rv in obj["nodes_to_read"] or []:
+            cp = rv.get("continuation_point")
+            if cp:
+                rest = self._continuations.pop(cp, None)
+                if obj["release_continuation_points"]:
+                    results.append({"status_code": GOOD})
+                    continue
+                if rest is None:
+                    results.append({"status_code": 0x804A0000})        # Bad_ContinuationPointInvalid
+                    continue
+                vals = rest
+            elif rv["node_id"] not in self.history:
+                results.append({"status_code": 0x80710000 if rv["node_id"] in self.nodes else BAD_NODE_UNKNOWN})
+                continue
+            else:
+                lo, hi = det["start_time"], det["end_time"]
+                vals = [d for d in self.history[rv["node_id"]] if lo <= d.source_ts <= hi]
+            size = min(x for x in (det["num_values_per_node"], self.max_history_page, 1 << 30) if x)
+            page, rest = vals[:size], vals[size:]
+            ncp = None
+            if rest:
+                ncp = os.urandom(8)
+                self._continuations[ncp] = rest
+            results.append({"status_code": GOOD, "continuation_point": ncp, "history_data": U.extension("HistoryData", {"data_values": page})})
+        return "HistoryReadResponse", {"results": results}
+
     def _refs(self, n: Node) -> list[dict]:
         out = []
         for cid in n.children:
@@ -463,6 +523,11 @@ class OpcUaServer:
                 results.append({"status_code": BAD_NODE_UNKNOWN, "references": []})
                 continue
             refs = [r for r in self._refs(n) if d["browse_direction"] in (0, 2)]
+            if d["browse_direction"] in (1, 2) and n.supertype is not None and d["reference_type_id"] in (NodeId(45), NodeId(33), NodeId(31)):
+                st = self.nodes.get(n.supertype)
+                refs.append({"reference_type_id": NodeId(45), "is_forward": False, "node_id": n.supertype,
+                             "browse_name": QualifiedName(st.name if st else "BaseObjectType", n.supertype.ns),
+                             "display_name": LocalizedText(st.name if st else "BaseObjectType"), "node_class": 8, "type_definition": NodeId(0)})
             results.append(self._page(refs, limit))
         return "BrowseResponse", {"results": results}
 

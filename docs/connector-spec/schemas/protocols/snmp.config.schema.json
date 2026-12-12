@@ -255,9 +255,16 @@
                   "transform": {
                     "enum": [
                       "none",
-                      "rate"
+                      "rate",
+                      "multi",
+                      "message_id"
                     ],
                     "default": "none"
+                  },
+                  "bit": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 63
                   }
                 },
                 "required": [

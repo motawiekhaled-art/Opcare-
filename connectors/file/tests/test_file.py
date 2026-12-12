@@ -268,3 +268,75 @@ def test_guard_and_validation():
     for frag in ("IANA", "password_ref or private_key_ref", "username", "new_rows works with csv", "needs columns",
                  "wildcards", "needs the point's pointer", "unknown file 'zz'", "needs key_column"):
         assert any(frag in e for e in errs), (frag, errs)
+
+
+def test_s3_object_storage():
+    """S3 (draft.17): the same checks against tools/simulators/file_servers.py S3Server, which checks Signature V4."""
+    from file_servers import S3Server
+
+    async def run():
+        root = make_root()
+        before = {p.relative_to(root).as_posix(): p.stat().st_mtime for p in root.rglob("*")}
+        srv = S3Server(str(root)).start()
+        try:
+            conn = {"kind": "s3", "root": "/", "endpoint": srv.endpoint, "region": "eu-central-1", "bucket": "plant-exports",
+                    "access_key_id": "OPCAREKEY", "secret_access_key_ref": "s3-secret"}
+            async with Harness(FileConnector(), site=SITE, secrets={"s3-secret": "opcare-secret", "bad-secret": "nope"}) as h:
+                await exercise(h, root, cfg(conn), remote=True)
+                bad = (await h.admin("test_connection", {"config": cfg({**conn, "secret_access_key_ref": "bad-secret"})}))["result"]["devices"][0]
+                assert not bad["ok"] and bad["error"]["code"] == "AUTH_FAILED" and "SignatureDoesNotMatch" in bad["error"]["message"]
+            assert {m for m, _ in srv.requests} == {"GET"}
+            assert_untouched(root, before)
+        finally:
+            srv.stop()
+            shutil.rmtree(root, ignore_errors=True)
+    asyncio.run(run())
+
+
+def test_sigv4_against_aws_example_and_botocore():
+    from datetime import datetime, timezone
+    # AWS S3 documentation, "Signature Calculations for the Authorization Header", GET Object example
+    h = fs.sigv4_headers("GET", "https://examplebucket.s3.amazonaws.com/test.txt", "us-east-1", "AKIAIOSFODNN7EXAMPLE",
+                         "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", headers={"Range": "bytes=0-9"}, now=datetime(2013, 5, 24, tzinfo=timezone.utc))
+    assert h["Authorization"].endswith("Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41")
+    assert "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date" in h["Authorization"]
+    botocore = pytest.importorskip("botocore")
+    from botocore.auth import S3SigV4Auth
+    from botocore.awsrequest import AWSRequest
+    from botocore.credentials import Credentials
+    url = "http://127.0.0.1:9000/plant-exports?continuation-token=2&delimiter=%2F&list-type=2&max-keys=1000&prefix=lab%2Fdaily%20files%2F"
+    req = AWSRequest("GET", url, headers={"x-amz-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"})
+    signer = S3SigV4Auth(Credentials("OPCAREKEY", "opcare-secret", "tok"), "s3", "eu-central-1")
+    signer.add_auth(req)                                                  # botocore picks the time: sign ours with the same
+    now = datetime.strptime(req.headers["X-Amz-Date"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    ours = fs.sigv4_headers("GET", url, "eu-central-1", "OPCAREKEY", "opcare-secret", "tok", now=now)
+    assert ours["Authorization"].split("Signature=")[1] == req.headers["Authorization"].split("Signature=")[1]
+
+
+def test_interop_s3_on_moto():
+    """An independent S3 implementation (moto, Apache-2.0, test-only) with objects uploaded by botocore."""
+    moto_server = pytest.importorskip("moto.server")
+    boto3 = pytest.importorskip("boto3")
+
+    async def run():
+        srv = moto_server.ThreadedMotoServer(ip_address="127.0.0.1", port=0)
+        srv.start()
+        host, port = srv.get_host_and_port()
+        s3 = boto3.client("s3", endpoint_url=f"http://{host}:{port}", region_name="eu-central-1", aws_access_key_id="testing", aws_secret_access_key="testing")
+        s3.create_bucket(Bucket="historian", CreateBucketConfiguration={"LocationConstraint": "eu-central-1"})
+        s3.put_object(Bucket="historian", Key="site/old/2026-12-06.csv", Body=b"tag,value\nFIC101,10\n")
+        s3.put_object(Bucket="historian", Key="site/daily/2026-12-06.csv", Body=b"tag,value\nFIC101,40.5\nTIC102,80\n")
+        s3.put_object(Bucket="historian", Key="site/daily/2026-12-07.csv", Body=b"tag,value\nFIC101,41.5\nTIC102,81\n")
+        conn = {"kind": "s3", "root": "site", "endpoint": f"http://{host}:{port}", "region": "eu-central-1", "bucket": "historian",
+                "access_key_id": "testing", "secret_access_key_ref": "s3"}
+        files = [{"id": "daily", "pattern": "daily/*.csv", "key_column": "tag", "value_column": "value", "scan_ms": 1000}]
+        try:
+            async with Harness(FileConnector(), site=SITE, secrets={"s3": "testing"}) as h:
+                h.config(cfg(conn, files, [("fic", {"file": "daily", "key": "FIC101"}, "float"), ("tic", {"file": "daily", "key": "TIC102"}, "float")]))
+                await h.wait_for(lambda: len(h.mq.latest()) == 2, timeout=15, what="values from moto")
+                assert h.mq.latest()["hq-cairo.files.fic"]["v"] == 41.5 and h.mq.latest()["hq-cairo.files.tic"]["v"] == 81
+                t = (await h.admin("test_connection", {}))["result"]["devices"][0]
+                assert t["ok"] and any("daily: 2 file(s)" in x for x in t["info"]["files"]), t
+        finally:
+            srv.stop()
+    asyncio.run(run())

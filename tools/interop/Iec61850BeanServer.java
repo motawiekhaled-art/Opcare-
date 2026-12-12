@@ -3,7 +3,7 @@
 //
 //   java -cp iec61850bean.jar:asn1bean.jar:slf4j-api.jar:. Iec61850BeanServer MODEL.icd PORT
 // Prints READY when listening. Commands on stdin, one per line:
-//   float REF FC VALUE | bool REF FC true|false | int REF FC VALUE | dbpos REF FC 0..3 | quality REF FC BITS(13 chars of 0/1)
+//   float REF FC VALUE | bool REF FC true|false | int REF FC VALUE | long REF FC VALUE | dbpos REF FC 0..3 | quality REF FC BITS(13 chars of 0/1)
 // Every write a client sends is printed as "WRITE <reference>", so tests can check that only RCB attributes were written.
 import com.beanit.iec61850bean.*;
 import java.io.BufferedReader;
@@ -38,6 +38,7 @@ public class Iec61850BeanServer {
         case "float": ((BdaFloat32) b).setFloat(Float.parseFloat(p[3])); break;
         case "bool": ((BdaBoolean) b).setValue(Boolean.parseBoolean(p[3])); break;
         case "int": ((BdaInt32) b).setValue(Integer.parseInt(p[3])); break;
+        case "long": ((BdaInt64) b).setValue(Long.parseLong(p[3])); break;
         case "dbpos": ((BdaDoubleBitPos) b).setDoubleBitPos(BdaDoubleBitPos.DoubleBitPos.values()[Integer.parseInt(p[3])]); break;
         case "quality": {
           byte[] v = new byte[2];

@@ -1,5 +1,5 @@
 """Read-only file access for the file connector: a local (or mounted network) folder, FTP, FTPS (explicit TLS,
-protected data channel) and SFTP. Each backend can only list, stat and read; nothing here can write, rename or
+protected data channel), SFTP and S3-compatible object storage (draft.17). Each backend can only list, stat and read; nothing here can write, rename or
 delete, and every operation passes the read-only guard (CONNECT, LIST, STAT, READ).
 
 SFTP uses asyncssh (EPL-2.0, used unmodified as a library); FTP and FTPS use the standard library (ftplib).
@@ -379,3 +379,144 @@ class SftpFs(Backend):
     def info(self) -> dict:
         return {"kind": "sftp", "root": self.root, "host": self.conn["host"], "host_key": self.fingerprint,
                 "host_key_pinned": bool(self.conn.get("host_key_fingerprint"))}
+
+
+# ===================================================================== S3-compatible object storage (draft.17)
+def sigv4_headers(method: str, url: str, region: str, access_key: str, secret_key: str, session_token: str | None = None,
+                  headers: dict | None = None, payload_hash: str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                  now: datetime | None = None, service: str = "s3") -> dict:
+    """AWS Signature Version 4 (header form) for a request without a body: the headers to send, Authorization included.
+    Opcare's own code on hashlib / hmac; checked against AWS's documented example and botocore's signer in the tests."""
+    import hashlib
+    import hmac
+    import urllib.parse
+    u = urllib.parse.urlsplit(url)
+    t = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    h = {k.lower(): str(v).strip() for k, v in (headers or {}).items()}
+    h.update({"host": u.netloc, "x-amz-date": t, "x-amz-content-sha256": payload_hash})
+    if session_token:
+        h["x-amz-security-token"] = session_token
+    path = urllib.parse.quote(urllib.parse.unquote(u.path or "/"), safe="/~")
+    q = sorted(urllib.parse.parse_qsl(u.query, keep_blank_values=True))
+    query = "&".join(f"{urllib.parse.quote(k, safe='-_.~')}={urllib.parse.quote(v, safe='-_.~')}" for k, v in q)
+    signed = ";".join(sorted(h))
+    canonical = "\n".join([method, path, query, "".join(f"{k}:{h[k]}\n" for k in sorted(h)), signed, payload_hash])
+    scope = f"{t[:8]}/{region}/{service}/aws4_request"
+    to_sign = "\n".join(["AWS4-HMAC-SHA256", t, scope, hashlib.sha256(canonical.encode()).hexdigest()])
+    k = ("AWS4" + secret_key).encode()
+    for part in (t[:8], region, service, "aws4_request"):
+        k = hmac.new(k, part.encode(), hashlib.sha256).digest()
+    sig = hmac.new(k, to_sign.encode(), hashlib.sha256).hexdigest()
+    out = {name: v for name, v in h.items() if name != "host"}
+    out["Authorization"] = f"AWS4-HMAC-SHA256 Credential={access_key}/{scope}, SignedHeaders={signed}, Signature={sig}"
+    return out
+
+
+class S3Fs(Backend):
+    """Amazon S3 and S3-compatible stores (MinIO, Ceph RGW, Wasabi, Cloudflare R2, NetApp StorageGRID ...): list with
+    ListObjectsV2 and read with GET (ranges for appended files); `root` is the key prefix inside the bucket. Requests
+    are signed with Signature V4 by our own code (sigv4_headers); nothing here can PUT, POST, DELETE or copy."""
+    kind = "s3"
+
+    def __init__(self, conn: dict, guard: ReadOnlyGuard, secret_key: str, session_token: str | None = None, ca_pem: str | None = None):
+        super().__init__({**conn, "root": conn.get("root", "")}, guard)
+        self.secret_key, self.session_token, self.ca_pem = secret_key, session_token, ca_pem
+        self.root = conn.get("root", "").strip("/")
+        self.endpoint = conn.get("endpoint") or f"https://s3.{conn.get('region', 'us-east-1')}.amazonaws.com"
+        self.region = conn.get("region", "us-east-1")
+        self.bucket = conn["bucket"]
+        self.path_style = conn.get("path_style", bool(conn.get("endpoint")))
+
+    def _url(self, key: str = "", query: dict | None = None) -> str:
+        import urllib.parse
+        e = urllib.parse.urlsplit(self.endpoint.rstrip("/"))
+        host, base = (e.netloc, f"/{self.bucket}") if self.path_style else (f"{self.bucket}.{e.netloc}", "")
+        path = base + "/" + urllib.parse.quote(key, safe="/~")
+        qs = urllib.parse.urlencode(sorted((query or {}).items()), quote_via=urllib.parse.quote)
+        return urllib.parse.urlunsplit((e.scheme, host, path if key or self.path_style else "/", qs, ""))
+
+    def _ssl(self):
+        ctx = ssl.create_default_context(cadata=self.ca_pem) if self.ca_pem else ssl.create_default_context()
+        if (self.conn.get("tls") or {}).get("insecure_skip_verify"):
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+        return ctx
+
+    def _request(self, url: str, extra: dict | None = None) -> tuple[int, bytes, dict]:
+        import urllib.error
+        import urllib.request
+        hdrs = sigv4_headers("GET", url, self.region, self.conn["access_key_id"], self.secret_key, self.session_token, extra)
+        req = urllib.request.Request(url, method="GET", headers={**(extra or {}), **hdrs})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout, context=self._ssl() if url.startswith("https") else None) as r:
+                return r.status, r.read(), dict(r.headers)
+        except urllib.error.HTTPError as exc:
+            body = exc.read() if exc.fp else b""
+            code = _xml_text(body, "Code") or str(exc.code)
+            if exc.code in (401, 403):
+                raise ConnectorError("AUTH_FAILED", f"S3 {exc.code} {code}: {_xml_text(body, 'Message') or 'access denied'}") from None
+            if exc.code == 404:
+                raise ConnectorError("POINT_NOT_FOUND", f"S3 404 {code}") from None
+            if exc.code == 416:
+                return 416, b"", {}
+            raise ConnectorError("PROTOCOL_ERROR", f"S3 HTTP {exc.code} {code}") from None
+        except urllib.error.URLError as exc:
+            if isinstance(exc.reason, ssl.SSLError):
+                raise ConnectorError("TLS_FAILED", f"{self.endpoint}: {exc.reason}") from None
+            if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+                raise ConnectorError("CONN_TIMEOUT", f"{self.endpoint}: no answer") from None
+            raise ConnectorError("CONN_REFUSED", f"{self.endpoint}: {getattr(exc.reason, 'strerror', None) or exc.reason}") from None
+        except (TimeoutError, socket.timeout):
+            raise ConnectorError("CONN_TIMEOUT", f"{self.endpoint}: no answer") from None
+
+    async def connect(self) -> None:
+        self.guard.check("CONNECT")
+        await asyncio.to_thread(self._request, self._url("", {"list-type": "2", "max-keys": "1", "prefix": self.root + "/" if self.root else ""}))
+
+    async def close(self) -> None:
+        return None
+
+    def _key(self, rel: str) -> str:
+        rel = rel.lstrip("/")
+        if ".." in rel.split("/"):
+            raise ConnectorError("CFG_INVALID", "'..' is not allowed")
+        return f"{self.root}/{rel}" if self.root else rel
+
+    async def list(self, pattern: str) -> list[Entry]:
+        import xml.etree.ElementTree as ET
+        folder, name = split_pattern(pattern)
+        self.guard.check("LIST")
+        prefix = self._key(folder + "/") if folder else (self.root + "/" if self.root else "")
+        out, token = [], None
+        for _ in range(100):                                       # at most 100 000 keys per listing
+            q = {"list-type": "2", "prefix": prefix, "delimiter": "/", "max-keys": "1000", **({"continuation-token": token} if token else {})}
+            _, body, _ = await asyncio.to_thread(self._request, self._url("", q))
+            root = ET.fromstring(body)
+            ns = root.tag.split("}")[0] + "}" if root.tag.startswith("{") else ""
+            for c in root.findall(f"{ns}Contents"):
+                key = c.findtext(f"{ns}Key", "")
+                base = key[len(prefix):]
+                if not base or "/" in base or not fnmatch.fnmatchcase(base, name):
+                    continue
+                lm = c.findtext(f"{ns}LastModified", "")
+                mt = datetime.fromisoformat(lm.replace("Z", "+00:00")).timestamp() if lm else 0.0
+                rel = key[len(self.root) + 1:] if self.root else key
+                out.append(Entry(rel, int(c.findtext(f"{ns}Size", "0")), mt))
+            if root.findtext(f"{ns}IsTruncated") != "true":
+                break
+            token = root.findtext(f"{ns}NextContinuationToken")
+        return out
+
+    async def read(self, path: str, offset: int = 0, limit: int = 64 * 1024 * 1024) -> bytes:
+        self.guard.check("READ")
+        status, body, _ = await asyncio.to_thread(self._request, self._url(self._key(path)), {"Range": f"bytes={offset}-{offset + limit - 1}"})
+        return b"" if status == 416 else body[:limit]
+
+    def info(self) -> dict:
+        return {"kind": "s3", "endpoint": self.endpoint, "bucket": self.bucket, "prefix": self.root, "region": self.region}
+
+
+def _xml_text(body: bytes, tag: str) -> str | None:
+    import re
+    m = re.search(rf"<{tag}>([^<]*)</{tag}>".encode(), body or b"")
+    return m.group(1).decode("utf-8", "replace") if m else None
