@@ -233,6 +233,7 @@ def test_validation():
 
 # ---------------------------------------------------------------------------------------------- independent implementations
 CS_API, CS_MQTT, CS_UDP = os.environ.get("OPCARE_CHIRPSTACK_API"), os.environ.get("OPCARE_CHIRPSTACK_MQTT"), os.environ.get("OPCARE_CHIRPSTACK_UDP")
+CS_TOKEN = os.environ.get("OPCARE_CHIRPSTACK_TOKEN")
 
 
 def _cs(method: str, path: str, token: str | None, body: dict | None = None) -> dict:
@@ -243,10 +244,10 @@ def _cs(method: str, path: str, token: str | None, body: dict | None = None) -> 
         return json.loads(r.read() or b"{}")
 
 
-@pytest.mark.skipif(not (CS_API and CS_MQTT and CS_UDP), reason="needs ChirpStack v4 (OPCARE_CHIRPSTACK_API / _MQTT / _UDP, CI)")
+@pytest.mark.skipif(not (CS_API and CS_MQTT and CS_UDP and CS_TOKEN), reason="needs ChirpStack v4 (OPCARE_CHIRPSTACK_API / _MQTT / _UDP / _TOKEN, CI)")
 def test_chirpstack_v4():
     """Our packet forwarder -> ChirpStack's gateway bridge -> ChirpStack (MIC, decryption, Cayenne LPP codec) -> Mosquitto -> the connector."""
-    token = _cs("POST", "/api/internal/login", None, {"email": "admin", "password": "admin"})["jwt"]
+    token = os.environ["OPCARE_CHIRPSTACK_TOKEN"]                         # an admin API key (chirpstack create-api-key)
     tenant = _cs("GET", "/api/tenants?limit=10", token)["result"][0]["id"]
     gw = "0016c001ff10a235"
     try:
