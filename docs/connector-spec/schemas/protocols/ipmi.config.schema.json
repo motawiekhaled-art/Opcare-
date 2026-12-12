@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/ipmi.config.schema.json",
+  "title": "IPMI configuration (BMCs over IPMI 2.0 RMCP+ on UDP 623; read commands only)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "ipmi"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 500,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "host": {
+                    "$ref": "../common.schema.json#/$defs/host"
+                  },
+                  "port": {
+                    "$ref": "../common.schema.json#/$defs/port",
+                    "default": 623
+                  },
+                  "username": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "password_ref": {
+                    "$ref": "../common.schema.json#/$defs/secretRef"
+                  },
+                  "kg_ref": {
+                    "$ref": "../common.schema.json#/$defs/secretRef"
+                  }
+                },
+                "required": [
+                  "id",
+                  "host"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "username": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "kg_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "privilege": {
+              "enum": [
+                "user",
+                "operator"
+              ],
+              "default": "user"
+            },
+            "cipher_suite": {
+              "enum": [
+                3,
+                17
+              ]
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 200,
+              "maximum": 30000,
+              "default": 2000
+            },
+            "retries": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5,
+              "default": 2
+            },
+            "sel_events": {
+              "type": "boolean",
+              "default": true
+            },
+            "sel_scan_ms": {
+              "type": "integer",
+              "minimum": 5000,
+              "maximum": 3600000,
+              "default": 30000
+            },
+            "max_events_per_poll": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10000,
+              "default": 100
+            }
+          },
+          "required": [
+            "devices"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "sensor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "sensor_number": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "owner": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "lun": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 3
+                  },
+                  "field": {
+                    "enum": [
+                      "reading",
+                      "state",
+                      "status"
+                    ]
+                  },
+                  "chassis": {
+                    "enum": [
+                      "power_on",
+                      "power_overload",
+                      "power_interlock",
+                      "power_fault",
+                      "power_control_fault",
+                      "restore_policy",
+                      "last_power_event",
+                      "intrusion",
+                      "front_panel_lockout",
+                      "drive_fault",
+                      "cooling_fault"
+                    ]
+                  },
+                  "summary": {
+                    "enum": [
+                      "power_watts",
+                      "sel_entries",
+                      "sel_free_bytes",
+                      "sdr_records",
+                      "firmware",
+                      "manufacturer_id",
+                      "product_id"
+                    ]
+                  }
+                },
+                "required": [
+                  "device"
+                ],
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "sensor"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "sensor_number"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "chassis"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "summary"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "sensor_number"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "sensor"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "chassis"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "summary"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "chassis"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "sensor"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "sensor_number"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "summary"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "field"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "summary"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "sensor"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "sensor_number"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "chassis"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "field"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

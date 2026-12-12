@@ -1,0 +1,76 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-dc1",
+  "source_id": "legacy-servers",
+  "type": "ipmi",
+  "name": "Legacy servers (IPMI)",
+  "enabled": true,
+  "connection": {
+    "devices": [
+      {
+        "id": "stor-01",
+        "host": "10.40.9.21",
+        "name": "Storage head 1"
+      },
+      {
+        "id": "stor-02",
+        "host": "10.40.9.22",
+        "kg_ref": "bmc-kg-02"
+      }
+    ],
+    "username": "monitor",
+    "password_ref": "ipmi-ro",
+    "privilege": "user",
+    "timeout_ms": 2000
+  },
+  "acquisition": {
+    "default_scan_ms": 30000
+  },
+  "points": [
+    {
+      "tag_id": "cairo-dc1.legacy-servers.s1-cpu1",
+      "address": {
+        "device": "stor-01",
+        "sensor": "CPU1 Temp"
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "cairo-dc1.legacy-servers.s1-fan3-state",
+      "address": {
+        "device": "stor-01",
+        "sensor": "Fan3",
+        "field": "state"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "cairo-dc1.legacy-servers.s1-power",
+      "address": {
+        "device": "stor-01",
+        "summary": "power_watts"
+      },
+      "data_type": "float",
+      "unit": "W"
+    },
+    {
+      "tag_id": "cairo-dc1.legacy-servers.s2-power-on",
+      "address": {
+        "device": "stor-02",
+        "chassis": "power_on"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "cairo-dc1.legacy-servers.s2-sensor-0x41",
+      "address": {
+        "device": "stor-02",
+        "sensor_number": 65
+      },
+      "data_type": "float",
+      "unit": "V"
+    }
+  ]
+}

@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/webrtc.config.schema.json",
+  "title": "WebRTC configuration (live streams by WHEP: a receive-only viewer that measures the session and its media)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "webrtc"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "endpoints": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https?://[^\\s/?#]+(/[^\\s]*)?$",
+                    "maxLength": 1024
+                  },
+                  "token_ref": {
+                    "$ref": "../common.schema.json#/$defs/secretRef"
+                  },
+                  "video": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "audio": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "video_codecs": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 6,
+                    "uniqueItems": true,
+                    "items": {
+                      "enum": [
+                        "H264",
+                        "VP8",
+                        "VP9",
+                        "H265",
+                        "AV1"
+                      ]
+                    }
+                  },
+                  "monitor": {
+                    "enum": [
+                      "continuous",
+                      "sample"
+                    ],
+                    "default": "continuous"
+                  }
+                },
+                "required": [
+                  "id",
+                  "url"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "ca_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "insecure_skip_verify": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 60000,
+              "default": 10000
+            }
+          },
+          "required": [
+            "endpoints"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {
+            "sample_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "default": 5
+            },
+            "stream_window_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "default": 5
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "endpoint": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "metric": {
+                    "enum": [
+                      "online",
+                      "receiving",
+                      "resolution",
+                      "video_codec",
+                      "video_width",
+                      "video_height",
+                      "video_fps",
+                      "video_bitrate_kbps",
+                      "video_packets_lost",
+                      "video_loss_pct",
+                      "video_jitter_ms",
+                      "video_freezes",
+                      "audio_codec",
+                      "audio_bitrate_kbps",
+                      "audio_packets_lost",
+                      "audio_loss_pct",
+                      "audio_jitter_ms",
+                      "connect_ms",
+                      "ice_ms",
+                      "dtls_ms",
+                      "uptime_s"
+                    ]
+                  }
+                },
+                "required": [
+                  "endpoint",
+                  "metric"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

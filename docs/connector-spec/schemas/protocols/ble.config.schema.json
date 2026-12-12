@@ -1,0 +1,368 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/ble.config.schema.json",
+  "title": "Bluetooth LE sensor configuration (advertisements heard by gateways that publish them over MQTT)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "ble"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "broker_url": {
+              "type": "string",
+              "pattern": "^mqtts?://[^\\s/]+(:[0-9]+)?/?$"
+            },
+            "protocol_version": {
+              "enum": [
+                "3.1.1",
+                "5.0"
+              ],
+              "default": "3.1.1"
+            },
+            "client_id": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "username": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "ca_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "insecure_skip_verify": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "keepalive_s": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 3600,
+              "default": 60
+            },
+            "gateways": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 200,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "kind": {
+                    "enum": [
+                      "ruuvi_gateway",
+                      "theengs",
+                      "raw_json"
+                    ]
+                  },
+                  "mac": {
+                    "type": "string",
+                    "pattern": "^([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}$"
+                  },
+                  "topic": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^\\s]+$"
+                  },
+                  "mac_field": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "rssi_field": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "data_field": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "gateway_field": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "devices": {
+              "type": "array",
+              "maxItems": 5000,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "mac": {
+                    "type": "string",
+                    "pattern": "^([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}$"
+                  },
+                  "ibeacon": {
+                    "type": "object",
+                    "properties": {
+                      "uuid": {
+                        "type": "string",
+                        "pattern": "^[0-9A-Fa-f]{8}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{4}-?[0-9A-Fa-f]{12}$"
+                      },
+                      "major": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 65535
+                      },
+                      "minor": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 65535
+                      }
+                    },
+                    "required": [
+                      "uuid"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "eddystone": {
+                    "type": "object",
+                    "properties": {
+                      "namespace": {
+                        "type": "string",
+                        "pattern": "^[0-9A-Fa-f]{20}$"
+                      },
+                      "instance": {
+                        "type": "string",
+                        "pattern": "^[0-9A-Fa-f]{12}$"
+                      }
+                    },
+                    "required": [
+                      "namespace"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "decoder": {
+                    "enum": [
+                      "auto",
+                      "bthome",
+                      "ruuvi",
+                      "ibeacon",
+                      "eddystone"
+                    ],
+                    "default": "auto"
+                  },
+                  "bindkey_ref": {
+                    "$ref": "../common.schema.json#/$defs/secretRef"
+                  },
+                  "offline_after_s": {
+                    "type": "integer",
+                    "minimum": 10,
+                    "maximum": 86400
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "broker_url",
+            "gateways"
+          ],
+          "additionalProperties": false
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {
+            "offline_after_s": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 86400,
+              "default": 300
+            },
+            "gateway_offline_s": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 3600,
+              "default": 120
+            },
+            "rssi_window_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600,
+              "default": 30
+            },
+            "path_loss_exponent": {
+              "type": "number",
+              "minimum": 1.5,
+              "maximum": 5,
+              "default": 2
+            },
+            "listen_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "default": 3
+            }
+          },
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "field": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[^\\s]+$"
+                  },
+                  "metric": {
+                    "enum": [
+                      "adverts",
+                      "decode_errors",
+                      "devices",
+                      "distance_m",
+                      "format",
+                      "gateway",
+                      "gateways",
+                      "last_seen_s",
+                      "online",
+                      "rssi",
+                      "tx_power"
+                    ]
+                  },
+                  "gateway": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "device",
+                          "field"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "metric"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "gateway"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "device",
+                          "metric"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "field"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "gateway"
+                              ]
+                            }
+                          ]
+                        },
+                        "properties": {
+                          "metric": {
+                            "enum": [
+                              "online",
+                              "last_seen_s",
+                              "rssi",
+                              "gateway",
+                              "gateways",
+                              "adverts",
+                              "tx_power",
+                              "distance_m",
+                              "format",
+                              "decode_errors"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "required": [
+                          "gateway",
+                          "metric"
+                        ],
+                        "not": {
+                          "required": [
+                            "device"
+                          ]
+                        },
+                        "properties": {
+                          "metric": {
+                            "enum": [
+                              "online",
+                              "last_seen_s",
+                              "adverts",
+                              "devices"
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

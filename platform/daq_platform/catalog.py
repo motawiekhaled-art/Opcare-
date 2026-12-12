@@ -14,6 +14,22 @@ P = lambda name, std, connector=None, preset=None, port=None, devices=None: {  #
     "name": name, "standard": std, "connector": connector, "preset": preset or {}, "port": port,
     "devices": devices or []}
 
+LORAWAN_NS_DEVICES = ["LoRaWAN sensors on a ChirpStack v4 or The Things Stack network server (Milesight, Dragino, Elsys, Netvox, Browan, Decentlab, Adeunis)",
+                      "Water, gas and heat meters with LoRaWAN modules (Diehl, Itron, Kamstrup, Sensus, Axioma)",
+                      "Tank level, soil moisture, parking, people counting and asset trackers"]
+LORAWAN_UDP_DEVICES = ["LoRaWAN gateways with the Semtech UDP packet forwarder (Kerlink, MultiTech, RAKwireless, Milesight, Dragino, Tektelic)",
+                       "Devices with known session keys (ABP, or keys exported from the network server): MIC checked, payload decrypted"]
+Z2M_DEVICES = ["Every device Zigbee2MQTT supports (over 4,000 models: Aqara, IKEA, Philips Hue, Sonoff, Tuya, Bosch, Danfoss, Schneider)",
+               "Temperature / humidity, door / window, leak, motion, vibration sensors; metering plugs; TRVs; lights",
+               "On any coordinator Zigbee2MQTT runs (Sonoff ZBDongle, SLZB-06, ConBee, EFR32 / CC2652 sticks)"]
+DECONZ_DEVICES = ["Zigbee devices on a deCONZ / Phoscon gateway (ConBee II / III, RaspBee II) — sensors, plugs, lights, thermostats"]
+BLE_DEVICES = ["BTHome v2 sensors, plain or encrypted (Shelly BLU, Xiaomi / ATC thermometers with custom firmware, SwitchBot, b-parasite)",
+               "RuuviTag environment and motion tags (data format 5)", "iBeacon and Eddystone asset tags and beacons (Kontakt.io, Minew, Estimote)",
+               "Heard by Ruuvi Gateway, OpenMQTTGateway / Theengs Gateway, ESPHome Bluetooth proxies or Shelly devices publishing to MQTT"]
+MATTER_DEVICES = ["Matter sensors, plugs, thermostats, locks, blinds and lights (Eve, Aqara, Nanoleaf, Meross, TP-Link Tapo, IKEA)",
+                  "Matter bridges and their bridged devices (Philips Hue, Aqara, SwitchBot, IKEA DIRIGERA)",
+                  "Thread mesh health from OpenThread Border Routers (OTBR, Home Assistant SkyConnect / Connect ZBT-1)"]
+
 ENIP_DEVICES = ["Rockwell ControlLogix 5570 / 5580 and GuardLogix (through the 1756-EN2T / EN4TR module and slot)",
                 "Rockwell CompactLogix 5370 / 5380 and Micro800 (Micro820 / 850 / 870)",
                 "MicroLogix 1100 / 1400, SLC 5/05 and PLC-5 (PCCC data files N7, F8, B3, T4, C5)",
@@ -122,6 +138,22 @@ TRANSIT_SIRI_DEVICES = ["European real-time passenger information servers with S
                         "Bus, tram, metro and rail operators' RTPI and national access points (Entur, Trafiklab, transport.data.gouv)"]
 ADSB_DEVICES = ["ADS-B / Mode S receivers: dump1090, readsb, dump1090-fa, FlightAware / Flightradar24 / ADS-B Exchange feeders, Radarcape, Mode-S Beast",
                 "Beast binary (30005), AVR (30002) or SBS-1 BaseStation (30003) output over TCP"]
+REDFISH_DEVICES = ["Dell iDRAC 8 / 9, HPE iLO 4 / 5 / 6, Lenovo XClarity Controller, Supermicro BMC, Cisco IMC, Fujitsu iRMC",
+                   "OpenBMC (Meta, Google, IBM), Huawei iBMC, Inspur and Gigabyte BMCs; chassis managers and Redfish aggregators"]
+IPMI_DEVICES = ["Servers and appliances with IPMI 2.0 LAN (RMCP+): older iDRAC / iLO / IMM, Supermicro, ASRock Rack, Tyan BMCs",
+                "Storage heads, network appliances and embedded systems with an IPMI BMC; DCMI power readings where offered"]
+PROM_DEVICES = ["Prometheus exporters: node_exporter, windows_exporter, snmp_exporter, redfish / ipmi exporters, nut / apcupsd UPS exporters",
+                "DCIM and cooling systems, PDUs and storage arrays with a /metrics endpoint; Prometheus servers' /federate"]
+NETCONF_DEVICES = ["Routers and switches: Cisco IOS XE / XR / NX-OS, Juniper Junos, Nokia SR OS, Huawei VRP, Arista EOS",
+                   "Optical transport and access (Ciena, Infinera, Adtran, Nokia), RAN and 5G core elements with YANG models (OpenConfig, IETF, vendor)"]
+SRT_DEVICES = ["Contribution encoders and decoders: Haivision Makito, Kiloview, Matrox Monarch, AJA, Teradek, Magewell, Blackmagic",
+               "Broadcast gateways and cloud ingest: Haivision SRT Gateway, Zixi, AWS MediaConnect / Elemental, Wowza, vMix, OBS, ffmpeg"]
+GIGE_DEVICES = ["GigE Vision 2.x area and line-scan cameras: Basler ace / boost, Teledyne DALSA / FLIR (Blackfly S GigE), Allied Vision,",
+                "Baumer, JAI, Hikrobot, Daheng, IDS (GigE models) and smart cameras / 3D sensors with a GigE Vision interface"]
+DICOM_DEVICES = ["PACS and vendor-neutral archives (Sectra, Agfa, GE Centricity, Philips, Fujifilm Synapse, Orthanc, dcm4chee)",
+                 "RIS / modality worklist servers; CT, MR, CR / DR, US, mammography and nuclear medicine modalities; DICOM routers"]
+WHEP_DEVICES = ["Media servers with WHEP: MediaMTX, Janus, Wowza, OvenMediaEngine, Red5, Millicast / Dolby.io, Cloudflare Stream, LiveKit",
+                "Camera gateways and encoders that play out live video over WebRTC (WHEP)"]
 ASTERIX_DEVICES = ["Air traffic surveillance systems sending EUROCONTROL ASTERIX over UDP: SDPS / ARTAS system tracks (CAT062)",
                    "Secondary and Mode S radars (CAT048) and ADS-B ground stations (CAT021), airport surface movement systems"]
 OPCUA = P("OPC UA", "IEC 62541 (Part 4 services, Part 6 UA-TCP binary, Part 7 security profiles)", "opcua", {}, 4840, OPCUA_DEVICES)
@@ -323,6 +355,19 @@ CATALOG = [
                    P("SIRI real-time passenger information", "CEN/TS 15531 SIRI 2.0 (VM, ET, SM, SX) over HTTP", "transit", {"profile": "siri"}, 443, TRANSIT_SIRI_DEVICES),
                    P("ADS-B / Mode S receiver", "RTCA DO-260B / ICAO Annex 10 Mode S, Beast / AVR / SBS-1 over TCP", "surveillance", {"input": "beast"}, 30005, ADSB_DEVICES),
                    P("ASTERIX surveillance data", "EUROCONTROL ASTERIX CAT021 / CAT048 / CAT062 over UDP", "surveillance", {"input": "asterix"}, 8600, ASTERIX_DEVICES)]},
+    {"id": "dc", "name": "Data Centres & Telecom", "short": "Servers, UPS, cooling, routers",
+     "description": "Server management controllers (Redfish, IPMI), metrics exporters (Prometheus / OpenMetrics), routers, optical and "
+                    "telecom equipment (NETCONF / YANG), and the power and cooling plant (SNMP, Modbus). Read-only throughout: "
+                    "no power actions, no configuration changes.",
+     "standards": ["DMTF Redfish (DSP0266)", "IPMI v2.0 / DCMI 1.5", "OpenMetrics 1.0", "RFC 6241 / 6242 (NETCONF)", "RFC 8343 (ietf-interfaces)",
+                   "RFC 1628 (UPS-MIB)"],
+     "protocols": [P("Redfish (server BMCs)", "DMTF Redfish DSP0266 over HTTPS (sessions, Sensors, Thermal / Power, log services)", "redfish", {}, 443, REDFISH_DEVICES),
+                   P("IPMI over LAN", "IPMI v2.0 RMCP+ (cipher suites 3 / 17), DCMI power reading", "ipmi", {}, 623, IPMI_DEVICES),
+                   P("Prometheus / OpenMetrics", "Prometheus text format 0.0.4, OpenMetrics 1.0", "prometheus", {}, 9100, PROM_DEVICES),
+                   P("NETCONF / YANG", "RFC 6241 over SSH (RFC 6242): get, get-config, notifications (RFC 5277)", "netconf", {}, 830, NETCONF_DEVICES),
+                   P("SNMP (UPS, PDU, cooling)", "RFC 3416, RFC 1628 UPS-MIB", "snmp", {"version": "2c"}, 161,
+                     ["UPSs and PDUs", "Precision cooling (CRAC / CRAH) units", "Environmental monitors (temperature, humidity, leak)"]),
+                   P("Modbus TCP (chillers, UPS, generators)", "Modbus Application Protocol v1.1b3", "modbus", {"transport": "tcp"}, 502)]},
     {"id": "mfg", "name": "Discrete Manufacturing", "short": "CNC machines, moulding, packaging, IO-Link",
      "description": "Machine tools and production machines: MTConnect agents and adapters, IO-Link masters and their sensors "
                     "(decoded with the device's IODD), and OPC UA machines that follow a companion specification. Raw values only: "
@@ -382,12 +427,32 @@ CATALOG = [
                    P("M-Bus (wired)", "EN 13757-2 / -3 (Meter-Bus)", "mbus", {}, None, MBUS_DEVICES),
                    P("Wireless M-Bus (OMS)", "EN 13757-4, OMS 4 (modes T1, C1, S1; AES modes 5 and 7)", "wmbus", {}, None, WMBUS_DEVICES),
                    MODBUS_METER]},
-    {"id": "cam", "name": "Video & Cameras", "short": "IP, PTZ, thermal cameras",
-     "description": "IP and thermal cameras and NVRs, for live video and AI video analytics.",
-     "standards": ["ONVIF Profile S / T", "RFC 7826 (RTSP 2.0)", "RFC 3550 (RTP)", "ITU-T H.264 / H.265"],
+    {"id": "cam", "name": "Video & Cameras", "short": "IP, PTZ, thermal, machine vision, live streams",
+     "description": "IP and thermal cameras and NVRs, machine vision cameras on production lines, SRT contribution feeds and "
+                    "WebRTC live streams: stream health and camera state, for live video and AI video analytics. No video "
+                    "is decoded or stored, and nothing is changed on a camera or stream.",
+     "standards": ["ONVIF Profile S / T", "RFC 7826 (RTSP 2.0)", "RFC 3550 (RTP)", "ITU-T H.264 / H.265", "SRT (draft-sharabayko-srt)",
+                   "ISO/IEC 13818-1 (MPEG-TS)", "GigE Vision 2.x / GenICam GenApi", "RFC 9725 (WHEP)", "RFC 5764 (DTLS-SRTP)"],
      "protocols": [P("ONVIF", "ONVIF Profile S, T", "camera", {"onvif": True}, 80, CAMERA_ONVIF),
                    P("RTSP / RTP", "RFC 2326 / 7826, RFC 3550", "camera", {"onvif": False}, 554, CAMERA_RTSP),
-                   P("SRT", "SRT Protocol"), P("WebRTC", "W3C WebRTC"), P("GigE Vision", "GigE Vision 2.x")]},
+                   P("SRT streams", "SRT HSv5 (caller / listener, AES passphrase), MPEG-TS", "srt", {}, 9000, SRT_DEVICES),
+                   P("GigE Vision (machine vision)", "GigE Vision 2.x GVCP / GVSP, GenICam GenApi (monitor access)", "gigevision", {}, 3956, GIGE_DEVICES),
+                   P("WebRTC (WHEP)", "RFC 9725 WHEP, ICE (RFC 8445), DTLS-SRTP (RFC 5764), RTP (RFC 3550)", "webrtc", {}, 443, WHEP_DEVICES)]},
+    {"id": "wireless", "name": "Wireless IoT Networks", "short": "LoRaWAN, Zigbee, Bluetooth LE, Matter",
+     "description": "Battery and wireless sensors across sites, cold chains, buildings and farms: LoRaWAN devices through their "
+                    "network server or gateways, Zigbee networks through Zigbee2MQTT or deCONZ, Bluetooth LE tags and beacons "
+                    "through gateways, and Matter / Thread devices through their controller. Values plus radio health (signal, lost "
+                    "uplinks, battery, online). Nothing is ever sent to a device: no downlink, no switching, no commissioning.",
+     "standards": ["LoRaWAN 1.0.x / 1.1 (LoRa Alliance)", "Semtech UDP packet forwarder", "Zigbee 3.0 / ZCL", "Bluetooth Core 5.x advertising",
+                   "BTHome v2", "Ruuvi data format 5", "Apple iBeacon", "Google Eddystone", "Matter 1.x (CSA)", "Thread 1.3"],
+     "protocols": [P("LoRaWAN — ChirpStack v4", "ChirpStack MQTT integration (JSON)", "lorawan", {"source": "chirpstack"}, 1883, LORAWAN_NS_DEVICES),
+                   P("LoRaWAN — The Things Stack", "TTS v3 MQTT integration", "lorawan", {"source": "tts"}, 8883, LORAWAN_NS_DEVICES),
+                   P("LoRaWAN gateways (packet forwarder)", "Semtech UDP packet forwarder, LoRaWAN MAC (MIC, FRMPayload decryption)", "lorawan",
+                     {"source": "semtech_udp"}, 1700, LORAWAN_UDP_DEVICES),
+                   P("Zigbee — Zigbee2MQTT", "Zigbee2MQTT MQTT API (bridge/devices exposes)", "zigbee", {"source": "zigbee2mqtt"}, 1883, Z2M_DEVICES),
+                   P("Zigbee — deCONZ / Phoscon", "deCONZ REST API and event WebSocket", "zigbee", {"source": "deconz"}, 80, DECONZ_DEVICES),
+                   P("Bluetooth LE sensors (gateways)", "BTHome v2, Ruuvi RAWv2, iBeacon, Eddystone over MQTT gateways", "ble", {}, 1883, BLE_DEVICES),
+                   P("Matter / Thread", "python-matter-server WebSocket API, OTBR REST API", "matter", {}, 5580, MATTER_DEVICES)]},
     {"id": "iot", "name": "IoT Sensors & Gateways", "short": "Edge devices, smart meters",
      "description": "Sensors, smart meters and gateways that publish telemetry over lightweight messaging.",
      "standards": ["ISO/IEC 20922 (MQTT)", "Sparkplug B", "RFC 7252 (CoAP)", "RFC 6347 (DTLS 1.2)", "OMA LwM2M 1.2",
@@ -445,12 +510,14 @@ CATALOG = [
     {"id": "med", "name": "Medical & Clinical Devices", "short": "Monitors, LIS, imaging",
      "description": "Patient monitors, ventilators, laboratory analyzers and clinical systems. Patient identifiers are "
                     "pseudonymised in the connector; names and birth dates never reach the platform.",
-     "standards": ["HL7 v2.x (IHE PCD-01 / PCD-04)", "ISO/IEEE 11073 SDC", "ASTM E1394 / CLSI LIS2-A2", "HL7 FHIR R4", "DICOM"],
+     "standards": ["HL7 v2.x (IHE PCD-01 / PCD-04)", "ISO/IEEE 11073 SDC", "ASTM E1394 / CLSI LIS2-A2", "HL7 FHIR R4",
+                   "DICOM PS3.4 / PS3.7 / PS3.8 (C-ECHO, C-FIND, Storage, Modality Worklist)"],
      "protocols": [P("HL7 v2 (MLLP)", "HL7 v2.3 to v2.8, IHE PCD-01 / PCD-04, MLLP", "hl7", {}, 2575, HL7_DEVICES),
                    P("IEEE 11073 SDC", "IEEE 11073-20701 / -10207 (BICEPS) / -20702 (MDPWS)", "sdc", {}, None, SDC_DEVICES),
                    P("ASTM / LIS2-A2 (laboratory analyzers)", "ASTM E1381 / E1394, CLSI LIS1-A / LIS2-A2", "astm", {}, 5001, ASTM_DEVICES),
                    P("HL7 FHIR R4 (REST)", "HL7 FHIR R4 (4.0.1), SMART Backend Services", "fhir", {}, 443, FHIR_DEVICES),
-                   P("DICOM", "DICOM PS3")]},
+                   P("DICOM (PACS, modalities, worklists)", "DICOM PS3.7 / PS3.8: C-ECHO, C-FIND (Study / Patient Root, Modality Worklist), Storage SCP",
+                     "dicom", {}, 104, DICOM_DEVICES)]},
 ]
 
 

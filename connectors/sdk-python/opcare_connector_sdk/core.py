@@ -375,6 +375,35 @@ ALLOW = {
     "datex2": frozenset({"GET"}),
     "transit": frozenset({"GET", "SIRI_REQUEST"}),
     "surveillance": frozenset({"CONNECT", "LISTEN"}),
+    "redfish": frozenset({"GET", "SESSION_LOGIN", "SESSION_LOGOUT"}),
+    "ipmi": frozenset({"GET_CHANNEL_AUTH_CAPABILITIES", "OPEN_SESSION", "RAKP", "SET_SESSION_PRIVILEGE", "CLOSE_SESSION", "GET_DEVICE_ID",
+                       "GET_SDR_REPOSITORY_INFO", "RESERVE_SDR_REPOSITORY", "GET_SDR", "GET_SENSOR_READING", "GET_CHASSIS_STATUS",
+                       "GET_SEL_INFO", "GET_SEL_ENTRY", "GET_POWER_READING"}),
+    "prometheus": frozenset({"GET"}),
+    "netconf": frozenset({"CONNECT", "HELLO", "get", "get-config", "get-schema", "create-subscription", "close-session"}),
+    # Video and imaging (draft.21, 12 rules 17-20). srt: a receiver's control packets only, never a data packet
+    "srt": frozenset({"HANDSHAKE", "LISTEN", "ACK", "NAK", "KEEPALIVE", "SHUTDOWN"}),
+    # gigevision: monitor access only - no WRITEREG / WRITEMEM (so no control privilege), no PACKETRESEND, no ACTION
+    "gigevision": frozenset({"DISCOVERY", "READREG", "READMEM", "LISTEN"}),
+    # dicom: C-ECHO and C-FIND (with C-CANCEL) as SCU; as storage receiver it accepts associations and answers
+    # C-ECHO and C-STORE (12 rule 19). Never C-STORE / C-MOVE / C-GET as SCU or any N-service
+    "dicom": frozenset({"ASSOCIATE", "C-ECHO", "C-FIND", "C-CANCEL", "RELEASE", "ABORT", "LISTEN", "ASSOCIATE_AC", "C-ECHO-RSP",
+                        "C-STORE-RSP", "DIMSE-RSP"}),
+    # webrtc: the WHEP offer and the DELETE of that session; STUN checks / answers and the DTLS handshake. No RTP or
+    # RTCP is ever sent (12 rule 20)
+    # Wireless IoT (draft.22, 12 rules 21-24). lorawan: MQTT subscribe side (never PUBLISH: no downlink) and the packet
+    # forwarder's PUSH_ACK / PULL_ACK (never PULL_RESP)
+    "lorawan": frozenset({"CONNECT", "SUBSCRIBE", "UNSUBSCRIBE", "PINGREQ", "PUBACK", "PUBREC", "PUBCOMP", "DISCONNECT", "LISTEN",
+                          "PUSH_ACK", "PULL_ACK"}),
+    # zigbee: Zigbee2MQTT's topics subscribed (never PUBLISH: no /set, /get or bridge/request), deCONZ REST GET and its
+    # event WebSocket (nothing sent on it)
+    "zigbee": frozenset({"CONNECT", "SUBSCRIBE", "UNSUBSCRIBE", "PINGREQ", "PUBACK", "PUBREC", "PUBCOMP", "DISCONNECT", "GET", "WS_CONNECT"}),
+    # ble: gateways' MQTT topics subscribed (never PUBLISH: no gateway command, never a connection to a device)
+    "ble": frozenset({"CONNECT", "SUBSCRIBE", "UNSUBSCRIBE", "PINGREQ", "PUBACK", "PUBREC", "PUBCOMP", "DISCONNECT"}),
+    # matter: python-matter-server WebSocket commands that only return the server's node cache (never device_command,
+    # write_attribute, commissioning, credentials, ACL or node removal) and the OpenThread Border Router REST API by GET
+    "matter": frozenset({"WS_CONNECT", "start_listening", "get_nodes", "get_node", "GET"}),
+    "webrtc": frozenset({"POST_OFFER", "DELETE_SESSION", "STUN_BINDING", "STUN_RESPONSE", "CLIENT_HELLO", "CLIENT_KEY_EXCHANGE", "SERVER_HELLO", "ALERT"}),
     # sql: connecting, the read-only session setup, checked SELECT queries, the connector's own catalog queries and
     # rollbacks (spec 15.11)
     "sql": frozenset({"CONNECT", "SESSION_READ_ONLY", "SELECT", "CATALOG", "ROLLBACK"}),

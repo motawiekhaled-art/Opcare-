@@ -1,0 +1,89 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-dc1",
+  "source_id": "row-b-exporters",
+  "type": "prometheus",
+  "name": "Row B exporters",
+  "enabled": true,
+  "connection": {
+    "targets": [
+      {
+        "id": "node-b07",
+        "url": "http://10.40.8.7:9100/metrics"
+      },
+      {
+        "id": "cooling",
+        "url": "https://dcim.example.eg/metrics",
+        "name": "DCIM cooling exporter"
+      }
+    ],
+    "auth": "bearer",
+    "token_ref": "dcim-token",
+    "timeout_ms": 10000
+  },
+  "acquisition": {
+    "default_scan_ms": 30000
+  },
+  "points": [
+    {
+      "tag_id": "cairo-dc1.row-b-exporters.b07-load1",
+      "address": {
+        "metric": "node_load1"
+      },
+      "data_type": "float"
+    },
+    {
+      "tag_id": "cairo-dc1.row-b-exporters.b07-cpu-idle",
+      "address": {
+        "metric": "node_cpu_seconds_total",
+        "labels": {
+          "mode": "idle"
+        },
+        "aggregate": "sum",
+        "rate": true
+      },
+      "data_type": "float"
+    },
+    {
+      "tag_id": "cairo-dc1.row-b-exporters.crah-1-supply",
+      "address": {
+        "target": "cooling",
+        "metric": "crah_supply_air_temperature_celsius",
+        "labels": {
+          "unit": "crah-1"
+        }
+      },
+      "data_type": "float",
+      "unit": "°C"
+    },
+    {
+      "tag_id": "cairo-dc1.row-b-exporters.pdu-total",
+      "address": {
+        "target": "cooling",
+        "metric": "pdu_outlet_power_watts",
+        "aggregate": "sum"
+      },
+      "data_type": "float",
+      "unit": "W"
+    },
+    {
+      "tag_id": "cairo-dc1.row-b-exporters.api-p99",
+      "address": {
+        "target": "cooling",
+        "metric": "dcim_api_request_duration_seconds",
+        "quantile": 0.99,
+        "rate": true
+      },
+      "data_type": "float",
+      "unit": "s"
+    },
+    {
+      "tag_id": "cairo-dc1.row-b-exporters.b07-up",
+      "address": {
+        "summary": "up"
+      },
+      "data_type": "int"
+    }
+  ]
+}
