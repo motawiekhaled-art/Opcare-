@@ -10,6 +10,11 @@ firewalls, servers (HOST-RESOURCES-MIB), UPSs (UPS-MIB, RFC 1628), PDUs, industr
 - **Polling:** OIDs of a device are grouped into few requests; `tooBig` halves them, an error isolates the bad OID.
   `transform: "rate"` turns counters into per-second values (traffic in Mbit/s with scale 0.000008).
 - **Traps:** v1/v2c traps and informs become `snmp.trap` events (linkDown, UPS on battery…), when `traps` is set.
+- **NTCIP traffic devices (draft.19):** signal controllers (1202), message signs (1203), road weather stations
+  (1204) and detectors (1209), with the 1201 global objects: names, units, scaling, enumerations and "missing value"
+  codes of their common objects (`ntcip.py`); `bit` reads one bit of a status bitmask (phase 2 green), `multi`
+  turns a sign's MULTI string into its text; browse `ntcip:` lists the profiles a device has. Checked in CI against
+  the published NTCIP MIBs with net-snmp, and the 1202 objects against the standard's text.
 - **Browse:** walks a MIB subtree with readable names (`ifOperStatus.3`); the configuration screen adds tags from it
   and from templates (device health, network port, UPS, server).
 

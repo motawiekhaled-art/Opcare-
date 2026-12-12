@@ -1,0 +1,88 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "cairo-port",
+  "source_id": "gate-streams",
+  "type": "webrtc",
+  "name": "Gate camera streams",
+  "enabled": true,
+  "connection": {
+    "endpoints": [
+      {
+        "id": "gate-1",
+        "name": "Gate 1",
+        "url": "https://media.port.example.eg/gate1/whep",
+        "token_ref": "whep-token"
+      },
+      {
+        "id": "quay-3",
+        "url": "http://10.50.0.9:8889/quay3/whep",
+        "audio": false,
+        "video_codecs": [
+          "MJPEG"
+        ],
+        "monitor": "sample"
+      }
+    ],
+    "timeout_ms": 10000
+  },
+  "acquisition": {
+    "default_scan_ms": 10000,
+    "sample_s": 5,
+    "stream_window_s": 5
+  },
+  "points": [
+    {
+      "tag_id": "cairo-port.gate-streams.gate-1-online",
+      "address": {
+        "endpoint": "gate-1",
+        "metric": "online"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "cairo-port.gate-streams.gate-1-fps",
+      "address": {
+        "endpoint": "gate-1",
+        "metric": "video_fps"
+      },
+      "data_type": "float",
+      "unit": "fps"
+    },
+    {
+      "tag_id": "cairo-port.gate-streams.gate-1-resolution",
+      "address": {
+        "endpoint": "gate-1",
+        "metric": "resolution"
+      },
+      "data_type": "string"
+    },
+    {
+      "tag_id": "cairo-port.gate-streams.gate-1-loss",
+      "address": {
+        "endpoint": "gate-1",
+        "metric": "video_loss_pct"
+      },
+      "data_type": "float",
+      "unit": "%"
+    },
+    {
+      "tag_id": "cairo-port.gate-streams.quay-3-bitrate",
+      "address": {
+        "endpoint": "quay-3",
+        "metric": "video_bitrate_kbps"
+      },
+      "data_type": "float",
+      "unit": "kbit/s"
+    },
+    {
+      "tag_id": "cairo-port.gate-streams.quay-3-connect",
+      "address": {
+        "endpoint": "quay-3",
+        "metric": "connect_ms"
+      },
+      "data_type": "float",
+      "unit": "ms"
+    }
+  ]
+}

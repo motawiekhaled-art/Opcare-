@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "iolink",
+  "name": "IO-Link master client (JSON REST API or ifm IoT Core) with IODD decoding",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "poll"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": false,
+    "tls": true
+  },
+  "limits": {
+    "max_points": 5000,
+    "min_scan_ms": 100
+  }
+}

@@ -106,7 +106,24 @@
         "sunspec",
         "flow",
         "websocket",
-        "grpc"
+        "grpc",
+        "mtconnect",
+        "iolink",
+        "datex2",
+        "transit",
+        "surveillance",
+        "redfish",
+        "ipmi",
+        "prometheus",
+        "netconf",
+        "srt",
+        "gigevision",
+        "dicom",
+        "webrtc",
+        "lorawan",
+        "zigbee",
+        "ble",
+        "matter"
       ]
     },
     "errorCode": {

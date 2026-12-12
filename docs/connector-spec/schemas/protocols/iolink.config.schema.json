@@ -1,0 +1,304 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/iolink.config.schema.json",
+  "title": "IO-Link configuration (an IO-Link master's JSON REST API or ifm IoT Core)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "iolink"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "api": {
+              "enum": [
+                "json",
+                "iotcore"
+              ],
+              "default": "json"
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https?://[^\\s/?#]+(/[^\\s?#]*)?$",
+              "maxLength": 512
+            },
+            "auth": {
+              "enum": [
+                "none",
+                "basic"
+              ],
+              "default": "none"
+            },
+            "username": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "ca_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "insecure_skip_verify": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 200,
+              "maximum": 60000,
+              "default": 5000
+            },
+            "devices": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "master": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 255,
+                    "default": 1
+                  },
+                  "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 64
+                  },
+                  "iodd_ref": {
+                    "$ref": "../common.schema.json#/$defs/secretRef"
+                  }
+                },
+                "required": [
+                  "id",
+                  "port"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "url",
+            "devices"
+          ],
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "basic"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "username",
+                  "password_ref"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+                  },
+                  "item": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "bit_offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2047
+                  },
+                  "bit_length": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2048
+                  },
+                  "type": {
+                    "enum": [
+                      "uint",
+                      "int",
+                      "float32",
+                      "bool",
+                      "string",
+                      "octets"
+                    ]
+                  },
+                  "gradient": {
+                    "type": "number"
+                  },
+                  "offset": {
+                    "type": "number"
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 65535
+                  },
+                  "subindex": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "status": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "device"
+                ],
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "status"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "item"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "bit_offset"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "index"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "index"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "status"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "item"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "bit_offset"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "item"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "index"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "status"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "bit_offset"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "bit_offset",
+                          "type"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "index"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "status"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "item"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

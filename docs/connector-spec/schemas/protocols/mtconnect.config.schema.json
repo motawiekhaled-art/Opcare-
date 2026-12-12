@@ -1,0 +1,300 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/protocols/mtconnect.config.schema.json",
+  "title": "MTConnect configuration (an agent's REST interface, or an SHDR adapter)",
+  "allOf": [
+    {
+      "$ref": "../config-envelope.schema.json"
+    },
+    {
+      "properties": {
+        "type": {
+          "const": "mtconnect"
+        },
+        "connection": {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": [
+                "agent",
+                "adapter"
+              ],
+              "default": "agent"
+            },
+            "url": {
+              "type": "string",
+              "pattern": "^https?://[^\\s/?#]+(/[^\\s?#]*)?$",
+              "maxLength": 512
+            },
+            "device": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "streaming": {
+              "type": "boolean",
+              "default": true
+            },
+            "interval_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 600000,
+              "default": 1000
+            },
+            "heartbeat_ms": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 600000,
+              "default": 10000
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000,
+              "default": 1000
+            },
+            "auth": {
+              "enum": [
+                "none",
+                "basic",
+                "bearer"
+              ],
+              "default": "none"
+            },
+            "username": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "password_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "token_ref": {
+              "$ref": "../common.schema.json#/$defs/secretRef"
+            },
+            "tls": {
+              "type": "object",
+              "properties": {
+                "ca_cert_ref": {
+                  "$ref": "../common.schema.json#/$defs/secretRef"
+                },
+                "insecure_skip_verify": {
+                  "type": "boolean",
+                  "default": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "host": {
+              "$ref": "../common.schema.json#/$defs/host"
+            },
+            "port": {
+              "$ref": "../common.schema.json#/$defs/port"
+            },
+            "timeout_ms": {
+              "type": "integer",
+              "minimum": 500,
+              "maximum": 120000,
+              "default": 10000
+            },
+            "test_listen_s": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60,
+              "default": 3
+            }
+          },
+          "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "mode": {
+                    "const": "adapter"
+                  }
+                },
+                "required": [
+                  "mode"
+                ]
+              },
+              "then": {
+                "required": [
+                  "host"
+                ]
+              },
+              "else": {
+                "required": [
+                  "url"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "basic"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "username",
+                  "password_ref"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "auth": {
+                    "const": "bearer"
+                  }
+                },
+                "required": [
+                  "auth"
+                ]
+              },
+              "then": {
+                "required": [
+                  "token_ref"
+                ]
+              }
+            }
+          ]
+        },
+        "acquisition": {
+          "allOf": [
+            {
+              "$ref": "../common.schema.json#/$defs/acquisitionCommon"
+            }
+          ],
+          "properties": {},
+          "unevaluatedProperties": false
+        },
+        "points": {
+          "items": {
+            "properties": {
+              "address": {
+                "type": "object",
+                "properties": {
+                  "device": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "data_item": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "kind": {
+                    "enum": [
+                      "value",
+                      "condition",
+                      "message",
+                      "time_series",
+                      "data_set",
+                      "table"
+                    ],
+                    "default": "value"
+                  },
+                  "field": {
+                    "enum": [
+                      "value",
+                      "level",
+                      "message",
+                      "native_code",
+                      "active"
+                    ]
+                  },
+                  "entry": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "cell": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "series": {
+                    "enum": [
+                      "last",
+                      "mean",
+                      "min",
+                      "max"
+                    ],
+                    "default": "last"
+                  }
+                },
+                "additionalProperties": false,
+                "allOf": [
+                  {
+                    "oneOf": [
+                      {
+                        "required": [
+                          "device",
+                          "data_item"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "key"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "kind"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "required": [
+                          "key"
+                        ],
+                        "not": {
+                          "anyOf": [
+                            {
+                              "required": [
+                                "device"
+                              ]
+                            },
+                            {
+                              "required": [
+                                "data_item"
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "if": {
+                      "required": [
+                        "cell"
+                      ]
+                    },
+                    "then": {
+                      "required": [
+                        "entry"
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -17,7 +17,7 @@ if [ ! -x .venv/bin/python ]; then
   echo "  First run: preparing a private Python environment ..."
   "$PY" -m venv .venv || { echo "  Could not create the environment."; read -r -p "  Press Enter to close." _; exit 1; }
 fi
-if ! .venv/bin/python -c 'import starlette, uvicorn, jsonschema, referencing' 2>/dev/null; then
+if ! .venv/bin/python -c 'import starlette, uvicorn, jsonschema, referencing, asyncssh' 2>/dev/null; then
   echo "  Downloading packages (about 5 MB, first run only) ..."
   .venv/bin/python -m pip install --disable-pip-version-check -q -r requirements-demo.txt \
     || { echo "  Package download failed - check the internet connection."; read -r -p "  Press Enter to close." _; exit 1; }

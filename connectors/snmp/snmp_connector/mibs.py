@@ -45,7 +45,11 @@ TRAP_SEVERITY = {"linkDown": "medium", "authenticationFailure": "medium", "upsTr
 
 
 def name_of(oid: str) -> str:
-    """'1.3.6.1.2.1.2.2.1.8.3' -> 'ifOperStatus.3' (longest known prefix), else the OID."""
+    """'1.3.6.1.2.1.2.2.1.8.3' -> 'ifOperStatus.3' (longest known prefix; NTCIP objects too), else the OID."""
+    from . import ntcip
+    hit = ntcip.name_of(oid)
+    if hit:
+        return hit
     parts = oid.strip(".").split(".")
     for n in range(len(parts), 5, -1):
         base = ".".join(parts[:n])

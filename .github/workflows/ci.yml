@@ -13,7 +13,7 @@ jobs:
   linux:
     name: Linux · all tests with real Mosquitto + TimescaleDB
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       timescaledb:
         image: timescale/timescaledb:latest-pg16
@@ -67,7 +67,7 @@ jobs:
       matrix:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -75,7 +75,7 @@ jobs:
           python-version: "3.12"
       - name: Tests
         run: |
-          pip install starlette uvicorn jsonschema referencing pytest cryptography tzdata
+          pip install starlette uvicorn jsonschema referencing pytest cryptography tzdata "asyncssh==2.*"
           python -m pytest connectors platform edge -v -rs -k "not gui"
       - name: Windows launcher self-test
         if: runner.os == 'Windows'
@@ -630,6 +630,263 @@ jobs:
             -v -rs -p no:cacheprovider | tee it.log
           ! grep -E "^SKIPPED" it.log
 
+  manufacturing-interop:
+    name: Manufacturing · MTConnect vs the C++ reference agent, IODDs vs iodd-parser, IO-Link JSON vs the community OpenAPI, OPC UA profiles vs the OPC Foundation NodeSets + asyncua (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" pyyaml asyncua "iodd-parser==0.1.*"
+      - name: The MTConnect C++ reference agent (mtconnect/agent, Apache-2.0), fed by the simulator's SHDR adapter on 7878
+        run: |
+          docker run -d --name cppagent --network host -v "$PWD/connectors/mtconnect/tests/cppagent:/mtconnect/config:ro" mtconnect/agent:2.7
+          sleep 5
+          docker logs cppagent | tail -20
+      - name: The IO-Link Community's OpenAPI description and the OPC Foundation NodeSets (cloned here only, never committed)
+        run: |
+          git clone -q https://github.com/iolinkcommunity/JSON_for_IO-Link "$RUNNER_TEMP/jsonio"
+          git -C "$RUNNER_TEMP/jsonio" checkout -q 300ea8e3e9e5eee9f2d585cfbe7a99d3cb1dbaef
+          git clone -q --filter=blob:none --no-checkout https://github.com/OPCFoundation/UA-Nodeset "$RUNNER_TEMP/uans"
+          git -C "$RUNNER_TEMP/uans" sparse-checkout set DI IA ISA95-JOBCONTROL Machinery MachineTool PackML Weihenstephan PlasticsRubber/GeneralTypes PlasticsRubber/IMM2MES Schema
+          git -C "$RUNNER_TEMP/uans" checkout -q ed0b821f6a6f1f0c440c442ed95a9146ae8b7f8d
+      - name: MTConnect, IO-Link and OPC UA profile tests (nothing is skipped)
+        env:
+          OPCARE_MTCONNECT_CPPAGENT: "http://127.0.0.1:5000/"
+          OPCARE_IODD_SAMPLES: "1"
+        run: |
+          set -o pipefail
+          export OPCARE_IOLINK_OPENAPI="$RUNNER_TEMP/jsonio" OPCARE_UA_NODESETS="$RUNNER_TEMP/uans"
+          python -m pytest connectors/mtconnect/tests connectors/iolink/tests connectors/opcua/tests/test_profiles.py -v -rs -p no:cacheprovider | tee mf.log
+          ! grep -E "^SKIPPED" mf.log
+      - name: Agent log
+        if: failure()
+        run: docker logs cppagent | tail -100
+
+  transport-interop:
+    name: Transport · NTCIP vs the ITE MIBs (net-snmp) and the 1202 standard, DATEX II and SIRI vs the official XSDs, GTFS-RT vs Google's bindings, Mode S vs pyModeS, ASTERIX vs the CroatiaControl decoder, live NDW and MBTA feeds (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q snmp snmp-mibs-downloader poppler-utils
+          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" pyyaml xmlschema gtfs-realtime-bindings "pyModeS>=3,<4" asterix_decoder
+      - name: The ITE NTCIP MIBs, NTCIP 1202 definitions (a published v01 MIB, MnDOT IRIS, the v02 standard when ntcip.org allows), the DATEX II v2.3 / v3.3 and SIRI 2.x XSDs (fetched here only, never committed)
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/ntcip" "$RUNNER_TEMP/datex2/v3" "$RUNNER_TEMP/ite"
+          for r in "1201 a9d32d8a18fdcd699569b30361c8072ee142f0db" "1203 6ae7e8b5737b9db52ab4891c561839c9dc9b4fe2" "1204 faee78b02e5fa39d6cb8fc4b86040df29ac01233" "1209 311f4907142691c53f8d82182069f7e8448ce447"; do
+            set -- $r
+            git clone -q "https://github.com/ite-org/NTCIP-$1" "$RUNNER_TEMP/ite/$1"
+            git -C "$RUNNER_TEMP/ite/$1" checkout -q "$2"
+          done
+          cp "$RUNNER_TEMP/ite/1201/NTCIP1201-Glo.mib" "$RUNNER_TEMP/ite/1203/NTCIP1203-Dms.mib" "$RUNNER_TEMP/ite/1204/NTCIP1204-Ess.mib" "$RUNNER_TEMP/ite/1209/ntcip1209-Tss.mib" "$RUNNER_TEMP/ntcip/"
+          git clone -q https://github.com/igorpopovicz/SnmpGetAPI "$RUNNER_TEMP/v01"
+          git -C "$RUNNER_TEMP/v01" checkout -q 12b57c6f9bed8e18a20aeb4a5fdeb6198a60f01f
+          git clone -q --filter=blob:none --sparse https://github.com/mnit-rtmc/iris "$RUNNER_TEMP/iris"
+          git -C "$RUNNER_TEMP/iris" sparse-checkout set src/us/mn/state/dot/tms/server/comm/ntcip/mib1202
+          git -C "$RUNNER_TEMP/iris" checkout -q c615c408b6346f9751b907c9d1cb83fe6c4c1530
+          SRC="$RUNNER_TEMP/v01/mibs/1202ASC.mib:$RUNNER_TEMP/iris/src/us/mn/state/dot/tms/server/comm/ntcip/mib1202/MIB1202.java"
+          # the standard text too, when ntcip.org serves the PDF (it may answer a CI runner with a CAPTCHA page; that is not bypassed)
+          if curl -fsSL -o "$RUNNER_TEMP/1202.pdf" https://www.ntcip.org/wp-content/uploads/2018/11/NTCIP1202v0219f.pdf && head -c 4 "$RUNNER_TEMP/1202.pdf" | grep -q "%PDF"; then
+            pdftotext "$RUNNER_TEMP/1202.pdf" "$RUNNER_TEMP/1202.txt" && SRC="$SRC:$RUNNER_TEMP/1202.txt"
+          else
+            echo "NTCIP 1202 v02 PDF not served to this runner; checking against the v01 MIB and IRIS"
+          fi
+          echo "OPCARE_NTCIP_1202_SOURCES=$SRC" >> "$GITHUB_ENV"
+          curl -fsSL -o "$RUNNER_TEMP/d2v23.zip" https://docs.datex2.eu/_static/data/v2.3/DATEXIISchema_2_2_3_0.zip
+          unzip -q -o "$RUNNER_TEMP/d2v23.zip" -d "$RUNNER_TEMP/datex2/v2"
+          for m in D2Payload Common LocationReferencing RoadTrafficData Situation Vms Parking Facilities EnergyInfrastructure TrafficRegulation CommonExtension LocationExtension; do
+            curl -fsSL -o "$RUNNER_TEMP/datex2/v3/DATEXII_3_$m.xsd" "https://docs.datex2.eu/_static/data/v3.3/DATEXII_3_$m.xsd"
+          done
+          git clone -q https://github.com/SIRI-CEN/SIRI "$RUNNER_TEMP/siri"
+          git -C "$RUNNER_TEMP/siri" checkout -q d0b2fb3b81ff78f300a366388f6b4937b624b763
+          find "$RUNNER_TEMP/datex2" -name "*.xsd" | head -20
+      - name: NTCIP, DATEX II, transit and surveillance tests (nothing is skipped)
+        env:
+          OPCARE_GTFSRT_BINDINGS: "1"
+          OPCARE_PYMODES: "1"
+          OPCARE_ASTERIX_DECODER: "1"
+          OPCARE_DATEX2_LIVE: "1"
+          OPCARE_TRANSIT_LIVE: "1"
+        run: |
+          set -o pipefail
+          export OPCARE_NTCIP_MIBS="$RUNNER_TEMP/ntcip" OPCARE_DATEX2_XSD="$RUNNER_TEMP/datex2" OPCARE_SIRI_XSD="$RUNNER_TEMP/siri"
+          python -m pytest connectors/snmp/tests/test_ntcip.py connectors/datex2/tests connectors/transit/tests connectors/surveillance/tests -v -rs -p no:cacheprovider | tee tr.log
+          ! grep -E "^SKIPPED" tr.log
+      - name: Schema types involved (diagnostics)
+        if: failure()
+        run: |
+          python tools/ci/xsd_types.py "$RUNNER_TEMP/datex2/v3" SiteMeasurements _SiteMeasurementsIndexPhysicalQuantity PhysicalQuantity SinglePhysicalQuantity BasicData TrafficFlow TrafficSpeed TrafficConcentration \
+            VehicleFlowValue SpeedValue PercentageValue MeasuredDataPublication Situation SituationRecord SituationPublication Accident MaintenanceWorks AbnormalTraffic HeaderInformation \
+            DateTime MeasurementSiteTableVersionedReference _MeasurementSiteVersionedReference _MeasurementSiteRecordVersionedReference _MeasurementSiteTableVersionedReference \
+            MeasurementOrCalculationTime TrafficData DataValue MultilingualString MultilingualStringValue _MultilingualStringValueType
+      - name: Keep the schemas used (to reproduce a validation failure locally)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: transport-schemas
+          path: ${{ runner.temp }}/datex2
+          retention-days: 7
+
+  dc-telecom-interop:
+    name: Data centres & telecom · Redfish vs the DMTF mockup server and library, IPMI vs ipmitool and OpenIPMI, Prometheus vs its client, promtool and node_exporter, NETCONF vs ncclient, yanglint and Netopeer2 (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ipmitool openipmi
+          sudo apt-get install -y -q cmake libpcre2-dev
+          git clone -q --depth 1 --branch v2.1.148 https://github.com/CESNET/libyang "$RUNNER_TEMP/libyang"     # yanglint (BSD-3-Clause), built here
+          cmake -S "$RUNNER_TEMP/libyang" -B "$RUNNER_TEMP/libyang/build" -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 > /dev/null
+          cmake --build "$RUNNER_TEMP/libyang/build" -j 4 > /dev/null
+          sudo cmake --install "$RUNNER_TEMP/libyang/build" > /dev/null && sudo ldconfig
+          yanglint --version
+          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" "asyncssh==2.*" prometheus_client ncclient redfish requests grequests multipart
+      - name: Independent servers and tools (fetched here only, never committed)
+        run: |
+          set -e
+          curl -fsSL https://github.com/prometheus/node_exporter/releases/download/v1.8.2/node_exporter-1.8.2.linux-amd64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          curl -fsSL https://github.com/prometheus/prometheus/releases/download/v2.53.2/prometheus-2.53.2.linux-amd64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/node_exporter-1.8.2.linux-amd64/node_exporter" --web.listen-address=127.0.0.1:9100 > "$RUNNER_TEMP/node.log" 2>&1 &
+          git clone -q https://github.com/DMTF/Redfish-Mockup-Server "$RUNNER_TEMP/rfms"
+          git -C "$RUNNER_TEMP/rfms" checkout -q 23d21f9a3610f6b6fbb71ffc941296b159a524d2
+          (cd "$RUNNER_TEMP/rfms" && python redfishMockupServer.py -H 127.0.0.1 -p 8000 -S -D public-rackmount1 > "$RUNNER_TEMP/rfms.log" 2>&1 &)
+          mkdir -p "$RUNNER_TEMP/ipmisim"
+          ipmi_sim -c connectors/ipmi/tests/openipmi/lan.conf -f connectors/ipmi/tests/openipmi/sim.emu -n -s "$RUNNER_TEMP/ipmisim" < /dev/null > "$RUNNER_TEMP/ipmisim.log" 2>&1 &
+          git clone -q --filter=blob:none --sparse https://github.com/YangModels/yang "$RUNNER_TEMP/yang"
+          git -C "$RUNNER_TEMP/yang" sparse-checkout set standard/ietf/RFC
+          git -C "$RUNNER_TEMP/yang" checkout -q 96d24d44daa1dc61760b5f352487c1bd5d90a6f1
+          docker run -d --name netopeer2 -p 127.0.0.1:8830:830 sysrepo/sysrepo-netopeer2:latest
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8000/redfish/v1/ > /dev/null && break; sleep 1; done
+          sleep 10
+      - name: Redfish, IPMI, Prometheus and NETCONF tests (nothing is skipped)
+        env:
+          OPCARE_PROMETHEUS_CLIENT: "1"
+          OPCARE_NODE_EXPORTER: "http://127.0.0.1:9100/metrics"
+          OPCARE_REDFISH_MOCKUP: "http://127.0.0.1:8000"
+          OPCARE_REDFISH_LIBRARY: "1"
+          OPCARE_IPMITOOL: "1"
+          OPCARE_IPMI_SIM: "127.0.0.1:9623"
+          OPCARE_IPMI_SIM_PASSWORD: "test"
+          OPCARE_NCCLIENT: "1"
+          OPCARE_NETOPEER2: "127.0.0.1:8830"
+          OPCARE_NETOPEER2_USER: "netconf"
+          OPCARE_NETOPEER2_PASSWORD: "netconf"
+        run: |
+          set -o pipefail
+          export OPCARE_PROMTOOL="$RUNNER_TEMP/prometheus-2.53.2.linux-amd64/promtool" OPCARE_YANG_MODELS="$RUNNER_TEMP/yang/standard/ietf/RFC"
+          python -m pytest connectors/redfish/tests connectors/ipmi/tests connectors/prometheus/tests connectors/netconf/tests -v -rs -p no:cacheprovider | tee dc.log
+          ! grep -E "^SKIPPED" dc.log
+      - name: Server logs
+        if: failure()
+        run: |
+          tail -30 "$RUNNER_TEMP/rfms.log" "$RUNNER_TEMP/ipmisim.log" "$RUNNER_TEMP/node.log" || true
+          docker logs netopeer2 | tail -50 || true
+
+  video-imaging-interop:
+    name: Video & imaging · SRT vs libsrt (ffmpeg, ffprobe, srt-live-transmit), GigE Vision vs Aravis, DICOM vs pynetdicom and DCMTK, WebRTC vs aiortc and MediaMTX (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg srt-tools aravis-tools dcmtk
+          ffmpeg -hide_banner -protocols | grep -qw srt
+          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" pynetdicom pydicom aiortc numpy
+          sudo ip link set lo multicast on
+      - name: MediaMTX (MIT; fetched here only, never committed)
+        run: |
+          curl -fsSL https://github.com/bluenviron/mediamtx/releases/download/v1.9.3/mediamtx_v1.9.3_linux_amd64.tar.gz | tar xz -C "$RUNNER_TEMP" mediamtx
+          "$RUNNER_TEMP/mediamtx" --help > /dev/null 2>&1 || "$RUNNER_TEMP/mediamtx" --version || true
+      - name: SRT, GigE Vision, DICOM and WebRTC tests (nothing is skipped)
+        env:
+          OPCARE_PYNETDICOM: "1"
+          OPCARE_DCMTK: "1"
+          OPCARE_AIORTC: "1"
+          OPCARE_MULTICAST: "1"
+        run: |
+          set -o pipefail
+          export OPCARE_FFMPEG="$(command -v ffmpeg)" OPCARE_FFPROBE="$(command -v ffprobe)" OPCARE_SRT_LIVE_TRANSMIT="$(command -v srt-live-transmit)"
+          export OPCARE_ARAVIS_FAKE="$(command -v arv-fake-gv-camera-0.8)" OPCARE_ARAVIS_TEST="$(command -v arv-camera-test-0.8)" OPCARE_MEDIAMTX="$RUNNER_TEMP/mediamtx"
+          python -m pytest connectors/srt/tests connectors/gigevision/tests connectors/dicom/tests connectors/webrtc/tests -v -rs -p no:cacheprovider | tee video.log
+          ! grep -E "^SKIPPED" video.log
+
+  wireless-iot-interop:
+    name: Wireless IoT · LoRaWAN vs ChirpStack v4 and lora-packet, Zigbee vs zigbee-herdsman-converters, BLE vs bthome-ble / ruuvitag-sensor / TheengsDecoder, Matter vs python-matter-server (test-only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install packages (the images' dependencies plus the independent implementations; test-only, never in an image)
+        run: |
+          pip install jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" bthome-ble habluetooth ruuvitag-sensor TheengsDecoder
+          python -m venv "$RUNNER_TEMP/matter-venv"        # its own environment: python-matter-server pins versions the BLE libraries do not share
+          "$RUNNER_TEMP/matter-venv/bin/pip" install -q jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" "python-matter-server[server]==8.1.2"
+          mkdir -p "$RUNNER_TEMP/npm" && cd "$RUNNER_TEMP/npm" && npm init -y > /dev/null && npm install --no-audit --no-fund lora-packet zigbee-herdsman-converters
+      - name: ChirpStack v4 with its gateway bridge, Mosquitto, PostgreSQL and Redis (chirpstack-docker, MIT; fetched here only)
+        run: |
+          git clone --depth 1 https://github.com/chirpstack/chirpstack-docker "$RUNNER_TEMP/chirpstack"
+          cd "$RUNNER_TEMP/chirpstack"
+          docker compose up -d postgres redis mosquitto chirpstack chirpstack-gateway-bridge chirpstack-rest-api
+          for i in $(seq 1 60); do
+            token=$(docker compose exec -T chirpstack chirpstack -c /etc/chirpstack create-api-key --name opcare-ci 2> /dev/null | sed -n 's/^token: //p')
+            [ -n "$token" ] && break
+            sleep 2
+          done
+          test -n "$token"
+          echo "::add-mask::$token"
+          echo "OPCARE_CHIRPSTACK_TOKEN=$token" >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:8090/api/tenants?limit=10" > /dev/null 2>&1 && break; sleep 2; done
+          curl -fsS -H "Authorization: Bearer $token" "http://127.0.0.1:8090/api/tenants?limit=10"
+      - name: python-matter-server (Apache-2.0) on an empty fabric
+        run: |
+          sudo sysctl -q -w net.ipv6.conf.all.disable_ipv6=0 net.ipv6.conf.default.disable_ipv6=0 net.ipv6.conf.lo.disable_ipv6=0 || true   # the CHIP stack opens IPv6 UDP
+          ip -6 addr show lo || true
+          ("$RUNNER_TEMP/matter-venv/bin/matter-server" --storage-path "$RUNNER_TEMP/matter" --port 5580 --log-level info > "$RUNNER_TEMP/matter.log" 2>&1 &)
+          for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/5580) 2> /dev/null && break; sleep 1; done
+          if (echo > /dev/tcp/127.0.0.1/5580) 2> /dev/null; then echo "OPCARE_MATTER_SERVER_URL=ws://127.0.0.1:5580/ws" >> "$GITHUB_ENV"; else echo "::warning::python-matter-server did not start on this runner"; tail -30 "$RUNNER_TEMP/matter.log"; fi
+      - name: LoRaWAN, Zigbee, Bluetooth LE and Matter tests (nothing is skipped but a Matter Server that cannot start on the runner)
+        env:
+          OPCARE_CHIRPSTACK_API: http://127.0.0.1:8090
+          OPCARE_CHIRPSTACK_MQTT: mqtt://127.0.0.1:1883
+          OPCARE_CHIRPSTACK_UDP: 127.0.0.1:1700
+        run: |
+          set -o pipefail
+          export NODE_PATH="$RUNNER_TEMP/npm/node_modules"
+          export OPCARE_LORA_PACKET="$PWD/connectors/lorawan/tests/lora_packet_check.js" OPCARE_ZHC_SCRIPT="$PWD/connectors/zigbee/tests/zhc_definitions.js"
+          python -m pytest connectors/lorawan/tests connectors/zigbee/tests connectors/ble/tests -v -rs -p no:cacheprovider | tee wireless.log
+          "$RUNNER_TEMP/matter-venv/bin/python" -m pytest connectors/matter/tests -v -rs -p no:cacheprovider | tee -a wireless.log
+          if grep -E "^SKIPPED" wireless.log | grep -v "OPCARE_MATTER_SERVER_URL"; then exit 1; fi
+      - name: ChirpStack and Matter Server logs (on failure)
+        if: failure()
+        run: |
+          cd "$RUNNER_TEMP/chirpstack" && docker compose logs --tail 80 chirpstack chirpstack-gateway-bridge || true
+          tail -60 "$RUNNER_TEMP/matter.log" || true
+
   opc-classic:
     name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)
     runs-on: windows-latest
@@ -859,12 +1116,58 @@ jobs:
             docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
               "import importlib.util as u, sys; bad=[m for m in ('netflow','scapy','websockets','websocket','aiohttp','grpc','grpc_reflection','h2','hpack','pygnmi','httpx','requests','boto3','botocore') if u.find_spec(m)] + (['google.protobuf'] if u.find_spec('google') and u.find_spec('google.protobuf') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
           done
+      - name: MTConnect and IO-Link connector images
+        run: |
+          for c in mtconnect iolink; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Manufacturing images hold no MTConnect, IO-Link, IODD, HTTP or XML library (Opcare's own code only)"
+        run: |
+          for c in mtconnect iolink; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('mtconnect','iodd_parser','iolink','lxml','defusedxml','xmltodict','requests','httpx','aiohttp','urllib3') if u.find_spec(m)]; print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
+      - name: DATEX II, transit and surveillance connector images
+        run: |
+          for c in datex2 transit surveillance; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Transport images hold no DATEX II, GTFS, protobuf, SIRI, Mode S, ASTERIX, HTTP or XML library (Opcare's own code only)"
+        run: |
+          for c in datex2 transit surveillance; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('pyModeS','asterix','xmlschema','lxml','defusedxml','xmltodict','requests','httpx','aiohttp','urllib3','gtfs_realtime_bindings') if u.find_spec(m)] + (['google.protobuf'] if u.find_spec('google') and u.find_spec('google.protobuf') else []) + (['google.transit'] if u.find_spec('google') and u.find_spec('google.transit') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
+      - name: Redfish, IPMI, Prometheus and NETCONF connector images
+        run: |
+          for c in redfish ipmi prometheus netconf; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Data-centre images hold no Redfish, IPMI, Prometheus, NETCONF, HTTP or XML library (Opcare's own code; asyncssh for SSH only)"
+        run: |
+          for c in redfish ipmi prometheus netconf; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('redfish','sushy','pyghmi','pyipmi','prometheus_client','ncclient','paramiko','lxml','xmltodict','requests','httpx','aiohttp','urllib3') if u.find_spec(m)] + (['asyncssh'] if '$c' != 'netconf' and u.find_spec('asyncssh') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
+      - name: SRT, GigE Vision, DICOM and WebRTC connector images
+        run: |
+          for c in srt gigevision dicom webrtc; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Video and imaging images hold no SRT, video, GenICam, DICOM or WebRTC library (Opcare's own code; cryptography for AES only)"
+        run: |
+          for c in srt gigevision dicom webrtc; do
+            docker run --rm --entrypoint sh "opcare/connector-$c:ci" -c "! command -v ffmpeg && ! command -v ffprobe && ! command -v srt-live-transmit && ! command -v gst-launch-1.0 && ! command -v storescu" > /dev/null || exit 1
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('srt','av','cv2','gi','aravis','harvesters','genicam','pypylon','PySpin','pynetdicom','pydicom','dicomweb_client','aiortc','pylibsrtp','aioice','OpenSSL','numpy','requests','httpx','aiohttp','urllib3') if u.find_spec(m)] + (['cryptography'] if '$c' in ('gigevision', 'dicom') and u.find_spec('cryptography') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
+      - name: LoRaWAN, Zigbee, Bluetooth LE and Matter connector images
+        run: |
+          for c in lorawan zigbee ble matter; do docker build -f "connectors/$c/Dockerfile" -t "opcare/connector-$c:ci" . || exit 1; done
+      - name: "Wireless images hold no LoRaWAN, Zigbee, BLE or Matter library (Opcare's own code; cryptography for AES only)"
+        run: |
+          for c in lorawan zigbee ble matter; do
+            docker run --rm --entrypoint python "opcare/connector-$c:ci" -c \
+              "import importlib.util as u, sys; bad=[m for m in ('chirpstack_api','ttn','lora','LoRaWAN','pylorawan','zigpy','bellows','zigpy_znp','pydeconz','bleak','bluepy','bthome_ble','ruuvitag_sensor','TheengsDecoder','habluetooth','matter_server','chip','requests','httpx','aiohttp','urllib3','websockets') if u.find_spec(m)] + (['cryptography'] if '$c' in ('zigbee', 'matter') and u.find_spec('cryptography') else []); print('$c found', bad); sys.exit(1 if bad else 0)" || exit 1
+          done
       - name: Platform image
         run: docker build -f platform/Dockerfile -t opcare/daq-platform:ci .
       - name: "Connector image refuses to start without its environment (spec: exit code 2)"
         run: |
           set +e
-          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec flow websocket grpc; do
+          for c in modbus udp snmp mqtt opcua dnp3 iec61850 iec104 bacnet camera sql rest file hl7 astm sdc fhir knx lon enip profinet s7 melsec fins coap lwm2m amqp dlms iec62056 mbus wmbus hart wits0 witsml etp can nmea2000 ais teltonika ocpp sunspec flow websocket grpc mtconnect iolink datex2 transit surveillance redfish ipmi prometheus netconf srt gigevision dicom webrtc lorawan zigbee ble matter; do
             docker run --rm --read-only "opcare/connector-$c:ci"
             code=$?
             echo "$c exit code $code"

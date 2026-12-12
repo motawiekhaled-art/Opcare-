@@ -1,0 +1,21 @@
+{
+  "spec": "1.0",
+  "type": "ble",
+  "name": "Bluetooth LE sensors via gateways: BTHome, Ruuvi, iBeacon, Eddystone (Opcare stack)",
+  "version": "1.0.0",
+  "license": "LicenseRef-Opcare-Proprietary",
+  "config_schema": "/opcare/config.schema.json",
+  "capabilities": {
+    "modes": [
+      "subscribe"
+    ],
+    "browse": true,
+    "read_now": true,
+    "device_timestamps": false,
+    "tls": true
+  },
+  "limits": {
+    "max_points": 10000,
+    "min_scan_ms": 500
+  }
+}

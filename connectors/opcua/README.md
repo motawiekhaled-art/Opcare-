@@ -18,6 +18,11 @@ RSA / AES / HMAC primitives.
 - **History back-fill (draft.17):** points with `"history": true` are read from the server's history (HistoryRead,
   raw values only) after every connection — the last `history_backfill_s` the first time, then the gap since the
   last value — and published as records with the server's time stamps. HistoryUpdate has no encoder.
+- **Machines by companion specification (draft.18):** browse `profiles:` finds the server's machines that follow
+  EUROMAP 77 / 83 (injection moulding), umati OPC 40501 (machine tools), PackML OPC 30050, Weihenstephan OPC 40600 or
+  OPC 40001 Machinery — including vendor subtypes, found through HasSubtype — and lists each machine's key values
+  (`profiles.py`; namespace URIs and browse paths checked against the official NodeSet2 files in CI). The saved points
+  are ordinary node ids.
 - **Read-only (spec 12):** Write, Call, HistoryUpdate and node management have no encoder at all, and every request
   passes the guard (`ALLOW["opcua"]`). Tests check the server never receives anything else.
 - **Server certificate trust:** a secure endpoint is used only when its certificate thumbprint is in

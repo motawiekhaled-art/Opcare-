@@ -1,0 +1,81 @@
+{
+  "spec": "1.0",
+  "revision": 1,
+  "site": "ain-sokhna-farm",
+  "source_id": "cold-store-zigbee",
+  "type": "zigbee",
+  "name": "Cold store Zigbee (Zigbee2MQTT)",
+  "enabled": true,
+  "connection": {
+    "source": "zigbee2mqtt",
+    "broker_url": "mqtt://10.40.0.5:1883",
+    "username": "opcare-daq",
+    "password_ref": "z2m-mqtt",
+    "zigbee2mqtt": {
+      "base_topic": "zigbee2mqtt"
+    },
+    "devices": [
+      {
+        "id": "climate",
+        "name": "Cold room climate",
+        "friendly_name": "cold-room/climate"
+      },
+      {
+        "id": "door",
+        "name": "Cold room door",
+        "ieee_address": "00158d0001d4e5f6"
+      },
+      {
+        "id": "compressor",
+        "friendly_name": "compressor-plug"
+      }
+    ]
+  },
+  "acquisition": {
+    "default_scan_ms": 1000,
+    "offline_after_s": 7200
+  },
+  "points": [
+    {
+      "tag_id": "ain-sokhna-farm.cold-room.temperature",
+      "address": {
+        "device": "climate",
+        "property": "temperature"
+      },
+      "data_type": "float",
+      "unit": "degC"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.cold-room.door-open",
+      "address": {
+        "device": "door",
+        "property": "contact"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.compressor.power",
+      "address": {
+        "device": "compressor",
+        "property": "power"
+      },
+      "data_type": "float",
+      "unit": "W"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.compressor.online",
+      "address": {
+        "device": "compressor",
+        "metric": "online"
+      },
+      "data_type": "bool"
+    },
+    {
+      "tag_id": "ain-sokhna-farm.zigbee.permit-join",
+      "address": {
+        "network": "permit_join"
+      },
+      "data_type": "bool"
+    }
+  ]
+}
