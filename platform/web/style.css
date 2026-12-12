@@ -96,6 +96,10 @@ table.tags { border-collapse: collapse; width: 100%; min-width: 640px; }
 .q-bad { background: var(--bad-bg); color: var(--bad); }
 @keyframes flash { from { background: #FFF6CC; } to { background: transparent; } }
 .tags tr.flash td { animation: flash 1.2s ease-out; }
+@keyframes flash2 { from { background: #FFF6CC; } to { background: transparent; } }
+.tags tr.flash2 td { animation: flash2 1.2s ease-out; }
+/* thousands of tags: rows outside the visible area are not laid out or painted */
+#tag-rows tr { content-visibility: auto; contain-intrinsic-size: auto 46px; }
 .empty { padding: 16px; margin: 0; }
 
 /* detail chart */

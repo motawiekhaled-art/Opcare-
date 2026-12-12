@@ -51,7 +51,7 @@ jobs:
           OPCARE_TEST_MQTT_URL: mqtt://localhost:1883
           OPCARE_TEST_PG_DSN: postgresql://postgres:postgres@localhost:5432/opcare_ci
           OPCARE_SQL_POSTGRESQL: '{"host": "127.0.0.1", "port": 5432, "database": "postgres", "user": "postgres", "password": "postgres"}'
-        run: python -m pytest connectors platform edge -v -rs
+        run: python -m pytest connectors platform edge pilots -v -rs
       - name: Every database statement on PostgreSQL + TimescaleDB
         env:
           PGPASSWORD: postgres

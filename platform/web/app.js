@@ -179,7 +179,10 @@
     c3.replaceChildren(el("span", `q q-${cls}`, QUALITY[t.q] ?? (t.q === null ? "No data" : `Code ${t.q}`)));
     c3.firstChild.title = `Quality code ${t.q}${t.f ? " · " + t.f.join(", ") : ""}`;
     c4.textContent = fmtTime(t.ts); c5.textContent = fmtAge(t.ts);
-    if (flash) { t.row.classList.remove("flash"); void t.row.offsetWidth; t.row.classList.add("flash"); }
+    if (flash) {                       // restart the highlight without forcing a layout: alternate two identical animations
+      const on = t.row.classList.contains("flash") ? "flash2" : "flash";
+      t.row.classList.remove("flash", "flash2"); t.row.classList.add(on);
+    }
   }
   async function loadTags() {
     const list = await api("/api/tags");
@@ -283,6 +286,29 @@
   }
   // the configuration screens announce saved/deleted sources so the live view picks up new tags
   window.addEventListener("opcare:reload", () => { if (token) refresh(); });
+  // Live values are applied in batches (at most every 250 ms): a site with thousands of tags sends hundreds of
+  // values a second, and painting each one as it arrives would keep the browser from drawing at all.
+  const dirty = new Set();
+  let flushPending = false, lastFlush = 0, chartDirty = false;
+  function scheduleFlush() {
+    if (flushPending) return;
+    flushPending = true;
+    const wait = Math.max(0, 250 - (performance.now() - lastFlush));
+    setTimeout(() => requestAnimationFrame(flush), wait);
+  }
+  function flush() {
+    flushPending = false; lastFlush = performance.now();
+    const qf = $("quality-filter").value, f = $("filter").value.trim().toLowerCase();
+    let flashes = 0;
+    dirty.forEach((t) => {
+      if (qf) { const ok = (!f || t.tag_id.includes(f) || t.source_id.includes(f)) && qClass(t.q) === qf; t.row.hidden = !ok; }
+      paintRow(t, !t.row.hidden && flashes++ < 150);
+    });
+    dirty.clear();
+    if (qf) $("no-tags").hidden = [...tags.values()].some((t) => !t.row.hidden);
+    updateKpis();
+    if (chartDirty) { chartDirty = false; drawChart(); }
+  }
   function handle(msg) {
     {
       if (msg.type === "values") {
@@ -290,10 +316,10 @@
         msg.values.forEach((v) => {
           const t = tags.get(v.t); if (!t) return;
           if (t.ts && v.ts < t.ts) return;
-          Object.assign(t, {v: v.v, q: v.q, ts: v.ts, f: v.f}); paintRow(t, true);
-          if (v.t === selected && typeof v.v === "number") { chartData.push(v); drawChart(); }
+          Object.assign(t, {v: v.v, q: v.q, ts: v.ts, f: v.f}); dirty.add(t);
+          if (v.t === selected && typeof v.v === "number" && Number($("d-range").value) <= 60) { chartData.push(v); chartDirty = true; }
         });
-        applyFilter(); updateKpis();
+        if (dirty.size) scheduleFlush();
       } else if (msg.type === "status") {
         const s = sources.get(msg.source_id);
         if (!s && !loading && msg.state !== "stopping") { refresh(); return; }   // a source we have not seen yet
@@ -304,7 +330,8 @@
     }
   }
   setInterval(() => {
-    tags.forEach((t) => { if (!t.row.hidden) t.row.children[4].textContent = fmtAge(t.ts); });
+    if (document.hidden) return;
+    tags.forEach((t) => { if (!t.row.hidden) { const a = fmtAge(t.ts), c = t.row.children[4]; if (c.textContent !== a) c.textContent = a; } });
     const now = Date.now(); $("k-rate").textContent = `${Math.round(received / ((now - lastRateCheck) / 1000))}/s`;
     received = 0; lastRateCheck = now;
   }, 1000);
