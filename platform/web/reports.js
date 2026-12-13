@@ -34,7 +34,10 @@
   const PERIOD_TEXT = {shift: "Shift report", day: "Daily report", month: "Monthly report"};
   const AGG_TEXT = {avg: "Average", min: "Lowest", max: "Highest", first: "First", last: "Last", delta: "Increase of a counter (meter)", energy: "Rate × hours (kW → kWh)",
     hours: "Running hours (on/off)", starts: "Starts (on/off)"};
-  const SECTION_TEXT = {figures: "Figures", table: "Table of assets", alarms: "Alarms", workorders: "Work orders", readings: "Meter rounds"};
+  const SECTION_TEXT = {figures: "Figures", table: "Table of assets", alarms: "Alarms", workorders: "Work orders", readings: "Meter rounds", pilot: "Uptime and use"};
+  const KIND_TEXT = {down: "platform not running", no_data: "no data arriving", sources: "sources disconnected"};
+  // a percentage reads "99.64 %" in both languages: a left-to-right island (LRI…PDI), without the Arabic locale's direction marks
+  const pct = (v) => v === null || v === undefined ? "—" : `\u2066${v.toLocaleString(L().locale || undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}).replace(/[\u061C\u200E\u200F]/g, "")} %\u2069`;
   const PRIO = ["critical", "high", "medium", "low"];
   const fmt = (v, d) => {
     if (v === null || v === undefined) return "—";
@@ -52,6 +55,7 @@
     const root = $("view-reports");
     if (!root) return;
     if (!window.opcareMe) { const r = await api("/api/me"); if (r.ok) window.opcareMe = r.data; }    // the role decides what is offered
+    if (hash === "#pilot-gate") return gate(root);
     if (hash === "#report-new") return edit(root, null);
     let m = hash.match(/^#report-edit-(.+)$/);
     if (m) return edit(root, decodeURIComponent(m[1]));
@@ -73,6 +77,8 @@
       h("div", {class: "page-head"},
         h("div", {}, h("h1", {}, "Reports"), h("p", {class: "muted"}, "Shift, daily and monthly reports from history, alarms and field work. Open one to read it, download it or send it.")),
         h("div", {class: "actions"}, can("engineer") ? h("a", {class: "btn primary", href: "#report-new", id: "report-new"}, "New report") : null)),
+      h("div", {class: "report-cards"}, h("a", {class: "panel report-card gate-card", href: "#pilot-gate", id: "pilot-gate-card"},
+        h("b", {}, "Pilot monitoring (Gate 2)"), h("div", {class: "muted small"}, "Uptime and daily use, measured by the platform itself"))),
       st.reports.length ? h("div", {class: "report-cards"}, st.reports.map((x) => h("div", {class: "panel report-card", "data-report": x.report_id},
         h("a", {class: "report-open", href: `#report-${enc(x.report_id)}`}, h("b", {translate: "no"}, pick(x, "name"))),
         h("div", {class: "muted small"}, PERIOD_TEXT[x.period], x.enabled && (x.delivery.people.length || x.delivery.rotas.length) ? [" · ", sendText(x)] : [" · ", h("span", {}, "made on request")]),
@@ -204,6 +210,15 @@
           s.items.length ? h("table", {class: "grid compact"}, h("tbody", {}, s.items.map((w) => h("tr", {},
             h("td", {translate: "no"}, `#${w.wo_id} ${w.title}`), h("td", {translate: "no"}, pick(w, "asset_name")), h("td", {}, {open: "Open", in_progress: "In progress", done: "Done", cancelled: "Cancelled"}[w.state]),
             h("td", {translate: "no"}, w.assignee || ""))))) : null);
+      } else if (s.type === "pilot") {
+        add(sec, h("div", {class: "report-figs"},
+          h("div", {class: `rfig ${s.uptime !== null && s.uptime >= s.target ? "ok" : "bad"}`}, h("div", {class: "rfig-label"}, "Uptime"), h("div", {class: "rfig-val", translate: "no"}, pct(s.uptime)),
+            h("div", {class: "muted small"}, h("span", {}, "target"), " ", h("span", {translate: "no"}, `${s.target} %`))),
+          h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, "Platform running"), h("div", {class: "rfig-val", translate: "no"}, pct(s.platform_up))),
+          h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, "Down or without data"), h("div", {class: "rfig-val", translate: "no"}, String(s.downtime_minutes), " ", h("small", {}, L().t("minutes")))),
+          h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, "Days used"), h("div", {class: "rfig-val", translate: "no"}, String(s.days_used)))),
+          h("p", {class: "small"}, h("span", {}, "People who used it"), ": ", h("span", {translate: "no"}, s.people.join(", ") || "—")),
+          outagesTable(s.outages));
       } else if (s.type === "readings") {
         add(sec, s.items.length ? h("table", {class: "grid compact"},
           h("thead", {}, h("tr", {}, ["Asset", "Reading", "Value", "When", "By"].map((x) => h("th", {scope: "col"}, x)))),
@@ -213,6 +228,56 @@
       add(box, sec);
     }
     return box;
+  }
+
+  function outagesTable(list) {
+    if (!list.length) return h("p", {class: "muted small"}, "No outages.");
+    return h("table", {class: "grid compact", id: "outages"}, h("thead", {}, h("tr", {}, ["From", "Minutes", "What went wrong"].map((x) => h("th", {scope: "col"}, x)))),
+      h("tbody", {}, list.map((o) => h("tr", {"data-outage": o.kind}, h("td", {translate: "no"}, o.local || o.start), h("td", {class: "num"}, String(o.minutes)),
+        h("td", {}, KIND_TEXT[o.kind])))));
+  }
+
+  // ------------------------------------------------------------------ Gate 2: the pilot's uptime and daily use
+  async function gate(root) {
+    const r = await api("/api/pilot");
+    if (!r.ok) throw new Error(msg(r));
+    const g = r.data, v = g.verdict, s = g.settings;
+    const set = {start: s.start || "", days: s.days, target: s.target, source_share: s.source_share};
+    const settings = can("admin") ? h("form", {class: "panel report-period", id: "pilot-settings", onsubmit: async (e) => {
+      e.preventDefault();
+      const x = await api("/api/pilot", "PUT", {...set, start: set.start || null});
+      if (!x.ok) { toast(msg(x), "error"); return; }
+      toast(L().t("Saved.")); gate(root);
+    }},
+      h("label", {class: "field"}, h("span", {}, "First day of the pilot"), h("input", {type: "date", id: "pilot-start", value: set.start, onchange: (e) => { set.start = e.target.value; }})),
+      h("label", {class: "field"}, h("span", {}, "Days"), h("input", {type: "number", min: 1, max: 366, value: set.days, style: "width:6em", onchange: (e) => { set.days = Number(e.target.value); }})),
+      h("label", {class: "field"}, h("span", {}, "Uptime target (%)"), h("input", {type: "number", min: 50, max: 100, step: 0.1, value: set.target, style: "width:6em", onchange: (e) => { set.target = Number(e.target.value); }})),
+      h("label", {class: "field"}, h("span", {}, "Sources that must be connected (%)"), h("input", {type: "number", min: 0, max: 100, value: set.source_share, style: "width:6em", onchange: (e) => { set.source_share = Number(e.target.value); }})),
+      h("button", {type: "submit", class: "btn primary"}, "Save")) : null;
+    const head = h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#reports", class: "small"}, "Reports"), h("h1", {}, "Pilot monitoring (Gate 2)"),
+      h("p", {class: "muted"}, "Gate 2: a 30-day pilot at a customer, uptime of at least 99.5 % and the platform used every day. Measured here, minute by minute: a minute is good when the platform runs, values arrive and enough sources are connected.")));
+    if (!g.started) { put(root, head, settings, h("div", {class: "panel"}, h("p", {class: "muted"}, "Nothing measured yet: the first minute is recorded a minute after the platform starts."))); return; }
+    const status = v.passed ? ["Passed", "ok"] : !v.complete ? (v.on_track ? ["On track", "ok"] : ["Behind", "bad"]) : ["Not passed", "bad"];
+    put(root, head, settings,
+      h("section", {class: "panel"},
+        h("div", {class: "report-figs", id: "gate-verdict"},
+          h("div", {class: `rfig ${status[1]}`}, h("div", {class: "rfig-label"}, "Gate 2"), h("div", {class: "rfig-val", id: "gate-status"}, status[0]),
+            h("div", {class: "muted small"}, h("span", {translate: "no"}, `\u2066${v.days_measured} / ${v.days_total}\u2069`), " ", h("span", {}, "days measured"))),
+          h("div", {class: `rfig ${v.uptime_ok ? "ok" : "bad"}`}, h("div", {class: "rfig-label"}, "Uptime"), h("div", {class: "rfig-val", id: "gate-uptime", translate: "no"}, pct(v.uptime)),
+            h("div", {class: "muted small"}, h("span", {}, "target"), " ", h("span", {translate: "no"}, `${v.target} %`))),
+          h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, "Down or without data"), h("div", {class: "rfig-val", translate: "no"}, String(v.downtime_minutes), " ", h("small", {}, L().t("minutes"))),
+            h("div", {class: "muted small"}, h("span", {}, "allowed in the pilot"), " ", h("span", {translate: "no"}, String(v.allowed_downtime_minutes)), " ", h("span", {}, "minutes"))),
+          h("div", {class: `rfig ${v.used_daily ? "ok" : "bad"}`}, h("div", {class: "rfig-label"}, "Used every day"), h("div", {class: "rfig-val", id: "gate-used", translate: "no"}, `\u2066${v.days_used} / ${v.days_measured}\u2069`))),
+        h("p", {class: "muted small"}, h("span", {}, "From"), " ", h("span", {translate: "no"}, new Date(g.from).toLocaleString(L().locale, {dateStyle: "medium", timeStyle: "short"})), " ",
+          h("span", {}, "to"), " ", h("span", {translate: "no"}, new Date(g.to).toLocaleString(L().locale, {dateStyle: "medium", timeStyle: "short"})))),
+      h("section", {class: "panel"}, h("h2", {}, "Day by day"), h("div", {class: "table-wrap"}, h("table", {class: "grid compact", id: "gate-days"},
+        h("thead", {}, h("tr", {}, ["Day", "Uptime", "Platform running", "People", "Changes made"].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, g.days.filter((d) => !d.future).map((d) => h("tr", {"data-day": d.day, class: d.uptime !== null && d.uptime < v.target ? "bad" : ""},
+          h("td", {translate: "no"}, new Date(d.day + "T12:00:00").toLocaleDateString(L().locale, {weekday: "short", day: "numeric", month: "short"})),
+          h("td", {class: "num", translate: "no"}, pct(d.uptime)), h("td", {class: "num", translate: "no"}, pct(d.platform_up)),
+          h("td", {translate: "no"}, d.people.length ? d.people.join(", ") : h("span", {class: "muted"}, "—")),
+          h("td", {class: "num"}, String(d.actions)))))))),
+      h("section", {class: "panel"}, h("h2", {}, "Outages (2 minutes or more)"), outagesTable(g.outages.slice().reverse())));
   }
 
   // ------------------------------------------------------------------ define a report (engineers)

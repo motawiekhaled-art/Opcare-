@@ -10,7 +10,8 @@ A report definition says what to show and when to send it:
         {"type": "figures", "title": ..., "title_ar": ..., "items": [{"label", "label_ar", "tag", "agg", "unit", "decimals"}]},
         {"type": "table", "title": ..., "template": "villa", "parent": "zone-c" (optional), "sort": 1, "desc": true, "top": 20,
          "columns": [{"label", "label_ar", "role", "agg", "unit", "decimals"}]},
-        {"type": "alarms", "title": ...}, {"type": "workorders", "title": ...}, {"type": "readings", "title": ...}],
+        {"type": "alarms", "title": ...}, {"type": "workorders", "title": ...}, {"type": "readings", "title": ...},
+        {"type": "pilot", "title": ...} (uptime and daily use, Gate 2)],
      "delivery": {"people": [person_id], "rotas": [rota_id], "channels": ["email", "whatsapp"], "formats": ["pdf", "xlsx"]},
      "enabled": true}
 
@@ -37,7 +38,7 @@ from .store import Store, ms_to_iso, now_ms
 log = logging.getLogger("daq_platform.reports")
 
 PERIODS = ("shift", "day", "month")
-SECTION_TYPES = ("figures", "table", "alarms", "workorders", "readings")
+SECTION_TYPES = ("figures", "table", "alarms", "workorders", "readings", "pilot")
 AGGS = ("avg", "min", "max", "first", "last", "delta", "energy", "hours", "starts")
 SUMMABLE = {"delta", "energy", "hours", "starts"}
 FORMATS = ("pdf", "xlsx")
@@ -147,8 +148,8 @@ def _dec(v) -> int | None:
 
 
 class ReportService:
-    def __init__(self, store: Store, alarms=None, notify=None, clock=now_ms):
-        self.store, self.alarms, self.notify, self.clock = store, alarms, notify, clock
+    def __init__(self, store: Store, alarms=None, notify=None, clock=now_ms, platform=None):
+        self.store, self.alarms, self.notify, self.clock, self.platform = store, alarms, notify, clock, platform
         self.reports: dict[str, dict] = {}
         self._task: asyncio.Task | None = None
         self.stats = {"made": 0, "sent": 0, "failed": 0}
@@ -350,6 +351,10 @@ class ReportService:
                 sec.update(await self.workorder_figures(f, t, names))
             elif s["type"] == "readings":
                 sec.update(await self.reading_figures(f, t, names))
+            elif s["type"] == "pilot":                                  # uptime and use (Gate 2)
+                mon = getattr(self.platform, "pilot", None) if self.platform else None
+                sec.update(await mon.window(f, t) if mon else {"minutes": 0, "uptime": None, "platform_up": None, "downtime_minutes": 0,
+                                                                 "target": 99.5, "outages": [], "people": [], "days_used": 0, "actions": 0})
             out["sections"].append(sec)
         return out
 

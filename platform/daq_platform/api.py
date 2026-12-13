@@ -64,6 +64,7 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
                 raise ApiError(403, "PASSWORD_CHANGE_REQUIRED", "change your password first")
         if ROLES.get(who["role"], 0) < ROLES[need]:
             raise ApiError(403, "FORBIDDEN", f"role {who['role']} cannot do this (needs {need})")
+        platform.pilot.seen(who, request.method)          # daily use, for the pilot's gate (people only, not tokens)
         return who
 
     async def body(request: Request) -> dict:
@@ -463,6 +464,17 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             raise ApiError(404, "NOT_FOUND", "no such report")
         fmt, lang = request.query_params.get("format", "pdf"), request.query_params.get("lang", "en")
         return file_response(await reports.file(run["doc"], fmt, lang), fmt, f"{run['report_id']}-{run['doc']['period']['from'][:10]}")
+
+    # -------------------------------------------------------------- pilot monitoring (roadmap Gate 2)
+    async def pilot_report(request):
+        await auth(request, "viewer")
+        return JSONResponse(await platform.pilot.report())
+
+    async def pilot_settings(request):
+        who = await auth(request, "admin")
+        s = await platform.pilot.save_settings(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "pilot.settings", "gate", json.dumps(s))
+        return JSONResponse(await platform.pilot.report())
 
     # -------------------------------------------------------------- field work, technician app (roadmap 2.4)
     field = platform.field
@@ -1141,6 +1153,8 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/screens/{sid}/versions", screen_versions, methods=["GET"]),
         Route("/api/screens/{sid}/restore", restore_screen, methods=["POST"]),
         Route("/api/values", values, methods=["GET"]),
+        Route("/api/pilot", pilot_report, methods=["GET"]),
+        Route("/api/pilot", pilot_settings, methods=["PUT"]),
         Route("/api/my/alarms", my_alarms, methods=["GET"]),
         Route("/api/work-orders", list_work_orders, methods=["GET"]),
         Route("/api/work-orders", create_work_order, methods=["POST"]),

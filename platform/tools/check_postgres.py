@@ -179,6 +179,12 @@ def main(admin_dsn: str) -> None:
     st.save_push_subscription("https://push.example/1", "ahmed", {"keys": {"p256dh": "BP2", "auth": "au"}})
     st.save_push_subscription("https://push.example/gone", "ahmed", {"keys": {}})
     st.delete_push_subscription("https://push.example/gone")
+    # pilot monitoring (Gate 2)
+    st.save_minute(1762192800000, 12, 12, 500)
+    st.save_minute(1762192800000, 12, 11, 20)                      # the same minute again (a restart): values added
+    st.save_minute(1762192860000, 12, 12, 480)
+    st.add_usage([("2026-11-03", "omar", 5, 1, 1762192800000, 1762192900000)])
+    st.add_usage([("2026-11-03", "omar", 2, 0, 1762190000000, 1762199999000)])
     ids = st.log_messages([{"ts_ms": 1762192801000, "page_id": "p1", "alarm_id": "pump-trip|s1.c", "person_id": "omar", "channel": "whatsapp",
                             "address": "+201001110001", "kind": "alert", "status": "queued"},
                            {"ts_ms": 1762192801000, "page_id": "p1", "alarm_id": "pump-trip|s1.c", "person_id": "omar", "channel": "sms",
@@ -204,6 +210,7 @@ def main(admin_dsn: str) -> None:
     st.notify_log(0, 10 ** 14, "pump-trip|s1.c", "omar", "sent", "p1", 5)
     st.list_reports(); st.report_runs(); st.report_runs("daily", 5); st.get_report_run("r1"); st.last_report_run("daily"); st.alarm_event_rows(0, 10 ** 14)
     st.bool_starts(["s1.c", "s1.a"], 0, 10 ** 14); st.get_work_order(1); st.work_orders(); st.work_orders("open"); st.work_orders("done", 0, 10 ** 14, "pump-trip|s1.c", 5)
+    st.minutes(0, 10 ** 14); st.first_minute(); st.usage("2026-11-01", "2026-11-30")
     st.get_photo("ph1"); st.list_rounds(); st.manual_readings(0, 10 ** 14); st.push_subscriptions(); st.push_subscriptions("ahmed")
 
     statements = [render(s, p) for s, p in st._conn.log if s != "COMMIT"]
@@ -253,6 +260,9 @@ def main(admin_dsn: str) -> None:
             "SELECT string_agg(tag_id || '=' || source_id, ',' ORDER BY tag_id) || ' ' || (SELECT string_agg(value::text, ',' ORDER BY ts_ms) FROM manual_readings) FROM tags WHERE tag_id IN ('s1.a', 's1.manual.genset')",
             "s1.a=src,s1.manual.genset=manual 4120.5,4121"),
         "push subscription upserted, deleted one gone": ("SELECT string_agg(endpoint || ':' || (doc->'keys'->>'p256dh'), ',') FROM push_subscriptions", "https://push.example/1:BP2"),
+        "a minute recorded twice adds its values": ("SELECT string_agg(sources_up || '/' || values_n, ',' ORDER BY minute_ms) FROM uptime_minutes", "11/520,12/480"),
+        "use per person and day adds up, first and last kept": ("SELECT requests || ':' || actions || ':' || first_ms || ':' || last_ms FROM usage_daily",
+                                                               "7:1:1762190000000:1762199999000"),
         "alarm journal in order with ids": ("SELECT string_agg(event || ':' || coalesce(username, '-') || ':' || coalesce(comment, '-'), ',' ORDER BY id) FROM alarm_events", "active:-:-,ack:ahmed:it's reset"),
     }
     failed = 0

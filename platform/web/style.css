@@ -456,3 +456,6 @@ ol.steps { margin: 0; padding-inline-start: 18px; }
 ul.plain { list-style: none; padding: 0; margin: 0; }
 @media print { header.top, .accent, .report-toolbar, .page-head .actions { display: none !important; } .report-sec { break-inside: avoid; } }
 [dir="rtl"] .rfig-val { direction: ltr; text-align: right; }
+.rfig.ok { border-inline-start-color: #1E8449; } .rfig.bad { border-inline-start-color: #C0392B; }
+#gate-days tr.bad td { background: #FDEDEC; }
+.gate-card { text-decoration: none; color: inherit; border-inline-start: 4px solid #0B3D91; }

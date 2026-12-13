@@ -109,3 +109,9 @@ CREATE TABLE IF NOT EXISTS manual_readings (id INTEGER PRIMARY KEY AUTOINCREMENT
     value REAL NOT NULL, username TEXT NOT NULL, note TEXT, client_id TEXT UNIQUE);
 CREATE INDEX IF NOT EXISTS manual_readings_ts ON manual_readings (ts_ms);
 CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint TEXT PRIMARY KEY, username TEXT NOT NULL, doc TEXT NOT NULL, created_ms INTEGER NOT NULL);
+
+-- pilot monitoring (roadmap Gate 2): one row per minute the platform was running; use per person and day
+CREATE TABLE IF NOT EXISTS uptime_minutes (minute_ms INTEGER PRIMARY KEY, sources_total INTEGER NOT NULL, sources_up INTEGER NOT NULL,
+    values_n INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS usage_daily (day TEXT NOT NULL, username TEXT NOT NULL, requests INTEGER NOT NULL, actions INTEGER NOT NULL,
+    first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL, PRIMARY KEY (day, username));

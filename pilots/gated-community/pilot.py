@@ -7,6 +7,7 @@ the 17 sources saved, and the community's asset model (ISA-95) with templates bo
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import pathlib
 import socket
@@ -324,8 +325,14 @@ def meter_round() -> dict:
 
 class Pilot:
     def __init__(self, db: str = "sqlite://:memory:", port: int | None = None, cameras: bool = True, chargers: bool = True,
-                 admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True, alarms: bool = True, screens: bool = True, host: str = "127.0.0.1"):
-        """history_days: run the model through that many past days (hourly) before going live, so there is history."""
+                 admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True, alarms: bool = True, screens: bool = True, host: str = "127.0.0.1",
+                 state_path: str | None = None):
+        """history_days: run the model through that many past days (hourly) before going live, so there is history (only when
+        the database has none: a pilot that restarts on its database keeps its history).
+        state_path: a file where the twin keeps its meters (energy, water and gas registers, pump hours…) across restarts, so
+        counters never go back after a restart (Gate 2 rehearsal: 30 days on one database)."""
+        self.state_path = pathlib.Path(state_path) if state_path else None
+        self._state_task = None
         self.db, self.port, self.host = db, port or free_port(), host
         self.history_days, self.with_calcs, self.with_alarms, self.with_screens = history_days, calcs, alarms, screens
         self.cameras, self.chargers = cameras, chargers
@@ -348,15 +355,19 @@ class Pilot:
         if self.history_days:
             from backfill import backfill
             self.store = Store(self.db)
-            model = Model(now=time.time() - self.history_days * 86400)
-            self.history = await backfill(self.store, model, until=time.time())
-            self.twin = T.Twin(cameras=self.cameras, chargers=self.chargers, model=model)
+            if await self.store.run(self.store._q, "SELECT 1 FROM readings LIMIT 1"):
+                self.history_days = 0                                  # restarted on its own database: its history is there
+            else:
+                model = Model(now=time.time() - self.history_days * 86400)
+                self.history = await backfill(self.store, model, until=time.time())
+                self.twin = T.Twin(cameras=self.cameras, chargers=self.chargers, model=model)
+        self._restore_state()
         await self.twin.start()
         self.secrets = pathlib.Path(tempfile.mkdtemp(prefix="gc-secrets-"))
         (self.secrets / "gc-camera-password").write_text("gc-view")
         validator = SchemaValidator(find_schemas())
         self.bus = InMemoryBus()
-        if not self.history_days:
+        if not self.history_days and not getattr(self, "store", None):
             self.store = Store(self.db)
         self.platform = Platform(self.store, self.bus, validator, available_types=set(TYPES), secrets_dir=self.secrets)
         await self.platform.start()
@@ -367,6 +378,8 @@ class Pilot:
         app = create_app(self.platform, self.tokens, accounts=self.accounts, login_hint={"username": "admin", "password": self.admin_password})
         self.server = uvicorn.Server(uvicorn.Config(app, host=self.host, port=self.port, log_level="error"))
         self._srv = asyncio.create_task(self.server.serve())
+        if self.state_path:
+            self._state_task = asyncio.create_task(self._keep_state())
         while not self.server.started:
             await asyncio.sleep(0.05)
         self.base = f"http://127.0.0.1:{self.port}"
@@ -475,7 +488,35 @@ class Pilot:
             clean, _ = clean_screen(doc, doc["screen_id"], roles)
             await self.store.run(self.store.save_screen, clean, "pilot-setup")
 
+    def _restore_state(self) -> None:
+        if self.state_path and self.state_path.exists():
+            saved = json.loads(self.state_path.read_text())
+            reg = self.twin.model.reg
+            for k, v in saved.get("reg", {}).items():
+                if k in reg and isinstance(v, (int, float)) and not k.endswith(".flow_s"):
+                    reg[k] = max(reg[k], v)                          # meters carry on from where they were
+
+    def save_state(self) -> None:
+        if self.state_path:
+            tmp = self.state_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"t": self.twin.model.t, "reg": self.twin.model.reg}))
+            tmp.replace(self.state_path)
+
+    async def _keep_state(self) -> None:
+        while True:
+            await asyncio.sleep(60)
+            try:
+                self.save_state()
+            except OSError as exc:                                     # pragma: no cover
+                print(f"twin state not saved: {exc}", flush=True)
+
     async def stop(self) -> None:
+        if self._state_task:
+            self._state_task.cancel()
+        try:
+            self.save_state()
+        except OSError:                                                # pragma: no cover
+            pass
         self.server.should_exit = True
         await asyncio.gather(self._srv, return_exceptions=True)
         await self.agent.stop()

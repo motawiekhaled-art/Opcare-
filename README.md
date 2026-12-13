@@ -87,6 +87,11 @@ in under 2 s), retention settings; calculated tags (efficiency, totals, conditio
 Roadmap: pilot site sign-off (Phase 1 gate), alarms and notifications, operator screens, reports, the container-based
 production edge agent, other connectors, `video/`.
 
+## Pilot at a customer (Gate 2)
+
+`docs/pilot/gate2-pilot-kit.md`: how the 30-day pilot is measured (built into the platform: Reports › Pilot monitoring),
+the rehearsal on the Gated Community twin on a cloud server (`deploy/pilot-twin/`), and the checklist for a real site.
+
 ## Install on a site
 
 `docs/INSTALL.md`: one computer with Docker runs the database, the MQTT broker, the platform and the site's edge agent

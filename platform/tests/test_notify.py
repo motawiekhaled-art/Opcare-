@@ -110,9 +110,13 @@ async def configure(s: Stack, prov: Providers, group_s: float = 30):
     for p in people:
         st, r = await s.call("POST", "/api/notify/people", body=p)
         assert st == 201, r
+    # the "Day" shift (Omar and Ali) is the 12 hours around the time the test runs, so Ali is on call at any hour
+    import datetime as _dt
+    h = _dt.datetime.now(s.store.tz).hour
+    d_from, d_to = f"{(h - 6) % 24:02d}:00", f"{(h + 6) % 24:02d}:00"
     st, r = await s.call("POST", "/api/notify/rotas", body={"rota_id": "guards", "name": "Gate guards", "mode": "weekly", "shifts": [
-        {"name": "Day", "days": N.DAYS, "from": "08:00", "to": "20:00", "people": ["omar", "ali"]},
-        {"name": "Night", "days": N.DAYS, "from": "20:00", "to": "08:00", "people": ["omar", "sara"]}]})
+        {"name": "Day", "days": N.DAYS, "from": d_from, "to": d_to, "people": ["omar", "ali"]},
+        {"name": "Night", "days": N.DAYS, "from": d_to, "to": d_from, "people": ["omar", "sara"]}]})
     assert st == 201, r
     st, r = await s.call("POST", "/api/notify/policies", body={
         "policy_id": "urgent", "name": "Critical and high", "match": {"priorities": ["critical", "high"]}, "repeat_min": 10,
