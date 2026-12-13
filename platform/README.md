@@ -260,8 +260,9 @@ ones, the history the History page and `/api/history` read; a counter's increase
 its last value before it. So a report reconciles with history (the step's test, `test_reports.py`, adds the readings up
 by hand as well). A meter that went backwards gives no figure rather than a wrong one.
 
-**Files.** PDF (ReportLab with HarfBuzz shaping, font IBM Plex Sans Arabic under the SIL Open Font Licence; words and
-runs of mixed Arabic and Latin lines are ordered by `visual()`) and Excel (XlsxWriter; numbers stay numbers, totals are
+**Files.** PDF (ReportLab, font IBM Plex Sans Arabic under the SIL Open Font Licence; the platform writes Arabic in its
+joined letter forms and drawing order itself, `shape()` and `visual()`, so the PDF is the same in every reader and with
+every ReportLab version) and Excel (XlsxWriter; numbers stay numbers, totals are
 live `SUM` formulas, the sheet runs right to left in Arabic). Each in Arabic or English.
 
 **When and to whom.** A day's report the next morning at `send_at`, a month's on the 1st, a shift's 15 minutes after the

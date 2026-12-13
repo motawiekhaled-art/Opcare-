@@ -1,9 +1,10 @@
 """Report files (roadmap 2.4): PDF and Excel, in Arabic or English, from a computed report (reports.py).
 
-PDF: ReportLab (BSD) with HarfBuzz shaping (uharfbuzz, Apache-2.0) and IBM Plex Sans Arabic (SIL Open Font Licence,
+PDF: ReportLab (BSD) and IBM Plex Sans Arabic (SIL Open Font Licence,
 fonts/OFL-IBM-Plex.txt), which has Latin and Arabic letters, so mixed lines like «فيلا C-012: 5,230 kWh» need no
-font switching. HarfBuzz joins and orders the letters inside a word; the order of words and runs on a line (the
-Unicode bidi algorithm, simplified for report text) is done here by visual(). Excel: XlsxWriter (BSD), numbers kept
+font switching. Arabic is written into the PDF as it is drawn: each word in its joined letter forms (shape()), letters
+reversed, words and runs of a line in display order (visual(), the Unicode bidi algorithm simplified for report text).
+So the PDF looks the same in every reader and with every ReportLab version. Excel: XlsxWriter (BSD), numbers kept
 as numbers so finance can add them up; the sheet runs right to left in Arabic.
 
 The libraries are imported when a file is made: without them the web page and the JSON still work, and the API
@@ -37,6 +38,61 @@ STATE_AR = {"open": "مفتوح", "in_progress": "قيد التنفيذ", "done"
 AR = re.compile(r"[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
 LTR = re.compile(r"[A-Za-z0-9]")
 
+# Arabic letters in their joined forms (Unicode presentation forms): (isolated, final, initial, medial); None where a
+# letter does not join the next one. The PDF draws these glyphs as they are, so the letters join in every PDF reader
+# and with every ReportLab version (ReportLab's own HarfBuzz shaping depends on its version: a reader saw separate
+# letters written left to right).
+FORMS = {
+    "ء": ("ﺀ", None, None, None), "آ": ("ﺁ", "ﺂ", None, None), "أ": ("ﺃ", "ﺄ", None, None),
+    "ؤ": ("ﺅ", "ﺆ", None, None), "إ": ("ﺇ", "ﺈ", None, None), "ئ": ("ﺉ", "ﺊ", "ﺋ", "ﺌ"),
+    "ا": ("ﺍ", "ﺎ", None, None), "ب": ("ﺏ", "ﺐ", "ﺑ", "ﺒ"), "ة": ("ﺓ", "ﺔ", None, None),
+    "ت": ("ﺕ", "ﺖ", "ﺗ", "ﺘ"), "ث": ("ﺙ", "ﺚ", "ﺛ", "ﺜ"), "ج": ("ﺝ", "ﺞ", "ﺟ", "ﺠ"),
+    "ح": ("ﺡ", "ﺢ", "ﺣ", "ﺤ"), "خ": ("ﺥ", "ﺦ", "ﺧ", "ﺨ"), "د": ("ﺩ", "ﺪ", None, None),
+    "ذ": ("ﺫ", "ﺬ", None, None), "ر": ("ﺭ", "ﺮ", None, None), "ز": ("ﺯ", "ﺰ", None, None),
+    "س": ("ﺱ", "ﺲ", "ﺳ", "ﺴ"), "ش": ("ﺵ", "ﺶ", "ﺷ", "ﺸ"), "ص": ("ﺹ", "ﺺ", "ﺻ", "ﺼ"),
+    "ض": ("ﺽ", "ﺾ", "ﺿ", "ﻀ"), "ط": ("ﻁ", "ﻂ", "ﻃ", "ﻄ"), "ظ": ("ﻅ", "ﻆ", "ﻇ", "ﻈ"),
+    "ع": ("ﻉ", "ﻊ", "ﻋ", "ﻌ"), "غ": ("ﻍ", "ﻎ", "ﻏ", "ﻐ"), "ف": ("ﻑ", "ﻒ", "ﻓ", "ﻔ"),
+    "ق": ("ﻕ", "ﻖ", "ﻗ", "ﻘ"), "ك": ("ﻙ", "ﻚ", "ﻛ", "ﻜ"), "ل": ("ﻝ", "ﻞ", "ﻟ", "ﻠ"),
+    "م": ("ﻡ", "ﻢ", "ﻣ", "ﻤ"), "ن": ("ﻥ", "ﻦ", "ﻧ", "ﻨ"), "ه": ("ﻩ", "ﻪ", "ﻫ", "ﻬ"),
+    "و": ("ﻭ", "ﻮ", None, None), "ى": ("ﻯ", "ﻰ", None, None), "ي": ("ﻱ", "ﻲ", "ﻳ", "ﻴ"),
+    "ـ": ("ـ", "ـ", "ـ", "ـ"),
+}
+LAM_ALEF = {"آ": ("ﻵ", "ﻶ"), "أ": ("ﻷ", "ﻸ"), "إ": ("ﻹ", "ﻺ"), "ا": ("ﻻ", "ﻼ")}   # isolated, final
+MARKS = re.compile("[ً-ٰٟ]")            # short vowels and tanween: left out of report text
+MIRROR = str.maketrans("()[]{}<>«»", ")(][}{><»«")
+
+
+def _joins_next(c: str) -> bool:
+    return c in FORMS and FORMS[c][2] is not None
+
+
+def shape(word: str) -> str:
+    """An Arabic word in joined letter forms, still in reading order."""
+    w = MARKS.sub("", word)
+    out: list[str] = []
+    i, prev_joins = 0, False
+    while i < len(w):
+        c = w[i]
+        if c not in FORMS:
+            out.append(c)
+            i, prev_joins = i + 1, False
+            continue
+        if c == "ل" and i + 1 < len(w) and w[i + 1] in LAM_ALEF:      # lam-alef is one ligature, which joins only before it
+            out.append(LAM_ALEF[w[i + 1]][1 if prev_joins else 0])
+            i, prev_joins = i + 2, False
+            continue
+        nxt = w[i + 1] if i + 1 < len(w) else ""
+        next_joins = _joins_next(c) and nxt in FORMS and (FORMS[nxt][1] is not None or nxt == "ل")    # hamza joins nothing
+        iso, fin, ini, med = FORMS[c]
+        out.append(med if prev_joins and next_joins else fin if prev_joins else ini if next_joins else iso)
+        i, prev_joins = i + 1, next_joins
+    return "".join(out)
+
+
+def rtl_word(word: str) -> str:
+    """An Arabic word as drawn from left to right: joined forms, letters reversed, brackets mirrored."""
+    return shape(word)[::-1].translate(MIRROR)
+
 
 def pick(obj: dict, key: str, lang: str) -> str:
     return str((lang == "ar" and obj.get(f"{key}_ar")) or obj.get(key) or "")
@@ -54,7 +110,7 @@ def fmt(v, decimals: int | None = None) -> str:
 
 
 def visual(text: str, rtl: bool) -> str:
-    """Words and runs of a line in display order, left to right (each word's own letters are shaped by HarfBuzz).
+    """Words and runs of a line in display order, left to right (Arabic words joined and reversed by rtl_word()).
     Arabic runs read right to left, runs of Latin letters and digits keep their order; spaces and punctuation between
     two Latin runs belong to them, elsewhere they follow the paragraph."""
     if not AR.search(text):
@@ -73,7 +129,7 @@ def visual(text: str, rtl: bool) -> str:
         else:
             runs.append([k, [t]])
     order = reversed(runs) if rtl else runs
-    return "".join("".join(t) if k == "L" else "".join(reversed(t)) for k, t in order)
+    return "".join("".join(t) if k == "L" else "".join(rtl_word(w) for w in reversed(t)) for k, t in order)
 
 
 # ---------------------------------------------------------------------------------------------------------- PDF
@@ -83,12 +139,12 @@ def pdf(report: dict, lang: str = "en") -> bytes:
         from reportlab.pdfbase import pdfmetrics
         from reportlab.pdfbase.ttfonts import TTFont
         from reportlab.pdfgen import canvas
-        import uharfbuzz  # noqa: F401  (ReportLab shapes Arabic with it)
     except ImportError as exc:                                       # pragma: no cover
-        raise RuntimeError(f"PDF reports need reportlab and uharfbuzz (pip install reportlab uharfbuzz): {exc}") from None
+        raise RuntimeError(f"PDF reports need reportlab (pip install reportlab): {exc}") from None
     if "Plex" not in pdfmetrics.getRegisteredFontNames():
-        pdfmetrics.registerFont(TTFont("Plex", str(FONTS / "IBMPlexSansArabic-Regular.ttf"), shapable=True))
-        pdfmetrics.registerFont(TTFont("Plex-Bold", str(FONTS / "IBMPlexSansArabic-Bold.ttf"), shapable=True))
+        pdfmetrics.registerFont(TTFont("Plex", str(FONTS / "IBMPlexSansArabic-Regular.ttf"), shapable=False))
+        pdfmetrics.registerFont(TTFont("Plex-Bold", str(FONTS / "IBMPlexSansArabic-Bold.ttf"), shapable=False))
+        # shapable=False: visual() gives the glyphs joined and in drawing order already; ReportLab 5 would shape again
     W = WORDS[lang]
     rtl = lang == "ar"
     PW, PH = A4

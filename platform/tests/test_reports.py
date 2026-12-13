@@ -204,6 +204,21 @@ def test_pdf_and_excel_in_both_languages():
     asyncio.run(run())
 
 
+def test_arabic_in_the_pdf_is_joined_and_reads_right_to_left():
+    """Found by Khaled on the first PDF: separate letters written left to right (that ReportLab did not shape). The
+    platform now writes the joined letter forms and the drawing order itself, whatever ReportLab version is installed."""
+    from daq_platform.report_files import shape, visual
+    assert shape("الطاقة") == "ﺍﻟﻄﺎﻗﺔ"                                          # alef, lam initial, taa medial, alef final, qaf initial, taa marbuta final
+    assert shape("للمرافق") == "ﻟﻠﻤﺮﺍﻓﻖ" and shape("لا") == "ﻻ" and shape("سلام") == "ﺳﻼﻡ" and shape("شيء") == "ﺷﻲﺀ" and shape("مسؤول") == "ﻣﺴﺆﻭﻝ"
+    assert shape("عالٍ") == "ﻋﺎﻝ"                                                       # tanween left out
+    # a line: Arabic words from right to left, each drawn reversed; a code and a number keep their order
+    assert visual("فيلا C-012", True) == "C-012 " + "ﻼﻴﻓ"           # lam-alef as one ligature
+    assert visual("التقرير اليومي", True) == "ﻲﻣﻮﻴﻟﺍ ﺮﻳﺮﻘﺘﻟﺍ"
+    assert visual("الطاقة 864 kWh", True) == "864 kWh " + "ﺔﻗﺎﻄﻟﺍ"
+    assert visual("(توأم)", True) == "(ﻡﺃﻮﺗ)"                                          # brackets mirrored
+    assert visual("Pump P-1", False) == "Pump P-1"
+
+
 def raw_get(url: str, token: str = "t-view") -> bytes:
     import urllib.request
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
