@@ -264,7 +264,7 @@ def test_flood_of_a_thousand_alarms_a_minute():
             st, hist = await s.call("GET", "/api/alarm-history?event=active&limit=5000", token="t-view")
             assert len(hist) == n and len({h["alarm_id"] for h in hist}) == n                # none lost, none doubled
             st, k = await s.call("GET", "/api/alarm-kpis?hours=1", token="t-view")
-            assert k["per_10min_max"] >= n and k["flood_pct"] > 0
+            assert k["activations"] >= n and k["per_10min_max"] >= n // 2 and k["flood_pct"] > 0   # the minute may straddle two 10-min periods
             assert max(lag) < 2.0, max(lag)                                                    # every batch handled within 2 s
             one = next(iter(al.values()))["tag_id"]                                                           # "all" honours every filter
             st, r = await s.call("POST", "/api/alarms-ack", token="t-op", body={"all": True, "tag": one})
