@@ -5701,6 +5701,7 @@
     if (path === "/api/history-settings" && method === "PUT") return "admin";
     if (path.startsWith("/api/calcs/") && method === "DELETE") return "admin";
     if (path.startsWith("/api/alarm-rules") && method !== "GET") return "engineer";
+    if (path.startsWith("/api/screens") && method !== "GET") return "engineer";
     if ((path.startsWith("/api/notify/channels") || path === "/api/notify/settings") && method !== "GET") return "admin";
     if (path.startsWith("/api/notify/") && !["/api/notify/log", "/api/notify/pages"].includes(path)) return "engineer";
     if (path.startsWith("/api/notify")) return "operator";
@@ -6494,6 +6495,95 @@
     }
     return null;
   }
+
+  // ------------------------------------------------------------------ screens (as daq_platform/screens.py; kept in this browser tab)
+  const scr = new Map(), scrVersions = new Map();
+  (() => {
+    const t = (tag) => ({tag: `ss-giza.mcc01.${tag}`});
+    const doc = {screen_id: "mcc01", name: "Substation MCC-01", name_ar: "المحطة الفرعية MCC-01", folder: "Power", home: false, size: {w: 1920, h: 1080}, background: null, template: null, order: 0,
+      elements: [
+        {id: "title", type: "text", x: 30, y: 26, w: 1100, h: 44, label: "Giza substation — MCC-01", label_ar: "محطة الجيزة — MCC-01", props: {size: 28, bold: true}},
+        {id: "clock", type: "clock", x: 1660, y: 24, w: 230, h: 46},
+        {id: "frame", type: "frame", x: 30, y: 90, w: 1280, h: 960, label: "Single line", label_ar: "المخطط الأحادي"},
+        {id: "bus-in", type: "busbar", x: 640, y: 140, w: 1, h: 120, points: [[640, 140], [640, 260]]},
+        {id: "incomer-cb", type: "breaker", x: 620, y: 260, w: 40, h: 40, label: "Incomer", label_ar: "قاطع الدخل", asset: "giza-incomer", bind: {tripped: t("incomer.overcurrent-alarm")}},
+        {id: "incomer-kw", type: "value", x: 690, y: 258, w: 170, h: 44, asset: "giza-incomer", bind: {value: t("incomer.p-total")}, props: {unit: "kW", decimals: 0}},
+        {id: "incomer-v", type: "value", x: 870, y: 258, w: 150, h: 44, bind: {value: t("incomer.voltage-l1")}, props: {decimals: 1}},
+        {id: "incomer-hz", type: "value", x: 1030, y: 258, w: 150, h: 44, bind: {value: t("incomer.frequency")}, props: {decimals: 2}},
+        {id: "bus-1", type: "busbar", x: 640, y: 300, w: 1, h: 80, points: [[640, 300], [640, 380]]},
+        {id: "tr1", type: "transformer", x: 610, y: 380, w: 60, h: 100, label: "TR-1", label_ar: "المحول TR-1", asset: "giza-tr1", bind: {temperature: t("tr1.winding-temp")}},
+        {id: "bus-2", type: "busbar", x: 640, y: 480, w: 1, h: 120, points: [[640, 480], [640, 600]]},
+        {id: "lv-bus", type: "busbar", x: 200, y: 600, w: 900, h: 1, points: [[200, 600], [1100, 600]], props: {width: 7}},
+        ...[1, 2, 3].flatMap((n) => {
+          const x = 200 + n * 225;
+          return [{id: `f${n}-line`, type: "busbar", x, y: 600, w: 1, h: 160, points: [[x, 600], [x, 760]]},
+            {id: `f${n}-arrow`, type: "arrow", x, y: 760, w: 1, h: 60, points: [[x, 760], [x, 820]]},
+            {id: `f${n}-label`, type: "text", x: x - 90, y: 830, w: 180, h: 30, label: `Feeder ${n}`, label_ar: `المغذي ${n}`, props: {size: 15, bold: true, align: "middle"}},
+            {id: `f${n}-kw`, type: "value", x: x - 85, y: 870, w: 170, h: 40, bind: {value: t(`feeder-${n}.p-total`)}, props: {unit: "kW", decimals: 0}}];
+        }),
+        {id: "kpi-kw", type: "kpi", x: 1340, y: 100, w: 260, h: 110, label: "Incomer power", label_ar: "قدرة الدخل", bind: {value: t("incomer.p-total")}, props: {unit: "kW", decimals: 0}},
+        {id: "kpi-pf", type: "kpi", x: 1620, y: 100, w: 260, h: 110, label: "Power factor", label_ar: "معامل القدرة", bind: {value: t("incomer.pf")}, props: {decimals: 3}},
+        {id: "bar-tr", type: "bar", x: 1340, y: 240, w: 540, h: 58, label: "TR-1 winding temperature", label_ar: "حرارة ملفات المحول", bind: {value: t("tr1.winding-temp")}, props: {min: 20, max: 120, hi: 74, hihi: 100, unit: "°C"}},
+        {id: "trend", type: "trend", x: 1340, y: 330, w: 540, h: 250, label: "Incomer power, 1 h", label_ar: "قدرة الدخل، ساعة", bind: {value: t("incomer.p-total")}, props: {minutes: 60}},
+        {id: "alarms", type: "alarms", x: 1340, y: 610, w: 540, h: 300, label: "Alarms", label_ar: "الإنذارات", props: {rows: 9}},
+      ]};
+    scr.set(doc.screen_id, {...doc, version: 1, updated: iso(now()), updated_by: "khaled"});
+    scrVersions.set(doc.screen_id, [{version: 1, doc: scr.get(doc.screen_id), saved: iso(now()), saved_by: "khaled"}]);
+  })();
+  function tagValues(tags) {
+    const k = knownTags(), out = {};
+    tags.forEach((tg) => { const v = latest.get(tg), d = k.get(tg); if (v || d) out[tg] = {v: v ? v.v : null, q: v ? v.q : null, ts: v ? v.ts : null, unit: d?.pt.unit || null, data_type: d?.pt.data_type || null}; });
+    return out;
+  }
+  const scrTags = (doc, roles = {}) => [...new Set(doc.elements.flatMap((e) => Object.values(e.bind || {}).map((b) => b.tag || roles[b.role]).filter(Boolean)))];
+  function scrClean(b, id) {
+    if (!ID_RE.test(id || "")) return [null, err(422, "SCREEN_INVALID", "screen_id: lower-case letters, digits and dashes")];
+    if (!String(b?.name || "").trim()) return [null, err(422, "SCREEN_INVALID", "name: required")];
+    const els = Array.isArray(b.elements) ? b.elements : [];
+    const known = window.OpcareSymbols?.all || {};
+    for (const [i, e] of els.entries()) if (!known[e.type]) return [null, err(422, "SCREEN_INVALID", `elements[${i}].type: unknown '${e.type}'`)];
+    return [{screen_id: id, name: String(b.name).slice(0, 80), name_ar: b.name_ar || null, folder: b.folder || null, size: b.size || {w: 1920, h: 1080}, background: b.background || null,
+      template: b.template || null, home: !!b.home, order: Number(b.order || 0), elements: els}, null];
+  }
+  function scrSave(doc, user) {
+    const list = scrVersions.get(doc.screen_id) || [], version = (list[0]?.version || 0) + 1, full = {...doc, version, updated: iso(now()), updated_by: user};
+    scr.set(doc.screen_id, full); list.unshift({version, doc: full, saved: iso(now()), saved_by: user}); scrVersions.set(doc.screen_id, list.slice(0, 30));
+    const kt = knownTags();
+    return {...full, warnings: scrTags(doc).filter((tg) => !kt.has(tg)).map((tg) => `tag ${tg} does not exist (yet)`)};
+  }
+  async function screensApi(method, p, body, who, url) {
+    let m;
+    if (p === "/api/values") return json(tagValues((url.searchParams.get("tags") || "").split(",").filter(Boolean)));
+    if (p === "/api/screens" && method === "GET") return json({screens: [...scr.values()].map((d) => ({screen_id: d.screen_id, name: d.name, name_ar: d.name_ar, folder: d.folder, template: d.template,
+      home: d.home, size: d.size, order: d.order, version: d.version, updated: d.updated, updated_by: d.updated_by, elements: d.elements.length}))});
+    if (p === "/api/screens" && method === "POST") {
+      const id = String(body?.screen_id || "").toLowerCase();
+      if (scr.has(id)) return err(409, "EXISTS", `screen '${id}' already exists`);
+      const [doc, e] = scrClean(body, id); if (e) return e;
+      return json(scrSave(doc, who.username), 201);
+    }
+    if ((m = p.match(/^\/api\/screens\/([^/]+)(\/(data|versions|restore))?$/))) {
+      const id = decodeURIComponent(m[1]), cur = scr.get(id);
+      if (!cur) return err(404, "NOT_FOUND", `no screen '${id}'`);
+      if (m[3] === "data") {
+        const asset = url.searchParams.get("asset"), roles = {};
+        if (asset) (assetTags.get(asset) || []).forEach((b) => { roles[b.role] = b.tag_id; });
+        const assets = {};
+        [asset, ...cur.elements.map((e) => e.asset)].filter(Boolean).forEach((a) => { const x = assetsDb.get(a); if (x) assets[a] = {name: x.name, parent_id: x.parent_id}; });
+        return json({roles, values: tagValues(scrTags(cur, roles)), assets});
+      }
+      if (m[3] === "versions") return json({versions: (scrVersions.get(id) || []).map((v) => ({version: v.version, saved: v.saved, saved_by: v.saved_by, elements: v.doc.elements.length}))});
+      if (m[3] === "restore") { const v = (scrVersions.get(id) || []).find((x) => x.version === Number(body?.version)); if (!v) return err(404, "NOT_FOUND", "no such version"); return json(scrSave(v.doc, who.username)); }
+      if (method === "GET") return json(cur);
+      if (method === "PUT") {
+        if (body?.base_version !== undefined && body.base_version !== null && body.base_version !== cur.version) return err(409, "CHANGED", `${cur.updated_by} saved this screen meanwhile (version ${cur.version}); reload it first`);
+        const [doc, e] = scrClean(body, id); if (e) return e;
+        return json(scrSave(doc, who.username));
+      }
+      if (method === "DELETE") { scr.delete(id); scrVersions.delete(id); return json({deleted: id}); }
+    }
+    return null;
+  }
   alarmsReady = true;
 
   async function handle(method, url, body, token) {
@@ -6512,6 +6602,7 @@
     if (acc) return acc;
     if (p.startsWith("/api/alarm")) { const r = await alarmsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/notify")) { const r = await notifyApi(method, p, body, who, url); if (r) return r; }
+    if (p.startsWith("/api/screens") || p === "/api/values") { const r = await screensApi(method, p, body, who, url); if (r) return r; }
     if (p === "/api/history" || p === "/api/history-settings" || p.startsWith("/api/calcs")) { const r = await calcsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/assets") || p.startsWith("/api/templates")) {
       if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); }

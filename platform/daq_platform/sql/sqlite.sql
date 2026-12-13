@@ -83,3 +83,8 @@ CREATE TABLE IF NOT EXISTS notify_log (
     error TEXT, text TEXT, updated_ms INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS notify_log_ts ON notify_log (ts_ms);
 CREATE INDEX IF NOT EXISTS notify_log_ref ON notify_log (provider_ref);
+
+-- screens (roadmap 2.3): HMI graphics and dashboards; the last 30 saved versions of each
+CREATE TABLE IF NOT EXISTS screens (screen_id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS screen_versions (screen_id TEXT NOT NULL, version INTEGER NOT NULL, doc TEXT NOT NULL, saved_ms INTEGER NOT NULL,
+    saved_by TEXT NOT NULL, PRIMARY KEY (screen_id, version));

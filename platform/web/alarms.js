@@ -34,7 +34,7 @@
   const STATE_TEXT = {unack_active: "Unacknowledged", ack_active: "Acknowledged", unack_rtn: "Cleared, not acknowledged"};
   const COND_TEXT = {high: "above", high_high: "very high, above", low: "below", low_low: "very low, below", equals: "equals", not_equals: "is not", bad_quality: "quality is Bad"};
   const enc = (id) => encodeURIComponent(id);
-  const fmtTime = (iso) => iso ? new Date(iso).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "";
+  const fmtTime = (iso) => iso ? new Date(iso).toLocaleString(window.OpcareI18n?.locale, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "";
   const fmtVal = (a) => a.value === null || a.value === undefined ? "" : typeof a.value === "boolean" ? (a.value ? "ON" : "OFF")
     : typeof a.value === "number" ? `${Math.abs(a.value) < 10 ? +a.value.toFixed(3) : +a.value.toFixed(1)}${a.unit ? " " + a.unit : ""}` : String(a.value);
 
@@ -144,7 +144,7 @@
       h("td", {}, h("span", {class: `prio p-${a.priority}`}, PRIO_TEXT[a.priority])),
       h("td", {}, h("span", {class: `astate s-${a.state}`}, a.shelved ? "Shelved" : STATE_TEXT[a.state]), a.chattering ? h("span", {class: "chip must", title: "3 or more times in the last minute"}, "chattering") : null),
       h("td", {class: "small"}, fmtTime(a.activated)),
-      h("td", {}, h("div", {}, a.message), h("div", {class: "muted small mono"}, a.tag_id, a.area ? ` · ${a.area}` : "", a.count > 1 ? ` · ${a.count}×` : "",
+      h("td", {}, h("div", {translate: "no"}, window.OpcareI18n ? window.OpcareI18n.pick(a, "message") : a.message), h("div", {class: "muted small mono", translate: "no"}, a.tag_id, a.area ? ` · ${a.area}` : "", a.count > 1 ? ` · ${a.count}×` : "",
         a.shelved ? ` · shelved by ${a.shelved_by} until ${fmtTime(a.shelved_until)}: ${a.shelve_reason}` : "", a.acked_by ? ` · ack ${a.acked_by}` : "")),
       h("td", {class: "num"}, fmtVal(a)),
       h("td", {class: "actions-cell"},
@@ -169,7 +169,7 @@
   }
   function formBox() {
     const f = st.form, a = f.a;
-    const head = h("p", {}, h("b", {}, a.message), h("span", {class: "muted small"}, ` · ${a.tag_id}`));
+    const head = h("p", {}, h("b", {translate: "no"}, window.OpcareI18n?.pick(a, "message") || a.message), h("span", {class: "muted small", translate: "no"}, ` · ${a.tag_id}`));
     const err = st.error ? h("div", {class: "error", role: "alert", id: "alarm-form-error"}, st.error) : null;
     const cancel = h("button", {type: "button", class: "btn ghost", onclick: () => { st.form = null; render(); }}, "Cancel");
     if (f.mode === "shelve") return h("form", {class: "confirm", id: "shelve-form", onsubmit: async (e) => { e.preventDefault();
@@ -205,7 +205,7 @@
       h("div", {class: "table-wrap"}, h("table", {class: "grid", id: "alarm-history"},
         h("thead", {}, h("tr", {}, ["Time", "Event", "Priority", "Alarm", "Value", "Who", "Comment"].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, st.history.map((e) => h("tr", {}, h("td", {class: "small"}, fmtTime(e.ts)), h("td", {}, EV[e.event] || e.event),
-          h("td", {}, h("span", {class: `prio p-${e.priority}`}, PRIO_TEXT[e.priority] || e.priority)), h("td", {}, e.message, h("div", {class: "muted small mono"}, e.tag_id)),
+          h("td", {}, h("span", {class: `prio p-${e.priority}`}, PRIO_TEXT[e.priority] || e.priority)), h("td", {translate: "no"}, e.message, h("div", {class: "muted small mono"}, e.tag_id)),
           h("td", {class: "num"}, e.value === null || e.value === undefined ? "" : String(e.value)), h("td", {}, e.user || ""), h("td", {class: "small"}, e.comment || "")))))));
   }
 
@@ -224,7 +224,7 @@
       h("div", {class: "table-wrap"}, h("table", {class: "grid", id: "rule-table"},
         h("thead", {}, h("tr", {}, ["Rule", "Watches", "Condition", "Priority", "Delays", "Tags", ""].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, st.rules.map((r) => h("tr", {"data-rule": r.rule_id, class: r.enabled ? "" : "muted"},
-          h("td", {}, h("b", {}, r.name), h("div", {class: "muted small mono"}, r.rule_id, r.enabled ? "" : " · out of service")),
+          h("td", {}, h("b", {translate: "no"}, window.OpcareI18n?.pick(r, "name") || r.name), h("div", {class: "muted small mono"}, h("span", {translate: "no"}, r.rule_id), r.enabled ? "" : " · out of service")),
           h("td", {class: "small"}, r.target.tag ? h("span", {class: "mono"}, r.target.tag) : `every ${(st.templates || []).find((t) => t.template_id === r.target.template)?.name || r.target.template} › ${r.target.role}`),
           h("td", {class: "small"}, condText(r.condition)), h("td", {}, h("span", {class: `prio p-${r.priority}`}, PRIO_TEXT[r.priority])),
           h("td", {class: "small"}, r.on_delay_s || r.off_delay_s ? `${r.on_delay_s || 0} s / ${r.off_delay_s || 0} s` : ""), h("td", {class: "num"}, String(r.tags)),
@@ -311,9 +311,9 @@
       h("p", {class: "small"}, "Priority mix: ", PRIO.map((p) => `${PRIO_TEXT[p]} ${k.priority_mix_pct[p] ?? 0} %`).join(" · "), h("span", {class: "muted"}, " (aim for about 5 / 15 / 80 % from high to low)")),
       h("h3", {}, "Most frequent alarms"),
       h("table", {class: "grid compact", id: "kpi-top"}, h("thead", {}, h("tr", {}, ["Alarm", "Times"].map((x) => h("th", {scope: "col"}, x)))),
-        h("tbody", {}, k.top.map((t) => h("tr", {}, h("td", {}, t.message || t.alarm_id), h("td", {class: "num"}, String(t.count)))))),
+        h("tbody", {}, k.top.map((t) => h("tr", {}, h("td", {translate: "no"}, t.message || t.alarm_id), h("td", {class: "num"}, String(t.count)))))),
       h("h3", {}, "Most frequent rules"),
-      h("table", {class: "grid compact"}, h("tbody", {}, k.top_rules.map((t) => h("tr", {}, h("td", {}, t.name), h("td", {class: "num"}, String(t.count)))))));
+      h("table", {class: "grid compact"}, h("tbody", {}, k.top_rules.map((t) => h("tr", {}, h("td", {translate: "no"}, t.name), h("td", {class: "num"}, String(t.count)))))));
   }
 
   window.OpcareAlarms = {open, badge, loadSummary};

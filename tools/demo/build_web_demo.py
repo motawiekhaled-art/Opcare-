@@ -85,7 +85,8 @@ def build() -> str:
     return ("<title>Opcare DAQ Live Demo</title>\n"
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f'<link rel="icon" href="{logo}">\n'
-            "<style>\n" + (WEB / "style.css").read_text(encoding="utf-8") + BANNER_CSS + "</style>\n"
+            "<style>\n" + (WEB / "style.css").read_text(encoding="utf-8") + (WEB / "hmi.css").read_text(encoding="utf-8") + BANNER_CSS + "</style>\n"
+            + script((WEB / "i18n.js").read_text(encoding="utf-8")) + script((WEB / "i18n-ar.js").read_text(encoding="utf-8"))
             + body.strip() + "\n"
             + script(catalog)
             + script((ROOT / "tools" / "demo" / "web" / "mock-backend.js").read_text(encoding="utf-8"))
@@ -94,7 +95,10 @@ def build() -> str:
             + script((WEB / "admin.js").read_text(encoding="utf-8"))
             + script((WEB / "assets.js").read_text(encoding="utf-8"))
             + script((WEB / "alarms.js").read_text(encoding="utf-8"))
-            + script((WEB / "notify.js").read_text(encoding="utf-8")))
+            + script((WEB / "notify.js").read_text(encoding="utf-8"))
+            + script((WEB / "hmi-symbols.js").read_text(encoding="utf-8"))
+            + script((WEB / "hmi.js").read_text(encoding="utf-8"))
+            + script((WEB / "hmi-editor.js").read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

@@ -429,7 +429,7 @@ class Notifier:
                     continue
                 page = {"page_id": uuid.uuid4().hex[:12], "alarm_id": a["alarm_id"], "policy_id": pol["policy_id"], "policy_name": pol["name"],
                         "state": "open", "created_ms": now, "alarm_ms": a.get("event_ms") or now, "step": -1, "last_sent_ms": None,
-                        "alarm": {k: a.get(k) for k in ("rule_id", "tag_id", "asset_id", "asset_name", "area", "priority", "message", "value", "unit")},
+                        "alarm": {k: a.get(k) for k in ("rule_id", "tag_id", "asset_id", "asset_name", "area", "priority", "message", "message_ar", "value", "unit")},
                         "paged": [], "channels_used": {}, "links": {}, "steps_sent": []}
                 self.pages[page["page_id"]] = page
                 await self._advance(page, now)
@@ -567,8 +567,10 @@ class Notifier:
     def _time(self, ms: int) -> str:
         return _local(ms, self.tz).strftime("%H:%M")
 
-    def _alarm_line(self, page: dict) -> str:
+    def _alarm_line(self, page: dict, lang: str = "en") -> str:
         a = page["alarm"]
+        if lang == "ar" and a.get("message_ar"):
+            return a["message_ar"]
         return a.get("message") or f"{a.get('rule_id')}: {a.get('asset_name') or a.get('tag_id')}"
 
     def compose(self, msgs: list[dict], lang: str) -> dict:
@@ -581,7 +583,7 @@ class Notifier:
             return {"subject": "Opcare test", "text": t, "html": None, "params": ["TEST", t, self._time(self.clock()), "-"], "payload": {"type": "test", "text": t}}
         if first["kind"] == "ack":
             acked = [self._page_any(m["page_id"]) for m in msgs]
-            what = self._alarm_line(page) if len(acked) == 1 else f"{T['alarms'].format(n=len(acked))}: " + "; ".join(self._alarm_line(p) for p in acked[:3]) \
+            what = self._alarm_line(page, lang) if len(acked) == 1 else f"{T['alarms'].format(n=len(acked))}: " + "; ".join(self._alarm_line(p, lang) for p in acked[:3]) \
                 + (f"; {T['more'].format(n=len(acked) - 3)}" if len(acked) > 3 else "")
             whos = ", ".join(dict.fromkeys(m.get("who", "?") for m in msgs))
             t = f"{T['acked'].format(who=whos, at=self._time(first['ts_ms']))}: {what}"
@@ -609,14 +611,14 @@ class Notifier:
                 prefix = T["escalation"].format(n=n) + ": "
             elif first["kind"] == "repeat":
                 prefix = T["repeat"] + ": "
-            where = f" · {p['alarm']['area']}" if p["alarm"].get("area") and p["alarm"]["area"] not in self._alarm_line(p) else ""
-            body = f"{prefix}{self._alarm_line(p)}{where} · {self._time(p['alarm_ms'])}"
+            where = f" · {p['alarm']['area']}" if p["alarm"].get("area") and p["alarm"]["area"] not in self._alarm_line(p, lang) else ""
+            body = f"{prefix}{self._alarm_line(p, lang)}{where} · {self._time(p['alarm_ms'])}"
             text = f"[{top}] {body}" + (f". {T['ack_link']}: {link}" if link else "")
-            params = [top, f"{prefix}{self._alarm_line(p)}{where}", self._time(p["alarm_ms"]), link or "-"]
-            subject = f"[{top}] {self._alarm_line(p)}"[:150]
+            params = [top, f"{prefix}{self._alarm_line(p, lang)}{where}", self._time(p["alarm_ms"]), link or "-"]
+            subject = f"[{top}] {self._alarm_line(p, lang)}"[:150]
         else:
             counts = ", ".join(f"{T[pr]} ×{sum(1 for p in pages if p['alarm']['priority'] == pr)}" for pr in prios)
-            lines = [self._alarm_line(p) for p in sorted(pages, key=lambda p: PRIORITIES.index(p["alarm"]["priority"]))]
+            lines = [self._alarm_line(p, lang) for p in sorted(pages, key=lambda p: PRIORITIES.index(p["alarm"]["priority"]))]
             shown = "; ".join(lines[:3]) + (f"; {T['more'].format(n=len(lines) - 3)}" if len(lines) > 3 else "")
             body = f"{T['alarms'].format(n=len(pages))} ({counts}): {shown}"
             text = f"[{top}] {body}" + (f". {T['ack_link']}: {link}" if link else "")
@@ -624,7 +626,7 @@ class Notifier:
             subject = f"[{top}] {T['alarms'].format(n=len(pages))}: {lines[0]}"[:150]
         html_body = None
         if first["channel"] == "email":
-            items = [self._alarm_line(p) for p in pages]
+            items = [self._alarm_line(p, lang) for p in pages]
             rows = "".join(f"<li>{html.escape(x)}</li>" for x in items[:50]) + (f"<li>… {len(items) - 50}</li>" if len(items) > 50 else "")
             color = {"critical": "#B42318", "high": "#C4320A", "medium": "#A15C07", "low": "#175CD3"}[prios[0]]
             button = f'<p><a href="{html.escape(link)}" style="background:{color};color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">{T["ack_link"]}</a></p>' if link else ""
@@ -785,7 +787,7 @@ class Notifier:
             return None
         pages = [self.pages[p] for p in l["pages"] if p in self.pages]
         return {"person": self.people.get(l["person"], {}).get("name", l["person"]), "language": self.people.get(l["person"], {}).get("language", "en"),
-                "alarms": [{"alarm_id": p["alarm_id"], "priority": p["alarm"]["priority"], "message": self._alarm_line(p), "at": self._time(p["alarm_ms"])} for p in pages]}
+                "alarms": [{"alarm_id": p["alarm_id"], "priority": p["alarm"]["priority"], "message": self._alarm_line(p, self.people.get(l["person"], {}).get("language", "en")), "at": self._time(p["alarm_ms"])} for p in pages]}
 
     async def ack_by(self, person_id: str, page_ids: list[str], how: str) -> int:
         """Acknowledge the alarms of these pages as this person (link or reply)."""

@@ -570,6 +570,102 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
                     await notifier.reply("+" + m.get("from", "").lstrip("+"), "whatsapp", text)
         return JSONResponse({"ok": True})
 
+
+    # -------------------------------------------------------------- screens (roadmap 2.3)
+    from .screens import clean_screen, screen_tags
+
+    async def template_roles() -> dict[str, list[str]]:
+        return {tid: [r["role"] for r in t.get("roles", [])] for tid, t in (await templates.all()).items()}
+
+    async def screen_warnings(doc: dict) -> list[str]:
+        tags = screen_tags(doc)
+        known = await store.run(store.tag_values, tags) if tags else {}
+        missing = [t for t in tags if t not in known]
+        return [f"tag {t} does not exist (yet)" for t in missing[:50]] + ([f"… and {len(missing) - 50} more"] if len(missing) > 50 else [])
+
+    async def list_screens(request):
+        await auth(request, "viewer")
+        return JSONResponse({"screens": [{k: d.get(k) for k in ("screen_id", "name", "name_ar", "folder", "description", "template", "home", "size", "order",
+                                                                "version", "updated", "updated_by")} | {"elements": len(d.get("elements", []))}
+                                         for d in await store.run(store.list_screens)]})
+
+    async def get_screen(request):
+        await auth(request, "viewer")
+        doc = await store.run(store.get_screen, request.path_params["sid"])
+        if not doc:
+            raise ApiError(404, "NOT_FOUND", f"no screen '{request.path_params['sid']}'")
+        return JSONResponse(doc)
+
+    async def screen_data(request):
+        """Latest values of every tag a screen shows; for a template screen, of the asset given (?asset=)."""
+        await auth(request, "viewer")
+        doc = await store.run(store.get_screen, request.path_params["sid"])
+        if not doc:
+            raise ApiError(404, "NOT_FOUND", f"no screen '{request.path_params['sid']}'")
+        asset = request.query_params.get("asset")
+        roles = await store.run(store.asset_bindings, asset) if asset else {}
+        tags = screen_tags(doc, roles)
+        assets = [asset] if asset else []
+        assets += [e["asset"] for e in doc.get("elements", []) if e.get("asset")]
+        names = await store.run(store.asset_names)
+        return JSONResponse({"roles": roles, "values": await store.run(store.tag_values, tags) if tags else {},
+                             "assets": {a: {"name": names[a][0], "parent_id": names[a][1]} for a in dict.fromkeys(assets) if a in names}})
+
+    async def values(request):
+        await auth(request, "viewer")
+        tags = [t for t in (request.query_params.get("tags") or "").split(",") if t][:5000]
+        return JSONResponse(await store.run(store.tag_values, tags) if tags else {})
+
+    async def create_screen(request):
+        who = await auth(request, "engineer")
+        data = await body(request)
+        sid = str((data or {}).get("screen_id") or "").strip().lower() if isinstance(data, dict) else ""
+        if await store.run(store.get_screen, sid):
+            raise ApiError(409, "EXISTS", f"screen '{sid}' already exists")
+        doc, warnings = clean_screen(data, sid, await template_roles())
+        version = await store.run(store.save_screen, doc, who["user"])
+        await store.run(store.audit, who["user"], "screens.create", sid, doc["name"])
+        return JSONResponse({**doc, "version": version, "warnings": warnings + await screen_warnings(doc)}, status_code=201)
+
+    async def update_screen(request):
+        who = await auth(request, "engineer")
+        sid = request.path_params["sid"]
+        old = await store.run(store.get_screen, sid)
+        if not old:
+            raise ApiError(404, "NOT_FOUND", f"no screen '{sid}'")
+        data = await body(request)
+        if isinstance(data, dict) and data.get("base_version") is not None and data["base_version"] != old.get("version"):
+            raise ApiError(409, "CHANGED", f"{old.get('updated_by')} saved this screen meanwhile (version {old.get('version')}); reload it first",
+                           details={"version": old.get("version"), "updated_by": old.get("updated_by")})
+        doc, warnings = clean_screen(data, sid, await template_roles())
+        version = await store.run(store.save_screen, doc, who["user"])
+        await store.run(store.audit, who["user"], "screens.update", sid, f"version {version}")
+        return JSONResponse({**doc, "version": version, "warnings": warnings + await screen_warnings(doc)})
+
+    async def delete_screen(request):
+        who = await auth(request, "engineer")
+        sid = request.path_params["sid"]
+        if not await store.run(store.delete_screen, sid):
+            raise ApiError(404, "NOT_FOUND", f"no screen '{sid}'")
+        await store.run(store.audit, who["user"], "screens.delete", sid, "")
+        return JSONResponse({"deleted": sid})
+
+    async def screen_versions(request):
+        await auth(request, "engineer")
+        return JSONResponse({"versions": await store.run(store.screen_versions, request.path_params["sid"])})
+
+    async def restore_screen(request):
+        who = await auth(request, "engineer")
+        sid = request.path_params["sid"]
+        data = await body(request)
+        old = await store.run(store.screen_version, sid, int((data or {}).get("version") or 0)) if isinstance(data, dict) else None
+        if not old:
+            raise ApiError(404, "NOT_FOUND", "no such version")
+        doc, _ = clean_screen(old, sid, await template_roles())
+        version = await store.run(store.save_screen, doc, who["user"])
+        await store.run(store.audit, who["user"], "screens.restore", sid, f"version {data['version']} as {version}")
+        return JSONResponse({**doc, "version": version})
+
     async def list_alarm_rules(request):
         await auth(request, "viewer")
         counts: dict[str, int] = {}
@@ -780,6 +876,15 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/notify/{coll}/{nid}", notify_update, methods=["PUT"]),
         Route("/api/notify/{coll}/{nid}", notify_delete, methods=["DELETE"]),
         Route("/a/{token}", ack_link, methods=["GET", "POST"]),
+        Route("/api/screens", list_screens, methods=["GET"]),
+        Route("/api/screens", create_screen, methods=["POST"]),
+        Route("/api/screens/{sid}", get_screen, methods=["GET"]),
+        Route("/api/screens/{sid}", update_screen, methods=["PUT"]),
+        Route("/api/screens/{sid}", delete_screen, methods=["DELETE"]),
+        Route("/api/screens/{sid}/data", screen_data, methods=["GET"]),
+        Route("/api/screens/{sid}/versions", screen_versions, methods=["GET"]),
+        Route("/api/screens/{sid}/restore", restore_screen, methods=["POST"]),
+        Route("/api/values", values, methods=["GET"]),
         Route("/api/history", history_query, methods=["GET"]),
         Route("/api/history-settings", history_settings, methods=["GET"]),
         Route("/api/history-settings", update_history_settings, methods=["PUT"]),

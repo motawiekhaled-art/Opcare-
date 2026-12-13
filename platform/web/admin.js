@@ -27,7 +27,7 @@
     const t = $("toast"); t.textContent = text; t.dataset.kind = kind; t.hidden = false;
     clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 5000);
   }
-  const fmt = (iso) => iso ? new Date(iso).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "never";
+  const fmt = (iso) => iso ? new Date(iso).toLocaleString(window.OpcareI18n?.locale, {dateStyle: "medium", timeStyle: "short"}) : "never";
   const ROLE_ORDER = ["viewer", "operator", "engineer", "admin"];
   const ACTION_TEXT = {login: "Signed in", logout: "Signed out", login_failed: "Failed sign-in", change_password: "Changed own password",
     create_user: "Added user", update_user: "Changed user", reset_password: "Reset password", delete_user: "Deleted user",
@@ -193,7 +193,7 @@
     if (!r.ok) { state.historyError = msg(r); render(); return; }
     state.historyError = null; state.history = r.data;
     const gone = Object.values(r.data.deleted || {}).reduce((a, b) => a + b, 0);
-    toast(`History retention saved${gone ? `; ${gone.toLocaleString()} old row(s) removed` : ""}.`);
+    toast(`History retention saved${gone ? `; ${gone.toLocaleString(window.OpcareI18n?.locale)} old row(s) removed` : ""}.`);
     render();
   }
 

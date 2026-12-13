@@ -161,7 +161,7 @@
     }
     const head = h("div", {class: "page-head"},
       h("div", {}, h("h1", {}, "Assets"),
-        h("p", {class: "muted"}, `The plant as people know it: sites, areas, units and equipment, with the tags of each. ${st.assets.length.toLocaleString()} asset(s).`)),
+        h("p", {class: "muted"}, `The plant as people know it: sites, areas, units and equipment, with the tags of each. ${st.assets.length.toLocaleString(window.OpcareI18n?.locale)} asset(s).`)),
       h("div", {class: "actions"}, viewSwitch(),
         can("engineer") ? h("button", {type: "button", class: "btn primary", id: "add-top", onclick: () => startAdd(null)}, "Add top-level asset") : null,
         h("button", {type: "button", class: "btn", id: "export", onclick: exportModel}, "Export"),
@@ -232,7 +232,7 @@
     return h("section", {class: "panel detail-panel", id: "asset-detail", "aria-labelledby": "a-name"},
       crumbs,
       h("div", {class: "detail-top"},
-        h("div", {}, h("h2", {id: "a-name"}, d.name), h("div", {class: "muted small"}, `${KIND_TEXT[d.kind]} · ${d.asset_id}${d.updated ? ` · changed ${new Date(d.updated).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})} by ${d.updated_by}` : ""}`)),
+        h("div", {}, h("h2", {id: "a-name"}, d.name), h("div", {class: "muted small"}, `${KIND_TEXT[d.kind]} · ${d.asset_id}${d.updated ? ` · changed ${new Date(d.updated).toLocaleString(window.OpcareI18n?.locale, {dateStyle: "medium", timeStyle: "short"})} by ${d.updated_by}` : ""}`)),
         h("div", {class: "actions"},
           can("engineer") && d.allowed_children.length ? h("button", {type: "button", class: "btn primary", id: "add-child", onclick: () => startAdd(d)}, "Add child") : null,
           can("engineer") ? h("button", {type: "button", class: "btn", id: "edit-asset", onclick: () => startEdit(d)}, "Edit") : null,
@@ -484,7 +484,7 @@
       h("h2", {}, `Tags of ${f.name}`),
       h("p", {class: "muted small"}, "A role names what the value means for this asset (running, outlet_pressure, power). A tag belongs to one asset."),
       h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Role", "Tag", ""].map((x) => h("th", {}, x)))), h("tbody", {}, rows)),
-      h("input", {type: "search", id: "tag-search", placeholder: st.tags ? `Find a tag among ${st.tags.length.toLocaleString()}…` : "Loading tags…", value: f.q,
+      h("input", {type: "search", id: "tag-search", placeholder: st.tags ? `Find a tag among ${st.tags.length.toLocaleString(window.OpcareI18n?.locale)}…` : "Loading tags…", value: f.q,
         oninput: (e) => { f.q = e.target.value; const n = bindForm(f); $("bind-form").replaceWith(n); const s = $("tag-search"); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }}),
       h("ul", {class: "children tag-pick"}, pick.map((t) => h("li", {}, h("button", {type: "button", class: "linkish", "data-tag": t.tag_id, onclick: () => {
         const blank = f.rows.find((r) => !r.tag_id);
@@ -752,7 +752,7 @@
     const [qc, qt] = qText(c.q);
     return h("section", {class: "panel detail-panel", id: "calc-detail", "aria-labelledby": "calc-name"},
       h("div", {class: "detail-top"},
-        h("div", {}, h("h2", {id: "calc-name"}, c.name || c.tag_id), h("div", {class: "muted small"}, `${c.tag_id} · ${c.data_type}${c.unit ? ` · ${c.unit}` : ""} · site ${c.site}${c.updated ? ` · changed ${new Date(c.updated).toLocaleString([], {dateStyle: "medium", timeStyle: "short"})} by ${c.updated_by}` : ""}`)),
+        h("div", {}, h("h2", {id: "calc-name"}, c.name || c.tag_id), h("div", {class: "muted small"}, `${c.tag_id} · ${c.data_type}${c.unit ? ` · ${c.unit}` : ""} · site ${c.site}${c.updated ? ` · changed ${new Date(c.updated).toLocaleString(window.OpcareI18n?.locale, {dateStyle: "medium", timeStyle: "short"})} by ${c.updated_by}` : ""}`)),
         h("div", {class: "actions"},
           can("engineer") ? h("button", {type: "button", class: "btn", id: "calc-edit", onclick: () => startCalc(c)}, "Edit") : null,
           can("engineer") ? h("button", {type: "button", class: "btn", id: "calc-backfill-btn", onclick: () => { st.cform = {mode: "backfill", tag_id: c.tag_id, days: 30}; render(); }}, "Work out history…") : null,
@@ -761,7 +761,7 @@
         h("div", {class: "row-end"}, h("button", {type: "button", class: "btn ghost", onclick: () => { st.calcDeleting = false; render(); }}, "Cancel"),
           h("button", {type: "button", class: "btn danger", id: "calc-confirm-delete", onclick: () => deleteCalc(c)}, "Delete"))) : null,
       h("div", {class: "calc-value"}, h("span", {class: "big num", id: "calc-value"}, calcValue(c)), " ", h("span", {class: `q ${qc}`}, qt),
-        c.ts ? h("span", {class: "muted small"}, ` · ${new Date(c.ts).toLocaleString()}`) : null),
+        c.ts ? h("span", {class: "muted small"}, ` · ${new Date(c.ts).toLocaleString(window.OpcareI18n?.locale)}`) : null),
       c.error ? h("div", {class: "error", role: "status", id: "calc-error"}, c.error.charAt(0).toUpperCase() + c.error.slice(1) + ".") : null,
       c.description ? h("p", {}, c.description) : null,
       h("h3", {}, "Expression"), h("pre", {class: "expr", id: "calc-expr-view"}, c.expression),
@@ -829,7 +829,7 @@
     const r = f.mode === "add" ? await api("/api/calcs", "POST", {...doc, tag_id: f.tag_id, ...(f.backfill ? {backfill_days: f.backfill} : {})})
       : await api(`/api/calcs/${encodeURIComponent(f.tag_id)}`, "PUT", doc);
     if (!r.ok) { st.cerror = msg(r); render(); return; }
-    toast(`${r.data.tag_id} was ${f.mode === "add" ? "added" : "saved"}${r.data.backfilled ? `; ${r.data.backfilled.toLocaleString()} past value(s) worked out` : ""}.`);
+    toast(`${r.data.tag_id} was ${f.mode === "add" ? "added" : "saved"}${r.data.backfilled ? `; ${r.data.backfilled.toLocaleString(window.OpcareI18n?.locale)} past value(s) worked out` : ""}.`);
     st.cform = null; st.tags = null; await loadCalcs(); st.calc = r.data.tag_id; history.replaceState(null, "", `#calc-${encodeURIComponent(st.calc)}`); render();
   }
   async function backfill(ev) {
@@ -837,7 +837,7 @@
     const f = st.cform;
     const r = await api(`/api/calcs/${encodeURIComponent(f.tag_id)}/backfill`, "POST", {days: f.days});
     if (!r.ok) { st.cerror = msg(r); render(); return; }
-    toast(`${r.data.written.toLocaleString()} value(s) of ${f.tag_id} worked out.`);
+    toast(`${r.data.written.toLocaleString(window.OpcareI18n?.locale)} value(s) of ${f.tag_id} worked out.`);
     st.cform = null; render();
   }
   async function deleteCalc(c) {

@@ -107,7 +107,8 @@ clears when the power returns.
 | GC.4 Calculations and history | 33 calculated tags; a year of history (9.1 M values) | equals hand calculation (pass); year-long queries < 2 s (pass, slowest 0.37 s) | done |
 | GC.5 Alarms | 20 alarm rules watching 703 tags; 8 incident scenarios and a zone power cut | right alarm, right priority, every protocol (pass); flood handled; journal and figures complete (pass) | done (twin) |
 | GC.5b Notifications | 12 people, guard shifts and a maintenance rotation, 4 escalation policies | the right person within a minute (1–5 s); escalation when not acknowledged; flood as one message; acknowledge by link and by reply (pass) | done (twin) |
-| GC.6–GC.8 | screens and reports, energy and carbon, maintenance / control / AI | each phase gate run on the community | |
+| GC.6 Screens | 12 screens (673 elements, 775 bindings) for overview, water, power, security, clubhouse, neighbourhoods, pumps; English and Arabic | incidents shown on the right equipment and rolled up; ten operator tasks done by script; three staff unaided (to do on site) | twin done; staff test to do |
+| GC.7–GC.8 | reports, energy and carbon, maintenance / control / AI | each phase gate run on the community | |
 
 ## Notifications
 
@@ -136,6 +137,35 @@ The GC.5b tests send through stand-ins for Twilio, the WhatsApp Cloud API and a 
 - **Fire:** the guards on shift and the supervisor are told within 5 s. At minute 2 the facility manager gets an SMS
   and an e-mail. A guard acknowledges from the link; the general manager is never disturbed, and everyone told hears who
   acknowledged.
+
+## Screens
+
+`screens.py` builds twelve operator screens from the asset bindings, in English and Arabic:
+
+| Screen | What it shows |
+|---|---|
+| Overview (home) | grid power, solar share, water pumped, water loss, leaks, visitors; the six neighbourhoods; the subsystems, each with its most important alarm; alarms; 24-hour power trend |
+| Water | pump station PS-1 as a process graphic: inlet, ground tanks, suction header, three booster pumps, discharge header, analysers; sewage lift station SL-1 |
+| Power | 11 kV intake single line, transformers, LV mains, feeders to the neighbourhoods, other loads, solar |
+| Security | the perimeter with its eight fence zones, the two gates (barrier, entries, visitors, last plate), the intrusion panel |
+| Clubhouse | chillers, air handling units (CO₂), pool (chlorine, pH, temperature), lifts, fire panel, roof solar, lighting |
+| Neighbourhood A … F | the 50 villas: no power (dashed), leak (drop), alarms |
+| Pump details | one screen for every centrifugal pump (template screen), opened for P-1, P-2 or P-3 |
+
+The alarm rules have Arabic names and messages, so guards and technicians read alarms and notifications in Arabic.
+
+**GC.6 tests:**
+- every tag, link and asset on the screens exists;
+- in Arabic, a pump trip shows on the overview's Water button within 2 s and on the right pump, and is acknowledged
+  from its faceplate;
+- the zone C power cut shows on all 50 villas;
+- a phone gets the list view, and the wall display cycles.
+
+**The usability test (roadmap 2.3)** is in `docs/usability/hmi-2.3-usability-test.md`: ten tasks for three compound
+staff, in Arabic and English, with a moderator script and score sheet. `python pilots/gated-community/run.py
+--usability` prepares a session: operator accounts, two days of history, network access for the phone, and a
+moderator console to start the incidents. `tests/test_gc6_usability_tasks.py` does the same ten tasks automatically
+(0–5 clicks each).
 
 ## Found by the pilot so far
 

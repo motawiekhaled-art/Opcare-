@@ -35,19 +35,83 @@ async def main() -> None:
     ap.add_argument("--no-cameras", action="store_true", help="leave out the four ONVIF cameras (their streams use some CPU)")
     ap.add_argument("--no-chargers", action="store_true", help="leave out the eight OCPP chargers")
     ap.add_argument("--incident", action="append", default=[], help="name[:key=value,…], e.g. pump_trip:pump=1, fire_alarm, intruder:zone=3")
+    ap.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 lets phones on the same network connect (--usability does this)")
+    ap.add_argument("--usability", action="store_true",
+                    help="usability test session (roadmap 2.3): operator accounts operator1-3, 2 days of history, and a moderator console to start incidents")
     a = ap.parse_args()
+    if a.usability and not a.history_days:
+        a.history_days = 2
+    if a.usability and a.host == "127.0.0.1":
+        a.host = "0.0.0.0"
     db = a.db if "://" in a.db else f"sqlite:///{a.db}"
     if a.history_days:
         print(f"  generating {a.history_days:g} days of history first …", flush=True)
     async with Pilot(db=db, port=a.port, cameras=not a.no_cameras, chargers=not a.no_chargers, admin_password=a.admin_password,
-                     history_days=a.history_days) as p:
+                     history_days=a.history_days, host=a.host) as p:
         for inc in a.incident:
             name, kw = parse_incident(inc)
             p.twin.model.incident(name, **kw)
         print(f"\n  Opcare Gardens pilot: {len(p.twin.sources())} sources, {p.twin.tag_count():,} tags", flush=True)
         print(f"  Open {p.base}/  — sign in as admin / {a.admin_password}", flush=True)
-        print("  Ctrl+C stops it.\n", flush=True)
-        await asyncio.Event().wait()
+        if a.usability:
+            import logging
+            logging.getLogger("opcare.notify").setLevel(logging.ERROR)     # no channels on the pilot: keep the console readable
+            await usability_accounts(p)
+            await moderator(p)
+        else:
+            print("  Ctrl+C stops it.\n", flush=True)
+            await asyncio.Event().wait()
+
+
+TEST_PASSWORD = "Opcare-test-2026"
+
+
+async def usability_accounts(p) -> None:
+    from daq_platform.accounts import AccountError
+    for i in range(1, 4):
+        try:
+            await p.accounts.create_user("moderator", {"username": f"operator{i}", "name": f"Operator {i}", "role": "operator",
+                                                       "password": TEST_PASSWORD, "must_change_password": False})
+        except AccountError:
+            pass                                                   # a database kept from an earlier session
+    print(f"  Usability test: operator1, operator2, operator3 / {TEST_PASSWORD}", flush=True)
+
+
+async def moderator(p) -> None:
+    """Moderator console: start the incidents the tasks need, without code."""
+    m = p.twin.model
+    help_text = ("  Commands:  pump_trip pump=1 | villa_leak villa=c-012 | gate_forced gate=gate-2 | fire_alarm | power_cut zone=c\n"
+                 "             tank_low | intruder zone=3 | clear (everything back to normal) | who (on call now) | quit")
+    print(help_text + "\n", flush=True)
+    loop = asyncio.get_running_loop()
+    while True:
+        try:
+            line = (await loop.run_in_executor(None, input, "  moderator> ")).strip()
+        except EOFError:                                       # no keyboard (started as a service): keep running
+            await asyncio.Event().wait()
+        if not line:
+            continue
+        if line in ("quit", "exit"):
+            return
+        if line == "clear":
+            m.clear()
+            print("  back to normal", flush=True)
+            continue
+        if line == "who":
+            for r in p.platform.notify.on_call_now():
+                print(f"  {r['name']}: {', '.join(x['name'] for x in r['people']) or 'nobody'}", flush=True)
+            continue
+        name, *args = line.split()
+        try:
+            kw = dict(parse_incident(f"x:{','.join(args)}")[1]) if args else {}
+            if name == "pump_trip" and "pump" in kw:
+                kw["pump"] = int(kw["pump"]) - 1                    # P-1 is pump 0 in the twin
+            if name == "villa_leak" and "villa" in kw:
+                kw["villa"] = str(kw["villa"]).replace("-", "")
+            m.incident(name, **kw)
+            print(f"  started: {name} {kw or ''}", flush=True)
+        except Exception as e:                                # a typo must not stop the session
+            print(f"  could not start {line!r}: {e}\n{help_text}", flush=True)
 
 
 if __name__ == "__main__":

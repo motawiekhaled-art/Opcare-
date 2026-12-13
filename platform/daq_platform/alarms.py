@@ -68,6 +68,8 @@ class Rule:
         self.on_delay = int(float(doc.get("on_delay_s") or 0) * 1000)
         self.off_delay = int(float(doc.get("off_delay_s") or 0) * 1000)
         self.message = doc.get("message") or ""
+        self.message_ar = doc.get("message_ar") or ""
+        self.name_ar = doc.get("name_ar") or ""
         self.enabled = doc.get("enabled", True) is not False
 
     def condition(self, v, q, active: bool) -> bool | None:
@@ -92,14 +94,18 @@ class Rule:
             same = str(v) == str(want)
         return same if self.type == "equals" else not same
 
-    def text(self, asset: str, tag: str, value, unit: str | None) -> str:
-        default = f"{asset}: {self.name}" if asset else self.name
-        if not self.message:
+    def text(self, asset: str, tag: str, value, unit: str | None, ar: bool = False) -> str:
+        """The alarm message; ar=True: the Arabic one (empty when the rule has none)."""
+        message, name = (self.message_ar, self.name_ar or self.name) if ar else (self.message, self.name)
+        if ar and not message and not self.name_ar:
+            return ""
+        default = f"{asset}: {name}" if asset else name
+        if not message:
             return default
-        val = ("ON" if value else "OFF") if isinstance(value, bool) else (f"{value:.4g}" if isinstance(value, float) else value)
+        val = (("تشغيل" if value else "إيقاف") if ar else ("ON" if value else "OFF")) if isinstance(value, bool) else (f"{value:.4g}" if isinstance(value, float) else value)
         try:
-            return self.message.format(asset=asset or tag, tag=tag, value=val, unit=unit or "", limit=self.limit if self.limit is not None else "",
-                                       name=self.name).strip()
+            return message.format(asset=asset or tag, tag=tag, value=val, unit=unit or "", limit=self.limit if self.limit is not None else "",
+                                       name=name).strip()
         except (KeyError, IndexError, ValueError):
             return default
 
@@ -246,6 +252,7 @@ class AlarmEngine:
             a.update(active=True, acked=False, activated=ms_to_iso(now), activated_ms=now, cleared=None, acked_at=None, acked_by=None)
             a["count"] = a.get("count", 0) + 1
             a["message"] = rule.text(name, tag, value, self.units.get(tag))
+            a["message_ar"] = rule.text(name, tag, value, self.units.get(tag), ar=True) or None
             self.recent.append((now, aid))
             self.stats["activations"] += 1
             events.append(self._event(now, a, "active", None, value, "shelved" if a.get("shelved_until") else None))
@@ -353,7 +360,7 @@ class AlarmEngine:
         now = now_ms()
         rule = self.rules.get(a["rule_id"])
         chatter = sum(1 for t, x in self.recent if x == a["alarm_id"] and t >= now - 60_000) >= CHATTER_PER_MIN
-        return {k: a.get(k) for k in ("alarm_id", "rule_id", "tag_id", "asset_id", "asset_name", "area", "priority", "name", "message",
+        return {k: a.get(k) for k in ("alarm_id", "rule_id", "tag_id", "asset_id", "asset_name", "area", "priority", "name", "message", "message_ar",
                                      "value", "unit", "active", "acked", "activated", "cleared", "acked_at", "acked_by", "count",
                                      "shelved_by", "shelve_reason", "shelved_at")} | {
             "state": isa_state(a), "priority_rank": PRIORITIES.get(a["priority"], 9), "chattering": chatter,
@@ -479,10 +486,11 @@ class AlarmEngine:
                 errors.append(f"{k}: 0 to 3600 seconds")
             delays[k] = d
         msg = str(doc.get("message") or "")[:300]
+        extra = {k: str(doc[k])[:300 if k == "message_ar" else 120] for k in ("message_ar", "name_ar") if doc.get(k)}
         if errors:
             raise ApiError(422, "RULE_INVALID", errors[0], details=errors)
         return {"rule_id": rid, "name": str(doc.get("name") or rid).strip()[:120], "target": target, "condition": clean_cond, "priority": pr,
-                **delays, "message": msg, "enabled": doc.get("enabled", True) is not False, "description": str(doc.get("description") or "")[:1000]}
+                **delays, "message": msg, **extra, "enabled": doc.get("enabled", True) is not False, "description": str(doc.get("description") or "")[:1000]}
 
     async def save_rule(self, doc: dict, user: str) -> dict:
         await self.store.run(self.store.save_alarm_rule, doc, user)

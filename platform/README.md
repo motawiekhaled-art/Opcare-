@@ -55,6 +55,10 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/alarm-history?hours=&from=&to=&alarm=&tag=&asset=&event=&limit=` | viewer | The alarm journal: active, cleared, ack, shelved, unshelved, comment — who, when, value |
 | `GET /api/alarm-kpis?hours=` | viewer | Alarm-management figures: alarms per hour and per 10 min, time in flood, chattering, standing, shelved, priority mix, most frequent |
 | `GET /api/alarm-rules` · `POST` · `PUT /api/alarm-rules/{id}` · `DELETE` | viewer · engineer | Rules on one tag or on a role of a template (every asset of it): high, high-high, low, low-low with deadband, equals, not equals, bad quality; priority; on/off delays; message |
+| `GET /api/screens` · `POST` · `GET /api/screens/{id}` · `PUT` (with `base_version`) · `DELETE` | viewer · engineer | Screens; saving answers the version and warnings (tags that do not exist yet) |
+| `GET /api/screens/{id}/data?asset=` | viewer | Latest values (value, quality, time, unit) of every tag the screen shows; for a template screen, of that asset's roles |
+| `GET /api/screens/{id}/versions` · `POST /api/screens/{id}/restore {version}` | engineer | The last 30 saved versions; bring one back (saved as a new version) |
+| `GET /api/values?tags=a,b` | viewer | Latest value, quality, time, unit and type of some tags |
 | `GET /api/notify` | operator | Who is on call now (per rota, until when), escalations in progress, counts, which channels are set up |
 | `GET /api/notify/log?hours=&from=&to=&alarm=&person=&status=&page=&limit=` | operator | Every message: who, channel, kind (alarm, escalation, reminder, acknowledged, test), status, delay, attempts, error; addresses masked below engineer |
 | `GET /api/notify/pages?hours=&alarm=` | operator | Escalations (open and closed): steps sent, who was told, who acknowledged |
@@ -180,6 +184,68 @@ Not yet: suppression by design (state-based alarming) and alarm grouping. These 
 For replies and receipts, set the platform's public address (Alarms › Notify › Channels). Point the webhooks to
 `<address>/api/notify/inbound/twilio` and `<address>/api/notify/inbound/meta`. Both are signature-checked (Twilio's
 auth token; Meta's app secret and verify token).
+
+## Screens (ISA-101)
+
+`daq_platform/screens.py` stores screens; `web/hmi-symbols.js` draws them; `web/hmi.js` shows them; `web/hmi-editor.js`
+edits them.
+
+A screen is a canvas (1920 x 1080 by default) of **symbols** and **widgets**:
+- **Symbols:** pumps, fans, motors, valves, tanks, basins, pipes, busbars, breakers, transformers, solar, inverters,
+  batteries, EV chargers, chillers, AHUs, lifts, fire panels, gates, cameras, fences, lights, buildings, villas, bins …
+- **Widgets:** values, analog indicators, trends, KPI tiles, state texts, alarm lists, buttons, frames, a clock.
+
+**Style (high-performance HMI):**
+- Grey equipment on a grey background; colour only when something needs attention.
+- Running and open are dark; stopped and closed are light.
+- An alarm puts a priority marker next to the equipment, with shape, colour and number together: 1 red square,
+  2 orange triangle, 3 yellow diamond, 4 blue circle. It blinks until acknowledged.
+- A value of Bad quality shows "?" with a dashed outline, never a stale number.
+
+**Bindings.** Each part of an element shows a tag. On a screen made for a template, it shows a role instead, filled in
+for whichever asset the screen is opened for: one "pump" screen serves every pump.
+
+**Labels.** Every label has an Arabic version.
+
+**Versions.** Every save is kept as a version (the last 30), and an older one can be brought back. A save made over
+someone else's newer save is refused with their name.
+
+**Where it is used:**
+- **Viewer:** scales to the window, with zoom.
+- **Faceplate:** clicking equipment shows its values, a 24-hour trend, its alarms (acknowledge or shelve there) and
+  the asset.
+- **Navigation:** buttons and frames show the most important alarm of their areas.
+- **Phone:** narrower than 720 px, the screen becomes a list in reading order.
+- **Wall display:** `#wall-<id>,<id>~<seconds>`, full screen, no menus, cycling through the screens.
+- **Home screen:** the screen marked home opens after sign-in.
+
+**Editor (engineers):**
+- palette with search, drag and drop;
+- 10 px grid, rubber-band selection, corner handles;
+- pipes, cables and fences drawn point by point;
+- align and distribute, layer order, undo and redo, copy, paste and duplicate, keyboard nudging;
+- bindings with tag search; links to screens, assets and pages;
+- "From an asset" (a frame with a value for each of its tags), and versions.
+
+## Language (English, Arabic)
+
+`web/i18n.js` and `web/i18n-ar.js`. The language button in the header switches the whole interface to Arabic, right
+to left; the choice is remembered in the browser.
+
+**How it works.** The screens are written in English. In Arabic, a translator watches the page and replaces any text,
+placeholder, title or aria-label it has in the dictionary. Texts with numbers in them are matched by patterns. Data is
+never translated: tag ids, names, alarm messages, and anything inside `translate="no"`.
+
+**Bilingual data:**
+- screen and element labels (`label_ar`);
+- alarm rules (`name_ar`, `message_ar`); people whose language is Arabic also get their notifications in Arabic.
+
+**Dates and numbers.** Dates are in Arabic with Latin digits (`ar-EG-u-nu-latn`).
+
+**Drawings.** They keep left-to-right coordinates; each text in them still reads in its own direction.
+
+**Coverage.** Every page an operator uses is translated (a test fails if English is left on them). The connector
+set-up forms for engineers are mostly still English.
 
 ## Tests
 
