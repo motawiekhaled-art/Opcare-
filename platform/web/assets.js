@@ -773,7 +773,11 @@
     st.cform = c ? {mode: "edit", tag_id: c.tag_id, name: c.name || "", unit: c.unit || "", data_type: c.data_type, expression: c.expression, description: c.description || "", q: "", preview: null}
       : {mode: "add", tag_id: "", name: "", unit: "", data_type: "float", expression: "", description: "", q: "", preview: null, backfill: 0};
     st.cerror = null; render(); $(c ? "calc-expr" : "calc-tag")?.focus();
-    if (!st.tags) api("/api/tags?limit=20000").then((r) => { st.tags = r.ok ? r.data : []; });
+    if (!st.tags) api("/api/tags?limit=20000").then((r) => {
+      st.tags = r.ok ? r.data : [];
+      const f = st.cform, old = $("calc-form");                 // a search typed before the tags arrived: show its results now
+      if (f && f.q && old) { old.replaceWith(calcForm(f)); const sEl = $("calc-tag-search"); sEl?.focus(); }
+    });
   }
   function calcForm(f) {
     const field = (label, input, help) => h("label", {class: "field"}, h("span", {}, label), input, help ? h("span", {class: "muted small"}, help) : null);
