@@ -199,6 +199,50 @@ def alarm_rules() -> list[dict]:
     return R
 
 
+def notify_setup() -> dict:
+    """Who is told (roadmap 2.2): guards in three 8-hour shifts, a security supervisor, maintenance technicians on a weekly
+    rotation (handover Sunday 08:00), the facility manager and the general manager. Contact numbers are placeholders
+    (+20 100 000 xxxx); the real site's go in its own configuration."""
+    def person(pid, name, role, n, lang="ar", email=None, whatsapp=True):
+        phone = f"+2010000{n:05d}"
+        return {"person_id": pid, "name": name, "role": role, "phone": phone, "whatsapp": phone if whatsapp else None, "email": email, "language": lang}
+    people = [person("g-omar", "Omar Hassan", "Gate guard", 1), person("g-ali", "Ali Mahmoud", "Gate guard", 2),
+              person("g-yasser", "Yasser Said", "Gate guard", 3), person("g-hany", "Hany Adel", "Gate guard", 4),
+              person("g-sameh", "Sameh Farouk", "Gate guard", 5), person("g-wael", "Wael Ibrahim", "Gate guard", 6),
+              person("sec-sup", "Mostafa Kamal", "Security supervisor", 10),
+              person("t-mahmoud", "Mahmoud Ezzat", "Maintenance technician", 21), person("t-ahmed", "Ahmed Sabry", "Maintenance technician", 22),
+              person("t-karim", "Karim Lotfy", "Maintenance technician", 23),
+              person("fm", "Nadia Samir", "Facility manager", 30, "en", "facility.manager@compound.example"),
+              person("gm", "Hesham Tawfik", "General manager", 40, "en", "gm@compound.example", whatsapp=False)]
+    every = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    rotas = [{"rota_id": "gate-guards", "name": "Gate guards", "mode": "weekly", "fallback": ["sec-sup"], "shifts": [
+                {"name": "Morning", "days": every, "from": "06:00", "to": "14:00", "people": ["g-omar", "g-ali"]},
+                {"name": "Evening", "days": every, "from": "14:00", "to": "22:00", "people": ["g-yasser", "g-hany"]},
+                {"name": "Night", "days": every, "from": "22:00", "to": "06:00", "people": ["g-sameh", "g-wael"]}]},
+             {"rota_id": "maintenance", "name": "Maintenance on call", "mode": "rotation", "members": ["t-mahmoud", "t-ahmed", "t-karim"],
+              "start": "2026-12-06", "handover": "08:00", "length_days": 7, "fallback": ["fm"]}]
+    guards = {"rota": "gate-guards"}
+    maint = {"rota": "maintenance"}
+    policies = [
+        {"policy_id": "life-safety", "name": "Life safety and security", "match": {"rules": ["fire", "intruder", "gate-forced", "fence-tamper"]}, "repeat_min": 5,
+         "steps": [{"after_min": 0, "targets": [guards, {"person": "sec-sup"}], "channels": ["whatsapp", "sms"]},
+                   {"after_min": 2, "targets": [{"person": "fm"}], "channels": ["sms", "email"]},
+                   {"after_min": 10, "targets": [{"person": "gm"}], "channels": ["sms"]}]},
+        {"policy_id": "utilities-urgent", "name": "Water, power and waste: urgent",
+         "match": {"rules": ["pump-trip", "tank-low", "tank-very-low", "wet-well-high", "tx-winding-hot", "mv-comm", "bin-fire"]},
+         "steps": [{"after_min": 0, "targets": [maint], "channels": ["whatsapp", "sms"]},
+                   {"after_min": 15, "targets": [{"person": "fm"}], "channels": ["sms", "email"]},
+                   {"after_min": 30, "targets": [{"person": "gm"}], "channels": ["sms"]}]},
+        {"policy_id": "resident-service", "name": "Resident service",
+         "match": {"rules": ["villa-leak", "villa-power-off", "lift-fault", "chiller-alarm", "camera-offline", "water-loss-high", "pump-bearing-hot"]},
+         "steps": [{"after_min": 0, "targets": [maint], "channels": ["whatsapp"]},
+                   {"after_min": 60, "targets": [{"person": "fm"}], "channels": ["email"]}]},
+        {"policy_id": "housekeeping", "name": "Housekeeping", "match": {"rules": ["bin-full", "pool-chlorine-low"]},
+         "steps": [{"after_min": 0, "targets": [{"person": "fm"}], "channels": ["email"]}]},
+    ]
+    return {"people": people, "rotas": rotas, "policies": policies}
+
+
 class Pilot:
     def __init__(self, db: str = "sqlite://:memory:", port: int | None = None, cameras: bool = True, chargers: bool = True,
                  admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True, alarms: bool = True):
@@ -258,6 +302,7 @@ class Pilot:
             await self.load_calcs()
         if self.with_alarms:
             await self.load_alarms()
+            await self.load_notify()
         return self
 
     async def load_assets(self) -> None:
@@ -304,6 +349,12 @@ class Pilot:
             await engine.store.run(engine.store.save_alarm_rule, await engine.clean(doc, None, templates), "pilot-setup")
         await engine.rebuild()
         await engine.reevaluate(sorted(engine.index))
+
+    async def load_notify(self) -> None:
+        n, cfg = self.platform.notify, notify_setup()
+        for kind, key in (("person", "people"), ("rota", "rotas"), ("policy", "policies")):
+            for doc in cfg[key]:
+                await n.save_doc(kind, doc[f"{kind}_id"], doc, "pilot-setup")
 
     async def stop(self) -> None:
         self.server.should_exit = True

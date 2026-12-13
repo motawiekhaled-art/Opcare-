@@ -71,4 +71,15 @@ CREATE TABLE IF NOT EXISTS calcs (
     tag_id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
 
-
+-- notifications (roadmap 2.2): people, rotas, policies, channels; open escalations ("pages"); every message sent
+CREATE TABLE IF NOT EXISTS notify_docs (kind TEXT NOT NULL, id TEXT NOT NULL, doc TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL,
+    PRIMARY KEY (kind, id));
+CREATE TABLE IF NOT EXISTS notify_pages (page_id TEXT PRIMARY KEY, alarm_id TEXT NOT NULL, policy_id TEXT NOT NULL, state TEXT NOT NULL,
+    doc TEXT NOT NULL, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS notify_pages_state ON notify_pages (state, created_ms);
+CREATE TABLE IF NOT EXISTS notify_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER NOT NULL, page_id TEXT, alarm_id TEXT, person_id TEXT, channel TEXT NOT NULL,
+    address TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL, latency_ms INTEGER, provider_ref TEXT,
+    error TEXT, text TEXT, updated_ms INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS notify_log_ts ON notify_log (ts_ms);
+CREATE INDEX IF NOT EXISTS notify_log_ref ON notify_log (provider_ref);

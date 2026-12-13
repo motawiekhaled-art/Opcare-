@@ -328,6 +328,8 @@
         addEvent(msg.event);
       } else if (msg.type === "alarm") {
         window.dispatchEvent(new CustomEvent("opcare:alarm", {detail: msg}));
+      } else if (msg.type === "notify") {
+        window.dispatchEvent(new CustomEvent("opcare:notify", {detail: msg}));
       }
     }
   }

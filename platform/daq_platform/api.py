@@ -15,7 +15,7 @@ import time
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -372,6 +372,204 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         await auth(request, "viewer")
         return JSONResponse(await platform.alarms.kpis(max(0.1, min(float(request.query_params.get("hours") or 24), 24 * 31))))
 
+
+    # -------------------------------------------------------------- notifications (roadmap 2.2)
+    KINDS = {"people": "person", "rotas": "rota", "policies": "policy"}
+    notifier = platform.notify
+
+    def mask(addr: str | None) -> str | None:
+        if not addr or addr == "-":
+            return addr
+        if "@" in addr:
+            name, dom = addr.split("@", 1)
+            return f"{name[:2]}…@{dom}"
+        return addr[:4] + "…" + addr[-3:] if len(addr) > 8 else "…"
+
+    async def notify_summary(request):
+        await auth(request, "operator")
+        return JSONResponse({**notifier.summary(), "on_call": notifier.on_call_now(),
+                             "open": [notifier.page_view(p) for p in notifier.pages.values()]})
+
+    async def notify_list(request):
+        coll = request.path_params["coll"]
+        if coll not in KINDS:
+            raise ApiError(404, "NOT_FOUND", f"no such list '{coll}'")
+        await auth(request, "engineer")
+        kind = KINDS[coll]
+        docs = {"person": notifier.people, "rota": notifier.rotas, "policy": notifier.policies}[kind]
+        out = list(docs.values())
+        if kind == "rota":
+            now = notifier.clock()
+            from .notify import next_change, on_call
+            out = [{**r, "on_call": on_call(r, now, notifier.tz), "until": ms_to_iso(n) if (n := next_change(r, now, notifier.tz)) else None} for r in out]
+        return JSONResponse({coll: out})
+
+    async def notify_create(request):
+        coll = request.path_params["coll"]
+        if coll not in KINDS:
+            raise ApiError(404, "NOT_FOUND", f"no such list '{coll}'")
+        who = await auth(request, "engineer")
+        data = await body(request)
+        kind = KINDS[coll]
+        id_ = str((data or {}).get(f"{kind}_id") or "").strip().lower() if isinstance(data, dict) else ""
+        existing = {"person": notifier.people, "rota": notifier.rotas, "policy": notifier.policies}[kind]
+        if id_ in existing:
+            raise ApiError(409, "EXISTS", f"{kind} '{id_}' already exists")
+        doc = await notifier.save_doc(kind, id_, data, who["user"])
+        await store.run(store.audit, who["user"], f"notify.{kind}.create", id_, doc.get("name", ""))
+        return JSONResponse(doc, status_code=201)
+
+    async def notify_update(request):
+        coll, id_ = request.path_params["coll"], request.path_params["nid"]
+        if coll not in KINDS:
+            raise ApiError(404, "NOT_FOUND", f"no such list '{coll}'")
+        who = await auth(request, "engineer")
+        kind = KINDS[coll]
+        if id_ not in {"person": notifier.people, "rota": notifier.rotas, "policy": notifier.policies}[kind]:
+            raise ApiError(404, "NOT_FOUND", f"no {kind} '{id_}'")
+        doc = await notifier.save_doc(kind, id_, await body(request), who["user"])
+        await store.run(store.audit, who["user"], f"notify.{kind}.update", id_, doc.get("name", ""))
+        return JSONResponse(doc)
+
+    async def notify_delete(request):
+        coll, id_ = request.path_params["coll"], request.path_params["nid"]
+        if coll not in KINDS:
+            raise ApiError(404, "NOT_FOUND", f"no such list '{coll}'")
+        who = await auth(request, "engineer")
+        await notifier.delete_doc(KINDS[coll], id_)
+        await store.run(store.audit, who["user"], f"notify.{KINDS[coll]}.delete", id_, "")
+        return JSONResponse({"deleted": id_})
+
+    async def notify_channels(request):
+        await auth(request, "engineer")
+        from .notify_channels import CHANNELS, PROVIDERS
+        return JSONResponse({"channels": [{"channel": c, "providers": list(PROVIDERS[c]), "configured": c in notifier.channels,
+                                           **notifier.channels.get(c, {})} for c in CHANNELS],
+                             "secrets": platform.secret_names(), "secrets_here": platform.secrets_dir is not None})
+
+    async def notify_put_channel(request):
+        who = await auth(request, "admin")
+        cid = request.path_params["cid"]
+        doc = await notifier.save_doc("channel", cid, await body(request), who["user"])
+        await store.run(store.audit, who["user"], "notify.channel.update", cid, doc.get("provider", ""))
+        return JSONResponse(doc)
+
+    async def notify_delete_channel(request):
+        who = await auth(request, "admin")
+        cid = request.path_params["cid"]
+        await notifier.delete_doc("channel", cid)
+        await store.run(store.audit, who["user"], "notify.channel.delete", cid, "")
+        return JSONResponse({"deleted": cid})
+
+    async def notify_settings(request):
+        if request.method == "GET":
+            await auth(request, "engineer")
+            return JSONResponse({"public_url": notifier.public_url, "group_window_s": notifier.group_s})
+        who = await auth(request, "admin")
+        doc = await notifier.save_doc("settings", "general", await body(request), who["user"])
+        await store.run(store.audit, who["user"], "notify.settings", "general", doc.get("public_url") or "")
+        return JSONResponse(doc)
+
+    async def notify_test(request):
+        who = await auth(request, "engineer")
+        data = await body(request)
+        data = data if isinstance(data, dict) else {}
+        res = await notifier.test(str(data.get("person") or ""), str(data.get("channel") or ""), who["user"])
+        await store.run(store.audit, who["user"], "notify.test", f"{data.get('person')}/{data.get('channel')}", res["status"])
+        return JSONResponse(res)
+
+    async def notify_pages(request):
+        await auth(request, "operator")
+        q = request.query_params
+        since = now_ms() - int(max(0.1, min(float(q.get("hours") or 24), 24 * 31)) * 3600000)
+        pages = await store.run(store.pages, since, q.get("alarm"), 500)
+        return JSONResponse({"pages": [notifier.page_view({**p, "next_ms": notifier.pages.get(p["page_id"], p).get("next_ms")}) for p in pages]})
+
+    async def notify_log(request):
+        who = await auth(request, "operator")
+        q = request.query_params
+        to = iso_to_ms(q["to"]) if q.get("to") else now_ms() + 1
+        frm = iso_to_ms(q["from"]) if q.get("from") else to - int(max(0.1, min(float(q.get("hours") or 24), 24 * 31)) * 3600000)
+        rows = await store.run(store.notify_log, frm, to, q.get("alarm"), q.get("person"), q.get("status"), q.get("page"),
+                               max(1, min(int(q.get("limit") or 500), 5000)))
+        engineer = ROLES.get(who["role"], 0) >= ROLES["engineer"]
+        for r in rows:
+            r["person"] = notifier.people.get(r["person_id"] or "", {}).get("name")
+            if not engineer:
+                r["address"] = mask(r["address"])
+        return JSONResponse(rows)
+
+    # the acknowledge link in a message: no sign-in (the link is the key); GET shows, POST acknowledges
+    def ack_page(title: str, body_html: str, lang: str = "en", status: int = 200) -> HTMLResponse:
+        rtl = ' dir="rtl"' if lang == "ar" else ""
+        doc = f"""<!DOCTYPE html><html lang="{lang}"{rtl}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>{title}</title><style>body{{font-family:Segoe UI,Arial,sans-serif;max-width:520px;margin:24px auto;padding:0 16px;color:#1D2939}}
+h1{{font-size:20px}}li{{margin:8px 0}}.p{{display:inline-block;padding:2px 7px;border-radius:4px;color:#fff;font-size:12px;font-weight:700;text-transform:uppercase}}
+.critical{{background:#B42318}}.high{{background:#C4320A}}.medium{{background:#A15C07}}.low{{background:#175CD3}}
+button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#0B6E4F;color:#fff;width:100%}}.muted{{color:#5B6B7B;font-size:13px}}</style></head>
+<body><h1>{title}</h1>{body_html}<p class="muted">Opcare DAQ</p></body></html>"""
+        return HTMLResponse(doc, status_code=status, headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+
+    async def ack_link(request):
+        import html as _h
+        token = request.path_params["token"]
+        info = notifier.link_info(token)
+        ar = (info or {}).get("language") == "ar"
+        if not info or not info["alarms"]:
+            return ack_page("تم بالفعل" if ar else "Nothing to acknowledge",
+                            "<p>" + ("هذا الرابط لم يعد صالحاً: تم الإقرار بالإنذار أو عاد إلى الوضع الطبيعي." if ar else
+                                     "This link is no longer valid: the alarm was already acknowledged, or it returned to normal.") + "</p>", "ar" if ar else "en", 404)
+        items = "".join(f'<li><span class="p {a["priority"]}">{_h.escape(a["priority"])}</span> {_h.escape(a["message"])} <span class="muted">{a["at"]}</span></li>' for a in info["alarms"])
+        if request.method == "POST":
+            n = await notifier.ack_link(token)
+            return ack_page("تم الإقرار" if ar else "Acknowledged",
+                            f"<ul>{items}</ul><p>" + (f"تم الإقرار بـ {n} إنذار باسم {_h.escape(info['person'])}. شكراً." if ar else
+                                                     f"{n} alarm(s) acknowledged as {_h.escape(info['person'])}. Thank you.") + "</p>", "ar" if ar else "en")
+        return ack_page("إقرار الإنذار" if ar else "Acknowledge alarm",
+                        f"<p>{_h.escape(info['person'])}</p><ul>{items}</ul><form method=\"post\"><button type=\"submit\">"
+                        + ("إقرار" if ar else "Acknowledge") + "</button></form>", "ar" if ar else "en")
+
+    async def inbound_twilio(request):
+        from .notify_channels import twilio_signature_ok
+        import urllib.parse as _up
+        form = dict(_up.parse_qsl((await request.body()).decode("utf-8", "replace"), keep_blank_values=True))
+        url = (notifier.public_url + request.url.path) if notifier.public_url else str(request.url)
+        tokens = [platform.read_secret(notifier.channels.get(c, {}).get("auth_token_ref")) for c in ("sms", "whatsapp")
+                  if notifier.channels.get(c, {}).get("provider") == "twilio"]
+        if not any(t and twilio_signature_ok(url, {k: str(v) for k, v in form.items()}, request.headers.get("x-twilio-signature", ""), t) for t in tokens):
+            raise ApiError(403, "FORBIDDEN", "bad signature")
+        if form.get("MessageStatus") and form.get("MessageSid"):
+            await notifier.receipt(form["MessageSid"], form["MessageStatus"], form.get("ErrorMessage") or form.get("ErrorCode"))
+        if form.get("Body") and form.get("From"):
+            frm = str(form["From"])
+            await notifier.reply(frm.removeprefix("whatsapp:"), "whatsapp" if frm.startswith("whatsapp:") else "sms", str(form["Body"]))
+        return Response("<Response/>", media_type="application/xml")
+
+    async def inbound_meta(request):
+        from .notify_channels import meta_signature_ok
+        cfg = notifier.channels.get("whatsapp", {})
+        if request.method == "GET":                         # webhook verification by Meta
+            q = request.query_params
+            expected = platform.read_secret(cfg.get("verify_token_ref"))
+            if q.get("hub.mode") == "subscribe" and expected and q.get("hub.verify_token") == expected:
+                return PlainTextResponse(q.get("hub.challenge", ""))
+            raise ApiError(403, "FORBIDDEN", "verification failed")
+        raw = await request.body()
+        secret = platform.read_secret(cfg.get("app_secret_ref"))
+        if not secret or not meta_signature_ok(raw, request.headers.get("x-hub-signature-256", ""), secret):
+            raise ApiError(403, "FORBIDDEN", "bad signature")
+        data = json.loads(raw or b"{}")
+        for entry in data.get("entry", []):
+            for ch in entry.get("changes", []):
+                v = ch.get("value", {})
+                for st in v.get("statuses", []):
+                    await notifier.receipt(st.get("id", ""), st.get("status", ""), (st.get("errors") or [{}])[0].get("title"))
+                for m in v.get("messages", []):
+                    text = (m.get("text") or {}).get("body") or (m.get("button") or {}).get("text") or \
+                        ((m.get("interactive") or {}).get("button_reply") or {}).get("title") or ""
+                    await notifier.reply("+" + m.get("from", "").lstrip("+"), "whatsapp", text)
+        return JSONResponse({"ok": True})
+
     async def list_alarm_rules(request):
         await auth(request, "viewer")
         counts: dict[str, int] = {}
@@ -567,6 +765,21 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         Route("/api/alarm-rules", create_alarm_rule, methods=["POST"]),
         Route("/api/alarm-rules/{rid}", update_alarm_rule, methods=["PUT"]),
         Route("/api/alarm-rules/{rid}", delete_alarm_rule, methods=["DELETE"]),
+        Route("/api/notify", notify_summary, methods=["GET"]),
+        Route("/api/notify/channels", notify_channels, methods=["GET"]),
+        Route("/api/notify/channels/{cid}", notify_put_channel, methods=["PUT"]),
+        Route("/api/notify/channels/{cid}", notify_delete_channel, methods=["DELETE"]),
+        Route("/api/notify/settings", notify_settings, methods=["GET", "PUT"]),
+        Route("/api/notify/test", notify_test, methods=["POST"]),
+        Route("/api/notify/pages", notify_pages, methods=["GET"]),
+        Route("/api/notify/log", notify_log, methods=["GET"]),
+        Route("/api/notify/inbound/twilio", inbound_twilio, methods=["POST"]),
+        Route("/api/notify/inbound/meta", inbound_meta, methods=["GET", "POST"]),
+        Route("/api/notify/{coll}", notify_list, methods=["GET"]),
+        Route("/api/notify/{coll}", notify_create, methods=["POST"]),
+        Route("/api/notify/{coll}/{nid}", notify_update, methods=["PUT"]),
+        Route("/api/notify/{coll}/{nid}", notify_delete, methods=["DELETE"]),
+        Route("/a/{token}", ack_link, methods=["GET", "POST"]),
         Route("/api/history", history_query, methods=["GET"]),
         Route("/api/history-settings", history_settings, methods=["GET"]),
         Route("/api/history-settings", update_history_settings, methods=["PUT"]),

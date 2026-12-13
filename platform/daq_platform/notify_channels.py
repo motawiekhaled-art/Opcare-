@@ -1,0 +1,214 @@
+"""Delivery channels for notifications (roadmap 2.2): e-mail (SMTP), SMS (Twilio, or any HTTP SMS gateway such as the
+Egyptian operators' and aggregators' APIs), WhatsApp (Meta WhatsApp Cloud API, or Twilio) and a webhook (Teams, Slack, a
+ticketing system ...). Python standard library only: smtplib and urllib, run in a thread by the caller.
+
+Every sender has send(msg) -> provider reference, and raises SendError with a readable reason. Passwords and tokens are
+never in the configuration: it names a secret (`*_ref`), read when sending.
+
+msg = {"to": address, "subject": str, "text": str, "html": str | None, "params": [str, ...] (WhatsApp template), "payload": dict (webhook)}
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import smtplib
+import socket
+import ssl
+import urllib.error
+import urllib.parse
+import urllib.request
+from email.message import EmailMessage
+from email.utils import formataddr, make_msgid
+
+TIMEOUT_S = 15
+CHANNELS = ("whatsapp", "sms", "email", "webhook")
+PROVIDERS = {"email": ("smtp",), "sms": ("twilio", "http"), "whatsapp": ("meta", "twilio"), "webhook": ("webhook",)}
+
+
+class SendError(Exception):
+    pass
+
+
+def _http(method: str, url: str, data: bytes | None = None, headers: dict | None = None) -> tuple[int, bytes]:
+    req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": "Opcare-DAQ/notify", **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        body = e.read()[:400].decode("utf-8", "replace")
+        raise SendError(f"HTTP {e.code} from {urllib.parse.urlsplit(url).netloc}: {body}") from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise SendError(f"cannot reach {urllib.parse.urlsplit(url).netloc}: {getattr(e, 'reason', e)}") from None
+
+
+class Sender:
+    def __init__(self, cfg: dict, secret, public_url: str | None = None):
+        self.cfg, self._secret, self.public_url = cfg, secret, (public_url or "").rstrip("/") or None
+
+    def secret(self, key: str) -> str:
+        name = self.cfg.get(key)
+        value = self._secret(name) if name else None
+        if not value:
+            raise SendError(f"secret '{name}' ({key}) is not stored" if name else f"{key} is not set")
+        return value
+
+
+class SmtpSender(Sender):
+    def send(self, msg: dict) -> str:
+        c = self.cfg
+        m = EmailMessage()
+        m["Subject"] = msg["subject"]
+        m["From"] = formataddr((c.get("sender_name") or "Opcare alarms", c["sender"]))
+        m["To"] = msg["to"]
+        m["Message-ID"] = mid = make_msgid(domain=c["sender"].split("@")[-1])
+        m.set_content(msg["text"])
+        if msg.get("html"):
+            m.add_alternative(msg["html"], subtype="html")
+        security, port = c.get("security", "starttls"), int(c.get("port") or {"ssl": 465, "starttls": 587}.get(c.get("security", "starttls"), 25))
+        ctx = ssl.create_default_context()
+        helo = c.get("helo_name") or socket.gethostname() or "opcare"    # not getfqdn(): a slow DNS lookup must not delay alarms
+        try:
+            smtp = smtplib.SMTP_SSL(c["host"], port, local_hostname=helo, timeout=TIMEOUT_S, context=ctx) if security == "ssl" \
+                else smtplib.SMTP(c["host"], port, local_hostname=helo, timeout=TIMEOUT_S)
+            with smtp:
+                if security == "starttls":
+                    smtp.starttls(context=ctx)
+                if c.get("username"):
+                    smtp.login(c["username"], self.secret("password_ref"))
+                smtp.send_message(m)
+        except smtplib.SMTPAuthenticationError:
+            raise SendError("the mail server refused the user name or password") from None
+        except smtplib.SMTPRecipientsRefused:
+            raise SendError(f"the mail server refused the address {msg['to']}") from None
+        except (smtplib.SMTPException, OSError) as e:
+            raise SendError(f"mail server {c['host']}:{port}: {e}") from None
+        return mid
+
+
+class TwilioSender(Sender):
+    """SMS or WhatsApp through Twilio's Messages API."""
+    def __init__(self, cfg, secret, public_url=None, whatsapp=False):
+        super().__init__(cfg, secret, public_url)
+        self.whatsapp = whatsapp
+
+    def send(self, msg: dict) -> str:
+        c = self.cfg
+        to, sender = msg["to"], c["sender"]
+        if self.whatsapp:
+            to, sender = f"whatsapp:{to}", sender if sender.startswith(("whatsapp:", "MG")) else f"whatsapp:{sender}"
+        form = {"To": to, "Body": msg["text"]}
+        form["MessagingServiceSid" if sender.startswith("MG") else "From"] = sender
+        if self.whatsapp and c.get("content_sid"):             # an approved template (business-initiated messages)
+            form.pop("Body")
+            form["ContentSid"] = c["content_sid"]
+            form["ContentVariables"] = json.dumps({str(i + 1): p for i, p in enumerate(msg.get("params") or [])})
+        if self.public_url:
+            form["StatusCallback"] = f"{self.public_url}/api/notify/inbound/twilio"
+        auth = base64.b64encode(f"{c['account_sid']}:{self.secret('auth_token_ref')}".encode()).decode()
+        base = (c.get("api_base") or "https://api.twilio.com").rstrip("/")
+        _, body = _http("POST", f"{base}/2010-04-01/Accounts/{c['account_sid']}/Messages.json", urllib.parse.urlencode(form).encode(),
+                        {"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"})
+        try:
+            return json.loads(body)["sid"]
+        except (ValueError, KeyError):
+            raise SendError("Twilio answered without a message id") from None
+
+
+class HttpSmsSender(Sender):
+    """Any HTTP SMS gateway: url, method, JSON or form body with {to}, {to_digits} and {text} placeholders, headers (a value
+    may be {secret} for the token named by token_ref). Covers operator and aggregator APIs without code per provider."""
+    def send(self, msg: dict) -> str:
+        c = self.cfg
+        token = self.secret("token_ref") if c.get("token_ref") else ""
+        subst = {"to": msg["to"], "to_digits": msg["to"].lstrip("+"), "text": msg["text"], "secret": token}
+
+        def fill(v):
+            if isinstance(v, str):
+                for k, val in subst.items():
+                    v = v.replace("{" + k + "}", val)
+                return v
+            if isinstance(v, dict):
+                return {k: fill(x) for k, x in v.items()}
+            if isinstance(v, list):
+                return [fill(x) for x in v]
+            return v
+        body = fill(c.get("body") or {"to": "{to}", "text": "{text}"})
+        headers = {k: fill(v) for k, v in (c.get("headers") or {}).items()}
+        method, url = c.get("method", "POST"), fill(c["url"])
+        data = None
+        if method == "GET":
+            url += ("&" if "?" in url else "?") + urllib.parse.urlencode(body)
+        elif c.get("content_type", "json") == "form":
+            data, headers["Content-Type"] = urllib.parse.urlencode(body).encode(), "application/x-www-form-urlencoded"
+        else:
+            data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
+        status, resp = _http(method, url, data, headers)
+        text = resp[:2000].decode("utf-8", "replace")
+        if c.get("success_contains") and c["success_contains"] not in text:
+            raise SendError(f"gateway did not confirm: {text[:200]}")
+        try:
+            j = json.loads(text)
+            ref = j.get(c.get("ref_field", "id")) if isinstance(j, dict) else None
+        except ValueError:
+            ref = None
+        return str(ref) if ref else f"http-{status}"
+
+
+class MetaWhatsAppSender(Sender):
+    """WhatsApp Cloud API. Business-initiated messages need an approved template; its body takes 4 parameters:
+    {{1}} priority, {{2}} alarm, {{3}} time, {{4}} acknowledge link. Without a template, plain text (only delivered inside
+    the 24-hour window after the person last wrote to the number)."""
+    def send(self, msg: dict) -> str:
+        c = self.cfg
+        to = msg["to"].lstrip("+")
+        if c.get("template"):
+            params = [{"type": "text", "text": (p or "-")[:1000]} for p in (msg.get("params") or [])]
+            payload = {"messaging_product": "whatsapp", "to": to, "type": "template",
+                       "template": {"name": c["template"], "language": {"code": msg.get("language") or c.get("language") or "en"},
+                                    "components": [{"type": "body", "parameters": params}]}}
+        else:
+            payload = {"messaging_product": "whatsapp", "to": to, "type": "text", "text": {"body": msg["text"][:4096], "preview_url": False}}
+        base = (c.get("api_base") or "https://graph.facebook.com/v21.0").rstrip("/")
+        _, body = _http("POST", f"{base}/{c['phone_number_id']}/messages", json.dumps(payload).encode(),
+                        {"Authorization": f"Bearer {self.secret('access_token_ref')}", "Content-Type": "application/json"})
+        try:
+            return json.loads(body)["messages"][0]["id"]
+        except (ValueError, KeyError, IndexError):
+            raise SendError("WhatsApp answered without a message id") from None
+
+
+class WebhookSender(Sender):
+    def send(self, msg: dict) -> str:
+        c = self.cfg
+        data = json.dumps(msg.get("payload") or {"text": msg["text"]}).encode()
+        headers = {"Content-Type": "application/json"}
+        if c.get("secret_ref"):
+            headers["X-Opcare-Signature"] = "sha256=" + hmac.new(self.secret("secret_ref").encode(), data, hashlib.sha256).hexdigest()
+        status, _ = _http("POST", c["url"], data, headers)
+        return f"webhook-{status}"
+
+
+def make_sender(channel: str, cfg: dict, secret, public_url: str | None) -> Sender:
+    p = cfg.get("provider")
+    if channel == "email":
+        return SmtpSender(cfg, secret, public_url)
+    if channel == "sms":
+        return TwilioSender(cfg, secret, public_url) if p == "twilio" else HttpSmsSender(cfg, secret, public_url)
+    if channel == "whatsapp":
+        return TwilioSender(cfg, secret, public_url, whatsapp=True) if p == "twilio" else MetaWhatsAppSender(cfg, secret, public_url)
+    return WebhookSender(cfg, secret, public_url)
+
+
+# ------------------------------------------------------------------ incoming: replies and delivery receipts
+def twilio_signature_ok(url: str, params: dict, signature: str, auth_token: str) -> bool:
+    """X-Twilio-Signature: base64 HMAC-SHA1 of the full URL followed by every POST parameter, sorted, name then value."""
+    data = url + "".join(k + params[k] for k in sorted(params))
+    expected = base64.b64encode(hmac.new(auth_token.encode(), data.encode(), hashlib.sha1).digest()).decode()
+    return hmac.compare_digest(expected, signature or "")
+
+
+def meta_signature_ok(raw: bytes, signature: str, app_secret: str) -> bool:
+    expected = "sha256=" + hmac.new(app_secret.encode(), raw, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature or "")

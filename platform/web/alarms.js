@@ -77,7 +77,7 @@
 
   // ------------------------------------------------------------------ open / layout
   async function open(view) {
-    st.view = ["active", "history", "rules", "figures"].includes(view) ? view : "active";
+    st.view = ["active", "history", "rules", "figures", "notify"].includes(view) ? view : "active";
     st.form = null; st.rform = null; st.error = null; st.rerror = null;
     if (st.view === "active") await loadAlarms();
     if (st.view === "history") await loadHistory();
@@ -92,15 +92,17 @@
   }
   function seg() {
     const t = (id, label) => h("a", {href: id === "active" ? "#alarms" : `#alarms-${id}`, id: `alarms-view-${id}`, role: "tab", class: st.view === id ? "on" : "", "aria-selected": String(st.view === id)}, label);
-    return h("div", {class: "seg", role: "tablist", "aria-label": "Alarms view"}, t("active", "Active"), t("history", "History"), t("rules", "Rules"), t("figures", "Figures"));
+    return h("div", {class: "seg", role: "tablist", "aria-label": "Alarms view"}, t("active", "Active"), t("history", "History"), t("rules", "Rules"), t("figures", "Figures"), t("notify", "Notify"));
   }
   function render() {
     const root = $("view-alarms");
-    const body = st.view === "active" ? activeView() : st.view === "history" ? historyView() : st.view === "rules" ? rulesView() : figuresView();
+    const body = st.view === "active" ? activeView() : st.view === "history" ? historyView() : st.view === "rules" ? rulesView()
+      : st.view === "notify" ? h("div", {id: "notify-root"}) : figuresView();
     root.replaceChildren(h("div", {class: "page-head"},
       h("div", {}, h("h1", {}, "Alarms"), h("p", {class: "muted"}, "What needs attention now, most important first. Acknowledge what you have seen; shelve (with a reason) what is known and being handled.")),
       h("div", {class: "actions"}, seg())), h("div", {id: "alarm-summary"}), body);
     summaryBar();
+    if (st.view === "notify" && window.OpcareNotify) window.OpcareNotify.open($("notify-root"));
   }
   function summaryBar() {
     const box = $("alarm-summary"), s = st.summary;
@@ -110,7 +112,7 @@
         h("span", {class: "muted small"}, `${s.by_priority?.[p]?.unacked || 0} unacknowledged`))),
       h("div", {class: "akpi"}, h("span", {class: "akpi-label"}, "Last 10 min"), h("b", {}, String(s.rate_10min)), h("span", {class: "muted small"}, "new alarms")),
       h("div", {class: "akpi"}, h("span", {class: "akpi-label"}, "Shelved"), h("b", {}, String(s.shelved)), h("span", {class: "muted small"}, "hidden for now"))),
-      s.flood ? h("div", {class: "flood", role: "alert", id: "alarm-flood"}, `Alarm flood: ${s.rate_10min} new alarms in the last 10 minutes (more than 10). Deal with the critical and high ones first; the rest are listed below them.`) : null);
+      s.flood ? h("div", {class: "flood", role: "alert", id: "alarm-flood"}, `Alarm flood: ${s.rate_10min} new alarms in the last 10 minutes (more than 10). Deal with the critical and high ones first; the rest are listed below them.`) : "");
   }
 
   // ------------------------------------------------------------------ active alarms

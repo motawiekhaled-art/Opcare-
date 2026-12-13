@@ -5701,6 +5701,9 @@
     if (path === "/api/history-settings" && method === "PUT") return "admin";
     if (path.startsWith("/api/calcs/") && method === "DELETE") return "admin";
     if (path.startsWith("/api/alarm-rules") && method !== "GET") return "engineer";
+    if ((path.startsWith("/api/notify/channels") || path === "/api/notify/settings") && method !== "GET") return "admin";
+    if (path.startsWith("/api/notify/") && !["/api/notify/log", "/api/notify/pages"].includes(path)) return "engineer";
+    if (path.startsWith("/api/notify")) return "operator";
     if (path.startsWith("/api/alarms") && method !== "GET") return "operator";
     if (path.startsWith("/api/calcs") && method !== "GET") return "engineer";
     if (path.startsWith("/api/templates") && method !== "GET") return "engineer";
@@ -6248,6 +6251,7 @@
     return fmt;
   }
   function aLog(a, event, user, comment) {
+    if (typeof nOnAlarm === "function") setTimeout(() => nOnAlarm(event, a, user), 0);
     alarmJournal.unshift({id: alarmJournal.length + 1, ts: iso(now()), alarm_id: a.alarm_id, rule_id: a.rule_id, tag_id: a.tag_id, asset_id: a.asset_id, priority: a.priority,
       event, user: user || null, value: a.value ?? null, message: a.message, comment: comment || null});
     if (alarmJournal.length > 5000) alarmJournal.pop();
@@ -6367,6 +6371,129 @@
     }
     return null;
   }
+
+  // ------------------------------------------------------------------ notifications (as daq_platform/notify.py; the demo sends nothing)
+  const nPeople = new Map(), nRotas = new Map(), nPolicies = new Map(), nChannels = new Map(), nPages = new Map(), nLog = [];
+  const nSettings = {public_url: null, group_window_s: 30};
+  const N_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+  [{person_id: "ahmed", name: "Ahmed Nabil", role: "Control room operator", phone: "+201001230001", whatsapp: "+201001230001", language: "ar"},
+   {person_id: "laila", name: "Laila Mostafa", role: "Control room operator", phone: "+201001230002", whatsapp: "+201001230002", language: "en"},
+   {person_id: "tarek", name: "Tarek Fouad", role: "Shift engineer", phone: "+201001230003", email: "tarek@utility.example", language: "en"},
+   {person_id: "khaled", name: "Khaled (manager)", role: "Operations manager", phone: "+201001230004", email: "ops@utility.example", language: "en"}]
+    .forEach((x) => nPeople.set(x.person_id, {enabled: true, email: null, whatsapp: null, username: null, ...x}));
+  nRotas.set("substation-duty", {rota_id: "substation-duty", name: "Control room", mode: "weekly", shifts: [
+    {name: "Day", days: N_DAYS, from: "08:00", to: "20:00", people: ["ahmed"]}, {name: "Night", days: N_DAYS, from: "20:00", to: "08:00", people: ["laila"]}], overrides: [], fallback: []});
+  nPolicies.set("substation-urgent", {policy_id: "substation-urgent", name: "Substation urgent", enabled: true, match: {priorities: ["critical", "high"], areas: [], rules: [], assets: []},
+    steps: [{after_min: 0, targets: [{rota: "substation-duty"}], channels: ["whatsapp", "sms"]}, {after_min: 5, targets: [{person: "tarek"}], channels: ["sms", "email"]},
+      {after_min: 15, targets: [{person: "khaled"}], channels: ["sms"]}], repeat_min: 0, stop_when_cleared: false, notify_ack: true});
+  nChannels.set("whatsapp", {provider: "meta", enabled: true, phone_number_id: "1055000000", access_token_ref: "whatsapp-token", template: "opcare_alarm", language: "en"});
+  nChannels.set("sms", {provider: "twilio", enabled: true, account_sid: "AC0000demo", auth_token_ref: "twilio-token", sender: "+12025550100"});
+  function nHM(x) { const [a, b] = x.split(":").map(Number); return a * 60 + b; }
+  function nOnCall(r, at) {        // in the browser's time zone
+    const d = new Date(at), mins = d.getHours() * 60 + d.getMinutes(), dow = (d.getDay() + 6) % 7;
+    const cover = (r.overrides || []).filter((o) => Date.parse(o.from) <= at && at < Date.parse(o.to)).flatMap((o) => o.people);
+    if (cover.length) return [...new Set(cover)];
+    let found = [];
+    if (r.mode === "weekly") {
+      for (const sh of r.shifts) {
+        const f = nHM(sh.from), t = nHM(sh.to);
+        if (sh.days.includes(N_DAYS[dow]) && mins >= f && (t > f ? mins < t : true)) found.push(...sh.people);
+        if (t <= f && sh.days.includes(N_DAYS[(dow + 6) % 7]) && mins < t) found.push(...sh.people);
+      }
+    } else {
+      const start = new Date(`${r.start}T${r.handover}`).getTime(), days = Math.floor((at - start) / 86400000);
+      found = [r.members[at < start ? 0 : Math.floor(days / r.length_days) % r.members.length]];
+    }
+    found = [...new Set(found)];
+    return found.length ? found : (r.fallback || []);
+  }
+  function nUntil(r, at) {
+    const now = nOnCall(r, at).join();
+    for (let t = Math.ceil(at / 900000) * 900000; t < at + 8 * 86400000; t += 900000) if (nOnCall(r, t).join() !== now) return iso(t);
+    return null;
+  }
+  const nName = (id) => nPeople.get(id)?.name || id;
+  function nPageView(p) { return {...p, created: iso(p.created_ms), next: p.next_ms ? iso(p.next_ms) : null, paged: p.paged.map((i) => ({person_id: i, name: nName(i)}))}; }
+  function nSend(p, idx, kind) {
+    const pol = nPolicies.get(p.policy_id), step = pol.steps[idx], at = now();
+    const ids = [...new Set(step.targets.flatMap((t) => t.rota ? nOnCall(nRotas.get(t.rota) || {mode: "weekly", shifts: []}, at) : t.person ? [t.person] : []))].filter((i) => nPeople.get(i)?.enabled);
+    p.steps_sent.push({step: idx, kind, at: iso(at), people: ids});
+    for (const i of ids) {
+      if (!p.paged.includes(i)) p.paged.push(i);
+      const per = nPeople.get(i);
+      for (const ch of step.channels) {
+        const addr = {whatsapp: per.whatsapp, sms: per.phone, email: per.email}[ch];
+        if (!addr) continue;
+        nLog.unshift({id: nLog.length + 1, ts: iso(at), page_id: p.page_id, alarm_id: p.alarm_id, person_id: i, person: per.name, channel: ch, address: addr, kind,
+          status: nChannels.get(ch)?.enabled ? "sent" : "failed", attempts: 1, latency_ms: 300 + Math.round(Math.random() * 900), provider_ref: null,
+          error: nChannels.get(ch)?.enabled ? "hosted demo: not really sent" : `the ${ch} channel is not set up`,
+          text: `[${p.alarm.priority.toUpperCase()}] ${kind === "escalation" ? `ESCALATION, not acknowledged for ${step.after_min} min: ` : ""}${p.alarm.message}`});
+      }
+    }
+    if (nLog.length > 2000) nLog.length = 2000;
+  }
+  function nAdvance(p) {
+    const pol = nPolicies.get(p.policy_id);
+    if (!pol) return;
+    while (p.step + 1 < pol.steps.length && now() >= p.created_ms + pol.steps[p.step + 1].after_min * 60000) { p.step++; nSend(p, p.step, p.step ? "escalation" : "alert"); }
+    p.next_ms = p.step + 1 < pol.steps.length ? p.created_ms + pol.steps[p.step + 1].after_min * 60000 : null;
+  }
+  function nOnAlarm(event, a, user) {
+    if (event === "active") {
+      for (const pol of nPolicies.values()) {
+        const m = pol.match;
+        if (!pol.enabled || (m.priorities.length && !m.priorities.includes(a.priority)) || [...nPages.values()].some((p) => p.alarm_id === a.alarm_id && p.policy_id === pol.policy_id)) continue;
+        const p = {page_id: Math.random().toString(16).slice(2, 14), alarm_id: a.alarm_id, policy_id: pol.policy_id, policy_name: pol.name, state: "open", created_ms: now(), step: -1,
+          alarm: {priority: a.priority, message: a.message, asset_name: a.asset_name, area: a.area}, paged: [], steps_sent: []};
+        nPages.set(p.page_id, p); nAdvance(p);
+      }
+    } else if (event === "ack" || event === "shelved") {
+      for (const p of [...nPages.values()].filter((x) => x.alarm_id === a.alarm_id)) {
+        Object.assign(p, {state: "closed", close_reason: event === "ack" ? "acked" : "shelved", closed_by: user, closed: iso(now()), next_ms: null});
+        nPages.delete(p.page_id); nClosed.unshift(p); if (nClosed.length > 500) nClosed.pop();
+      }
+    }
+  }
+  const nClosed = [];
+  setInterval(() => nPages.forEach(nAdvance), 2000);
+  async function notifyApi(method, p, body, who, url) {
+    let m; const q = url.searchParams;
+    const lists = {people: [nPeople, "person"], rotas: [nRotas, "rota"], policies: [nPolicies, "policy"]};
+    if (p === "/api/notify") {
+      return json({open_pages: nPages.size, queued: 0, sent: nLog.filter((x) => x.status === "sent").length, failed: nLog.filter((x) => x.status === "failed").length, grouped: 0,
+        channels: Object.fromEntries(["whatsapp", "sms", "email", "webhook"].map((c) => [c, !!nChannels.get(c)?.enabled])), people: nPeople.size, rotas: nRotas.size,
+        policies: nPolicies.size, public_url: nSettings.public_url,
+        on_call: [...nRotas.values()].map((r) => ({rota_id: r.rota_id, name: r.name, people: nOnCall(r, now()).map((i) => ({person_id: i, name: nName(i)})), until: nUntil(r, now()), override: false})),
+        open: [...nPages.values()].map(nPageView)});
+    }
+    if (p === "/api/notify/log") return json(nLog.filter((x) => (!q.get("alarm") || x.alarm_id === q.get("alarm")) && (!q.get("status") || x.status === q.get("status")))
+      .map((x) => ROLE_RANK[who.role] >= ROLE_RANK.engineer ? x : {...x, address: x.address.slice(0, 4) + "…" + x.address.slice(-3)}).slice(0, Number(q.get("limit") || 500)));
+    if (p === "/api/notify/pages") return json({pages: [...[...nPages.values()], ...nClosed].map(nPageView)});
+    if (p === "/api/notify/settings") { if (method === "PUT") Object.assign(nSettings, {public_url: body?.public_url || null, group_window_s: Number(body?.group_window_s ?? 30)}); return json(nSettings); }
+    if (p === "/api/notify/channels") return json({channels: ["whatsapp", "sms", "email", "webhook"].map((c) => ({channel: c, providers: {email: ["smtp"], sms: ["twilio", "http"], whatsapp: ["meta", "twilio"], webhook: ["webhook"]}[c],
+      configured: nChannels.has(c), ...(nChannels.get(c) || {})})), secrets: ["twilio-token", "whatsapp-token"], secrets_here: true});
+    if ((m = p.match(/^\/api\/notify\/channels\/(\w+)$/))) {
+      if (method === "DELETE") { nChannels.delete(m[1]); return json({deleted: m[1]}); }
+      nChannels.set(m[1], {enabled: true, ...body}); return json(nChannels.get(m[1]));
+    }
+    if (p === "/api/notify/test") return json({status: "failed", latency_ms: null, error: "the hosted demo does not send messages; on your platform this sends a real test", provider_ref: null});
+    if ((m = p.match(/^\/api\/notify\/(people|rotas|policies)$/))) {
+      const [map, kind] = lists[m[1]];
+      if (method === "GET") return json({[m[1]]: [...map.values()].map((x) => kind === "rota" ? {...x, on_call: nOnCall(x, now()), until: nUntil(x, now())} : x)});
+      const id = String(body?.[`${kind}_id`] || "").toLowerCase();
+      if (!ID_RE.test(id)) return err(422, "NOTIFY_INVALID", `${kind}_id: lower-case letters, digits and dashes`);
+      if (map.has(id)) return err(409, "EXISTS", `${kind} '${id}' already exists`);
+      if (kind === "person" && !(body.phone || body.email || body.whatsapp)) return err(422, "NOTIFY_INVALID", "give at least one of e-mail, mobile or WhatsApp");
+      map.set(id, {enabled: true, ...body, [`${kind}_id`]: id}); return json(map.get(id), 201);
+    }
+    if ((m = p.match(/^\/api\/notify\/(people|rotas|policies)\/([^/]+)$/))) {
+      const [map, kind] = lists[m[1]], id = decodeURIComponent(m[2]);
+      if (!map.has(id)) return err(404, "NOT_FOUND", `no ${kind} '${id}'`);
+      if (method === "DELETE") { map.delete(id); return json({deleted: id}); }
+      map.set(id, {enabled: true, ...body, [`${kind}_id`]: id}); return json(map.get(id));
+    }
+    return null;
+  }
   alarmsReady = true;
 
   async function handle(method, url, body, token) {
@@ -6384,6 +6511,7 @@
     const acc = await accountsApi(method, p, body, who, token);
     if (acc) return acc;
     if (p.startsWith("/api/alarm")) { const r = await alarmsApi(method, p, body, who, url); if (r) return r; }
+    if (p.startsWith("/api/notify")) { const r = await notifyApi(method, p, body, who, url); if (r) return r; }
     if (p === "/api/history" || p === "/api/history-settings" || p.startsWith("/api/calcs")) { const r = await calcsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/assets") || p.startsWith("/api/templates")) {
       if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); }

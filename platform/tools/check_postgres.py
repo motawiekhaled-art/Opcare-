@@ -142,6 +142,21 @@ def main(admin_dsn: str) -> None:
     st.save_alarm_changes([{**a1, "acked": True}], ["x|s1.b"],
                           [(1762192802000, "pump-trip|s1.c", "pump-trip", "s1.c", "pump-1", "high", "ack", "ahmed", None, "Pump 1 tripped", "it's reset")])
     st.delete_alarm_rule("gone")
+    # notifications (roadmap 2.2)
+    st.save_notify_doc("person", "omar", {"person_id": "omar", "name": "Omar", "phone": "+201001110001"}, "khaled")
+    st.save_notify_doc("person", "omar", {"person_id": "omar", "name": "Omar Hassan", "phone": "+201001110001"}, "khaled")
+    st.save_notify_doc("rota", "old", {"rota_id": "old"}, "khaled")
+    st.delete_notify_doc("rota", "old")
+    page = {"page_id": "p1", "alarm_id": "pump-trip|s1.c", "policy_id": "urgent", "state": "open", "created_ms": 1762192801000, "links": {"tok": {"person": "omar"}}}
+    st.save_pages([page])
+    st.save_pages([{**page, "state": "closed"}, {**page, "page_id": "p2"}])
+    ids = st.log_messages([{"ts_ms": 1762192801000, "page_id": "p1", "alarm_id": "pump-trip|s1.c", "person_id": "omar", "channel": "whatsapp",
+                            "address": "+201001110001", "kind": "alert", "status": "queued"},
+                           {"ts_ms": 1762192801000, "page_id": "p1", "alarm_id": "pump-trip|s1.c", "person_id": "omar", "channel": "sms",
+                            "address": "+201001110001", "kind": "alert", "status": "queued", "text": "it's [HIGH]"}])
+    ids = [i or n + 1 for n, i in enumerate(ids)]           # recorded, not run: the ids a fresh table gives
+    st.update_message(ids[0], status="sent", attempts=1, latency_ms=812, provider_ref="wamid.1", error=None)
+    st.update_message(ids[1], status="failed", attempts=3, error="HTTP 500")
     queries = len(st._conn.log)
     st.list_sources(); st.list_tags(); st.list_tags("src", "s1.", 10); st.history("s1.a", 0, 10 ** 14, 100)
     st.events(10, 0); st.seq_stats(); st.audit_log(10); st.get_source("src")
@@ -154,6 +169,9 @@ def main(admin_dsn: str) -> None:
     st.get_setting("history"); st.list_calcs(); st.tag_owner("s1.a"); st.asset_of_tag("s1.a"); st.timescale()
     st.list_alarm_rules(); st.load_alarm_states(); st.alarm_events(0, 10 ** 14); st.alarm_events(0, 10 ** 14, "pump-trip|s1.c", "s1.c", "pump-1", "ack", 5)
     st.alarm_activations(0); st.template_bindings("centrifugal-pump", "flow"); st.asset_names(); st.tag_assets(["s1.a", "s1.c"])
+    st.notify_docs(); st.notify_docs("person"); st.open_pages(); st.pages(0); st.pages(0, "pump-trip|s1.c", 5)
+    st.message_by_ref("wamid.1"); st.last_message_to("+201001110001", "whatsapp"); st.notify_log(0, 10 ** 14)
+    st.notify_log(0, 10 ** 14, "pump-trip|s1.c", "omar", "sent", "p1", 5)
 
     statements = [render(s, p) for s, p in st._conn.log if s != "COMMIT"]
     psql(dsn, "BEGIN;\n" + "\n".join(statements[:queries]) + "\nCOMMIT;")
@@ -188,6 +206,10 @@ def main(admin_dsn: str) -> None:
         "deleted calculation gone": ("SELECT count(*) FROM calcs WHERE tag_id = 's1.gone'", "0"),
         "alarm rule upserted, deleted rule and its states gone": ("SELECT string_agg(doc->>'name', ',') || ' ' || (SELECT count(*) FROM alarm_state WHERE alarm_id LIKE 'gone|%') FROM alarm_rules", "Pump trip 0"),
         "alarm state upserted, normal one deleted": ("SELECT string_agg(alarm_id || ':' || (doc->>'acked'), ',') FROM alarm_state", "pump-trip|s1.c:true"),
+        "notify doc upserted, deleted one gone": ("SELECT string_agg(kind || ':' || (doc->>'name'), ',') FROM notify_docs", "person:Omar Hassan"),
+        "pages upserted with state": ("SELECT string_agg(page_id || ':' || state, ',' ORDER BY page_id) FROM notify_pages WHERE state = doc->>'state'", "p1:closed,p2:open"),
+        "outbox ids returned and updated": ("SELECT string_agg(channel || ':' || status || ':' || attempts || ':' || coalesce(latency_ms::text, '-'), ',' ORDER BY id) FROM notify_log",
+                                            "whatsapp:sent:1:812,sms:failed:3:-"),
         "alarm journal in order with ids": ("SELECT string_agg(event || ':' || coalesce(username, '-') || ':' || coalesce(comment, '-'), ',' ORDER BY id) FROM alarm_events", "active:-:-,ack:ahmed:it's reset"),
     }
     failed = 0
