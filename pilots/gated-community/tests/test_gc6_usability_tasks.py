@@ -163,7 +163,7 @@ def test_ten_tasks_in_arabic(gc):
                 await click(button("من المناوب"))
                 await pg.wait_for_selector("#notify-oncall [data-rota='maintenance']")
                 shown = (await pg.inner_text("#notify-oncall [data-rota='maintenance'] b")).strip()
-                real = next(r for r in p.platform.notify.on_call_now() if r["rota_id"] == "maintenance")["people"][0]["name"]
+                real = next(r for r in p.platform.notify.on_call_now() if r["rota_id"] == "maintenance")["people"][0]["name_ar"]     # Arabic names (2.4)
                 assert shown == real, (shown, real)
                 return shown
             await task(8, "Maintenance technician on call", t8)

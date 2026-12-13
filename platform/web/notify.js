@@ -27,10 +27,12 @@
   function toast(text, kind = "ok") { const t = $("toast"); t.textContent = text; t.dataset.kind = kind; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 6000); }
   const ROLES = {viewer: 1, operator: 2, engineer: 3, admin: 4};
   const can = (role) => (ROLES[window.opcareMe?.role] || 0) >= ROLES[role];
+  const pick = (o, k) => (window.OpcareI18n ? window.OpcareI18n.pick(o, k) : o[k]) || o[k] || "";     // the _ar version in Arabic
+  const L_ar = () => !!window.OpcareI18n?.rtl;
   const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
   const DAY_TEXT = {mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun"};
   const PRIO = ["critical", "high", "medium", "low"];
-  const CH_TEXT = {whatsapp: "WhatsApp", sms: "SMS", email: "E-mail", webhook: "Webhook", "-": "—"};
+  const CH_TEXT = {whatsapp: "WhatsApp", sms: "SMS", email: "E-mail", webhook: "Webhook", push: "App", "-": "—"};
   const STATUS_TEXT = {queued: "Queued", retrying: "Retrying", sent: "Sent", delivered: "Delivered", read: "Read", grouped: "Sent in a group",
     failed: "Failed", undelivered: "Not delivered", cancelled: "Not needed (acknowledged)"};
   const KIND_TEXT = {alert: "Alarm", escalation: "Escalation", repeat: "Reminder", ack: "Acknowledged note", test: "Test"};
@@ -78,20 +80,21 @@
     if (!s) return h("p", {class: "muted"}, "Notifications are not available.");
     const notSet = Object.entries(s.channels).filter(([, on]) => !on).map(([c]) => CH_TEXT[c]);
     return h("section", {class: "panel", id: "notify-oncall"},
-      notSet.length === 4 ? h("div", {class: "flood", role: "status"}, "No channel is set up yet: nobody will be told about alarms. An admin sets up SMS, WhatsApp or e-mail under Channels.") : null,
-      !s.public_url && notSet.length < 4 ? h("p", {class: "muted small"}, "Messages carry no acknowledge link until an admin gives the platform's public address under Channels.") : null,
+      // the set-up warnings are for those who can act on them (the staff session: operators read them as an alarm)
+      notSet.length === Object.keys(s.channels).length && can("engineer") ? h("div", {class: "flood", role: "status"}, "No channel is set up yet: nobody will be told about alarms. An admin sets up SMS, WhatsApp or e-mail under Channels.") : null,
+      !s.public_url && notSet.length < Object.keys(s.channels).length && can("engineer") ? h("p", {class: "muted small"}, "Messages carry no acknowledge link until an admin gives the platform's public address under Channels.") : null,
       h("h2", {}, "On call now"),
       s.on_call.length ? h("div", {class: "oncall-grid"}, s.on_call.map((r) => h("div", {class: "oncall-card", "data-rota": r.rota_id},
-        h("div", {class: "akpi-label"}, h("span", {translate: "no"}, r.name), r.override ? h("span", {class: "chip"}, "cover") : null),
-        r.people.length ? h("b", {translate: "no"}, r.people.map((p) => p.name).join(", ")) : h("b", {}, "Nobody"),
+        h("div", {class: "akpi-label"}, h("span", {translate: "no"}, pick(r, "name")), r.override ? h("span", {class: "chip"}, "cover") : null),
+        r.people.length ? h("b", {translate: "no"}, r.people.map((p) => pick(p, "name")).join(L_ar() ? "، " : ", ")) : h("b", {}, "Nobody"),
         h("span", {class: "muted small"}, r.until ? `until ${hhmm(r.until)}` : "")))) : h("p", {class: "muted"}, "No rotas yet."),
       h("h2", {}, `Escalations in progress · ${s.open.length}`),
       s.open.length ? h("div", {class: "table-wrap"}, h("table", {class: "grid", id: "notify-open"},
         h("thead", {}, h("tr", {}, ["Alarm", "Policy", "Step", "Told", "Next escalation"].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, s.open.map((p) => h("tr", {"data-page": p.page_id},
           h("td", {}, h("span", {class: `prio p-${p.alarm.priority}`}, p.alarm.priority), " ", h("span", {translate: "no"}, window.OpcareI18n?.pick(p.alarm, "message") || p.alarm.message)),
-          h("td", {}, p.policy_name), h("td", {class: "num"}, String(p.step + 1)),
-          h("td", {class: "small", translate: "no"}, p.paged.map((x) => x.name).join(", ") || "—"),
+          h("td", {translate: "no"}, pick(p, "policy_name")), h("td", {class: "num"}, String(p.step + 1)),
+          h("td", {class: "small", translate: "no"}, p.paged.map((x) => pick(x, "name")).join(L_ar() ? "، " : ", ") || "—"),
           h("td", {class: "small"}, p.next ? hhmm(p.next) : "none (last step)")))))) : h("p", {class: "muted"}, "None: every notified alarm has been acknowledged."),
       h("p", {class: "muted small"}, `Messages sent ${s.sent} · in groups ${s.grouped} · failed ${s.failed} · waiting ${s.queued}`));
   }
@@ -150,13 +153,14 @@
     return h("form", {class: "asset-form", id: "person-form", onsubmit: async (e) => {
       e.preventDefault();
       const doc = {person_id: f.person_id || slug(f.name), name: f.name, role: f.role, phone: f.phone, whatsapp: f.same ? f.phone : f.whatsapp, email: f.email,
-        language: f.language, username: f.username, enabled: f.enabled};
+        language: f.language, username: f.username, enabled: f.enabled, name_ar: f.name_ar || null};
       const r = f.mode === "add" ? await api("/api/notify/people", "POST", doc) : await api(`/api/notify/people/${enc(f.person_id)}`, "PUT", doc);
       if (!r.ok) { st.error = msg(r); render(); return; }
       toast(`${r.data.name} saved.`); st.form = null; await load(); render(); }},
       h("h2", {}, f.mode === "add" ? "Add person" : `Edit ${f.name}`),
       h("div", {class: "form-grid"},
         field("Name", inp("person-name", "name", {required: true, placeholder: "Omar Hassan"})),
+        field("Name in Arabic", inp("person-name-ar", "name_ar", {dir: "rtl", placeholder: "عمر حسن"})),
         field("Role", inp("person-role", "role", {placeholder: "Gate guard"})),
         field("Language of messages", h("select", {id: "person-language", onchange: (e) => { f.language = e.target.value; }},
           h("option", {value: "en", selected: f.language === "en" ? true : undefined}, "English"), h("option", {value: "ar", selected: f.language === "ar" ? true : undefined}, "العربية")))),
@@ -215,7 +219,7 @@
       h("button", {type: "button", class: "btn ghost small", onclick: () => { f.shifts.splice(i, 1); render(); }}, "Remove"));
     return h("form", {class: "asset-form", id: "rota-form", onsubmit: async (e) => {
       e.preventDefault();
-      const doc = {rota_id: f.rota_id || slug(f.name), name: f.name, mode: f.rmode, fallback: f.fallback,
+      const doc = {rota_id: f.rota_id || slug(f.name), name: f.name, name_ar: f.name_ar || null, mode: f.rmode, fallback: f.fallback,
         overrides: f.overrides.filter((o) => o.from && o.to).map((o) => ({...o, from: new Date(o.from).toISOString(), to: new Date(o.to).toISOString()})),
         ...(f.rmode === "weekly" ? {shifts: f.shifts} : {members: f.members, start: f.start, handover: f.handover, length_days: Number(f.length_days)})};
       const r = f.mode === "add" ? await api("/api/notify/rotas", "POST", doc) : await api(`/api/notify/rotas/${enc(f.rota_id)}`, "PUT", doc);
@@ -224,6 +228,7 @@
       h("h2", {}, f.mode === "add" ? "New rota" : `Edit ${f.name}`),
       h("div", {class: "form-grid"},
         field("Name", h("input", {id: "rota-name", required: true, value: f.name, placeholder: "Gate guards", oninput: (e) => { f.name = e.target.value; }})),
+        field("Name in Arabic", h("input", {id: "rota-name-ar", dir: "rtl", value: f.name_ar || "", placeholder: "أفراد البوابات", oninput: (e) => { f.name_ar = e.target.value; }})),
         field("Kind", h("select", {id: "rota-mode", onchange: (e) => { f.rmode = e.target.value; render(); }},
           h("option", {value: "weekly", selected: f.rmode === "weekly" ? true : undefined}, "Shifts (each week)"),
           h("option", {value: "rotation", selected: f.rmode === "rotation" ? true : undefined}, "Rotation (one person, then the next)")))),
@@ -280,18 +285,19 @@
         h("input", {type: "checkbox", value: o.key, checked: s.targets.map(tkey).includes(o.key) ? true : undefined, onchange: (e) => {
           const [k, v] = o.key.split(":"); const t = k === "webhook" ? {webhook: true} : {[k]: v};
           s.targets = e.target.checked ? [...s.targets, t] : s.targets.filter((x) => tkey(x) !== o.key); }}), ` ${o.text}`)))),
-      h("div", {class: "field"}, h("span", {}, "By"), h("div", {class: "days"}, ["whatsapp", "sms", "email"].map((c) => h("label", {class: "check"},
+      h("div", {class: "field"}, h("span", {}, "By"), h("div", {class: "days"}, ["whatsapp", "sms", "email", "push"].map((c) => h("label", {class: "check"},
         h("input", {type: "checkbox", checked: s.channels.includes(c) ? true : undefined, onchange: (e) => { s.channels = e.target.checked ? [...s.channels, c] : s.channels.filter((x) => x !== c); }}), ` ${CH_TEXT[c]}`)))),
       i > 0 ? h("button", {type: "button", class: "btn ghost small", onclick: () => { f.steps.splice(i, 1); render(); }}, "Remove") : null);
     return h("form", {class: "asset-form", id: "policy-form", onsubmit: async (e) => {
       e.preventDefault();
-      const doc = {policy_id: f.policy_id || slug(f.name), name: f.name, enabled: f.enabled, match: f.match, steps: f.steps, repeat_min: Number(f.repeat_min || 0),
+      const doc = {policy_id: f.policy_id || slug(f.name), name: f.name, name_ar: f.name_ar || null, enabled: f.enabled, match: f.match, steps: f.steps, repeat_min: Number(f.repeat_min || 0),
         stop_when_cleared: f.stop_when_cleared, notify_ack: f.notify_ack};
       const r = f.mode === "add" ? await api("/api/notify/policies", "POST", doc) : await api(`/api/notify/policies/${enc(f.policy_id)}`, "PUT", doc);
       if (!r.ok) { st.error = msg(r); render(); return; }
       toast(`${r.data.name} saved.`); st.form = null; await load(); render(); }},
       h("h2", {}, f.mode === "add" ? "New escalation policy" : `Edit ${f.name}`),
       h("div", {class: "form-grid"}, field("Name", h("input", {id: "policy-name", required: true, value: f.name, placeholder: "Fire and security", oninput: (e) => { f.name = e.target.value; }})),
+        field("Name in Arabic", h("input", {id: "policy-name-ar", dir: "rtl", value: f.name_ar || "", placeholder: "الحريق والأمن", oninput: (e) => { f.name_ar = e.target.value; }})),
         h("label", {class: "check"}, h("input", {type: "checkbox", id: "policy-enabled", checked: f.enabled ? true : undefined, onchange: (e) => { f.enabled = e.target.checked; }}), " In service")),
       h("h3", {}, "Which alarms"),
       h("div", {class: "days", id: "policy-priorities"}, PRIO.map((p) => h("label", {class: "check"}, h("input", {type: "checkbox", value: p, checked: f.match.priorities.includes(p) ? true : undefined,
@@ -320,11 +326,12 @@
       ["body", "Body (JSON, with {to} {to_digits} {text})", '{"to": "{to}", "text": "{text}"}'], ["headers", "Headers (JSON; {secret} is the key)", '{"Authorization": "Bearer {secret}"}'],
       ["success_contains", "Answer must contain (optional)", ""]],
     "whatsapp/meta": [["phone_number_id", "Phone number ID", "1055…"], ["access_token_ref", "Access token (secret name)", "whatsapp-token"], ["template", "Approved template", "opcare_alarm"],
-      ["language", "Template language", "en"], ["app_secret_ref", "App secret (secret name, for replies)", "whatsapp-app-secret"], ["verify_token_ref", "Webhook verify token (secret name)", "whatsapp-verify"]],
+      ["language", "Template language", "en"], ["report_template", "Template for reports (optional)", "opcare_report"], ["app_secret_ref", "App secret (secret name, for replies)", "whatsapp-app-secret"], ["verify_token_ref", "Webhook verify token (secret name)", "whatsapp-verify"]],
     "whatsapp/twilio": [["account_sid", "Account SID", "AC…"], ["auth_token_ref", "Auth token (secret name)", "twilio-token"], ["sender", "WhatsApp sender", "+1…"], ["content_sid", "Template (Content SID)", "HX…"]],
     "webhook/webhook": [["url", "Address", "https://example.com/hooks/opcare"], ["secret_ref", "Signing key (secret name, optional)", "webhook-key"]],
+    "push/webpush": [["subject", "Contact for the push services", "mailto:it@compound.com"]],
   };
-  const PROVIDER_TEXT = {smtp: "SMTP mail server", twilio: "Twilio", http: "Another SMS gateway (HTTP)", meta: "WhatsApp Cloud API (Meta)", webhook: "Webhook"};
+  const PROVIDER_TEXT = {smtp: "SMTP mail server", twilio: "Twilio", http: "Another SMS gateway (HTTP)", meta: "WhatsApp Cloud API (Meta)", webhook: "Webhook", webpush: "Technician app (Web Push)"};
   function channelsView() {
     const c = st.channels;
     if (!c) return h("p", {class: "muted"}, "Not available.");

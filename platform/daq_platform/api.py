@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import pathlib
 import time
 
@@ -373,6 +374,261 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return JSONResponse(await platform.alarms.kpis(max(0.1, min(float(request.query_params.get("hours") or 24), 24 * 31))))
 
 
+    # -------------------------------------------------------------- reports (roadmap 2.4)
+    reports = platform.reports
+
+    def period_args(request) -> dict:
+        q = request.query_params
+        return {"day": q.get("day") or None, "shift": int(q["shift"]) if (q.get("shift") or "").isdigit() else None, "month": q.get("month") or None}
+
+    async def list_reports(request):
+        await auth(request, "viewer")
+        runs = await store.run(lambda: store.report_runs(limit=200))
+        out = []
+        for r in reports.reports.values():
+            last = next((x for x in runs if x["report_id"] == r["report_id"]), None)
+            out.append({**r, "last_run": last})
+        return JSONResponse({"reports": out, "stats": reports.stats, "timezone": store.tz_name})
+
+    async def create_report(request):
+        who = await auth(request, "engineer")
+        data = await body(request)
+        rid = str((data or {}).get("report_id") or "").strip().lower() if isinstance(data, dict) else ""
+        r = await reports.save(rid, data, who["user"], create=True)
+        await store.run(store.audit, who["user"], "report.create", rid, r["name"])
+        return JSONResponse(r, status_code=201)
+
+    async def get_report(request):
+        await auth(request, "viewer")
+        return JSONResponse(reports.get(request.path_params["rid"]))
+
+    async def update_report(request):
+        who = await auth(request, "engineer")
+        rid = request.path_params["rid"]
+        r = await reports.save(rid, await body(request), who["user"], create=False)
+        await store.run(store.audit, who["user"], "report.update", rid, r["name"])
+        return JSONResponse(r)
+
+    async def delete_report(request):
+        who = await auth(request, "engineer")
+        await reports.delete(request.path_params["rid"])
+        await store.run(store.audit, who["user"], "report.delete", request.path_params["rid"], "")
+        return JSONResponse({"deleted": request.path_params["rid"]})
+
+    async def view_report(request):
+        """The report for a period, computed now (not kept): ?day=YYYY-MM-DD[&shift=n] | ?month=YYYY-MM; none: the last complete."""
+        await auth(request, "viewer")
+        r = reports.get(request.path_params["rid"])
+        f, t, sh = reports.period_for(r, **period_args(request))
+        return JSONResponse(await reports.compute(r, f, t, sh))
+
+    def file_response(data: bytes, fmt: str, name: str) -> Response:
+        mime = "application/pdf" if fmt == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        return Response(data, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}.{fmt}"', "Cache-Control": "no-store"})
+
+    async def report_file(request):
+        await auth(request, "viewer")
+        r = reports.get(request.path_params["rid"])
+        f, t, sh = reports.period_for(r, **period_args(request))
+        doc = await reports.compute(r, f, t, sh)
+        fmt, lang = request.query_params.get("format", "pdf"), request.query_params.get("lang", "en")
+        return file_response(await reports.file(doc, fmt, lang), fmt, f"{r['report_id']}-{doc['period']['from'][:10]}")
+
+    async def send_report(request):
+        """Make the report for a period and send it to its people now (also kept in the list of reports made)."""
+        who = await auth(request, "engineer")
+        r = reports.get(request.path_params["rid"])
+        data = await body(request) if (request.headers.get("content-length") or "0") != "0" else {}
+        args = {"day": data.get("day"), "shift": data.get("shift"), "month": data.get("month")} if isinstance(data, dict) else {}
+        f, t, sh = reports.period_for(r, **args)
+        run = await reports.run(r["report_id"], f, t, sh, "manual", deliver=True)
+        await store.run(store.audit, who["user"], "report.send", r["report_id"], f"{run['run_id']} {len(run['delivery'])} message(s)")
+        return JSONResponse({k: run[k] for k in ("run_id", "report_id", "delivery")} | {"period": run["doc"]["period"]})
+
+    async def list_runs(request):
+        await auth(request, "viewer")
+        return JSONResponse({"runs": await store.run(lambda: store.report_runs(request.query_params.get("report") or None, 200))})
+
+    async def get_run(request):
+        await auth(request, "viewer")
+        run = await store.run(store.get_report_run, request.path_params["run"])
+        if not run:
+            raise ApiError(404, "NOT_FOUND", "no such report")
+        return JSONResponse(run)
+
+    async def run_file(request):
+        await auth(request, "viewer")
+        run = await store.run(store.get_report_run, request.path_params["run"])
+        if not run:
+            raise ApiError(404, "NOT_FOUND", "no such report")
+        fmt, lang = request.query_params.get("format", "pdf"), request.query_params.get("lang", "en")
+        return file_response(await reports.file(run["doc"], fmt, lang), fmt, f"{run['report_id']}-{run['doc']['period']['from'][:10]}")
+
+    # -------------------------------------------------------------- field work, technician app (roadmap 2.4)
+    field = platform.field
+
+    async def my_alarms(request):
+        who = await auth(request, "viewer")
+        return JSONResponse(field.my_alarms(who["user"], request.query_params.get("all") in ("1", "true")))
+
+    async def list_work_orders(request):
+        await auth(request, "viewer")
+        q = request.query_params
+        return JSONResponse({"work_orders": await field.list(q.get("state") or None, q.get("mine") or None)})
+
+    async def create_work_order(request):
+        who = await auth(request, "operator")
+        w = await field.create(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "workorder.create", str(w["wo_id"]), w["title"][:200])
+        return JSONResponse(w, status_code=201)
+
+    def wo_id(request) -> int:
+        try:
+            return int(request.path_params["wo"])
+        except ValueError:
+            raise ApiError(404, "NOT_FOUND", "no such work order") from None
+
+    async def get_work_order(request):
+        await auth(request, "viewer")
+        return JSONResponse(await field.get(wo_id(request)))
+
+    async def update_work_order(request):
+        who = await auth(request, "operator")
+        w = await field.update(wo_id(request), await body(request), who["user"])
+        await store.run(store.audit, who["user"], "workorder.update", str(w["wo_id"]), w["state"])
+        return JSONResponse(w)
+
+    async def add_photo(request):
+        who = await auth(request, "operator")
+        data = await request.body()
+        w = await field.add_photo(wo_id(request), data, request.headers.get("content-type", ""), who["user"], request.query_params.get("caption", ""))
+        return JSONResponse(w, status_code=201)
+
+    async def get_photo(request):
+        await auth(request, "viewer")
+        p = await store.run(store.get_photo, request.path_params["pid"])
+        if not p:
+            raise ApiError(404, "NOT_FOUND", "no such photo")
+        return Response(p[2], media_type=p[1], headers={"Cache-Control": "private, max-age=86400"})
+
+    async def asset_card(request):
+        await auth(request, "viewer")
+        return JSONResponse(await field.asset_card(request.path_params["aid"]))
+
+    async def asset_qr(request):
+        """SVG QR code of the app's page for an asset (?base= the address phones use, default this server's)."""
+        await auth(request, "viewer")
+        aid = request.path_params["aid"]
+        if aid not in await store.run(store.asset_names):
+            raise ApiError(404, "NOT_FOUND", f"no asset {aid}")
+        base = (request.query_params.get("base") or platform.notify.public_url or str(request.base_url)).rstrip("/")
+        return Response(field.qr_svg(f"{base}/app/#asset/{aid}"), media_type="image/svg+xml")
+
+    async def qr_sheet(request):
+        """A printable page of QR stickers (A4, 3 across): every asset under ?parent= (or the ones in ?assets=a,b), each with
+        its English and Arabic name and id. Print, cut and stick on the equipment; phones open the asset in the app."""
+        await auth(request, "viewer")
+        import html as H
+        names = await store.run(store.asset_names)
+        q = request.query_params
+        base = (q.get("base") or platform.notify.public_url or str(request.base_url)).rstrip("/")
+        if q.get("assets"):
+            ids = [a for a in q["assets"].split(",") if a in names]
+        else:
+            parent = q.get("parent")
+            ids = [a for a in names if parent and (a == parent or reports._under(names, a, parent))] if parent else [a for a, (n, p, ar) in names.items() if p]
+        ids = sorted(ids, key=lambda a: names[a][0])[:600]
+        cells = "".join(f'<div class="st"><div class="qr">{field.qr_svg(f"{base}/app/#asset/{a}")}</div><div class="t"><b>{H.escape(names[a][0])}</b>'
+                        f'<span dir="rtl">{H.escape(names[a][2] or "")}</span><code>{H.escape(a)}</code></div></div>' for a in ids)
+        page = ("<!doctype html><html><head><meta charset='utf-8'><title>QR stickers</title><style>"
+                "@page{size:A4;margin:10mm}body{font-family:'Segoe UI',Tahoma,Arial,sans-serif;margin:0}"
+                ".g{display:grid;grid-template-columns:repeat(3,1fr);gap:4mm}.st{border:1px dashed #9AA7B4;border-radius:3mm;padding:3mm;display:flex;gap:3mm;"
+                "align-items:center;break-inside:avoid}.qr svg{width:28mm;height:28mm;display:block}.t{display:flex;flex-direction:column;font-size:10pt;gap:1mm}"
+                "code{font-size:7.5pt;color:#5B6B7B}p{font-size:9pt;color:#5B6B7B}@media print{p{display:none}}</style></head><body>"
+                f"<p>{len(ids)} stickers · {H.escape(base)}/app/ · print at 100 %</p><div class='g'>{cells}</div></body></html>")
+        return HTMLResponse(page)
+
+    async def list_rounds(request):
+        await auth(request, "viewer")
+        return JSONResponse({"rounds": list(field.rounds.values())})
+
+    async def create_round(request):
+        who = await auth(request, "engineer")
+        data = await body(request)
+        rid = str((data or {}).get("round_id") or "").strip().lower() if isinstance(data, dict) else ""
+        r = await field.save_round(rid, data, who["user"], create=True)
+        await store.run(store.audit, who["user"], "round.create", rid, r["name"])
+        return JSONResponse(r, status_code=201)
+
+    async def update_round(request):
+        who = await auth(request, "engineer")
+        rid = request.path_params["rid"]
+        if rid not in field.rounds:
+            raise ApiError(404, "NOT_FOUND", f"no round '{rid}'")
+        r = await field.save_round(rid, await body(request), who["user"], create=False)
+        await store.run(store.audit, who["user"], "round.update", rid, r["name"])
+        return JSONResponse(r)
+
+    async def delete_round(request):
+        who = await auth(request, "engineer")
+        if not await store.run(store.delete_round, request.path_params["rid"]):
+            raise ApiError(404, "NOT_FOUND", "no such round")
+        await field.load()
+        await store.run(store.audit, who["user"], "round.delete", request.path_params["rid"], "")
+        return JSONResponse({"deleted": request.path_params["rid"]})
+
+    async def get_round(request):
+        await auth(request, "viewer")
+        return JSONResponse(await field.round_view(request.path_params["rid"]))
+
+    async def submit_readings(request):
+        who = await auth(request, "operator")
+        data = await body(request)
+        if not isinstance(data, dict):
+            raise ApiError(400, "BAD_REQUEST", "body: {readings: [...], confirm}")
+        res = await field.submit(request.path_params["rid"], data.get("readings"), who["user"], bool(data.get("confirm")))
+        if res["saved"]:
+            await store.run(store.audit, who["user"], "round.readings", request.path_params["rid"], f"{res['saved']} reading(s)")
+        return JSONResponse(res)
+
+    async def push_key(request):
+        await auth(request, "viewer")
+        ch = platform.notify.channels.get("push") or {}
+        return JSONResponse({"public_key": (await platform.notify.vapid())["public"], "enabled": bool(ch.get("enabled"))})
+
+    async def push_subscribe(request):
+        who = await auth(request, "viewer")
+        data = await body(request)
+        sub = (data or {}).get("subscription") if isinstance(data, dict) else None
+        local = re.match(r"http://(127\.0\.0\.1|localhost)[:/]", str((sub or {}).get("endpoint", "")) if isinstance(sub, dict) else "")   # tests, a lab
+        if not isinstance(sub, dict) or not (str(sub.get("endpoint", "")).startswith("https://") or local) or not isinstance(sub.get("keys"), dict) \
+                or not sub["keys"].get("p256dh") or not sub["keys"].get("auth"):
+            raise ApiError(400, "BAD_REQUEST", "subscription: {endpoint (https), keys: {p256dh, auth}} as the browser gives it")
+        await store.run(store.save_push_subscription, sub["endpoint"], who["user"],
+                        {"keys": {"p256dh": sub["keys"]["p256dh"], "auth": sub["keys"]["auth"]}, "device": str(data.get("device") or "")[:120]})
+        return JSONResponse({"subscribed": True, "user": who["user"]})
+
+    async def push_unsubscribe(request):
+        await auth(request, "viewer")
+        data = await body(request)
+        await store.run(store.delete_push_subscription, str((data or {}).get("endpoint") or ""))
+        return JSONResponse({"subscribed": False})
+
+    async def app_page(request):
+        """The technician app: an installable web app with its own start page, manifest and service worker."""
+        return FileResponse(WEB_DIR / "app" / "index.html", headers={"Cache-Control": "no-cache"})
+
+    async def app_file(request):
+        name = request.path_params["name"]
+        if name not in ("sw.js", "manifest.webmanifest", "app.js", "app.css", "icon-192.png", "icon-512.png", "icon.svg"):
+            raise ApiError(404, "NOT_FOUND", "no such file")
+        media = {"sw.js": "text/javascript", "app.js": "text/javascript", "app.css": "text/css", "manifest.webmanifest": "application/manifest+json",
+                 "icon.svg": "image/svg+xml"}.get(name)
+        headers = {"Cache-Control": "no-cache"}
+        if name == "sw.js":
+            headers["Service-Worker-Allowed"] = "/app/"
+        return FileResponse(WEB_DIR / "app" / name, media_type=media, headers=headers)
+
     # -------------------------------------------------------------- notifications (roadmap 2.2)
     KINDS = {"people": "person", "rotas": "rota", "policies": "policy"}
     notifier = platform.notify
@@ -585,7 +841,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
 
     async def list_screens(request):
         await auth(request, "viewer")
-        return JSONResponse({"screens": [{k: d.get(k) for k in ("screen_id", "name", "name_ar", "folder", "description", "template", "home", "size", "order",
+        return JSONResponse({"screens": [{k: d.get(k) for k in ("screen_id", "name", "name_ar", "folder", "folder_ar", "description", "template", "home", "size", "order",
                                                                 "version", "updated", "updated_by")} | {"elements": len(d.get("elements", []))}
                                          for d in await store.run(store.list_screens)]})
 
@@ -609,7 +865,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         assets += [e["asset"] for e in doc.get("elements", []) if e.get("asset")]
         names = await store.run(store.asset_names)
         return JSONResponse({"roles": roles, "values": await store.run(store.tag_values, tags) if tags else {},
-                             "assets": {a: {"name": names[a][0], "parent_id": names[a][1]} for a in dict.fromkeys(assets) if a in names}})
+                             "assets": {a: {"name": names[a][0], "parent_id": names[a][1], "name_ar": names[a][2]} for a in dict.fromkeys(assets) if a in names}})
 
     async def values(request):
         await auth(request, "viewer")
@@ -885,6 +1141,39 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/screens/{sid}/versions", screen_versions, methods=["GET"]),
         Route("/api/screens/{sid}/restore", restore_screen, methods=["POST"]),
         Route("/api/values", values, methods=["GET"]),
+        Route("/api/my/alarms", my_alarms, methods=["GET"]),
+        Route("/api/work-orders", list_work_orders, methods=["GET"]),
+        Route("/api/work-orders", create_work_order, methods=["POST"]),
+        Route("/api/work-orders/{wo}", get_work_order, methods=["GET"]),
+        Route("/api/work-orders/{wo}", update_work_order, methods=["PATCH"]),
+        Route("/api/work-orders/{wo}/photos", add_photo, methods=["POST"]),
+        Route("/api/photos/{pid}", get_photo, methods=["GET"]),
+        Route("/api/assets/{aid}/card", asset_card, methods=["GET"]),
+        Route("/api/assets/{aid}/qr.svg", asset_qr, methods=["GET"]),
+        Route("/api/qr-stickers", qr_sheet, methods=["GET"]),
+        Route("/api/rounds", list_rounds, methods=["GET"]),
+        Route("/api/rounds", create_round, methods=["POST"]),
+        Route("/api/rounds/{rid}", get_round, methods=["GET"]),
+        Route("/api/rounds/{rid}", update_round, methods=["PUT"]),
+        Route("/api/rounds/{rid}", delete_round, methods=["DELETE"]),
+        Route("/api/rounds/{rid}/readings", submit_readings, methods=["POST"]),
+        Route("/api/push/key", push_key, methods=["GET"]),
+        Route("/api/push/subscribe", push_subscribe, methods=["POST"]),
+        Route("/api/push/unsubscribe", push_unsubscribe, methods=["POST"]),
+        Route("/app", app_page),
+        Route("/app/", app_page),
+        Route("/app/{name}", app_file),
+        Route("/api/reports", list_reports, methods=["GET"]),
+        Route("/api/reports", create_report, methods=["POST"]),
+        Route("/api/reports/{rid}", get_report, methods=["GET"]),
+        Route("/api/reports/{rid}", update_report, methods=["PUT"]),
+        Route("/api/reports/{rid}", delete_report, methods=["DELETE"]),
+        Route("/api/reports/{rid}/view", view_report, methods=["GET"]),
+        Route("/api/reports/{rid}/file", report_file, methods=["GET"]),
+        Route("/api/reports/{rid}/send", send_report, methods=["POST"]),
+        Route("/api/report-runs", list_runs, methods=["GET"]),
+        Route("/api/report-runs/{run}", get_run, methods=["GET"]),
+        Route("/api/report-runs/{run}/file", run_file, methods=["GET"]),
         Route("/api/history", history_query, methods=["GET"]),
         Route("/api/history-settings", history_settings, methods=["GET"]),
         Route("/api/history-settings", update_history_settings, methods=["PUT"]),

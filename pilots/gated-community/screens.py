@@ -13,13 +13,15 @@ Every label has an Arabic version. Screens are 1920 x 1080 and scale to the disp
 """
 from __future__ import annotations
 
+from names_ar import FOLDERS_AR
+
 W, H = 1920, 1080
 ZONES = "abcdef"
 
 
 class Screen:
     def __init__(self, sid, name, name_ar, folder=None, folder_ar=None, home=False, template=None):
-        self.doc = {"screen_id": sid, "name": name, "name_ar": name_ar, "folder": folder, "size": {"w": W, "h": H}, "home": home,
+        self.doc = {"screen_id": sid, "name": name, "name_ar": name_ar, "folder": folder, "folder_ar": folder_ar or FOLDERS_AR.get(folder), "size": {"w": W, "h": H}, "home": home,
                     "template": template, "elements": []}
         self.n = 0
 

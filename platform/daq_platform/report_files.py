@@ -1,0 +1,389 @@
+"""Report files (roadmap 2.4): PDF and Excel, in Arabic or English, from a computed report (reports.py).
+
+PDF: ReportLab (BSD) with HarfBuzz shaping (uharfbuzz, Apache-2.0) and IBM Plex Sans Arabic (SIL Open Font Licence,
+fonts/OFL-IBM-Plex.txt), which has Latin and Arabic letters, so mixed lines like «فيلا C-012: 5,230 kWh» need no
+font switching. HarfBuzz joins and orders the letters inside a word; the order of words and runs on a line (the
+Unicode bidi algorithm, simplified for report text) is done here by visual(). Excel: XlsxWriter (BSD), numbers kept
+as numbers so finance can add them up; the sheet runs right to left in Arabic.
+
+The libraries are imported when a file is made: without them the web page and the JSON still work, and the API
+answers 501 with what to install.
+"""
+from __future__ import annotations
+
+import io
+import pathlib
+import re
+from datetime import datetime
+
+FONTS = pathlib.Path(__file__).with_name("fonts")
+PRIO_COLORS = {"critical": "#C0392B", "high": "#E67E22", "medium": "#D4AC0D", "low": "#2E86C1"}
+WORDS = {
+    "en": {"period": "Period", "generated": "Generated", "total": "Total", "alarms": "Alarms",
+           "critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "all": "All", "top": "Most frequent",
+           "times": "Times", "ack": "Average time to acknowledge", "standing": "Still active at the end", "min": "min",
+           "nothing": "Nothing in this period.", "opened": "Opened", "closed": "Closed", "open_end": "Open at the end",
+           "job": "Job", "asset": "Asset", "state": "State", "by": "By", "reading": "Reading", "value": "Value", "when": "When",
+           "no_data": "no data", "site": "Site"},
+    "ar": {"period": "الفترة", "generated": "أُعدّ في", "total": "الإجمالي", "alarms": "الإنذارات",
+           "critical": "حرج", "high": "عالي", "medium": "متوسط", "low": "منخفض", "all": "الكل", "top": "الأكثر تكرارًا",
+           "times": "مرات", "ack": "متوسط زمن الإقرار", "standing": "ما زالت نشطة في النهاية", "min": "دقيقة",
+           "nothing": "لا شيء في هذه الفترة.", "opened": "فُتحت", "closed": "أُغلقت", "open_end": "مفتوحة في النهاية",
+           "job": "أمر العمل", "asset": "الأصل", "state": "الحالة", "by": "بواسطة", "reading": "القراءة", "value": "القيمة", "when": "الوقت",
+           "no_data": "لا توجد بيانات", "site": "الموقع"},
+}
+STATE_AR = {"open": "مفتوح", "in_progress": "قيد التنفيذ", "done": "منتهٍ", "cancelled": "ملغى"}
+
+AR = re.compile(r"[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
+LTR = re.compile(r"[A-Za-z0-9]")
+
+
+def pick(obj: dict, key: str, lang: str) -> str:
+    return str((lang == "ar" and obj.get(f"{key}_ar")) or obj.get(key) or "")
+
+
+def fmt(v, decimals: int | None = None) -> str:
+    if v is None:
+        return "—"
+    if isinstance(v, bool):
+        return "1" if v else "0"
+    if isinstance(v, (int, float)):
+        d = 0 if decimals is None and float(v).is_integer() else (2 if decimals is None else decimals)
+        return f"{v:,.{d}f}"
+    return str(v)
+
+
+def visual(text: str, rtl: bool) -> str:
+    """Words and runs of a line in display order, left to right (each word's own letters are shaped by HarfBuzz).
+    Arabic runs read right to left, runs of Latin letters and digits keep their order; spaces and punctuation between
+    two Latin runs belong to them, elsewhere they follow the paragraph."""
+    if not AR.search(text):
+        return text
+    toks = re.findall(r"[،؛؟]|[^\s،؛؟]+|\s+", text)
+    kinds = ["R" if AR.search(t) else "L" if LTR.search(t) else "N" for t in toks]
+    for i, k in enumerate(kinds):
+        if k == "N":
+            prev = next((kinds[j] for j in range(i - 1, -1, -1) if kinds[j] != "N"), None)
+            nxt = next((kinds[j] for j in range(i + 1, len(kinds)) if kinds[j] != "N"), None)
+            kinds[i] = "L" if prev == "L" and nxt == "L" else ("R" if rtl else "L")
+    runs: list[list] = []
+    for k, t in zip(kinds, toks):
+        if runs and runs[-1][0] == k:
+            runs[-1][1].append(t)
+        else:
+            runs.append([k, [t]])
+    order = reversed(runs) if rtl else runs
+    return "".join("".join(t) if k == "L" else "".join(reversed(t)) for k, t in order)
+
+
+# ---------------------------------------------------------------------------------------------------------- PDF
+def pdf(report: dict, lang: str = "en") -> bytes:
+    try:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        from reportlab.pdfgen import canvas
+        import uharfbuzz  # noqa: F401  (ReportLab shapes Arabic with it)
+    except ImportError as exc:                                       # pragma: no cover
+        raise RuntimeError(f"PDF reports need reportlab and uharfbuzz (pip install reportlab uharfbuzz): {exc}") from None
+    if "Plex" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("Plex", str(FONTS / "IBMPlexSansArabic-Regular.ttf"), shapable=True))
+        pdfmetrics.registerFont(TTFont("Plex-Bold", str(FONTS / "IBMPlexSansArabic-Bold.ttf"), shapable=True))
+    W = WORDS[lang]
+    rtl = lang == "ar"
+    PW, PH = A4
+    M = 40
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4, pageCompression=1)
+    c.setTitle(pick(report, "name", lang))
+    c.setAuthor("Opcare DAQ")
+    y = PH - M
+
+    def width(text, font, size):
+        return pdfmetrics.stringWidth(text, font, size)
+
+    def text(x, yy, s, size=10, bold=False, align="start", color="#1B2631"):
+        """x is where the text starts (align start: the right end of the text in Arabic) or ends (end); left, right and
+        center are absolute."""
+        font = "Plex-Bold" if bold else "Plex"
+        c.setFont(font, size)
+        c.setFillColor(color)
+        s = visual(str(s), rtl)
+        side = {"start": "right" if rtl else "left", "end": "left" if rtl else "right"}.get(align, align)
+        if side == "center":
+            c.drawCentredString(x, yy, s)
+        elif side == "left":
+            c.drawString(x, yy, s)
+        else:
+            c.drawRightString(x, yy, s)
+
+    def fit(s, size, w, bold=False):
+        """Shorten a cell's text to its width."""
+        s, font = str(s), "Plex-Bold" if bold else "Plex"
+        if width(s, font, size) <= w:
+            return s
+        while s and width(s + "…", font, size) > w:
+            s = s[:-1]
+        return s + "…"
+
+    def X(x):                                                   # a position from the start edge
+        return PW - x if rtl else x
+
+    def header():
+        nonlocal y
+        c.setFillColor("#0B3D91")
+        c.rect(0, PH - 70, PW, 70, stroke=0, fill=1)
+        text(X(M), PH - 34, pick(report, "name", lang), 17, True, "start", "#FFFFFF")
+        text(X(M), PH - 54, f"{pick(report, 'site', lang)} · {W['period']}: {pick(report['period'], 'label', lang)}", 10, False, "start", "#DCE6F5")
+        text(X(PW - M), PH - 34, "Opcare DAQ", 11, True, "end", "#FFFFFF")
+        y = PH - 70 - 26
+
+    def footer():
+        c.setFont("Plex", 8)
+        text(X(M), 22, f"{W['generated']}: {pick(report, 'generated_label', lang)}", 8, False, "start", "#5B6B7B")
+
+    def need(h):
+        if y - h < 50:
+            footer()
+            c.showPage()
+            header()
+
+    def title(s):
+        nonlocal y
+        need(40)
+        text(X(M), y, s, 13, True)
+        c.setStrokeColor("#D5DBE1")
+        c.line(M, y - 6, PW - M, y - 6)
+        y -= 24
+
+    def table(cols, rows, total=None, widths=None):
+        """cols: [(header, align)]; rows: lists of strings. Column 0 at the start edge."""
+        nonlocal y
+        n = len(cols)
+        avail = PW - 2 * M
+        first = 0.4 if n <= 3 else 0.28
+        widths = widths or ([avail * first] + [avail * (1 - first) / (n - 1)] * (n - 1) if n > 1 else [avail])
+        def line(vals, bold=False, fill=None):
+            nonlocal y
+            need(18)
+            if fill:
+                c.setFillColor(fill)
+                c.rect(M, y - 5, avail, 16, stroke=0, fill=1)
+            x = M
+            for i, v in enumerate(vals):
+                w = widths[i]
+                s = fit(v, 8.5, w - 8, bold)
+                left = PW - x - w if rtl else x                    # columns run from the start edge
+                # text from the start edge of its cell; numbers at the far edge, so that columns of figures line up
+                if cols[i][1] == "num":
+                    text(left + 4, y, s, 8.5, bold, "left") if rtl else text(left + w - 4, y, s, 8.5, bold, "right")
+                else:
+                    text(left + w - 4, y, s, 8.5, bold, "right") if rtl else text(left + 4, y, s, 8.5, bold, "left")
+                x += w
+            y -= 16
+        line([h for h, _ in cols], True, "#EEF2F7")
+        for r in rows:
+            line(r)
+        if total:
+            line(total, True, "#F6F8FA")
+        y -= 8
+
+    header()
+    for sec in report["sections"]:
+        t = sec["type"]
+        title(pick(sec, "title", lang) or W.get(t, t))
+        if t == "figures":
+            items = sec["items"]
+            per = 3
+            tile_w = (PW - 2 * M - (per - 1) * 10) / per
+            for i in range(0, len(items), per):
+                need(58)
+                for j, it in enumerate(items[i:i + per]):
+                    x0 = M + j * (tile_w + 10)
+                    left = PW - x0 - tile_w if rtl else x0
+                    c.setStrokeColor("#D5DBE1")
+                    c.setFillColor("#FFFFFF")
+                    c.roundRect(left, y - 40, tile_w, 50, 4, stroke=1, fill=1)
+                    start = left + tile_w - 8 if rtl else left + 8
+                    text(start, y - 2, fit(pick(it, "label", lang), 8, tile_w - 16), 8, False, "start", "#5B6B7B")
+                    val = f"{fmt(it['value'], it.get('decimals'))} {it.get('unit') or ''}".strip() if it["value"] is not None else W["no_data"]
+                    text(start, y - 28, val, 16 if it["value"] is not None else 11, it["value"] is not None, "start", "#1B2631" if it["value"] is not None else "#8A96A3")
+                y -= 60
+        elif t == "table":
+            cols = [(W["asset"], "text")] + [(f"{pick(col, 'label', lang)}{' (' + col['unit'] + ')' if col.get('unit') else ''}", "num") for col in sec["columns"]]
+            rows = [[pick(r, "name", lang)] + [fmt(v, col.get("decimals")) for v, col in zip(r["values"], sec["columns"])] for r in sec["rows"]]
+            total = [W["total"]] + [fmt(v, col.get("decimals")) if v is not None else "" for v, col in zip(sec["total"], sec["columns"])] if sec.get("total") else None
+            if rows:
+                table(cols, rows, total)
+            else:
+                need(20)
+                text(X(M), y, W["nothing"], 9)
+                y -= 20
+        elif t == "alarms":
+            bp = sec["by_priority"]
+            table([(W[p], "num") for p in ("critical", "high", "medium", "low")] + [(W["all"], "num")],
+                  [[fmt(bp.get(p, 0)) for p in ("critical", "high", "medium", "low")] + [fmt(sec["total"])]],
+                  widths=[(PW - 2 * M) / 5] * 5)
+            need(34)
+            ack = f"{fmt(sec['mean_ack_min'], 1)} {W['min']}" if sec.get("mean_ack_min") is not None else "—"
+            text(X(M), y, f"{W['ack']}: {ack} · {W['standing']}: {fmt(sec.get('standing', 0))}", 9)
+            y -= 20
+            if sec["top"]:
+                text(X(M), y, W["top"], 10, True)
+                y -= 16
+                table([(W["alarms"], "text"), (W["times"], "num")], [[pick(a, "message", lang), fmt(a["count"])] for a in sec["top"]],
+                      widths=[(PW - 2 * M) * 0.8, (PW - 2 * M) * 0.2])
+        elif t == "workorders":
+            table([(W["opened"], "num"), (W["closed"], "num"), (W["open_end"], "num")],
+                  [[fmt(sec["opened"]), fmt(sec["closed"]), fmt(sec["open_at_end"])]], widths=[(PW - 2 * M) / 3] * 3)
+            if sec["items"]:
+                table([(W["job"], "text"), (W["asset"], "text"), (W["state"], "text"), (W["by"], "text")],
+                      [[f"#{w['wo_id']} {w['title']}", pick(w, "asset_name", lang), STATE_AR.get(w["state"], w["state"]) if rtl else w["state"].replace("_", " "),
+                        w.get("assignee") or ""] for w in sec["items"]],
+                      widths=[(PW - 2 * M) * 0.42, (PW - 2 * M) * 0.26, (PW - 2 * M) * 0.14, (PW - 2 * M) * 0.18])
+        elif t == "readings":
+            if sec["items"]:
+                table([(W["asset"], "text"), (W["reading"], "text"), (W["value"], "num"), (W["when"], "text"), (W["by"], "text")],
+                      [[pick(r, "asset_name", lang), pick(r, "label", lang), f"{fmt(r['value'])} {r.get('unit') or ''}".strip(), r["time_label"], r.get("by") or ""]
+                       for r in sec["items"]],
+                      widths=[(PW - 2 * M) * 0.28, (PW - 2 * M) * 0.22, (PW - 2 * M) * 0.18, (PW - 2 * M) * 0.16, (PW - 2 * M) * 0.16])
+            else:
+                need(20)
+                text(X(M), y, W["nothing"], 9)
+                y -= 20
+    footer()
+    c.save()
+    return buf.getvalue()
+
+
+# --------------------------------------------------------------------------------------------------------- Excel
+def xlsx(report: dict, lang: str = "en") -> bytes:
+    try:
+        import xlsxwriter
+    except ImportError as exc:                                       # pragma: no cover
+        raise RuntimeError(f"Excel reports need xlsxwriter (pip install xlsxwriter): {exc}") from None
+    W = WORDS[lang]
+    buf = io.BytesIO()
+    wb = xlsxwriter.Workbook(buf, {"in_memory": True})
+    wb.set_properties({"title": pick(report, "name", lang), "author": "Opcare DAQ"})
+    ws = wb.add_worksheet((pick(report, "name", lang) or "Report")[:31].translate(str.maketrans("[]:*?/\\", "       ")))
+    if lang == "ar":
+        ws.right_to_left()
+    font = "IBM Plex Sans Arabic" if lang == "ar" else "Calibri"
+    f_title = wb.add_format({"bold": True, "font_size": 15, "font_name": font, "font_color": "#0B3D91"})
+    f_sub = wb.add_format({"font_color": "#5B6B7B", "font_name": font})
+    f_h = wb.add_format({"bold": True, "bg_color": "#EEF2F7", "border": 1, "border_color": "#D5DBE1", "font_name": font})
+    f_sec = wb.add_format({"bold": True, "font_size": 12, "font_name": font})
+    f_txt = wb.add_format({"font_name": font, "border": 1, "border_color": "#EEF2F7"})
+    f_tot = wb.add_format({"bold": True, "font_name": font, "bg_color": "#F6F8FA", "border": 1, "border_color": "#D5DBE1"})
+    nums: dict[tuple, object] = {}
+
+    def nf(decimals, bold=False):
+        d = 2 if decimals is None else decimals
+        key = (d, bold)
+        if key not in nums:
+            nums[key] = wb.add_format({"num_format": "#,##0" + ("." + "0" * d if d else ""), "font_name": font, "border": 1,
+                                       "border_color": "#EEF2F7", "bold": bold, **({"bg_color": "#F6F8FA"} if bold else {})})
+        return nums[key]
+
+    ws.set_column(0, 0, 38)
+    ws.set_column(1, 8, 16)
+    ws.write(0, 0, pick(report, "name", lang), f_title)
+    ws.write(1, 0, f"{pick(report, 'site', lang)} · {W['period']}: {pick(report['period'], 'label', lang)}", f_sub)
+    ws.write(2, 0, f"{W['generated']}: {pick(report, 'generated_label', lang)}", f_sub)
+    r = 4
+    for sec in report["sections"]:
+        t = sec["type"]
+        ws.write(r, 0, pick(sec, "title", lang) or W.get(t, t), f_sec)
+        r += 1
+        if t == "figures":
+            for it in sec["items"]:
+                ws.write(r, 0, pick(it, "label", lang), f_txt)
+                if isinstance(it["value"], (int, float)):
+                    ws.write_number(r, 1, it["value"], nf(it.get("decimals")))
+                else:
+                    ws.write(r, 1, W["no_data"], f_txt)
+                ws.write(r, 2, it.get("unit") or "", f_txt)
+                r += 1
+        elif t == "table":
+            ws.write(r, 0, W["asset"], f_h)
+            for j, col in enumerate(sec["columns"]):
+                ws.write(r, j + 1, f"{pick(col, 'label', lang)}{' (' + col['unit'] + ')' if col.get('unit') else ''}", f_h)
+            r += 1
+            first = r
+            for row in sec["rows"]:
+                ws.write(r, 0, pick(row, "name", lang), f_txt)
+                for j, (v, col) in enumerate(zip(row["values"], sec["columns"])):
+                    if isinstance(v, (int, float)):
+                        ws.write_number(r, j + 1, v, nf(col.get("decimals")))
+                r += 1
+            if sec.get("total") and sec["rows"]:
+                ws.write(r, 0, W["total"], f_tot)
+                for j, (v, col) in enumerate(zip(sec["total"], sec["columns"])):
+                    if v is not None:                                   # a live formula, so an edited row updates the total
+                        cell = xlsxwriter.utility.xl_rowcol_to_cell
+                        ws.write_formula(r, j + 1, f"=SUM({cell(first, j + 1)}:{cell(r - 1, j + 1)})", nf(col.get("decimals"), True), v)
+                r += 1
+        elif t == "alarms":
+            for j, p in enumerate(("critical", "high", "medium", "low", "all")):
+                ws.write(r, j, W[p], f_h)
+                ws.write_number(r + 1, j, sec["total"] if p == "all" else sec["by_priority"].get(p, 0), nf(0))
+            r += 2
+            ws.write(r, 0, W["ack"], f_txt)
+            if sec.get("mean_ack_min") is not None:
+                ws.write_number(r, 1, sec["mean_ack_min"], nf(1))
+            ws.write(r, 2, W["min"], f_txt)
+            r += 1
+            ws.write(r, 0, W["standing"], f_txt)
+            ws.write_number(r, 1, sec.get("standing", 0), nf(0))
+            r += 2
+            if sec["top"]:
+                ws.write(r, 0, W["top"], f_h)
+                ws.write(r, 1, W["times"], f_h)
+                r += 1
+                for a in sec["top"]:
+                    ws.write(r, 0, pick(a, "message", lang), f_txt)
+                    ws.write_number(r, 1, a["count"], nf(0))
+                    r += 1
+        elif t == "workorders":
+            for j, (k, v) in enumerate(((W["opened"], sec["opened"]), (W["closed"], sec["closed"]), (W["open_end"], sec["open_at_end"]))):
+                ws.write(r, j, k, f_h)
+                ws.write_number(r + 1, j, v, nf(0))
+            r += 3
+            for w in sec["items"]:
+                ws.write_row(r, 0, [f"#{w['wo_id']} {w['title']}", pick(w, "asset_name", lang),
+                                    STATE_AR.get(w["state"], w["state"]) if lang == "ar" else w["state"], w.get("assignee") or ""], f_txt)
+                r += 1
+        elif t == "readings":
+            for j, k in enumerate((W["asset"], W["reading"], W["value"], W["when"], W["by"])):
+                ws.write(r, j, k, f_h)
+            r += 1
+            for x in sec["items"]:
+                ws.write(r, 0, pick(x, "asset_name", lang), f_txt)
+                ws.write(r, 1, pick(x, "label", lang), f_txt)
+                ws.write_number(r, 2, x["value"], nf(None))
+                ws.write(r, 3, x["time_label"], f_txt)
+                ws.write(r, 4, x.get("by") or "", f_txt)
+                r += 1
+        r += 1
+    wb.close()
+    return buf.getvalue()
+
+
+def whatsapp_text(report: dict, lang: str, link: str | None) -> str:
+    """A few lines for WhatsApp: the report, its period, the first figures and the alarm count, and the link."""
+    W = WORDS[lang]
+    lines = [f"{pick(report, 'name', lang)} · {pick(report['period'], 'label', lang)}"]
+    for sec in report["sections"]:
+        if sec["type"] == "figures":
+            for it in sec["items"][:6]:
+                lines.append(f"{pick(it, 'label', lang)}: {fmt(it['value'], it.get('decimals'))} {it.get('unit') or ''}".strip())
+        elif sec["type"] == "alarms":
+            lines.append(f"{W['alarms']}: {sec['total']} ({W['critical']} {sec['by_priority'].get('critical', 0)}, {W['high']} {sec['by_priority'].get('high', 0)})")
+    if link:
+        lines.append(link)
+    return "\n".join(lines)
+
+
+def stamp(ms: int, tz, lang: str) -> str:
+    return datetime.fromtimestamp(ms / 1000, tz).strftime("%Y-%m-%d %H:%M")

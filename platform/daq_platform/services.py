@@ -80,6 +80,10 @@ class Platform:
         self.notify = Notifier(store, self.read_secret, self.hub.publish, self.alarms.ack)
         self.alarms.listeners.append(self.notify.on_alarm_events)
         self.history = HistoryService(store)
+        from .reports import ReportService
+        from .fieldwork import FieldWork
+        self.reports = ReportService(store, self.alarms, self.notify)
+        self.field = FieldWork(store, self)
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
@@ -93,6 +97,9 @@ class Platform:
         await self.alarms.load()
         await self.notify.load()
         self.notify.start()
+        await self.reports.load()
+        self.reports.start()
+        await self.field.load()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())
         self._jobs = asyncio.create_task(self._housekeeping())
@@ -105,6 +112,7 @@ class Platform:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await self.notify.stop()
+        await self.reports.stop()
         try:
             await self.store.run(self.store.flush_rollups)
         except Exception as exc:                                       # pragma: no cover
@@ -163,18 +171,23 @@ class Platform:
                     self.stats["rejected"] += 1
                     log.warning("rejected message on %s: %s", topic, exc)
             if values:
-                await self.store.run(self.store.write_values, values)
-                self.stats["values"] += len(values)
-                self.hub.publish({"type": "values", "values": [
-                    {k: v[k] for k in ("t", "v", "q", "ts") if k in v} for v in values]})
-                try:
-                    await self.alarms.process(values)
-                except Exception as exc:                              # an alarm rule never stops ingest
-                    log.warning("alarms: %s", exc)
-                try:
-                    await self.publish_derived(self.calcs.derive(values))
-                except Exception as exc:                              # a calculation never stops ingest
-                    log.warning("calculated tags: %s", exc)
+                await self.ingest(values)
+
+    async def ingest(self, values: list[dict]) -> None:
+        """Store values, stream them, evaluate alarms and calculated tags: connector batches, and readings typed in by
+        a technician (roadmap 2.4) take the same way."""
+        await self.store.run(self.store.write_values, values)
+        self.stats["values"] += len(values)
+        self.hub.publish({"type": "values", "values": [
+            {k: v[k] for k in ("t", "v", "q", "ts") if k in v} for v in values]})
+        try:
+            await self.alarms.process(values)
+        except Exception as exc:                              # an alarm rule never stops ingest
+            log.warning("alarms: %s", exc)
+        try:
+            await self.publish_derived(self.calcs.derive(values))
+        except Exception as exc:                              # a calculation never stops ingest
+            log.warning("calculated tags: %s", exc)
 
     async def _handle(self, topic: str, payload: bytes) -> list[dict]:
         parts = topic.split("/")

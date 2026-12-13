@@ -15,6 +15,7 @@ import tempfile
 
 import twin as T  # noqa: F401  (sets sys.path for platform, edge and connectors)
 import community as C
+from names_ar import PEOPLE_AR, POLICIES_AR, ROTAS_AR, arabic_name
 
 from daq_platform.accounts import Accounts
 from daq_platform.api import create_app
@@ -45,9 +46,9 @@ def asset_model(twin: "T.Twin") -> tuple[list[dict], list[dict]]:
     station-level asset only finds the tags left for it)."""
     H, E = [], []
     def node(aid, kind, name, parent=None, **attrs):
-        H.append({"asset_id": aid, "kind": kind, "name": name, "parent_id": parent, "attrs": attrs})
+        H.append({"asset_id": aid, "kind": kind, "name": name, "name_ar": arabic_name(name), "parent_id": parent, "attrs": attrs})
     def eq(template, parent, name, aid, prefix, **attrs):
-        E.append({"template": template, "parent": parent, "name": name, "asset_id": aid, "prefix": prefix, "attrs": attrs})
+        E.append({"template": template, "parent": parent, "name": name, "name_ar": arabic_name(name), "asset_id": aid, "prefix": prefix, "attrs": attrs})
     node("gc", "site", C.NAME, None, Location="New Cairo (fictional)", Villas=len(twin.community.villas))
     for z in C.ZONES:
         node(f"zone-{z}", "area", f"Neighbourhood {z.upper()}", "gc")
@@ -213,13 +214,18 @@ def alarm_rules() -> list[dict]:
     return R
 
 
+TECH_USERS = {"t-mahmoud": "mahmoud", "t-ahmed": "ahmed", "t-karim": "karim", "sec-sup": "mostafa"}   # their technician-app accounts
+TECH_PASSWORD = "Opcare-tech-2026"
+
+
 def notify_setup() -> dict:
     """Who is told (roadmap 2.2): guards in three 8-hour shifts, a security supervisor, maintenance technicians on a weekly
     rotation (handover Sunday 08:00), the facility manager and the general manager. Contact numbers are placeholders
     (+20 100 000 xxxx); the real site's go in its own configuration."""
     def person(pid, name, role, n, lang="ar", email=None, whatsapp=True):
         phone = f"+2010000{n:05d}"
-        return {"person_id": pid, "name": name, "role": role, "phone": phone, "whatsapp": phone if whatsapp else None, "email": email, "language": lang}
+        return {"person_id": pid, "name": name, "role": role, "phone": phone, "whatsapp": phone if whatsapp else None, "email": email, "language": lang,
+                "username": TECH_USERS.get(pid)}
     people = [person("g-omar", "Omar Hassan", "Gate guard", 1), person("g-ali", "Ali Mahmoud", "Gate guard", 2),
               person("g-yasser", "Yasser Said", "Gate guard", 3), person("g-hany", "Hany Adel", "Gate guard", 4),
               person("g-sameh", "Sameh Farouk", "Gate guard", 5), person("g-wael", "Wael Ibrahim", "Gate guard", 6),
@@ -254,7 +260,66 @@ def notify_setup() -> dict:
         {"policy_id": "housekeeping", "name": "Housekeeping", "match": {"rules": ["bin-full", "pool-chlorine-low"]},
          "steps": [{"after_min": 0, "targets": [{"person": "fm"}], "channels": ["email"]}]},
     ]
+    for group, ar, key in ((people, PEOPLE_AR, "person_id"), (rotas, ROTAS_AR, "rota_id"), (policies, POLICIES_AR, "policy_id")):
+        for d in group:
+            d["name_ar"] = ar[d[key]]
     return {"people": people, "rotas": rotas, "policies": policies}
+
+
+def reports() -> list[dict]:
+    """The compound's reports (step 2.4): the facility manager's daily report, the guard supervisor's shift report and the
+    monthly utilities report (energy and water by villa, for billing)."""
+    T = lambda tpl, role: {"template": tpl, "role": role}           # noqa: E731,F841
+    fig = lambda l, la, tag, agg, unit=None, d=None: {"label": l, "label_ar": la, "tag": tag, "agg": agg, "unit": unit, "decimals": d}   # noqa: E731
+    utilities = {"type": "figures", "title": "Utilities", "title_ar": "المرافق", "items": [
+        fig("Energy from the grid", "الطاقة من الشبكة", "gc.mv.intake.energy-import", "delta", "kWh", 0),
+        fig("Solar energy", "الطاقة الشمسية", "gc.power.solar-kw", "energy", "kWh", 0),
+        fig("Solar share, average", "متوسط نسبة الطاقة الشمسية", "gc.power.solar-share", "avg", "%", 1),
+        fig("Peak demand", "أقصى طلب", "gc.mv.intake.p-total", "max", "kW", 0),
+        fig("Water from the utility", "المياه من المرفق", "gc.water.inlet.total", "delta", "m³", 0),
+        fig("Water pumped to the network", "المياه المضخوخة للشبكة", "gc.ps1.outflow", "energy", "m³", 0),
+        fig("Water loss, average", "متوسط فاقد المياه", "gc.water.loss-pct", "avg", "%", 1),
+        fig("Pump station energy", "طاقة محطة الضخ", "gc.ps1.station-energy", "delta", "kWh", 0),
+        fig("Pumping energy per m³", "طاقة الضخ لكل م³", "gc.ps1.specific-energy", "avg", "kWh/m³", 2),
+        fig("Lowest tank level (T-1)", "أدنى منسوب للخزان T-1", "gc.ps1.tank-1.level", "min", "%", 0),
+        fig("Sewage pumped", "مياه الصرف المرفوعة", "gc.sl1.pumped-total", "delta", "m³", 0)]}
+    security = {"type": "figures", "title": "Gates", "title_ar": "البوابات", "items": [
+        fig("Main gate entries", "دخول البوابة الرئيسية", "gc.gate-1.entries-today", "max", None, 0),
+        fig("Service gate entries", "دخول بوابة الخدمة", "gc.gate-2.entries-today", "max", None, 0),
+        fig("Most visitors inside at once", "أقصى عدد زوار بالداخل", "gc.gate-1.visitors-inside", "max", None, 0)]}
+    pumps = {"type": "table", "title": "Booster pumps", "title_ar": "مضخات الرفع", "template": "centrifugal-pump", "sort": 0, "columns": [
+        {"label": "Running hours", "label_ar": "ساعات التشغيل", "role": "running", "agg": "hours", "unit": "h", "decimals": 1},
+        {"label": "Starts", "label_ar": "مرات التشغيل", "role": "running", "agg": "starts"},
+        {"label": "Energy", "label_ar": "الطاقة", "role": "energy", "agg": "delta", "unit": "kWh", "decimals": 0},
+        {"label": "Average flow", "label_ar": "متوسط التدفق", "role": "flow", "agg": "avg", "unit": "m³/h", "decimals": 1}]}
+    villas = lambda top: {"type": "table", "title": "Villas, highest electricity" if top else "Villas", "title_ar": "الفيلات الأعلى استهلاكًا للكهرباء" if top else "الفيلات",  # noqa: E731
+                          "template": "villa", "sort": 1, "top": top, "columns": [
+        {"label": "Electricity", "label_ar": "الكهرباء", "role": "electricity_energy", "agg": "delta", "unit": "kWh", "decimals": 1},
+        {"label": "Water", "label_ar": "المياه", "role": "water_volume", "agg": "delta", "unit": "m³", "decimals": 2},
+        {"label": "Gas", "label_ar": "الغاز", "role": "gas_volume", "agg": "delta", "unit": "m³", "decimals": 2}]}
+    alarms = {"type": "alarms", "title": "Alarms", "title_ar": "الإنذارات"}
+    work = {"type": "workorders", "title": "Work orders", "title_ar": "أوامر العمل"}
+    rounds = {"type": "readings", "title": "Readings by hand", "title_ar": "القراءات اليدوية"}
+    return [
+        {"report_id": "daily-facility", "name": "Daily facility report", "name_ar": "التقرير اليومي للمرافق", "period": "day", "send_at": "07:00",
+         "sections": [utilities, security, pumps, villas(10), alarms, work, rounds],
+         "delivery": {"people": ["fm", "gm"], "rotas": ["maintenance"], "channels": ["email", "whatsapp"], "formats": ["pdf", "xlsx"]}},
+        {"report_id": "security-shift", "name": "Security shift report", "name_ar": "تقرير وردية الأمن", "period": "shift",
+         "shifts": [{"name": "Morning", "name_ar": "الصباحية", "from": "06:00", "to": "14:00"}, {"name": "Evening", "name_ar": "المسائية", "from": "14:00", "to": "22:00"},
+                    {"name": "Night", "name_ar": "الليلية", "from": "22:00", "to": "06:00"}],
+         "sections": [security, alarms, work], "delivery": {"people": ["sec-sup"], "channels": ["whatsapp", "email"], "formats": ["pdf"]}},
+        {"report_id": "monthly-utilities", "name": "Monthly utilities report", "name_ar": "التقرير الشهري للمرافق", "period": "month", "send_at": "08:00",
+         "sections": [utilities, villas(None), pumps, alarms, work], "delivery": {"people": ["fm", "gm"], "channels": ["email"], "formats": ["pdf", "xlsx"]}},
+    ]
+
+
+def meter_round() -> dict:
+    """What the technician reads by hand: no connection to the standby generator and the irrigation well yet."""
+    return {"round_id": "weekly-plant", "name": "Weekly plant readings", "name_ar": "القراءات الأسبوعية للمعدات", "site": "gc", "points": [
+        {"tag_id": "gc.manual.genset-hours", "label": "Standby generator hour meter", "label_ar": "عداد ساعات المولد الاحتياطي", "unit": "h", "kind": "counter"},
+        {"tag_id": "gc.manual.genset-fuel", "label": "Generator fuel tank", "label_ar": "خزان وقود المولد", "unit": "%", "min": 0, "max": 100},
+        {"tag_id": "gc.manual.well-hours", "label": "Irrigation well pump hour meter", "label_ar": "عداد ساعات مضخة بئر الري", "unit": "h", "kind": "counter"},
+        {"tag_id": "gc.manual.well-level", "label": "Irrigation well water level", "label_ar": "منسوب مياه بئر الري", "unit": "m", "min": 0, "max": 120}]}
 
 
 class Pilot:
@@ -317,6 +382,7 @@ class Pilot:
         if self.with_alarms:
             await self.load_alarms()
             await self.load_notify()
+            await self.load_field()
         if self.with_screens:
             await self.load_screens()
         return self
@@ -334,7 +400,7 @@ class Pilot:
                 j += 1
             group = equipment[i:j]
             await svc.instantiate(group[0]["template"], {"parent_id": group[0]["parent"], "items": [
-                {"name": e["name"], "asset_id": e["asset_id"], "prefix": e["prefix"], "attrs": e["attrs"]} for e in group]}, "pilot-setup")
+                {"name": e["name"], "name_ar": e["name_ar"], "asset_id": e["asset_id"], "prefix": e["prefix"], "attrs": e["attrs"]} for e in group]}, "pilot-setup")
             i = j
         tags = sorted(c["tag_id"] for cfg in self.twin.sources() for c in cfg["points"])
         bound = await self.store.run(self.store.asset_tags, None)
@@ -353,6 +419,14 @@ class Pilot:
             create = doc["tag_id"] not in engine.calcs
             clean, calc = await engine.clean(doc, create, None if create else doc["tag_id"])
             await self.platform.publish_derived(await engine.save(clean, calc, "pilot-setup"))
+        if self.history_days:
+            # the calculations over the past days too (in dependency order), where their inputs have history; reports of
+            # past days then have the solar and pumping figures (villa flows are not kept hourly, so the water balance is not)
+            import time as _t
+            now = int(_t.time() * 1000)
+            for doc in calculations(self.twin):
+                await engine.backfill(doc["tag_id"], now - int(self.history_days * 86400_000) - 3600_000, now)
+            await self.store.run(self.store.flush_rollups)
 
     async def load_alarms(self) -> None:
         from daq_platform.templates import TemplateService
@@ -371,6 +445,21 @@ class Pilot:
         for kind, key in (("person", "people"), ("rota", "rotas"), ("policy", "policies")):
             for doc in cfg[key]:
                 await n.save_doc(kind, doc[f"{kind}_id"], doc, "pilot-setup")
+
+    async def load_field(self) -> None:
+        """Step 2.4: accounts for the technicians' app (linked to their names in the on-call rotas), the reports, a meter
+        round for what has no connection (the standby generator, the irrigation well)."""
+        users = {u["username"] for u in await self.accounts.list_users()}
+        names = {p["person_id"]: p for p in notify_setup()["people"]}
+        for pid, username in TECH_USERS.items():
+            if username not in users:
+                await self.accounts.create_user("pilot-setup", {"username": username, "name": names[pid]["name"], "role": "operator",
+                                                                "password": TECH_PASSWORD, "must_change_password": False})
+        rp = self.platform.reports
+        for r in reports():
+            await rp.save(r["report_id"], r, "pilot-setup", create=r["report_id"] not in rp.reports)
+        rnd = meter_round()
+        await self.platform.field.save_round(rnd["round_id"], rnd, "pilot-setup", create=rnd["round_id"] not in self.platform.field.rounds)
 
     async def load_screens(self) -> None:
         """The compound's operator screens (screens.py), built from the asset bindings the platform has."""

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B3D91">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Opcare">
+<link rel="manifest" href="/app/manifest.webmanifest">
+<link rel="icon" href="/app/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/app/icon-192.png">
+<link rel="stylesheet" href="/app/app.css">
+<title>Opcare</title>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-title" id="title">Opcare</div>
+  <div class="bar-right">
+    <span class="net" id="net" hidden></span>
+    <button type="button" class="lang" id="lang" translate="no"></button>
+  </div>
+</header>
+<main id="view" aria-live="polite"></main>
+<nav class="tabs" id="tabs" hidden>
+  <a href="#alarms" data-tab="alarms"><span class="ic" aria-hidden="true">🔔</span><span class="tl" data-t="alarms"></span><span class="badge" id="badge" hidden></span></a>
+  <a href="#wo" data-tab="wo"><span class="ic" aria-hidden="true">🛠</span><span class="tl" data-t="wo"></span></a>
+  <a href="#scan" data-tab="scan"><span class="ic" aria-hidden="true">▣</span><span class="tl" data-t="scan"></span></a>
+  <a href="#rounds" data-tab="rounds"><span class="ic" aria-hidden="true">✎</span><span class="tl" data-t="rounds"></span></a>
+</nav>
+<div class="toast" id="toast" role="status" hidden></div>
+<script src="/app/app.js"></script>
+</body>
+</html>

@@ -111,7 +111,7 @@ def test_one_command_every_source_good_within_two_minutes(pilot_run):
     async def wait():
         deadline = time.time() + 120
         while True:
-            tags = [t for t in await p.store.run(p.store.list_tags, None, None, 20000) if t["source_id"] != "calc"]   # device tags
+            tags = [t for t in await p.store.run(p.store.list_tags, None, None, 20000) if t["source_id"] not in ("calc", "manual")]   # device tags
             bad = [t["tag_id"] for t in tags if t["q"] != 192]
             if len(tags) == DESIGNED_TAGS and not bad:
                 return time.time()

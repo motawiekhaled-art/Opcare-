@@ -167,16 +167,22 @@ class AlarmEngine:
 
     def area_of(self, asset: str | None) -> tuple[str | None, str | None]:
         """(asset name, top area name) for an asset."""
+        n = self.names_of(asset)
+        return n[0], n[1]
+
+    def names_of(self, asset: str | None) -> tuple:
+        """(asset name, top area name, asset name in Arabic, area name in Arabic); the Arabic ones fall back to English."""
         if not asset or asset not in self.names:
-            return None, None
-        name, parent = self.names[asset]
-        area, seen = None, 0
+            return None, None, None, None
+        name, parent, name_ar = self.names[asset]
+        area = area_ar = None
+        seen = 0
         while parent and parent in self.names and seen < 50:
-            pname, pparent = self.names[parent]
+            pname, pparent, par = self.names[parent]
             if pparent is None:            # the site: the area is the asset just below it
                 break
-            area, parent, seen = pname, pparent, seen + 1
-        return name, area
+            area, area_ar, parent, seen = pname, par or pname, pparent, seen + 1
+        return name, area, name_ar or name, area_ar
 
     # ------------------------------------------------------------------ evaluation
     async def process(self, values: list[dict]) -> int:
@@ -242,17 +248,18 @@ class AlarmEngine:
 
     def _transition(self, aid, rule, tag, asset, active, value, now, changes, gone, events) -> None:
         a = self.alarms.get(aid)
-        name, area = self.area_of(asset)
+        name, area, name_ar, area_ar = self.names_of(asset)
         if a is None:
             if not active:
                 return
             a = {"alarm_id": aid, "rule_id": rule.id, "tag_id": tag, "asset_id": asset, "count": 0, "acked": True, "active": False}
-        a.update(priority=rule.priority, name=rule.name, asset_name=name, area=area, unit=self.units.get(tag), value=value)
+        a.update(priority=rule.priority, name=rule.name, name_ar=rule.name_ar or None, asset_name=name, asset_name_ar=name_ar, area=area,
+                 area_ar=area_ar, unit=self.units.get(tag), value=value)
         if active:
             a.update(active=True, acked=False, activated=ms_to_iso(now), activated_ms=now, cleared=None, acked_at=None, acked_by=None)
             a["count"] = a.get("count", 0) + 1
             a["message"] = rule.text(name, tag, value, self.units.get(tag))
-            a["message_ar"] = rule.text(name, tag, value, self.units.get(tag), ar=True) or None
+            a["message_ar"] = rule.text(name_ar, tag, value, self.units.get(tag), ar=True) or None
             self.recent.append((now, aid))
             self.stats["activations"] += 1
             events.append(self._event(now, a, "active", None, value, "shelved" if a.get("shelved_until") else None))
@@ -360,7 +367,7 @@ class AlarmEngine:
         now = now_ms()
         rule = self.rules.get(a["rule_id"])
         chatter = sum(1 for t, x in self.recent if x == a["alarm_id"] and t >= now - 60_000) >= CHATTER_PER_MIN
-        return {k: a.get(k) for k in ("alarm_id", "rule_id", "tag_id", "asset_id", "asset_name", "area", "priority", "name", "message", "message_ar",
+        return {k: a.get(k) for k in ("alarm_id", "rule_id", "tag_id", "asset_id", "asset_name", "asset_name_ar", "area", "area_ar", "priority", "name", "name_ar", "message", "message_ar",
                                      "value", "unit", "active", "acked", "activated", "cleared", "acked_at", "acked_by", "count",
                                      "shelved_by", "shelve_reason", "shelved_at")} | {
             "state": isa_state(a), "priority_rank": PRIORITIES.get(a["priority"], 9), "chattering": chatter,

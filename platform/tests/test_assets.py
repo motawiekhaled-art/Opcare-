@@ -91,7 +91,7 @@ def test_hierarchy_rules_bindings_and_import():
             st, r = await s.call("POST", "/api/assets", body={"asset_id": "acme", "kind": "enterprise", "name": "ACME Water"})
             assert st == 201 and r["allowed_children"] == ["site"]
             st, r = await s.call("POST", "/api/assets", body={"kind": "site", "name": "Pump Station West", "parent_id": "acme"})
-            assert st == 201 and r["asset_id"] == "pump-station-west" and r["path"] == [{"asset_id": "acme", "name": "ACME Water", "kind": "enterprise"}]
+            assert st == 201 and r["asset_id"] == "pump-station-west" and r["path"] == [{"asset_id": "acme", "name": "ACME Water", "name_ar": None, "kind": "enterprise"}]
             site = r["asset_id"]
             # ISA-95 rules: equipment cannot sit directly under a site; an area cannot be top level
             st, r = await s.call("POST", "/api/assets", body={"asset_id": "p1", "kind": "equipment", "name": "Pump 1", "parent_id": site})
