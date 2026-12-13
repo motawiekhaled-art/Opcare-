@@ -197,7 +197,7 @@ def test_pdf_and_excel_in_both_languages():
             # the PDF text, if pdftotext is installed: the Arabic comes out in reading order
             import shutil
             import subprocess
-            if shutil.which("pdftotext"):
+            if shutil.which("pdftotext") and __import__("sys").platform.startswith("linux"):     # (the Windows runner's one reads stdin differently)
                 pdf = await asyncio.to_thread(raw_get, s.base + f"/api/reports/daily/file?format=pdf&lang=en&day={d['day']}")
                 text = subprocess.run(["pdftotext", "-", "-"], input=pdf, capture_output=True).stdout.decode()
                 assert "Daily station report" in text and "Pump P-1" in text and "Running hours" in text
