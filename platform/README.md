@@ -55,6 +55,15 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/alarm-history?hours=&from=&to=&alarm=&tag=&asset=&event=&limit=` | viewer | The alarm journal: active, cleared, ack, shelved, unshelved, comment — who, when, value |
 | `GET /api/alarm-kpis?hours=` | viewer | Alarm-management figures: alarms per hour and per 10 min, time in flood, chattering, standing, shelved, priority mix, most frequent |
 | `GET /api/alarm-rules` · `POST` · `PUT /api/alarm-rules/{id}` · `DELETE` | viewer · engineer | Rules on one tag or on a role of a template (every asset of it): high, high-high, low, low-low with deadband, equals, not equals, bad quality; priority; on/off delays; message |
+| `GET /api/notify` | operator | Who is on call now (per rota, until when), escalations in progress, counts, which channels are set up |
+| `GET /api/notify/log?hours=&from=&to=&alarm=&person=&status=&page=&limit=` | operator | Every message: who, channel, kind (alarm, escalation, reminder, acknowledged, test), status, delay, attempts, error; addresses masked below engineer |
+| `GET /api/notify/pages?hours=&alarm=` | operator | Escalations (open and closed): steps sent, who was told, who acknowledged |
+| `GET /api/notify/{people\|rotas\|policies}` · `POST` · `PUT …/{id}` · `DELETE` | engineer | People, on-call rotas (with who is on call now), escalation policies |
+| `GET /api/notify/channels` · `PUT /api/notify/channels/{whatsapp\|sms\|email\|webhook}` · `DELETE` | engineer · admin | Channel set-up (secret names, never values) |
+| `GET /api/notify/settings` · `PUT` | engineer · admin | Public address (for links and webhooks), group window |
+| `POST /api/notify/test` | engineer | Send a test message `{person, channel}`; answers sent or the reason, with the delay |
+| `GET` · `POST /a/{token}` | — (the link) | Acknowledge from a message |
+| `POST /api/notify/inbound/twilio` · `GET` · `POST /api/notify/inbound/meta` | — (signed) | Replies ("ACK", "تم") and delivery receipts |
 | `GET /api/events?limit=&since=` | viewer | Events |
 | `GET /api/stats` | viewer | Ingest counters, sequence gaps, live clients |
 | `GET /api/assets` · `GET /api/assets/{id}` | viewer | The asset hierarchy (enterprise › site › area › unit › equipment, ISA-95) with tag counts · one asset with its path, children, attributes and bound tags with live values |
@@ -125,8 +134,52 @@ minute is marked chattering. More than 10 new alarms in 10 minutes is a flood. T
 ISA-18.2 section 16 measures: alarms per 10 minutes, time in flood, chattering, standing, shelved, priority mix and
 the most frequent alarms.
 
-Not yet: suppression by design (state-based alarming), alarm grouping, and notifications by e-mail, SMS or WhatsApp.
-These are later roadmap steps.
+Not yet: suppression by design (state-based alarming) and alarm grouping. These are later roadmap steps.
+
+## Notifications
+
+`daq_platform/notify.py` decides who is told about an alarm, how, and what happens when nobody acknowledges it.
+`notify_channels.py` sends the messages, using the Python standard library only.
+
+- **People:** name, mobile, WhatsApp number, e-mail, language of messages (English or Arabic), and optionally the
+  platform user they are.
+- **Rotas:** who is on call now.
+  - Weekly shifts, with several people per shift. A shift may cross midnight.
+  - Or a rotation: one person a set number of days, handing over at a set local time.
+  - Cover overrides (leave, sickness) and a fallback when nobody is on shift.
+- **Escalation policies:** which alarms they apply to (priorities, areas, rules, asset prefixes), and up to 6 steps.
+  - Each step names rotas and people, the channels, and the minutes after the alarm.
+  - Optionally, repeat the last step every N minutes until someone acknowledges.
+- **Channels:**
+  - SMS by Twilio, or by any HTTP SMS gateway (URL, body and headers are configurable, so local operators' APIs
+    work without code).
+  - WhatsApp by the WhatsApp Cloud API (Meta) or Twilio.
+  - E-mail by SMTP.
+  - A signed webhook (Teams, Slack, a ticketing system).
+  - Passwords and tokens are secrets, named in the configuration and never stored in it. Without a secrets folder,
+    the platform reads them from `OPCARE_SECRET_<NAME>`.
+
+**WhatsApp template.** Business-initiated WhatsApp messages need an approved template with four body parameters:
+`{{1}}` priority, `{{2}}` alarm, `{{3}}` time, `{{4}}` acknowledge link. For example:
+"Opcare alarm ({{1}}): {{2}} at {{3}}. Acknowledge: {{4}}". In Arabic: "إنذار Opcare ({{1}}): {{2}} الساعة {{3}}. للإقرار: {{4}}".
+
+**How it runs:**
+- An alarm that a policy matches opens a *page*. The first step goes out at once.
+- If nobody has acknowledged by the next step's minute, that step goes out, and so on.
+- Acknowledging closes the page, from any of:
+  - the Alarms screen;
+  - the link in the message (`/a/<token>`: a page that needs no sign-in, with a button; the link is the key);
+  - a reply of "ACK", "OK", "1" or "تم" by SMS or WhatsApp.
+- Everyone who was told then hears who acknowledged. Shelving also closes the page. A policy can also stop when the
+  alarm clears by itself.
+- Messages go through an outbox, retried 3 times (after 5 and 20 s). Every message is logged with its delay from the
+  alarm, its attempts and the provider's id. Delivery and read receipts from Twilio and Meta update the log.
+- Messages for one person on one channel within the group window (default 30 s) go as one message, with one link that
+  acknowledges them all. A flood of 50 alarms is one WhatsApp, not 50.
+
+For replies and receipts, set the platform's public address (Alarms › Notify › Channels). Point the webhooks to
+`<address>/api/notify/inbound/twilio` and `<address>/api/notify/inbound/meta`. Both are signature-checked (Twilio's
+auth token; Meta's app secret and verify token).
 
 ## Tests
 

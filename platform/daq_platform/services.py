@@ -74,8 +74,11 @@ class Platform:
         from .calcs import CalcEngine          # here: calcs imports ApiError from this module
         from .history import HistoryService
         from .alarms import AlarmEngine
+        from .notify import Notifier
         self.calcs = CalcEngine(store)
         self.alarms = AlarmEngine(store, self.hub.publish)
+        self.notify = Notifier(store, self.read_secret, self.hub.publish, self.alarms.ack)
+        self.alarms.listeners.append(self.notify.on_alarm_events)
         self.history = HistoryService(store)
         self.stats["calculated"] = 0
 
@@ -88,6 +91,8 @@ class Platform:
             self._subs.append(self.bus.subscribe(pattern, self._on_message))
         await self.calcs.load()
         await self.alarms.load()
+        await self.notify.load()
+        self.notify.start()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())
         self._jobs = asyncio.create_task(self._housekeeping())
@@ -99,6 +104,7 @@ class Platform:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await self.notify.stop()
         try:
             await self.store.run(self.store.flush_rollups)
         except Exception as exc:                                       # pragma: no cover
@@ -323,6 +329,15 @@ class Platform:
             self.store_secret(cert_ref, cert_pem)
             created = True
         return {"cert_ref": cert_ref, "key_ref": key_ref, "exists": True, "created": created, **summary(cert_file.read_text())}
+
+    def read_secret(self, name: str) -> str | None:
+        """A stored secret (notification passwords and tokens); without a secrets folder, the environment variable
+        OPCARE_SECRET_<NAME> (letters upper-cased, other characters as _)."""
+        if not name or not SECRET_NAME.fullmatch(name) or name in RESERVED_SECRETS:
+            return None
+        if self.secrets_dir is not None and (self.secrets_dir / name).is_file():
+            return (self.secrets_dir / name).read_text().strip()
+        return os.environ.get("OPCARE_SECRET_" + re.sub(r"[^A-Za-z0-9]", "_", name).upper())
 
     def secret_names(self) -> list[str]:
         if self.secrets_dir is None or not self.secrets_dir.is_dir():

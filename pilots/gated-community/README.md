@@ -106,7 +106,36 @@ clears when the power returns.
 | GC.3 Model and templates | 22 new built-in templates (villa, gate, tank, pillar, lift, EV charger, AHU, pool, bin …); 446 pieces of equipment from templates | every role bound, every asset conformant (pass); real site signed off (Gate 1) | done (twin) |
 | GC.4 Calculations and history | 33 calculated tags; a year of history (9.1 M values) | equals hand calculation (pass); year-long queries < 2 s (pass, slowest 0.37 s) | done |
 | GC.5 Alarms | 20 alarm rules watching 703 tags; 8 incident scenarios and a zone power cut | right alarm, right priority, every protocol (pass); flood handled; journal and figures complete (pass) | done (twin) |
+| GC.5b Notifications | 12 people, guard shifts and a maintenance rotation, 4 escalation policies | the right person within a minute (1–5 s); escalation when not acknowledged; flood as one message; acknowledge by link and by reply (pass) | done (twin) |
 | GC.6–GC.8 | screens and reports, energy and carbon, maintenance / control / AI | each phase gate run on the community | |
+
+## Notifications
+
+`notify_setup()` in `pilot.py`:
+
+**People**
+- Six gate guards, in three 8-hour shifts of two (06:00, 14:00, 22:00).
+- A security supervisor.
+- Three maintenance technicians, on call a week each (handover Sunday 08:00).
+- The facility manager and the general manager.
+- Guards and technicians get their messages in Arabic. Contact numbers are placeholders.
+
+**Policies**
+
+| Policy | Alarms | At once | If not acknowledged |
+|---|---|---|---|
+| Life safety and security | fire, intrusion, gate forced, fence tamper | guards on shift + supervisor, WhatsApp and SMS | 2 min: facility manager (SMS, e-mail); 10 min: general manager (SMS); then every 5 min |
+| Water, power and waste: urgent | pump trip, tanks low, wet well high, transformer hot, 11 kV RTU lost, bin fire | maintenance on call, WhatsApp and SMS | 15 min: facility manager; 30 min: general manager |
+| Resident service | leaks, villa power, lifts, chiller, cameras, water loss, bearings | maintenance on call, WhatsApp | 60 min: facility manager (e-mail) |
+| Housekeeping | bins full, pool chlorine | facility manager, e-mail | |
+
+The GC.5b tests send through stand-ins for Twilio, the WhatsApp Cloud API and a mail server:
+- **Pump trip:** reaches the technician on call in about a second, and not the guards. His "تم" reply on WhatsApp
+  acknowledges it.
+- **Zone C power cut:** 50 alarms become one WhatsApp.
+- **Fire:** the guards on shift and the supervisor are told within 5 s. At minute 2 the facility manager gets an SMS
+  and an e-mail. A guard acknowledges from the link; the general manager is never disturbed, and everyone told hears who
+  acknowledged.
 
 ## Found by the pilot so far
 

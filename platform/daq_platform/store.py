@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def iso_to_ms(ts: str) -> int:
@@ -705,6 +705,90 @@ class Store:
     def alarm_activations(self, from_ms: int) -> list[tuple]:
         """(ts_ms, alarm_id, rule_id, priority) of every activation since from_ms (for the alarm-management figures)."""
         return self._q("SELECT ts_ms, alarm_id, rule_id, priority FROM alarm_events WHERE event = 'active' AND ts_ms >= ? ORDER BY ts_ms", (from_ms,))
+
+    # ------------------------------------------------------------ notifications (roadmap 2.2)
+    def notify_docs(self, kind: str | None = None) -> list[dict]:
+        """People, rotas, policies and channels: [{kind, id, doc, updated, updated_by}]."""
+        sql, params = "SELECT kind, id, doc, updated_ms, updated_by FROM notify_docs", ()
+        if kind:
+            sql, params = sql + " WHERE kind = ?", (kind,)
+        return [{"kind": k, "id": i, "doc": self._json(d) or {}, "updated": ms_to_iso(u), "updated_by": b}
+                for k, i, d, u, b in self._q(sql + " ORDER BY kind, id", params)]
+
+    def save_notify_doc(self, kind: str, id_: str, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO notify_docs (kind, id, doc, updated_ms, updated_by) VALUES (?, ?, {J}, ?, ?)
+                   ON CONFLICT (kind, id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (kind, id_, json.dumps(doc), now_ms(), user))
+
+    def delete_notify_doc(self, kind: str, id_: str) -> int:
+        return self._x("DELETE FROM notify_docs WHERE kind = ? AND id = ?", (kind, id_))
+
+    def open_pages(self) -> list[dict]:
+        return [self._json(d) for (d,) in self._q("SELECT doc FROM notify_pages WHERE state = 'open' ORDER BY created_ms")]
+
+    def save_pages(self, pages: list[dict]) -> None:
+        if pages:
+            t = now_ms()
+            self._x("""INSERT INTO notify_pages (page_id, alarm_id, policy_id, state, doc, created_ms, updated_ms) VALUES (?, ?, ?, ?, {J}, ?, ?)
+                       ON CONFLICT (page_id) DO UPDATE SET state = excluded.state, doc = excluded.doc, updated_ms = excluded.updated_ms""",
+                    many=[(p["page_id"], p["alarm_id"], p["policy_id"], p["state"], json.dumps(p), p["created_ms"], t) for p in pages])
+
+    def pages(self, from_ms: int, alarm_id: str | None = None, limit: int = 500) -> list[dict]:
+        sql, params = "SELECT doc FROM notify_pages WHERE created_ms >= ?", [from_ms]
+        if alarm_id:
+            sql += " AND alarm_id = ?"
+            params.append(alarm_id)
+        return [self._json(d) for (d,) in self._q(sql + " ORDER BY created_ms DESC LIMIT ?", (*params, limit))]
+
+    def log_messages(self, rows: list[dict]) -> list[int]:
+        """New outbox entries; returns their ids."""
+        ids, t = [], now_ms()
+        cur = self._conn.cursor()
+        try:
+            for r in rows:
+                cur.execute(self._sql("""INSERT INTO notify_log (ts_ms, page_id, alarm_id, person_id, channel, address, kind, status, attempts, text, updated_ms)
+                                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id"""),
+                            (r["ts_ms"], r.get("page_id"), r.get("alarm_id"), r.get("person_id"), r["channel"], r["address"], r["kind"], r["status"], r.get("text"), t))
+                row = cur.fetchall()
+                ids.append(row[0][0] if row else None)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        return ids
+
+    def update_message(self, id_: int, **fields) -> None:
+        cols = [c for c in ("status", "attempts", "latency_ms", "provider_ref", "error", "text") if c in fields]
+        if cols:
+            self._x(f"UPDATE notify_log SET {', '.join(c + ' = ?' for c in cols)}, updated_ms = ? WHERE id = ?",
+                    (*[fields[c] for c in cols], now_ms(), id_))
+
+    def message_by_ref(self, ref: str) -> dict | None:
+        rows = self._q("SELECT id, status FROM notify_log WHERE provider_ref = ? ORDER BY id DESC LIMIT 1", (ref,))
+        return {"id": rows[0][0], "status": rows[0][1]} if rows else None
+
+    def last_message_to(self, address: str, channel_prefix: str) -> dict | None:
+        """Newest message sent to an address (an incoming reply belongs to it)."""
+        rows = self._q("SELECT id, page_id, alarm_id, person_id FROM notify_log WHERE address = ? AND channel LIKE ? AND page_id IS NOT NULL ORDER BY id DESC LIMIT 1",
+                       (address, channel_prefix + "%"))
+        return dict(zip(("id", "page_id", "alarm_id", "person_id"), rows[0])) if rows else None
+
+    def notify_log(self, from_ms: int, to_ms: int, alarm_id: str | None = None, person: str | None = None, status: str | None = None,
+                   page_id: str | None = None, limit: int = 1000) -> list[dict]:
+        sql = """SELECT id, ts_ms, page_id, alarm_id, person_id, channel, address, kind, status, attempts, latency_ms, provider_ref, error, text, updated_ms
+                 FROM notify_log WHERE ts_ms >= ? AND ts_ms < ?"""
+        params: list = [from_ms, to_ms]
+        for col, val in (("alarm_id", alarm_id), ("person_id", person), ("status", status), ("page_id", page_id)):
+            if val:
+                sql += f" AND {col} = ?"
+                params.append(val)
+        keys = ("id", "ts", "page_id", "alarm_id", "person_id", "channel", "address", "kind", "status", "attempts", "latency_ms", "provider_ref", "error", "text", "updated")
+        out = []
+        for row in self._q(sql + " ORDER BY id DESC LIMIT ?", (*params, limit)):
+            d = dict(zip(keys, row))
+            d["ts"], d["updated"] = ms_to_iso(d["ts"]), ms_to_iso(d["updated"])
+            out.append(d)
+        return out
 
     def template_bindings(self, template_id: str, role: str) -> list[tuple]:
         """(asset_id, tag_id) for every asset of a template that binds the role."""

@@ -30,12 +30,15 @@ standing alarms (active for more than 24 hours), shelved alarms.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from collections import deque
 
 from .services import ApiError
 from .store import Store, ms_to_iso
+
+log = logging.getLogger("opcare.alarms")
 
 PRIORITIES = {"critical": 1, "high": 2, "medium": 3, "low": 4}
 NUMERIC = ("high", "high_high", "low", "low_low")
@@ -120,6 +123,7 @@ class AlarmEngine:
         self.names: dict[str, tuple] = {}
         self.units: dict[str, str | None] = {}
         self.stats = {"activations": 0, "evaluations": 0}
+        self.listeners: list = []          # fn([(event, alarm view)]) after every commit (notifications, roadmap 2.2)
 
     # ------------------------------------------------------------------ model
     async def load(self) -> None:
@@ -269,6 +273,18 @@ class AlarmEngine:
             self.publish({"type": "alarm", "alarm": self.view(a)})
         for aid in gone:
             self.publish({"type": "alarm", "alarm_id": aid, "normal": True})
+        if self.listeners and events:
+            out = []
+            for e in events:
+                a = self.alarms.get(e[1]) or changes.get(e[1])
+                view = self.view(a) if a else {"alarm_id": e[1], "rule_id": e[2], "tag_id": e[3], "asset_id": e[4], "priority": e[5],
+                                               "message": e[9], "active": False, "acked": True, "state": "normal"}
+                out.append((e[6], {**view, "event_ms": e[0], "event_user": e[7], "event_comment": e[10]}))
+            for fn in self.listeners:
+                try:
+                    fn(out)
+                except Exception as exc:                       # a listener must never break the alarm engine
+                    log.warning("alarm listener: %s", exc)
 
     # ------------------------------------------------------------------ operator actions
     def _get(self, aid: str) -> dict:
