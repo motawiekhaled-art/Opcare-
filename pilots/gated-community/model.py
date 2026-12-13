@@ -83,6 +83,8 @@ class Model:
         self.incidents[name] = {"active": True, **kw}           # never an empty (false) dict
         if name == "tank_low":
             self.tank = [0.17, 0.16]
+        if name == "villa_leak" and kw.get("villa"):                # a leak that has run for a while: the meter flags it
+            self.reg[f"{kw['villa']}.flow_s"] = 2 * 3600 + 60
 
     def clear(self, name: str | None = None) -> None:
         if name:

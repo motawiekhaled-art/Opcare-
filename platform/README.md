@@ -48,6 +48,13 @@ quality, source state and events react. `--no-faults` turns that off.
 | `POST /api/calcs` · `PUT /api/calcs/{tag}` | engineer | Create (optionally `backfill_days`) · change a calculation; checked (syntax, tags, loops) and worked out at once |
 | `DELETE /api/calcs/{tag}` | admin | Delete a calculation no other calculation or asset uses (its history stays) |
 | `POST /api/calcs-check` · `POST /api/calcs/{tag}/backfill` | engineer | Try an expression on the current values · work a calculation out over stored history (`days` or `from`, `to`) |
+| `GET /api/alarms?priority=&area=&asset=&rule=&tag=&state=&q=&shelved=&limit=` | viewer | Active alarms (ISA-18.2): most important first, then unacknowledged, newest; with the summary |
+| `GET /api/alarms-summary` | viewer | Counts by priority (active, unacknowledged), shelved, new alarms in the last 10 minutes, `flood` (more than 10) |
+| `POST /api/alarms-ack` | operator | Acknowledge `ids`, or `all: true` with the same filters as the list; optional `comment` |
+| `POST /api/alarms/{id}/shelve` · `/unshelve` · `/comment` | operator | Shelve for 1 min … 7 days with a reason (critical: at most 8 h) · unshelve · add a comment to the journal |
+| `GET /api/alarm-history?hours=&from=&to=&alarm=&tag=&asset=&event=&limit=` | viewer | The alarm journal: active, cleared, ack, shelved, unshelved, comment — who, when, value |
+| `GET /api/alarm-kpis?hours=` | viewer | Alarm-management figures: alarms per hour and per 10 min, time in flood, chattering, standing, shelved, priority mix, most frequent |
+| `GET /api/alarm-rules` · `POST` · `PUT /api/alarm-rules/{id}` · `DELETE` | viewer · engineer | Rules on one tag or on a role of a template (every asset of it): high, high-high, low, low-low with deadband, equals, not equals, bad quality; priority; on/off delays; message |
 | `GET /api/events?limit=&since=` | viewer | Events |
 | `GET /api/stats` | viewer | Ingest counters, sequence gaps, live clients |
 | `GET /api/assets` · `GET /api/assets/{id}` | viewer | The asset hierarchy (enterprise › site › area › unit › equipment, ISA-95) with tag counts · one asset with its path, children, attributes and bound tags with live values |
@@ -101,10 +108,30 @@ applied every hour; on TimescaleDB, raw values are dropped by its retention poli
 `if` / `else`, a fixed list of functions) before it is compiled, so it cannot reach Python. Results are stored and
 streamed as tags of source `calc`, so they can be bound to assets and have history.
 
+## Alarms (ISA-18.2)
+
+`daq_platform/alarms.py` checks every arriving value (device tags and calculated tags) against the alarm rules. A rule
+watches one tag, or a role of a template, so one rule covers every pump, tank or villa built from it, including assets
+added later. Conditions: high, high-high, low, low-low with a deadband (it clears only that far back past the limit),
+equals, not equals, and Bad quality. On and off delays stop brief excursions from alarming. Priorities are critical,
+high, medium and low.
+
+Each alarm follows the ISA-18.2 states: unacknowledged, acknowledged, cleared but not acknowledged. It leaves the list
+once it has cleared and been acknowledged. Operators acknowledge one alarm, a selection, or everything a filter shows.
+They can shelve an alarm for up to 7 days with a reason (critical alarms for at most 8 hours), unshelve it, and comment.
+Every change goes into `alarm_events`, the journal. State and journal are written in one transaction. Live changes go out on
+`/api/live` as `{"type": "alarm"}`, and the screen applies them in batches. An alarm that activates 3 or more times in a
+minute is marked chattering. More than 10 new alarms in 10 minutes is a flood. The figures page reports the
+ISA-18.2 section 16 measures: alarms per 10 minutes, time in flood, chattering, standing, shelved, priority mix and
+the most frequent alarms.
+
+Not yet: suppression by design (state-based alarming), alarm grouping, and notifications by e-mail, SMS or WhatsApp.
+These are later roadmap steps.
+
 ## Tests
 
 ```bash
-python -m pytest platform/tests -q                       # 5 tests
+python -m pytest platform/tests -q
 python platform/tools/check_postgres.py "host=... port=... user=... dbname=postgres"
 ```
 

@@ -92,7 +92,8 @@ def build() -> str:
             + script((WEB / "app.js").read_text(encoding="utf-8"))
             + script((WEB / "config.js").read_text(encoding="utf-8"))
             + script((WEB / "admin.js").read_text(encoding="utf-8"))
-            + script((WEB / "assets.js").read_text(encoding="utf-8")))
+            + script((WEB / "assets.js").read_text(encoding="utf-8"))
+            + script((WEB / "alarms.js").read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

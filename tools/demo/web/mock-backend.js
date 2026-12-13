@@ -67,11 +67,13 @@
     if (h.length > 4000) h.splice(0, h.length - 4000);
     history.set(t, h);
     if (calcDeps.has(t)) setTimeout(() => runCalcs([t]), 0);      // calculated tags follow their inputs
+    if (alarmsReady && alarmIndex().has(t)) alarmCheck(t, val, ms);
     return val;
   }
 
   // ------------------------------------------------------------------ calculated tags (as daq_platform/calcs.py)
   const calcs = new Map(), calcDeps = new Map(), calcErr = new Map(), calcLast = new Map();
+  let alarmsReady = false;          // set once the alarm engine below is initialised
   const C_FUNCS = {abs: Math.abs, min: Math.min, max: Math.max, round: (x, n = 0) => Math.round(x * 10 ** n) / 10 ** n, floor: Math.floor, ceil: Math.ceil,
     sqrt: (x) => { if (x < 0) throw new Error("math domain error"); return Math.sqrt(x); }, exp: Math.exp, log: (x) => { if (x <= 0) throw new Error("math domain error"); return Math.log(x); },
     log10: (x) => { if (x <= 0) throw new Error("math domain error"); return Math.log10(x); }, sin: Math.sin, cos: Math.cos, tan: Math.tan,
@@ -164,6 +166,7 @@
       latest.set(t, val);
       const h = history.get(t) || []; h.push({ts: val.ts, v: typeof r.v === "boolean" ? (r.v ? 1 : 0) : r.v, q: r.q}); if (h.length > 4000) h.splice(0, h.length - 4000); history.set(t, h);
       push({type: "values", values: [val]});
+      if (alarmsReady && alarmIndex().has(t)) alarmCheck(t, val, ts);
     }
   }
   function event(src, type, severity, message, extra = {}) {
@@ -5697,6 +5700,8 @@
     if (path.startsWith("/api/templates/") && method === "DELETE") return "admin";
     if (path === "/api/history-settings" && method === "PUT") return "admin";
     if (path.startsWith("/api/calcs/") && method === "DELETE") return "admin";
+    if (path.startsWith("/api/alarm-rules") && method !== "GET") return "engineer";
+    if (path.startsWith("/api/alarms") && method !== "GET") return "operator";
     if (path.startsWith("/api/calcs") && method !== "GET") return "engineer";
     if (path.startsWith("/api/templates") && method !== "GET") return "engineer";
     return "viewer";
@@ -6196,6 +6201,174 @@
     return null;
   }
 
+
+  // ------------------------------------------------------------------ alarms (as daq_platform/alarms.py, ISA-18.2)
+  const A_PRIO = {critical: 1, high: 2, medium: 3, low: 4};
+  const alarmRules = new Map(), alarmsNow = new Map(), alarmJournal = [], alarmPend = new Map();
+  let aIndex = null, aIndexAt = 0;
+  [{rule_id: "incomer-power-high", name: "Incomer power high", target: {tag: "ss-giza.mcc01.incomer.p-total"}, condition: {type: "high", limit: 470, deadband: 10}, priority: "medium", message: "Incomer at {value} {unit} (above {limit})"},
+   {rule_id: "tx-winding-hot", name: "Transformer winding hot", target: {template: "power-transformer", role: "winding_temperature"}, condition: {type: "high", limit: 74, deadband: 1}, priority: "high", message: "{asset}: winding {value} °C"},
+   {rule_id: "incomer-overcurrent", name: "Incomer overcurrent", target: {tag: "ss-giza.mcc01.incomer.overcurrent-alarm"}, condition: {type: "equals", value: true}, priority: "critical"},
+   {rule_id: "feeder-2-comm", name: "Feeder 2 meter not answering", target: {tag: "ss-giza.mcc01.feeder-2.p-total"}, condition: {type: "bad_quality"}, priority: "low", on_delay_s: 5}]
+    .forEach((r) => alarmRules.set(r.rule_id, {enabled: true, on_delay_s: 0, off_delay_s: 0, message: "", ...r, updated: iso(now()), updated_by: "khaled"}));
+  function alarmIndex() {
+    if (aIndex && now() - aIndexAt < 5000) return aIndex;
+    if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); }
+    aIndex = new Map(); aIndexAt = now();
+    const add = (tag, r, asset) => { if (!aIndex.has(tag)) aIndex.set(tag, []); aIndex.get(tag).push([r, asset]); };
+    const assetOf = new Map(); assetTags.forEach((l, a) => l.forEach((b) => assetOf.set(b.tag_id, a)));
+    alarmRules.forEach((r) => {
+      if (!r.enabled) return;
+      if (r.target.tag) add(r.target.tag, r, assetOf.get(r.target.tag) || null);
+      else assetsDb.forEach((a) => { if (a.template === r.target.template) (assetTags.get(a.asset_id) || []).filter((b) => b.role === r.target.role).forEach((b) => add(b.tag_id, r, a.asset_id)); });
+    });
+    return aIndex;
+  }
+  function aCond(r, v, q, active) {
+    const c = r.condition;
+    if (c.type === "bad_quality") return q < 64;
+    if (q < 64 || v === null || v === undefined) return active;                                    // no judgement on a Bad value
+    const db = active ? (c.deadband || 0) : 0;
+    if (c.type === "high" || c.type === "high_high") return v > c.limit - db;
+    if (c.type === "low" || c.type === "low_low") return v < c.limit + db;
+    if (c.type === "equals") return v === c.value;
+    if (c.type === "not_equals") return v !== c.value;
+    return false;
+  }
+  const aState = (a) => a.active ? (a.acked ? "ack_active" : "unack_active") : "unack_rtn";
+  function aView(a) {
+    const shelved = !!a.shelved_until && Date.parse(a.shelved_until) > now();
+    const recent = (a.acts || []).filter((x) => now() - x < 60000).length;
+    return {...a, acts: undefined, state: aState(a), priority_rank: A_PRIO[a.priority], shelved, chattering: recent >= 3};
+  }
+  function aText(r, asset, tag, v) {
+    const unit = knownTags().get(tag)?.pt.unit || "", name = assetsDb.get(asset)?.name || tag;
+    const fmt = (r.message || `${r.name}: {asset}`).replace(/\{asset\}/g, name).replace(/\{tag\}/g, tag).replace(/\{value\}/g, typeof v === "number" ? +v.toFixed(2) : String(v))
+      .replace(/\{unit\}/g, unit).replace(/\{limit\}/g, r.condition.limit ?? "").replace(/\{name\}/g, r.name);
+    return fmt;
+  }
+  function aLog(a, event, user, comment) {
+    alarmJournal.unshift({id: alarmJournal.length + 1, ts: iso(now()), alarm_id: a.alarm_id, rule_id: a.rule_id, tag_id: a.tag_id, asset_id: a.asset_id, priority: a.priority,
+      event, user: user || null, value: a.value ?? null, message: a.message, comment: comment || null});
+    if (alarmJournal.length > 5000) alarmJournal.pop();
+  }
+  function aPublish(a) { push(a.gone ? {type: "alarm", alarm_id: a.alarm_id, normal: true} : {type: "alarm", alarm: aView(a)}); }
+  function alarmCheck(tag, val, ms) {
+    for (const [r, asset] of alarmIndex().get(tag) || []) {
+      const id = `${r.rule_id}|${tag}`, a = alarmsNow.get(id), want = aCond(r, val.v, val.q, !!a?.active);
+      if (want === !!a?.active) { alarmPend.delete(id); if (a) a.value = val.v; continue; }
+      const delay = (want ? r.on_delay_s : r.off_delay_s) || 0;
+      if (delay && !alarmPend.has(id)) { alarmPend.set(id, {at: now() + delay * 1000, want, r, asset, tag, val}); continue; }
+      if (!delay) aTransition(r, asset, tag, val, want);
+    }
+  }
+  function aTransition(r, asset, tag, val, want) {
+    const id = `${r.rule_id}|${tag}`; let a = alarmsNow.get(id);
+    if (want) {
+      a = a || {alarm_id: id, rule_id: r.rule_id, tag_id: tag, asset_id: asset, asset_name: assetsDb.get(asset)?.name || null, area: assetsDb.get(assetsDb.get(asset)?.parent_id)?.name || null,
+        acked: false, count: 0, acts: []};
+      Object.assign(a, {active: true, acked: false, priority: r.priority, value: val.v, unit: knownTags().get(tag)?.pt.unit || null, activated: iso(now()), message: aText(r, asset, tag, val.v)});
+      a.count += 1; a.acts = [...(a.acts || []), now()].slice(-20);
+      alarmsNow.set(id, a); aLog(a, "active"); aPublish(a);
+    } else if (a) {
+      a.active = false; a.cleared = iso(now()); a.value = val.v; aLog(a, "cleared");
+      if (a.acked) { alarmsNow.delete(id); aPublish({alarm_id: id, gone: true}); } else aPublish(a);
+    }
+  }
+  setInterval(() => {
+    alarmPend.forEach((p, id) => { if (now() >= p.at) { alarmPend.delete(id); const l = latest.get(p.tag); if (l && aCond(p.r, l.v, l.q, !!alarmsNow.get(id)?.active) === p.want) aTransition(p.r, p.asset, p.tag, l, p.want); } });
+    alarmsNow.forEach((a) => { if (a.shelved_until && Date.parse(a.shelved_until) <= now()) { a.shelved_until = null; aLog(a, "unshelved", "system", "shelf time over"); aPublish(a); } });
+  }, 1000);
+  function aSummary() {
+    const by = {}; Object.keys(A_PRIO).forEach((p) => { by[p] = {active: 0, unacked: 0}; });
+    let shelved = 0, unacked = 0;
+    alarmsNow.forEach((x) => { const v = aView(x); if (v.shelved) { shelved++; return; } if (x.active) by[x.priority].active++; if (!x.acked) { by[x.priority].unacked++; unacked++; } });
+    const rate = alarmJournal.filter((e) => e.event === "active" && now() - Date.parse(e.ts) < 600000).length;
+    return {active: [...alarmsNow.values()].filter((x) => x.active).length, unacked, shelved, by_priority: by, rate_10min: rate, flood: rate > 10};
+  }
+  function aList(q) {
+    const g = (k) => q.get(k);
+    let items = [...alarmsNow.values()].map(aView);
+    if (g("shelved") === "only") items = items.filter((a) => a.shelved); else if (!["1", "true"].includes(g("shelved"))) items = items.filter((a) => !a.shelved);
+    [["priority", "priority"], ["asset", "asset_id"], ["rule", "rule_id"], ["tag", "tag_id"], ["area", "area"], ["state", "state"]].forEach(([k, f]) => { if (g(k)) items = items.filter((a) => (a[f] || "") === g(k)); });
+    const s = (g("q") || "").toLowerCase(); if (s) items = items.filter((a) => (a.message || "").toLowerCase().includes(s) || a.tag_id.includes(s));
+    items.sort((x, y) => (x.priority_rank - y.priority_rank) || (x.acked - y.acked) || (Date.parse(y.activated) - Date.parse(x.activated)));
+    return {alarms: items.slice(0, Number(g("limit") || 2000)), total: items.length, summary: aSummary()};
+  }
+  function aRuleView(r) { let n = 0; alarmIndex().forEach((l) => { n += l.filter(([x]) => x.rule_id === r.rule_id).length; }); return {...r, tags: n}; }
+  function aRuleCheck(b, create, rid) {
+    const id = create ? String(b?.rule_id || "") : rid, errs = [];
+    if (!ID_RE.test(id)) errs.push("rule_id: lower-case letters, digits and dashes");
+    if (create && alarmRules.has(id)) return [null, err(409, "EXISTS", `rule '${id}' already exists`)];
+    const t = b?.target || {};
+    if (!(t.tag && TAG_RE.test(t.tag)) && !(t.template && t.role)) errs.push("target: a tag, or a template and a role");
+    const c = b?.condition || {};
+    if (!["high", "high_high", "low", "low_low", "equals", "not_equals", "bad_quality"].includes(c.type)) errs.push("condition.type: high, high_high, low, low_low, equals, not_equals or bad_quality");
+    if (["high", "high_high", "low", "low_low"].includes(c.type) && typeof c.limit !== "number") errs.push("condition.limit: a number");
+    if (!A_PRIO[b?.priority]) errs.push("priority: critical, high, medium or low");
+    if (errs.length) return [null, err(422, "RULE_INVALID", errs[0], errs)];
+    return [{rule_id: id, name: b.name || id, target: t.tag ? {tag: t.tag} : {template: t.template, role: t.role}, condition: c, priority: b.priority,
+      on_delay_s: Number(b.on_delay_s || 0), off_delay_s: Number(b.off_delay_s || 0), message: b.message || "", enabled: b.enabled !== false}, null];
+  }
+  function aKpis(hours) {
+    const from = now() - hours * 3600000, acts = alarmJournal.filter((e) => e.event === "active" && Date.parse(e.ts) >= from);
+    const buckets = new Map(); acts.forEach((e) => { const k = Math.floor(Date.parse(e.ts) / 600000); buckets.set(k, (buckets.get(k) || 0) + 1); });
+    const periods = Math.max(1, Math.ceil(hours * 6)), mix = {}, top = new Map(), topR = new Map();
+    Object.keys(A_PRIO).forEach((p) => { mix[p] = acts.length ? Math.round(acts.filter((e) => e.priority === p).length * 1000 / acts.length) / 10 : 0; });
+    acts.forEach((e) => { top.set(e.alarm_id, {alarm_id: e.alarm_id, message: e.message, count: (top.get(e.alarm_id)?.count || 0) + 1}); topR.set(e.rule_id, (topR.get(e.rule_id) || 0) + 1); });
+    const views = [...alarmsNow.values()].map(aView);
+    return {hours, activations: acts.length, per_hour: Math.round(acts.length / hours * 10) / 10, per_10min_avg: Math.round(acts.length / periods * 100) / 100,
+      per_10min_max: Math.max(0, ...buckets.values()), flood_pct: Math.round([...buckets.values()].filter((n) => n > 10).length * 1000 / periods) / 10,
+      chattering: views.filter((a) => a.chattering).map((a) => a.alarm_id), standing: views.filter((a) => a.active && now() - Date.parse(a.activated) > 86400000).map((a) => a.alarm_id),
+      shelved: views.filter((a) => a.shelved).map((a) => a.alarm_id), priority_mix_pct: mix,
+      top: [...top.values()].sort((a, b) => b.count - a.count).slice(0, 10), top_rules: [...topR].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([r, count]) => ({rule_id: r, name: alarmRules.get(r)?.name || r, count}))};
+  }
+  async function alarmsApi(method, p, body, who, url) {
+    let m; const q = url.searchParams;
+    if (p === "/api/alarms" && method === "GET") return json(aList(q));
+    if (p === "/api/alarms-summary") return json(aSummary());
+    if (p === "/api/alarms-ack" && method === "POST") {
+      let ids = body?.ids;
+      if (body?.all) ids = aList(new URLSearchParams(Object.entries(body).filter(([k]) => ["priority", "area", "asset", "rule", "tag", "state", "q"].includes(k)).concat([["limit", "10000"]]))).alarms.filter((a) => !a.acked).map((a) => a.alarm_id);
+      else if (!Array.isArray(ids) || !ids.length) return err(400, "BAD_REQUEST", "ids: a list of alarm ids, or all: true");
+      let n = 0;
+      for (const id of ids) { const a = alarmsNow.get(id); if (!a || a.acked) continue; n++;
+        a.acked = true; a.acked_by = who.username; a.acked_at = iso(now()); aLog(a, "ack", who.username, body?.comment);
+        if (!a.active) { alarmsNow.delete(id); aPublish({alarm_id: id, gone: true}); } else aPublish(a); }
+      return json({acknowledged: n});
+    }
+    if ((m = p.match(/^\/api\/alarms\/(.+)\/(shelve|unshelve|comment)$/)) && method === "POST") {
+      const a = alarmsNow.get(decodeURIComponent(m[1])); if (!a) return err(404, "NOT_FOUND", "no such active alarm");
+      if (m[2] === "shelve") {
+        const min = Number(body?.minutes), reason = String(body?.reason || "").trim();
+        if (!(min >= 1 && min <= 10080)) return err(422, "SHELVE_INVALID", "minutes: 1 to 10080 (7 days)");
+        if (reason.length < 3) return err(422, "SHELVE_INVALID", "reason: say why (at least 3 characters)");
+        if (a.priority === "critical" && min > 480) return err(422, "SHELVE_INVALID", "a critical alarm can be shelved for at most 8 hours");
+        Object.assign(a, {shelved_until: iso(now() + min * 60000), shelved_by: who.username, shelve_reason: reason}); aLog(a, "shelved", who.username, reason);
+      } else if (m[2] === "unshelve") { a.shelved_until = null; aLog(a, "unshelved", who.username); }
+      else { const t = String(body?.text || "").trim(); if (!t) return err(422, "COMMENT_INVALID", "text: the comment"); aLog(a, "comment", who.username, t); }
+      aPublish(a); return json(aView(a));
+    }
+    if (p === "/api/alarm-history") {
+      const to = q.get("to") ? Date.parse(q.get("to")) : now(), from = q.get("from") ? Date.parse(q.get("from")) : to - Number(q.get("hours") || 24) * 3600000;
+      return json(alarmJournal.filter((e) => { const t = Date.parse(e.ts); return t >= from && t < to && (!q.get("alarm") || e.alarm_id === q.get("alarm")) && (!q.get("tag") || e.tag_id === q.get("tag"))
+        && (!q.get("asset") || e.asset_id === q.get("asset")) && (!q.get("event") || e.event === q.get("event")); }).slice(0, Number(q.get("limit") || 1000)));
+    }
+    if (p === "/api/alarm-kpis") return json(aKpis(Number(q.get("hours") || 24)));
+    if (p === "/api/alarm-rules" && method === "GET") return json({rules: [...alarmRules.values()].map(aRuleView)});
+    if (p === "/api/alarm-rules" && method === "POST") { const [r, e] = aRuleCheck(body, true); if (e) return e; alarmRules.set(r.rule_id, {...r, updated: iso(now()), updated_by: who.username}); aIndex = null;
+      audit.unshift({ts: iso(now()), user: who.username, action: "alarm_rules.create", target: r.rule_id, detail: r.name}); return json(aRuleView(alarmRules.get(r.rule_id)), 201); }
+    if ((m = p.match(/^\/api\/alarm-rules\/([^/]+)$/))) {
+      const rid = decodeURIComponent(m[1]); if (!alarmRules.has(rid)) return err(404, "NOT_FOUND", `no rule '${rid}'`);
+      if (method === "PUT") { const [r, e] = aRuleCheck(body, false, rid); if (e) return e; alarmRules.set(rid, {...r, updated: iso(now()), updated_by: who.username}); aIndex = null;
+        audit.unshift({ts: iso(now()), user: who.username, action: "alarm_rules.update", target: rid, detail: r.name}); return json(aRuleView(alarmRules.get(rid))); }
+      if (method === "DELETE") { alarmRules.delete(rid); aIndex = null; [...alarmsNow.keys()].filter((k) => k.startsWith(rid + "|")).forEach((k) => { alarmsNow.delete(k); aPublish({alarm_id: k, gone: true}); });
+        audit.unshift({ts: iso(now()), user: who.username, action: "alarm_rules.delete", target: rid, detail: ""}); return json({deleted: rid}); }
+    }
+    return null;
+  }
+  alarmsReady = true;
+
   async function handle(method, url, body, token) {
     const p = url.pathname.replace(/^.*\/api\//, "/api/");
     let m;
@@ -6210,6 +6383,7 @@
     }
     const acc = await accountsApi(method, p, body, who, token);
     if (acc) return acc;
+    if (p.startsWith("/api/alarm")) { const r = await alarmsApi(method, p, body, who, url); if (r) return r; }
     if (p === "/api/history" || p === "/api/history-settings" || p.startsWith("/api/calcs")) { const r = await calcsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/assets") || p.startsWith("/api/templates")) {
       if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); }

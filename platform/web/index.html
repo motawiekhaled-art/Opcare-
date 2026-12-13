@@ -18,6 +18,7 @@
     </div>
     <nav class="tabs" aria-label="Main">
       <a href="#live" id="tab-live" class="tab">Live values</a>
+      <a href="#alarms" id="tab-alarms" class="tab">Alarms <span id="alarm-badge" class="alarm-badge" hidden aria-live="polite"></span></a>
       <a href="#assets" id="tab-assets" class="tab">Assets</a>
       <a href="#sources" id="tab-sources" class="tab">Sources</a>
       <a href="#admin" id="tab-admin" class="tab" hidden>Admin</a>
@@ -96,6 +97,7 @@
 
 <main id="view-admin" class="page" hidden></main>
 <main id="view-assets" class="page assets-page" hidden></main>
+<main id="view-alarms" class="page alarms-page" hidden></main>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
@@ -146,5 +148,6 @@
 <script src="/static/config.js"></script>
 <script src="/static/admin.js"></script>
 <script src="/static/assets.js"></script>
+<script src="/static/alarms.js"></script>
 </body>
 </html>

@@ -69,6 +69,23 @@ Incidents can be switched on and off for test scenarios: `pump_trip`, `fire_alar
 The water loss calculation closes the balance with the meters: it equals the network's real loss in the model. The
 network loss equals the 1.5 % the model puts between the intake and the transformers.
 
+## Alarms
+
+20 rules (`alarm_rules()` in `pilot.py`), most on template roles, so one rule covers every villa, pump, tank or bin:
+
+| Priority | Rules |
+|---|---|
+| Critical | fire alarm, intrusion, tank level very low (< 20 %) |
+| High | pump tripped, tank level low (< 25 %), gate forced open, fence tamper, wet well high, transformer winding hot, bin temperature high (fire?), 11 kV RTU communication lost (30 s) |
+| Medium | villa water leak, pump bearing hot, chiller alarm, lift fault, camera offline (30 s), water loss above 15 % (5 min) |
+| Low | villa without power (10 s), bin full, pool chlorine low |
+
+The GC.5 tests drive the twin's incidents through the real protocols: pump trip (OPC UA), fire (BACnet), intruder
+(MQTT), forced gate (REST), bin fire (LoRaWAN), chiller trip (BACnet), tanks low (OPC UA) and a villa leak (Sparkplug B).
+Each raises the right alarm at the right priority on the right asset. A power cut to neighbourhood C is a 50-alarm
+flood: nothing in the first 10 seconds, then every villa. Guards acknowledge the whole zone in one go, and every alarm
+clears when the power returns.
+
 ## Files
 
 - `community.py`: the layout (deterministic).
@@ -88,9 +105,14 @@ network loss equals the 1.5 % the model puts between the intake and the transfor
 | GC.2 Real site survey | questionnaire → visit → DAQ report → offer | report approved by the compound's engineer | questionnaire ready |
 | GC.3 Model and templates | 22 new built-in templates (villa, gate, tank, pillar, lift, EV charger, AHU, pool, bin …); 446 pieces of equipment from templates | every role bound, every asset conformant (pass); real site signed off (Gate 1) | done (twin) |
 | GC.4 Calculations and history | 33 calculated tags; a year of history (9.1 M values) | equals hand calculation (pass); year-long queries < 2 s (pass, slowest 0.37 s) | done |
-| GC.5–GC.8 | alarms, screens and reports, energy and carbon, maintenance / control / AI | each phase gate run on the community | |
+| GC.5 Alarms | 20 alarm rules watching 703 tags; 8 incident scenarios and a zone power cut | right alarm, right priority, every protocol (pass); flood handled; journal and figures complete (pass) | done (twin) |
+| GC.6–GC.8 | screens and reports, energy and carbon, maintenance / control / AI | each phase gate run on the community | |
 
 ## Found by the pilot so far
+
+- **Acknowledge all ignored some filters (fixed in the alarms PR):** "acknowledge all" with a rule, tag or state filter
+  acknowledged every unacknowledged alarm, including ones the operator had not seen. Found by the zone power-cut
+  scenario (59 acknowledged instead of 50).
 
 - **Live values page (fixed in this PR):** with 3,469 tags and about 200 values a second, the page froze. Every
   value repainted its row, forced a layout, and re-filtered and re-counted every row. Values are now painted in

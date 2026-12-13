@@ -321,6 +321,89 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         await store.run(store.audit, who["user"], "calcs.backfill", tid, f"{n} values {ms_to_iso(from_ms)} – {ms_to_iso(to_ms)}")
         return JSONResponse({"tag_id": tid, "written": n})
 
+    # -------------------------------------------------------------- alarms (roadmap step 2.1)
+    async def list_alarms(request):
+        await auth(request, "viewer")
+        return JSONResponse(platform.alarms.list(request.query_params))
+
+    async def alarm_summary(request):
+        await auth(request, "viewer")
+        return JSONResponse(platform.alarms.summary())
+
+    async def ack_alarms(request):
+        who = await auth(request, "operator")
+        data = await body(request)
+        data = data if isinstance(data, dict) else {}
+        if data.get("all"):
+            ids = [a["alarm_id"] for a in platform.alarms.list({**{k: v for k, v in data.items() if k in ("priority", "area", "asset", "rule", "tag", "state", "q")}, "limit": 10000})["alarms"]
+                   if not a["acked"]]
+        else:
+            ids = data.get("ids")
+            if not isinstance(ids, list) or not ids:
+                raise ApiError(400, "BAD_REQUEST", "ids: a list of alarm ids, or all: true")
+        n = await platform.alarms.ack([str(i) for i in ids][:10000], who["user"], str(data.get("comment") or "")[:500] or None)
+        return JSONResponse({"acknowledged": n})
+
+    async def shelve_alarm(request):
+        who = await auth(request, "operator")
+        data = await body(request)
+        data = data if isinstance(data, dict) else {}
+        return JSONResponse(await platform.alarms.shelve(request.path_params["aid"], data.get("minutes"), data.get("reason"), who["user"]))
+
+    async def unshelve_alarm(request):
+        who = await auth(request, "operator")
+        return JSONResponse(await platform.alarms.unshelve(request.path_params["aid"], who["user"]))
+
+    async def comment_alarm(request):
+        who = await auth(request, "operator")
+        data = await body(request)
+        await platform.alarms.comment(request.path_params["aid"], (data or {}).get("text") if isinstance(data, dict) else None, who["user"])
+        return JSONResponse({"ok": True})
+
+    async def alarm_history(request):
+        await auth(request, "viewer")
+        qp = request.query_params
+        to_ms = iso_to_ms(qp["to"]) if qp.get("to") else now_ms() + 1
+        from_ms = iso_to_ms(qp["from"]) if qp.get("from") else to_ms - int(float(qp.get("hours") or 24) * 3600_000)
+        return JSONResponse(await store.run(store.alarm_events, from_ms, to_ms, qp.get("alarm"), qp.get("tag"), qp.get("asset"), qp.get("event"),
+                                            min(int(qp.get("limit") or 1000), 20000)))
+
+    async def alarm_kpis(request):
+        await auth(request, "viewer")
+        return JSONResponse(await platform.alarms.kpis(max(0.1, min(float(request.query_params.get("hours") or 24), 24 * 31))))
+
+    async def list_alarm_rules(request):
+        await auth(request, "viewer")
+        counts: dict[str, int] = {}
+        for entries in platform.alarms.index.values():
+            for r, _ in entries:
+                counts[r.id] = counts.get(r.id, 0) + 1
+        return JSONResponse({"rules": [{**r.doc, "tags": counts.get(rid, 0)} for rid, r in sorted(platform.alarms.rules.items())]})
+
+    async def save_alarm_rule(request, create: bool):
+        who = await auth(request, "engineer")
+        rid = None if create else request.path_params["rid"]
+        if not create and rid not in platform.alarms.rules:
+            raise ApiError(404, "NOT_FOUND", f"alarm rule {rid} not found")
+        doc = await platform.alarms.clean(await body(request), rid, templates)
+        if create and doc["rule_id"] in platform.alarms.rules:
+            raise ApiError(409, "EXISTS", f"alarm rule {doc['rule_id']} already exists")
+        out = await platform.alarms.save_rule(doc, who["user"])
+        await store.run(store.audit, who["user"], "alarm_rules.create" if create else "alarm_rules.update", doc["rule_id"], doc["name"])
+        return JSONResponse(out, status_code=201 if create else 200)
+
+    async def create_alarm_rule(request):
+        return await save_alarm_rule(request, True)
+
+    async def update_alarm_rule(request):
+        return await save_alarm_rule(request, False)
+
+    async def delete_alarm_rule(request):
+        who = await auth(request, "engineer")
+        await platform.alarms.delete_rule(request.path_params["rid"])
+        await store.run(store.audit, who["user"], "alarm_rules.delete", request.path_params["rid"], "")
+        return JSONResponse({"deleted": request.path_params["rid"]})
+
     async def events(request):
         await auth(request, "viewer")
         qp = request.query_params
@@ -472,6 +555,18 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         Route("/api/assets/{aid}", delete_asset, methods=["DELETE"]),
         Route("/api/assets/{aid}/tags", set_asset_tags, methods=["PUT"]),
         Route("/api/assets/{aid}/auto-bind", auto_bind, methods=["POST"]),
+        Route("/api/alarms", list_alarms, methods=["GET"]),
+        Route("/api/alarms-summary", alarm_summary, methods=["GET"]),
+        Route("/api/alarms-ack", ack_alarms, methods=["POST"]),
+        Route("/api/alarms/{aid:path}/shelve", shelve_alarm, methods=["POST"]),
+        Route("/api/alarms/{aid:path}/unshelve", unshelve_alarm, methods=["POST"]),
+        Route("/api/alarms/{aid:path}/comment", comment_alarm, methods=["POST"]),
+        Route("/api/alarm-history", alarm_history, methods=["GET"]),
+        Route("/api/alarm-kpis", alarm_kpis, methods=["GET"]),
+        Route("/api/alarm-rules", list_alarm_rules, methods=["GET"]),
+        Route("/api/alarm-rules", create_alarm_rule, methods=["POST"]),
+        Route("/api/alarm-rules/{rid}", update_alarm_rule, methods=["PUT"]),
+        Route("/api/alarm-rules/{rid}", delete_alarm_rule, methods=["DELETE"]),
         Route("/api/history", history_query, methods=["GET"]),
         Route("/api/history-settings", history_settings, methods=["GET"]),
         Route("/api/history-settings", update_history_settings, methods=["PUT"]),

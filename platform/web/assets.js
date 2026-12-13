@@ -116,8 +116,9 @@
 
   async function loadDetail() {
     if (!st.sel) { st.detail = null; return; }
-    const r = await api(`/api/assets/${encodeURIComponent(st.sel)}`);
+    const [r, al] = await Promise.all([api(`/api/assets/${encodeURIComponent(st.sel)}`), api(`/api/alarms?asset=${encodeURIComponent(st.sel)}&shelved=1`)]);
     st.detail = r.ok ? r.data : null;
+    if (st.detail) st.detail.alarms = al.ok ? al.data.alarms : [];
   }
 
   async function refreshValues() {
@@ -246,6 +247,10 @@
       d.description ? h("p", {}, d.description) : null,
       attrs.length ? h("table", {class: "grid attrs"}, h("tbody", {}, attrs.map(([k, v, req]) => h("tr", {}, h("th", {scope: "row"}, k, req ? h("span", {class: "req", title: "required"}, " *") : null), h("td", {}, shown(v)))))) : null,
       tagsPanel(d),
+      (d.alarms || []).length ? h("div", {id: "a-alarms"}, h("h3", {}, `Alarms · ${d.alarms.length}`),
+        h("ul", {class: "children"}, d.alarms.map((x) => h("li", {}, h("span", {class: `prio p-${x.priority}`}, x.priority), " ", x.message,
+          h("span", {class: "muted small"}, ` · ${x.shelved ? "shelved" : {unack_active: "unacknowledged", ack_active: "acknowledged", unack_rtn: "cleared, not acknowledged"}[x.state]}`))),
+          h("li", {}, h("a", {href: "#alarms"}, "All alarms")))) : null,
       h("h3", {}, `Contains · ${d.children.length}`),
       d.children.length ? h("ul", {class: "children"}, d.children.map((c) => h("li", {}, h("a", {href: `#asset-${encodeURIComponent(c.asset_id)}`,
         onclick: (e) => { e.preventDefault(); st.open.add(d.asset_id); select(c.asset_id); }}, `${KIND_ICON[c.kind]} ${c.name}`), c.tags ? h("span", {class: "muted small"}, ` · ${c.tags} tags`) : null)))
