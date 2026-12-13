@@ -108,8 +108,8 @@ clears when the power returns.
 | GC.5 Alarms | 20 alarm rules watching 703 tags; 8 incident scenarios and a zone power cut | right alarm, right priority, every protocol (pass); flood handled; journal and figures complete (pass) | done (twin) |
 | GC.5b Notifications | 12 people, guard shifts and a maintenance rotation, 4 escalation policies | the right person within a minute (1–5 s); escalation when not acknowledged; flood as one message; acknowledge by link and by reply (pass) | done (twin) |
 | GC.6 Screens | 12 screens (673 elements, 775 bindings) for overview, water, power, security, clubhouse, neighbourhoods, pumps; English and Arabic | incidents shown on the right equipment and rolled up; ten operator tasks done by script; three staff unaided (to do on site) | twin done; staff test to do |
-| GC.7 Reports and technician app | Arabic names for all 473 assets, 12 people, rotas and policies; daily facility, security shift and monthly utilities reports (PDF, Excel, e-mail, WhatsApp); technician accounts, a weekly meter round, QR stickers | daily report equals history figure by figure, and the 300 villa meters added up (pass); a technician's alarm → work order → readings, in today's report and on his phone (pass) | done (twin) |
-| GC.8 | energy and carbon, maintenance / control / AI | each phase gate run on the community | |
+| GC.6b Reports and technician app | Arabic names for all 473 assets, 12 people, rotas and policies; daily facility, security shift and monthly utilities reports (PDF, Excel, e-mail, WhatsApp); technician accounts, a weekly meter round, QR stickers | daily report equals history figure by figure, and the 300 villa meters added up (pass); a technician's alarm → work order → readings, in today's report and on his phone (pass) | done (twin) |
+| GC.7–GC.8 | energy and carbon, maintenance / control / AI | each phase gate run on the community | |
 
 ## Notifications
 
@@ -183,7 +183,7 @@ The technicians and the security supervisor sign in to the app at `/app/` (`run.
 plant round has the standby generator's hour meter and fuel, and the irrigation well's hour meter and level (no
 connection to them yet). The Assets tab prints QR stickers for any part of the compound.
 
-**GC.7 tests:**
+**GC.6b tests:**
 - every asset, person, rota and policy has an Arabic name; a pump trip reads «فصل مضخة رفع P-2»;
 - yesterday's daily report equals `/api/history` for the same day figure by figure, and its villas' total equals the 300
   meters added up one by one;
