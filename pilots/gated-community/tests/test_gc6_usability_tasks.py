@@ -181,9 +181,11 @@ def test_ten_tasks_in_arabic(gc):
                 await pg.wait_for_selector(f"#hmi-svg [data-asset='{asset}'] .hmi-amark", timeout=40000)
                 await click(f"#hmi-svg [data-asset='{asset}']")
                 await click("#faceplate [data-fp-shelve]")
+                await pg.wait_for_timeout(3000)                 # a person takes seconds to type; live values keep arriving
+                assert await pg.locator("#faceplate .fp-shelve-reason").count() == 1, "the shelve form vanished while typing"
                 await pg.fill("#faceplate .fp-shelve-reason", "الفني في الطريق")
                 await click("#faceplate [data-fp-shelve-go]")
-                await pg.wait_for_selector("#toast:has-text('تم التعليق')")
+                await pg.wait_for_selector("#toast:has-text('تم التأجيل')")
                 al = (await p.store.run(p.store.load_alarm_states))
                 shelved = [a for a in al if a.get("rule_id") == "villa-leak" and a.get("shelved_until") and a["asset_id"] == asset]
                 assert shelved and shelved[0]["shelve_reason"] == "الفني في الطريق"
@@ -205,6 +207,18 @@ def test_ten_tasks_in_arabic(gc):
                 assert abs(shown - real) <= 0.2, (shown, real)
                 return f"{shown} bar"
             await task(10, "On a phone: main header pressure", t10)
+
+            # found in the simulated staff session: a phone list must speak the screen's language, not tag ids
+            for sid, must in (("overview", ["الحي C · الكهرباء", "من المناوب"]), ("security", ["زوار بالداخل", "مغلقة"]),
+                              ("water", ["تدفق P-2", "ضغط الخط"])):
+                await pg.goto(p.base + f"/#screen-{sid}")
+                await pg.wait_for_selector("#hmi-list .hmi-row")
+                await pg.wait_for_timeout(1500)
+                labels = await pg.locator("#hmi-list .hmi-row b").all_inner_texts()
+                assert not [x for x in labels if x.startswith("gc.")], (sid, [x for x in labels if x.startswith("gc.")])
+                text = await pg.inner_text("#hmi-list")
+                assert all(m_ in text for m_ in must), (sid, must)
+                assert "صمام عدم رجوع" not in text                      # drawing-only symbols stay off the list
             await browser.close()
             assert errors == [], errors
 

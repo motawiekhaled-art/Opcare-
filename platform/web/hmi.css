@@ -26,6 +26,8 @@
 .fp-values th { text-align: start; font-weight: 600; }
 .fp-alarms { list-style: none; padding: 0; margin: 4px 0; }
 .fp-alarms li { padding: 6px 0; border-bottom: 1px solid #EEF0F2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fp-alarms li.tap { cursor: pointer; min-height: 40px; }
+.fp-alarms li.tap:hover, .fp-alarms li.tap:focus-visible { background: #F3F6FA; }
 .fp-trend-svg { width: 100%; height: auto; margin-top: 8px; }
 
 .hmi-list { display: flex; flex-direction: column; gap: 12px; }

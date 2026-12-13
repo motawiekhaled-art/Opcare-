@@ -66,7 +66,7 @@ the participant gave up or took longer than the limit, write **F** (failed).
 | 6 | — | Is gate 2 open or closed, and how many visitors are inside through it? | هل البوابة 2 مفتوحة أم مغلقة، وكم عدد الزوار بالداخل منها؟ | State and number are both right | 2 min |
 | 7 | — | Look at the level of tank T-1 over the last 24 hours. Was it lower this morning than it is now? | انظر إلى منسوب الخزان T-1 خلال آخر 24 ساعة. هل كان أقل صباح اليوم مما هو الآن؟ | The 24-hour trend is opened, and the answer matches it | 3 min |
 | 8 | — | Which maintenance technician is on call now? | من هو فني الصيانة المناوب الآن؟ | The right name (check with `who`) | 2 min |
-| 9 | Type `villa_leak villa=c-012`, wait 20 s | Villa C-012 has a water-leak alarm. The technician is on his way. Find the villa, and put its alarm aside for one hour with the reason "technician on the way". | الفيلا C-012 بها إنذار تسريب مياه، والفني في الطريق. ابحث عن الفيلا، وعلّق إنذارها مؤقتًا لمدة ساعة مع ذكر السبب "الفني في الطريق". | The alarm is shelved for 1 h with a reason | 3 min |
+| 9 | Type `villa_leak villa=c-012`, wait 20 s | Villa C-012 has a water-leak alarm. The technician is on his way. Find the villa, and put its alarm aside for one hour with the reason "technician on the way". | الفيلا C-012 بها إنذار تسريب مياه، والفني في الطريق. ابحث عن الفيلا، وأجّل إنذارها لمدة ساعة مع ذكر السبب "الفني في الطريق". | The alarm is shelved for 1 h with a reason | 3 min |
 | 10 | Type `clear`. Give the phone, signed in as the same user | On this phone: what is the pressure of the main water header now? | على هذا الهاتف: ما ضغط خط المياه الرئيسي الآن؟ | The header pressure is read, in bar | 3 min |
 
 **After each task**, ask: *"How easy was that, from 1 (very hard) to 7 (very easy)?"*
@@ -136,3 +136,5 @@ SUS answers (1–5): 1 __ 2 __ 3 __ 4 __ 5 __ 6 __ 7 __ 8 __ 9 __ 10 __  SUS sco
   screen; fix it, then run that task again with a new participant.
 
 Send the three score sheets to Opcare.
+
+> A simulated run of this kit (three staff roles, two rounds) and the fixes it led to: [hmi-2.3-simulated-session.md](hmi-2.3-simulated-session.md). It does not replace the session with real staff.

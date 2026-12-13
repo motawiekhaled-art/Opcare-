@@ -5,7 +5,7 @@
    #screen-edit-<id> / #screen-new   the editor (hmi-editor.js)
    #wall-<id>,<id>…~<seconds>    wall display: full screen, no menus, cycling through the screens
 
-   The viewer draws the screen as SVG scaled to the window (PC, tablet, wall). On a phone (narrower than 720 px) it
+   The viewer draws the screen as SVG scaled to the window (PC, tablet, wall). On a phone or an upright tablet it
    shows the same screen as a list: each piece of equipment and value in reading order, with its state and alarms. Live
    values arrive on the platform's event stream and are applied in batches; only the elements whose tags changed are
    redrawn. Clicking equipment opens its faceplate: values, alarms (acknowledge there), a trend, the asset. */
@@ -112,17 +112,29 @@
     if (!s.ok) throw new Error(msg(s));
     return {doc: s.data, data: d.ok ? d.data : {roles: {}, values: {}, assets: {}}, alarms: a.ok ? a.data.alarms : []};
   }
+  // The list where a drawing would be too small to read: phones, and tablets held upright (a 1920-wide screen at
+  // half size puts 14 px captions at 7 px). The List / Graphic button overrides it for the session.
+  function wantList(v) {
+    if (v.wall) return false;
+    let pref = null;
+    try { pref = sessionStorage.getItem("opcare-hmi-list"); } catch (e) { /* storage off */ }
+    if (pref === "1" || pref === "0") return pref === "1";
+    const w = window.innerWidth, hgt = window.innerHeight;
+    return w < 900 || (w < 1200 && hgt > w);
+  }
   async function openScreen(root, id, asset, opts = {}) {
     const {doc, data, alarms} = await loadScreen(id, asset);
     const v = {id, asset, doc, roles: data.roles || {}, values: data.values || {}, assets: data.assets || {}, alarms: new Map(alarms.map((a) => [a.alarm_id, a])),
       byTag: new Map(), dirty: new Set(), trends: {}, list: false, root, wall: !!opts.wall, zoom: 1};
-    v.list = !v.wall && (window.innerWidth < 720 || sessionStorage.getItem("opcare-hmi-list") === "1");
+    v.list = wantList(v);
     // which elements show which tags
     doc.elements.forEach((e) => Object.values(e.bind || {}).forEach((src) => {
       const t = src.tag || v.roles[src.role];
       if (t) { if (!v.byTag.has(t)) v.byTag.set(t, []); v.byTag.get(t).push(e.id); }
     }));
     st.view = v;
+    if (!opts.wall && st.lastScreen !== `${id}~${asset || ""}`) window.scrollTo(0, 0);   // a new screen starts at its top
+    st.lastScreen = `${id}~${asset || ""}`;
     render(v);
     v.onValues = (ev) => {
       let any = false;
@@ -145,7 +157,7 @@
       schedule(v);
       if (v.faceplate) v.faceplate.refresh();
     };
-    v.onResize = () => { const want = !v.wall && (window.innerWidth < 720 || sessionStorage.getItem("opcare-hmi-list") === "1"); if (want !== v.list) { v.list = want; render(v); } };
+    v.onResize = () => { const want = wantList(v); if (want !== v.list) { v.list = want; render(v); } };
     window.addEventListener("opcare:values", v.onValues);
     window.addEventListener("opcare:alarm", v.onAlarm);
     window.addEventListener("resize", v.onResize);
@@ -303,19 +315,26 @@
     const trendBox = h("div", {class: "fp-trend"});
     const close = h("button", {type: "button", class: "btn ghost small", id: "fp-close", "aria-label": "Close", onclick: () => closeFaceplate(v)}, "×");
     box.append(h("div", {class: "fp-head"}, h("div", {}, h("b", {translate: "no"}, name), h("div", {class: "muted small"}, L().pick(d, "name"))), close), body, trendBox);
+    let lastSig = null;
     function refresh() {
       const {s, q, unit} = slotsOf(v, e);
       const rows = Object.entries(e.bind || {}).map(([slot, src]) => {
         const t = src.tag || v.roles[src.role], x = t ? v.values[t] : null, isBad = q[slot] !== undefined && q[slot] < 64;
         return h("tr", {"data-slot": slot}, h("th", {scope: "row"}, slotText(slot)),
-          h("td", {class: "num", translate: "no"}, isBad ? "?" : stateText(slot, s[slot]), unit[slot] ? h("span", {class: "unit"}, unit[slot]) : null,
+          h("td", {class: "num", translate: "no"}, isBad ? "?" : stateText(slot, s[slot], e.props?.decimals), unit[slot] ? h("span", {class: "unit"}, unit[slot]) : null,
             isBad ? h("div", {class: "muted small"}, L().t("Bad quality")) : null),
           h("td", {class: "muted small mono", translate: "no"}, t || "—", x?.ts ? h("div", {}, new Date(x.ts).toLocaleTimeString(L().locale)) : null),
           h("td", {}, t ? h("button", {type: "button", class: "btn ghost small", "data-trend": t, onclick: () => showTrend(t, slotText(slot))}, "Trend") : null));
       });
       const al = alarmsOf(v, e);
+      // Values change every second; the alarm list only when an alarm comes, goes or is acknowledged. Rebuilding it
+      // on every value would wipe a shelve form while someone is typing the reason.
+      const sig = al.map((a) => `${a.alarm_id}:${a.acked}:${a.priority}`).join("|");
+      const table = h("table", {class: "grid compact fp-values"}, h("tbody", {}, rows));
+      if (sig === lastSig && body.firstChild) { body.firstChild.replaceWith(table); return; }
+      lastSig = sig;
       body.replaceChildren(
-        h("table", {class: "grid compact fp-values"}, h("tbody", {}, rows)),
+        table,
         h("h3", {}, al.length ? `${L().t("Alarms")} · ${al.length}` : L().t("No alarms")),
         !al.length ? "" : h("ul", {class: "fp-alarms"}, al.map((a) => h("li", {"data-alarm": a.alarm_id},
           h("span", {class: `prio p-${a.priority}`}, a.priority), " ", h("span", {translate: "no"}, L().pick(a, "message")),
@@ -363,43 +382,72 @@
     power: "Power", live: "Live", soc: "State of charge", charging: "Charging", floor: "Floor", fire: "Fire", forced: "Forced", online: "Online",
     recording: "Recording", alarm: "Alarm", tamper: "Tamper", on: "On", leak: "Leak", fill: "Fill"};
   const slotText = (s) => L().t(SLOT_TEXT[s] || s);
-  function stateText(slot, v) {
+  function stateText(slot, v, d) {
     if (v === undefined || v === null) return "—";
     if (typeof v === "boolean") return L().t(v ? "Yes" : "No");
-    return SYM().fmt(v);
+    if (typeof v === "string") return L().t(v);
+    return SYM().fmt(v, d);
   }
 
   // ------------------------------------------------------------------ phone: the screen as a list
   function renderList(v) {
     const box = $("hmi-list");
     if (!box) return;
-    const els = v.doc.elements.filter((e) => e.type !== "text" && e.type !== "clock" && !SYM().all[e.type]?.line || (SYM().all[e.type]?.line && Object.keys(e.bind || {}).length))
-      .sort((a, b) => (Math.round(a.y / 40) - Math.round(b.y / 40)) || (L().rtl ? b.x - a.x : a.x - b.x));
+    // Static drawing (pipes, check valves, captions) says nothing in a list: keep what shows data or leads somewhere.
+    const says = (e) => e.type === "frame" || e.type === "alarms" || e.type === "button" || e.asset || Object.keys(e.bind || {}).length;
+    const els = v.doc.elements.filter((e) => e.type !== "text" && e.type !== "clock" && says(e))
+      .sort((a, b) => (Math.round(a.y / 40) - Math.round(b.y / 40)) || a.x - b.x);    // drawing order: P-1 before P-2 in both languages
     const frames = els.filter((e) => e.type === "frame");
     const inside = (e, f) => e !== f && e.x >= f.x && e.y >= f.y && e.x + e.w <= f.x + f.w && e.y + e.h <= f.y + f.h;
     const groups = frames.map((f) => ({f, items: els.filter((e) => e.type !== "frame" && inside(e, f))}));
     const loose = els.filter((e) => e.type !== "frame" && !frames.some((f) => inside(e, f)));
     const row = (e) => {
       const d = SYM().all[e.type], {s, q, unit} = slotsOf(v, e), al = alarmsOf(v, e), top = al[0];
-      const label = L().pick(e, "label") || (e.asset && v.assets[e.asset]?.name) || (d?.widget && boundTags(v, e)[0]) || L().pick(d, "name");
+      const stateOf = () => { const x = s.value, k = x === true ? "true" : x === false ? "false" : String(x); const m = (e.props?.states || []).find((y) => String(y.value) === k); return m ? L().pick(m, "text") : ""; };
+      const label = L().pick(e, "label") || (e.asset && v.assets[e.asset]?.name) || nearLabel(v, e) || (e.type === "state" && stateOf()) || (d?.widget && boundTags(v, e)[0]) || L().pick(d, "name");
       let status;
-      if (e.type === "alarms") return h("div", {class: "hmi-row alarms-row"}, h("b", {}, label), h("ul", {class: "fp-alarms"}, ctx(v, e).alarms.slice(0, 10).map((a) =>
-        h("li", {}, h("span", {class: `prio p-${a.priority}`}, a.priority), " ", h("span", {translate: "no"}, L().pick(a, "message"))))));
+      if (e.type === "alarms") return h("div", {class: "hmi-row alarms-row"}, h("b", {}, label), h("ul", {class: "fp-alarms"}, ctx(v, e).alarms.slice(0, 10).map((a) => {
+        // tapping an alarm opens the faceplate of what raised it, when that is on this screen (people tap the alarm first)
+        const own = v.doc.elements.find((x) => x.type !== "alarms" && (a.asset_id && x.asset === a.asset_id || boundTags(v, x).includes(a.tag_id)));
+        return h("li", own ? {class: "tap", role: "button", tabindex: "0", "data-alarm-el": own.id, onclick: () => activate(v, own.id)} : {},
+          h("span", {class: `prio p-${a.priority}`}, a.priority), " ", h("span", {translate: "no"}, L().pick(a, "message")));
+      })));
       if (e.type === "button") return h("a", {class: "hmi-row hmi-nav", href: e.link?.screen ? `#screen-${enc(e.link.screen)}${e.link.asset ? "~" + enc(e.link.asset) : ""}` : e.link?.page ? `#${e.link.page}` : "#screens"},
         h("span", {translate: "no"}, label), top ? h("span", {class: `prio p-${top.priority}`}, top.priority) : null, h("span", {"aria-hidden": "true"}, L().rtl ? "‹" : "›"));
       const parts = Object.keys(e.bind || {}).map((slot) => {
         const isBad = q[slot] !== undefined && q[slot] < 64;
-        return `${slotText(slot)}: ${isBad ? "?" : stateText(slot, s[slot])}${unit[slot] && !isBad && typeof s[slot] === "number" ? " " + unit[slot] : ""}`;
-      });
+        if (isBad) return `${slotText(slot)}: ${L().t("no reading")}`;
+        if (e.type === "state") return label === stateOf() ? "" : stateOf() || stateText(slot, s[slot]);
+        const name = slot === "open" && typeof s[slot] === "string" ? L().t("State") : slotText(slot);
+        return `${name}: ${stateText(slot, s[slot], e.props?.decimals)}${unit[slot] && typeof s[slot] === "number" ? " " + unit[slot] : ""}`;
+      }).filter(Boolean);
       status = parts.join(" · ") || "";
       return h("button", {type: "button", class: `hmi-row${top ? " p-" + top.priority : ""}`, "data-el": e.id, onclick: () => activate(v, e.id)},
         h("span", {class: "hmi-row-icon", "aria-hidden": "true"}, iconSvg(v, e)),
         h("span", {class: "hmi-row-text"}, h("b", {translate: "no"}, label), h("span", {class: "muted small", translate: "no"}, status)),
         top ? h("span", {class: `prio p-${top.priority}${top.acked ? "" : " hmi-blink"}`}, top.priority) : null);
     };
-    box.replaceChildren(...groups.filter((g) => g.items.length).map((g) => h("section", {class: "hmi-group"}, h("h2", {translate: "no"}, L().pick(g.f, "label") || ""), g.items.map(row))),
-      loose.length ? h("section", {class: "hmi-group"}, loose.map(row)) : "");
+    // Long groups (fifty villas) go last, so the figures and links around them are not buried under a long scroll.
+    const section = (g) => h("section", {class: "hmi-group"}, h("h2", {translate: "no"}, L().pick(g.f, "label") || ""), g.items.map(row));
+    const used = groups.filter((g) => g.items.length), BIG = 20;
+    box.replaceChildren(...used.filter((g) => g.items.length <= BIG).map(section),
+      loose.length ? h("section", {class: "hmi-group"}, loose.map(row)) : "", ...used.filter((g) => g.items.length > BIG).map(section));
     if (v.faceplate) v.faceplate.refresh();
+  }
+  // A value box on a drawing is labelled by the caption to its left ("Visitors inside"), and in a group of figures by the
+  // button above them ("Neighbourhood C"). The list has no "beside", so it borrows both.
+  function nearLabel(v, e) {
+    const cy = e.y + e.h / 2;
+    let best = null, gap = 60;
+    for (const t of v.doc.elements) {
+      if (t.type !== "text" || Math.abs(t.y + t.h / 2 - cy) > Math.max(e.h, t.h) / 2 + 4) continue;
+      const d = t.x + t.w <= e.x ? e.x - (t.x + t.w) : Infinity;      // a caption reads before its value: on its left
+      if (d < gap) { best = t; gap = d; }
+    }
+    if (!best) return "";
+    const head = v.doc.elements.filter((b) => b.type === "button" && b.y + b.h <= e.y && e.y - (b.y + b.h) < 160 && b.x < e.x + e.w && b.x + b.w > best.x)
+      .sort((a, b) => b.y - a.y)[0];
+    return head ? `${L().pick(head, "label")} · ${L().pick(best, "label")}` : L().pick(best, "label");
   }
   function iconSvg(v, e) {
     const d = SYM().all[e.type];

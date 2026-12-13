@@ -112,8 +112,8 @@ def screens(bind: dict[str, dict[str, str]]) -> list[dict]:
         s.add("pump", x, 480, 70, 70, f"P-{i + 1}", f"P-{i + 1}", bind={"running": T(p, "running"), "fault": T(p, "fault"), "speed": T(p, "speed")}, asset=p, label_pos="above")
         s.add("pipe", 0, 0, 0, 0, points=[[x + 70, 515], [x + 110, 515], [x + 110, 610]])
         s.add("check-valve", x + 93, 556, 34, 24)
-        s.add("value", x - 10, 570, 100, 34, bind={"value": T(p, "flow")}, unit="m³/h", decimals=0)
-        s.add("value", x - 10, 610, 100, 34, bind={"value": T(p, "discharge_pressure")}, unit="bar", decimals=1)
+        s.add("value", x - 10, 570, 100, 34, f"P-{i + 1} flow", f"تدفق P-{i + 1}", bind={"value": T(p, "flow")}, unit="m³/h", decimals=0)
+        s.add("value", x - 10, 610, 100, 34, f"P-{i + 1} discharge pressure", f"ضغط طرد P-{i + 1}", bind={"value": T(p, "discharge_pressure")}, unit="bar", decimals=1)
     s.add("pipe", 0, 0, 0, 0, points=[[650, 660], [1150, 660], [1150, 300], [1300, 300]])        # discharge header
     s.add("pipe", 0, 0, 0, 0, points=[[670, 610], [670, 660]])
     s.add("pipe", 0, 0, 0, 0, points=[[840, 610], [840, 660]])
@@ -141,7 +141,7 @@ def screens(bind: dict[str, dict[str, str]]) -> list[dict]:
     for i in range(2):
         p, x = f"sl1-p{i + 1}", 320 + i * 190
         s.add("pump", x, 900, 64, 64, f"Sewage pump P-{i + 1}", f"مضخة الصرف P-{i + 1}", bind={"running": T(p, "running")}, asset=p)
-        s.add("value", x - 10, 1000, 110, 34, bind={"value": T(p, "motor_current")}, unit="A", decimals=0)
+        s.add("value", x - 10, 1000, 110, 34, f"Sewage pump P-{i + 1} current", f"تيار مضخة الصرف P-{i + 1}", bind={"value": T(p, "motor_current")}, unit="A", decimals=0)
     s.add("pipe", 0, 0, 0, 0, points=[[240, 990], [300, 990], [300, 932], [320, 932]])
     s.add("pipe", 0, 0, 0, 0, points=[[384, 932], [510, 932]])
     s.add("pipe", 0, 0, 0, 0, points=[[574, 932], [700, 932], [700, 880], [900, 880]])
@@ -157,9 +157,9 @@ def screens(bind: dict[str, dict[str, str]]) -> list[dict]:
     s.add("busbar", 0, 0, 0, 0, points=[[790, 140], [790, 200]])
     s.add("breaker", 770, 200, 40, 40, "Intake breaker", "قاطع المدخل", bind={"closed": T("mv-intake", "breaker")}, asset="mv-intake")
     s.add("busbar", 0, 0, 0, 0, points=[[790, 240], [790, 300]])
-    s.add("value", 830, 200, 150, 38, bind={"value": T("mv-intake", "active_power")}, unit="kW", decimals=0)
-    s.add("value", 990, 200, 150, 38, bind={"value": T("mv-intake", "voltage")}, unit="kV", decimals=2)
-    s.add("value", 1150, 200, 130, 38, bind={"value": T("mv-intake", "frequency")}, unit="Hz", decimals=2)
+    s.add("value", 830, 200, 150, 38, "11 kV intake power", "قدرة مدخل 11 ك.ف", bind={"value": T("mv-intake", "active_power")}, unit="kW", decimals=0)
+    s.add("value", 990, 200, 150, 38, "11 kV voltage", "جهد 11 ك.ف", bind={"value": T("mv-intake", "voltage")}, unit="kV", decimals=2)
+    s.add("value", 1150, 200, 130, 38, "Frequency", "التردد", bind={"value": T("mv-intake", "frequency")}, unit="Hz", decimals=2)
     s.add("busbar", 0, 0, 0, 0, points=[[300, 300], [1280, 300]], width=7)
     s.add("text", 1100, 270, 200, 26, "11 kV busbar", "قضيب 11 ك.ف", size=13)
     for i, (ss, t, fs) in enumerate((("ss1", "ss1-t1", "abc"), ("ss2", "ss2-t2", "def"))):
@@ -171,18 +171,18 @@ def screens(bind: dict[str, dict[str, str]]) -> list[dict]:
         s.add("busbar", 0, 0, 0, 0, points=[[x0 + 250, 560], [x0 + 250, 620]])
         s.add("busbar", 0, 0, 0, 0, points=[[x0 + 40, 620], [x0 + 470, 620]], width=6)
         s.add("text", x0 + 40, 588, 200, 26, f"Substation {ss.upper()} 0.4 kV", f"المحطة الفرعية {ss.upper()} 0.4 ك.ف", size=13)
-        s.add("value", x0 + 300, 520, 150, 38, bind={"value": T(f"{t}-meter", "active_power")}, unit="kW", decimals=0)
+        s.add("value", x0 + 300, 520, 150, 38, f"Substation {ss.upper()} load", f"حمل المحطة الفرعية {ss.upper()}", bind={"value": T(f"{t}-meter", "active_power")}, unit="kW", decimals=0)
         for j, z in enumerate(fs):
             fx = x0 + 80 + j * 165
             s.add("busbar", 0, 0, 0, 0, points=[[fx, 620], [fx, 700]])
             s.add("arrow", 0, 0, 0, 0, points=[[fx, 700], [fx, 760]])
             s.add("button", fx - 75, 770, 150, 50, f"Neighbourhood {z.upper()}", f"الحي {z.upper()}", link={"screen": f"zone-{z}"}, area=f"Neighbourhood {z.upper()}")
-            s.add("value", fx - 75, 830, 150, 38, bind={"value": T(f"{ss}-feeder-{z}", "active_power")}, unit="kW", decimals=0)
+            s.add("value", fx - 75, 830, 150, 38, f"Feeder to neighbourhood {z.upper()}", f"مغذي الحي {z.upper()}", bind={"value": T(f"{ss}-feeder-{z}", "active_power")}, unit="kW", decimals=0)
     loads = [("Pump station", "محطة الضخ", "ps1-meter"), ("Clubhouse", "النادي", "club-meter"), ("Street lighting", "إنارة الشوارع", "lighting-meter"),
              ("EV charging", "شحن السيارات", "ev-meter"), ("Mosque", "المسجد", "mosque-meter"), ("School", "المدرسة", "school-meter")]
     for i, (l, la, m) in enumerate(loads):
         s.add("text", 60 + i * 225, 905, 200, 30, l, la, size=13, bold=True)
-        s.add("value", 60 + i * 225, 940, 190, 38, bind={"value": T(m, "active_power")}, unit="kW", decimals=0, asset=m)
+        s.add("value", 60 + i * 225, 940, 190, 38, l, la, bind={"value": T(m, "active_power")}, unit="kW", decimals=0, asset=m)
     s.add("solar", 1450, 110, 150, 100, "Clubhouse roof PV", "الطاقة الشمسية لسطح النادي", bind={"power": T("club-pv", "ac_power")}, asset="club-pv")
     s.add("solar", 1700, 110, 150, 100, "School roof PV", "الطاقة الشمسية لسطح المدرسة", bind={"power": T("school-pv", "ac_power")}, asset="school-pv")
     s.add("kpi", 1440, 260, 220, 100, "Solar now", "الطاقة الشمسية الآن", bind={"value": "gc.power.solar-kw"}, unit="kW", decimals=0)
@@ -232,7 +232,7 @@ def screens(bind: dict[str, dict[str, str]]) -> list[dict]:
           {"value": "false", "text": "DISARMED", "text_ar": "غير مُفعّلة", "strong": True}])
     s.add("state", 1460, 670, 200, 40, bind={"value": T("perimeter-panel", "mains_ok")}, states=[{"value": "true", "text": "Mains OK", "text_ar": "الكهرباء سليمة"},
           {"value": "false", "text": "ON BATTERY", "text_ar": "على البطارية", "strong": True}])
-    s.add("value", 1670, 670, 200, 40, bind={"value": T("perimeter-panel", "battery_voltage")}, unit="V", decimals=1)
+    s.add("value", 1670, 670, 200, 40, "Battery", "البطارية", bind={"value": T("perimeter-panel", "battery_voltage")}, unit="V", decimals=1)
     s.add("alarms", 1230, 750, 660, 300, "Security alarms", "إنذارات الأمن", rows=9, area="Gates and security")
     out.append(s.doc)
 
@@ -251,7 +251,7 @@ def screens(bind: dict[str, dict[str, str]]) -> list[dict]:
     for i in range(4):
         a, x = f"club-ahu-{i + 1}", 975 + i * 230
         s.add("ahu", x, 140, 130, 60, f"AHU-{i + 1}", f"AHU-{i + 1}", bind={"running": T(a, "fan_running")}, asset=a)
-        s.add("value", x, 230, 200, 38, bind={"value": T(a, "supply_air_temperature")}, unit="°C", decimals=1)
+        s.add("value", x, 230, 200, 38, f"AHU-{i + 1} supply air", f"هواء الإمداد AHU-{i + 1}", bind={"value": T(a, "supply_air_temperature")}, unit="°C", decimals=1)
         s.add("bar", x, 290, 200, 56, "CO₂", "CO₂", bind={"value": T(a, "co2")}, min=400, max=2000, hi=1000, hihi=1500, unit="ppm", decimals=0)
     s.add("frame", 30, 440, 900, 330, "Swimming pool", "حمام السباحة", asset="club-pool")
     s.add("pump", 70, 500, 70, 70, "Pool pump", "مضخة الحمام", bind={"running": T("club-pool", "pump_running")}, asset="club-pool")

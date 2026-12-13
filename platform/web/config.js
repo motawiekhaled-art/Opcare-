@@ -86,6 +86,7 @@
       $(id).classList.toggle("active", tab === v); $(id).setAttribute("aria-current", tab === v ? "page" : "false");
     });
     $("app-sub").textContent = {screens: "Screens", live: "Live values", alarms: "Alarms", assets: "Asset model", sources: "Source configuration", editor: "Source configuration", admin: "Administration"}[view];
+    if (view !== "screens") window.scrollTo(0, 0);        // a new page starts at its top (screens keep their place on a refresh)
     if (!token()) return;
     if (view === "screens") { window.OpcareHMI?.route(hash).catch((e) => toast(e.message, "error")); return; }
     if (view === "alarms") { window.OpcareAlarms?.open(hash.startsWith("#alarms-") ? hash.slice(8) : "active").catch((e) => toast(e.message, "error")); return; }

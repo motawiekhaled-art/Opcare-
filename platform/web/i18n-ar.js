@@ -1,6 +1,6 @@
 /* Opcare DAQ – Arabic for the interface (roadmap 2.3). Keys are the English exactly as the screens show it; patterns
-   cover texts with numbers. Terms follow Egyptian control-room usage: إنذار (alarm), إقرار (acknowledge), تعليق مؤقت
-   (shelve), المناوب (on call). Connector set-up forms for engineers are partly covered and stay mostly English. */
+   cover texts with numbers. Terms follow Egyptian control-room usage: إنذار (alarm), إقرار (acknowledge), تأجيل
+   (shelve; not تعليق, which staff read as "comment"), المناوب (on call). Connector set-up forms for engineers are partly covered and stay mostly English. */
 window.OpcareI18n.add("ar", {
   // shell, sign-in
   "Opcare DAQ": "Opcare DAQ", "Data Acquisition Platform": "منصة اقتناء البيانات", "Main": "القائمة الرئيسية", "Screens": "الشاشات", "Live values": "القيم الحية",
@@ -27,14 +27,14 @@ window.OpcareI18n.add("ar", {
     "ما يحتاج إلى انتباه الآن، الأهم أولًا. أقِرّ بما رأيته، وعلّق مؤقتًا (مع ذكر السبب) ما هو معروف وجارٍ التعامل معه.",
   "Alarms view": "عرض الإنذارات", "Active": "النشطة", "History": "السجل", "Rules": "القواعد", "Figures": "المؤشرات", "Notify": "الإشعارات",
   "Critical": "حرج", "High": "عالٍ", "Medium": "متوسط", "Low": "منخفض", "critical": "حرج", "high": "عالٍ", "medium": "متوسط", "low": "منخفض",
-  "Last 10 min": "آخر 10 دقائق", "new alarms": "إنذارات جديدة", "Shelved": "معلّقة", "hidden for now": "مخفية مؤقتًا", "Find an alarm, asset or tag…": "ابحث عن إنذار أو أصل أو وسم…",
-  "Priority": "الأولوية", "All priorities": "كل الأولويات", "Area": "المنطقة", "All areas": "كل المناطق", "Show shelved": "إظهار المعلّقة", "Acknowledge all shown": "إقرار كل المعروض",
-  "State": "الحالة", "Since": "منذ", "Alarm": "الإنذار", "Ack": "إقرار", "Acknowledge": "إقرار", "Shelve…": "تعليق…", "Unshelve…": "إلغاء التعليق…", "Comment…": "تعليق نصي…",
+  "Last 10 min": "آخر 10 دقائق", "new alarms": "إنذارات جديدة", "Shelved": "مؤجلة", "hidden for now": "مخفية مؤقتًا", "Find an alarm, asset or tag…": "ابحث عن إنذار أو أصل أو وسم…",
+  "Priority": "الأولوية", "All priorities": "كل الأولويات", "Area": "المنطقة", "All areas": "كل المناطق", "Show shelved": "إظهار المؤجلة", "Acknowledge all shown": "إقرار كل المعروض",
+  "State": "الحالة", "Since": "منذ", "Alarm": "الإنذار", "Ack": "إقرار", "Acknowledge": "إقرار", "Shelve…": "تأجيل…", "Unshelve…": "إلغاء التأجيل…", "Comment…": "ملاحظة…",
   "Unacknowledged": "غير مُقَرّ", "Acknowledged": "تم الإقرار", "Cleared, not acknowledged": "زال ولم يُقَرّ", "chattering": "متذبذب", "3 or more times in the last minute": "3 مرات أو أكثر في الدقيقة الأخيرة",
   "No alarms. Everything is normal.": "لا توجد إنذارات. كل شيء طبيعي.", "No alarm matches the filters.": "لا يوجد إنذار يطابق عوامل التصفية.", "Nothing to acknowledge.": "لا يوجد ما يُقَرّ.",
-  "Shelve this alarm": "تعليق هذا الإنذار مؤقتًا", "For": "لمدة", "Reason": "السبب", "e.g. sensor replaced tomorrow; guard posted": "مثال: سيتم تغيير الحساس غدًا؛ تم تعيين حارس",
-  "Shelve": "تعليق", "Unshelve this alarm": "إلغاء تعليق هذا الإنذار", "Unshelve": "إلغاء التعليق", "Unshelved.": "تم إلغاء التعليق.", "Comment": "تعليق", "Add comment": "إضافة تعليق",
-  "Comment added to the journal.": "تمت إضافة التعليق إلى السجل.", "15 minutes": "15 دقيقة", "4 hours": "4 ساعات", "8 hours": "8 ساعات", "1 day": "يوم",
+  "Shelve this alarm": "تأجيل هذا الإنذار", "For": "لمدة", "Reason": "السبب", "e.g. sensor replaced tomorrow; guard posted": "مثال: سيتم تغيير الحساس غدًا؛ تم تعيين حارس",
+  "Shelve": "تأجيل", "no reading": "لا توجد قراءة", "closed": "مغلق", "open": "مفتوح", "forced": "فتح بالقوة", "opening": "يفتح", "closing": "يغلق", "Unshelve this alarm": "إلغاء تأجيل هذا الإنذار", "Unshelve": "إلغاء التأجيل", "Unshelved.": "تم إلغاء التأجيل.", "Comment": "ملاحظة", "Add comment": "إضافة ملاحظة",
+  "Comment added to the journal.": "تمت إضافة الملاحظة إلى السجل.", "15 minutes": "15 دقيقة", "4 hours": "4 ساعات", "8 hours": "8 ساعات", "1 day": "يوم",
   "Last": "آخر", "hour": "ساعة", "Time": "الوقت", "Event": "الحدث", "Who": "مَن", "Cleared": "زال", "Acknowledged note": "إشعار الإقرار",
   "New rule": "قاعدة جديدة", "New alarm rule": "قاعدة إنذار جديدة", "Rule id": "معرّف القاعدة", "Name": "الاسم", "Watches": "يراقب", "A role on every asset of a template": "دور في كل أصل من قالب",
   "One tag": "وسم واحد", "Template": "القالب", "Role": "الدور", "Condition": "الشرط", "Limit": "الحد", "Deadband": "النطاق الميت", "How far back past the limit before it clears": "كم يجب أن تعود القيمة بعد الحد قبل أن يزول",
@@ -122,7 +122,7 @@ window.OpcareI18n.add("ar", {
   "Click the points; double-click or Enter to finish, Escape to cancel.": "انقر النقاط؛ انقر مرتين أو Enter للإنهاء، وEscape للإلغاء.", "Press Delete this screen again to delete it.": "اضغط حذف هذه الشاشة مرة أخرى لحذفها.",
   "Screen deleted.": "تم حذف الشاشة.", "— role —": "— الدور —", "Off": "إيقاف",
   // counts in headings (the "· n" pattern translates the words)
-  "Quality code null": "لا توجد بيانات", "Shelved for {n} min.": "تم التعليق لمدة {n} دقيقة.", "Escalations in progress": "تصعيدات جارية", "Escalation policies": "سياسات التصعيد", "On-call rotas": "جداول المناوبة", "Pump tripped": "توقف المضخة",
+  "Quality code null": "لا توجد بيانات", "Shelved for {n} min.": "تم التأجيل لمدة {n} دقيقة.", "Escalations in progress": "تصعيدات جارية", "Escalation policies": "سياسات التصعيد", "On-call rotas": "جداول المناوبة", "Pump tripped": "توقف المضخة",
   // element settings in the editor
   "decimals": "المنازل العشرية", "unit": "الوحدة", "min": "الحد الأدنى", "max": "الحد الأقصى", "lo": "منخفض", "hi": "مرتفع", "lolo": "منخفض جدًا", "hihi": "مرتفع جدًا",
   "minutes": "الدقائق", "rows": "الصفوف", "letters": "الحروف", "size": "الحجم", "bold": "عريض", "align": "المحاذاة", "width": "العرض", "area": "المنطقة", "asset": "الأصل",
@@ -143,7 +143,7 @@ window.OpcareI18n.add("ar", {
   ["^(\\d+) unacknowledged alarm\\(s\\)( — alarm flood)?$", "$1 إنذار غير مُقَرّ"],
   ["^(\\d+) alarm\\(s\\) acknowledged\\.$", "تم الإقرار بـ $1 إنذار."],
   ["^(\\d+) alarm\\(s\\) acknowledged as (.+)\\.( Thank you\\.)?$", "تم الإقرار بـ $1 إنذار باسم $2."],
-  ["^Shelved for (\\d+) min\\.$", "تم التعليق لمدة $1 دقيقة."],
+  ["^Shelved for (\\d+) min\\.$", "تم التأجيل لمدة $1 دقيقة."],
   ["^(\\d+) entries( \\(the newest 1,000\\))?$", "$1 سجل"],
   ["^(\\d+) more: narrow the filters\\.$", "$1 أخرى: ضيّق عوامل التصفية."],
   ["^([\\d.]+) per hour$", "$1 في الساعة"],

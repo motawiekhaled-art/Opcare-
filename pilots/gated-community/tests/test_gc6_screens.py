@@ -57,6 +57,11 @@ def test_every_screen_is_complete(gc):
                         problems.append(f"{d['screen_id']}: asset {a}")
                 if not (e.get("label_ar") or not e.get("label")):
                     problems.append(f"{d['screen_id']}: {e['id']} has no Arabic label")
+                # a figure needs a name on a phone too: its own label or a caption just to its left (as the list reads it)
+                if e["type"] in ("value", "kpi", "bar", "gauge") and e.get("bind") and not e.get("label_ar") and not any(
+                        t["type"] == "text" and t.get("label_ar") and 0 <= e["x"] - (t["x"] + t["w"]) < 60
+                        and abs(t["y"] + t["h"] / 2 - (e["y"] + e["h"] / 2)) <= max(e["h"], t["h"]) / 2 + 4 for t in d["elements"]):
+                    problems.append(f"{d['screen_id']}: {e['id']} has no name for the phone list")
         return docs, tags_total, problems
     docs, n, problems = loop.run_until_complete(go())
     assert len(docs) == 12 and problems == [], problems[:10]
