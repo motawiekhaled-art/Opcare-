@@ -101,7 +101,7 @@ def test_incidents_on_the_screens_in_arabic(gc):
             await pg.screenshot(path="/tmp/gc6-water-ar.png")
             await pg.click(sel)
             await pg.wait_for_selector("#faceplate [data-fp-ack]")
-            assert "مضخة رفع P-2" in await pg.inner_text("#faceplate")            # the asset's Arabic name (2.4)
+            assert f"مضخة رفع P-{running + 1}" in await pg.inner_text("#faceplate")   # the asset's Arabic name (2.4)
             await pg.click("#faceplate [data-fp-ack]")
             await pg.wait_for_selector(f"{sel} .hmi-amark:not(.hmi-blink)", timeout=10000)
             await pg.click("#fp-close")
