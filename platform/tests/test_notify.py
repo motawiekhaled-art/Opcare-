@@ -214,8 +214,11 @@ def test_delivery_escalation_and_acknowledge_by_link():
                 a = al["tank-lo|ps.tank.level"]
                 assert a["acked"] and a["acked_by"] == "Ali Mahmoud (link)"
                 # everyone paged hears who acknowledged; Omar in Arabic
-                acks = await asyncio.to_thread(prov.wait, "meta", 3)
-                omar_ack = [x for x in acks if x["to"] == "+201001110001" and x["params"][0] == "OK"]
+                for _ in range(100):
+                    omar_ack = [x for x in prov.of("meta", "+201001110001") if x["params"][0] == "OK"]
+                    if omar_ack:
+                        break
+                    await asyncio.sleep(0.1)
                 assert omar_ack and "تم الإقرار بواسطة Ali Mahmoud (link)" in omar_ack[0]["params"][1]
                 await asyncio.to_thread(prov.wait, "email", 2, "mona@compound.test", 10)
                 n_before = len(prov.received)

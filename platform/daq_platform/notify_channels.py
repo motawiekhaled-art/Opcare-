@@ -14,6 +14,7 @@ import hashlib
 import hmac
 import json
 import smtplib
+import socket
 import ssl
 import urllib.error
 import urllib.parse
@@ -67,8 +68,10 @@ class SmtpSender(Sender):
             m.add_alternative(msg["html"], subtype="html")
         security, port = c.get("security", "starttls"), int(c.get("port") or {"ssl": 465, "starttls": 587}.get(c.get("security", "starttls"), 25))
         ctx = ssl.create_default_context()
+        helo = c.get("helo_name") or socket.gethostname() or "opcare"    # not getfqdn(): a slow DNS lookup must not delay alarms
         try:
-            smtp = smtplib.SMTP_SSL(c["host"], port, timeout=TIMEOUT_S, context=ctx) if security == "ssl" else smtplib.SMTP(c["host"], port, timeout=TIMEOUT_S)
+            smtp = smtplib.SMTP_SSL(c["host"], port, local_hostname=helo, timeout=TIMEOUT_S, context=ctx) if security == "ssl" \
+                else smtplib.SMTP(c["host"], port, local_hostname=helo, timeout=TIMEOUT_S)
             with smtp:
                 if security == "starttls":
                     smtp.starttls(context=ctx)
