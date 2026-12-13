@@ -1,0 +1,87 @@
+/* Opcare DAQ – screens (roadmap 2.3): viewer, faceplate, phone list, wall display, editor */
+.screens-page { max-width: none; }
+.screen-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.screen-card { background: #fff; border: 1px solid #E3E8EE; border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.screen-card .screen-open { font-size: 16px; color: inherit; text-decoration: none; }
+.screen-card .screen-open:hover b { text-decoration: underline; }
+.screen-folder h2 { margin-top: 0; }
+
+.hmi-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.hmi-head h1 { margin: 0; font-size: 22px; }
+.hmi-head .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.hmi-wrap { overflow: auto; border: 1px solid #CDD3DA; border-radius: 6px; background: #E3E5E8; max-height: calc(100vh - 170px); touch-action: pinch-zoom pan-x pan-y; }
+.hmi-svg { display: block; width: 100%; height: auto; }
+.hmi-svg text { font-family: "Segoe UI", Tahoma, Arial, sans-serif; }
+.hmi-el.hmi-click { cursor: pointer; }
+.hmi-el.hmi-click:focus { outline: none; }
+.hmi-el.hmi-click:focus-visible > :first-child, .hmi-el.hmi-click:hover > :first-child { filter: drop-shadow(0 0 3px #2F6FDE); }
+.hmi-blink { animation: hmi-blink 1s steps(2, start) infinite; }
+@keyframes hmi-blink { to { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .hmi-blink { animation: none; } }
+
+.faceplate { position: fixed; inset-inline-end: 18px; top: 90px; width: min(480px, calc(100vw - 24px)); max-height: calc(100vh - 110px); overflow: auto; z-index: 15;
+  background: #fff; border: 1px solid #B8C0CA; border-radius: 10px; box-shadow: 0 10px 30px rgba(10, 31, 68, .25); padding: 12px 14px; }
+.fp-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.fp-head b { font-size: 17px; }
+.fp-values th { text-align: start; font-weight: 600; }
+.fp-alarms { list-style: none; padding: 0; margin: 4px 0; }
+.fp-alarms li { padding: 6px 0; border-bottom: 1px solid #EEF0F2; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.fp-alarms li.tap { cursor: pointer; min-height: 40px; }
+.fp-alarms li.tap:hover, .fp-alarms li.tap:focus-visible { background: #F3F6FA; }
+.fp-trend-svg { width: 100%; height: auto; margin-top: 8px; }
+
+.hmi-list { display: flex; flex-direction: column; gap: 12px; }
+.hmi-group h2 { font-size: 15px; margin: 6px 0; color: #5B6B7B; }
+.hmi-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 10px; background: #fff; border: 1px solid #E3E8EE;
+  border-radius: 8px; margin-bottom: 6px; text-align: start; font: inherit; color: inherit; text-decoration: none; cursor: pointer; }
+.hmi-row.p-critical { border-inline-start: 6px solid #C8102E; } .hmi-row.p-high { border-inline-start: 6px solid #E06D10; }
+.hmi-row.p-medium { border-inline-start: 6px solid #E8B800; } .hmi-row.p-low { border-inline-start: 6px solid #2F6FDE; }
+.hmi-row-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.hmi-row-icon { flex: none; width: 36px; height: 36px; }
+.hmi-nav { justify-content: space-between; font-weight: 600; }
+.alarms-row { flex-direction: column; align-items: stretch; cursor: default; }
+
+/* wall display: no menus, the screen fills the display */
+body.kiosk header.top, body.kiosk .accent { display: none; }
+body.kiosk .screens-page { padding: 0; margin: 0; }
+body.kiosk .wall-bar { display: flex; gap: 14px; align-items: center; padding: 4px 10px; background: #1F2933; color: #fff; font-weight: 600; }
+body.kiosk .wall-bar .btn { color: #fff; border-color: #5B6B7B; }
+body.kiosk .wall-bar #wall-name { flex: 1; }
+body.kiosk .wall-screen .hmi-svg { max-height: calc(100vh - 40px); width: auto !important; max-width: 100%; margin: 0 auto; }
+body.kiosk { cursor: none; }
+body.kiosk .wall-bar:hover, body.kiosk .wall-bar:hover * { cursor: default; }
+
+/* editor */
+.hmi-editor { display: grid; grid-template-columns: 220px minmax(0, 1fr) 300px; gap: 10px; height: calc(100vh - 150px); }
+.hmi-palette, .hmi-props { overflow: auto; background: #fff; border: 1px solid #E3E8EE; border-radius: 8px; padding: 8px; }
+.hmi-palette input[type=search] { width: 100%; margin-bottom: 6px; }
+.hmi-palette h3 { font-size: 12px; text-transform: uppercase; color: #5B6B7B; margin: 10px 0 4px; }
+.pal-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.pal-item { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px; border: 1px solid #E3E8EE; border-radius: 6px; background: #FAFBFC;
+  font-size: 11px; cursor: grab; text-align: center; line-height: 1.15; }
+.pal-item:hover, .pal-item:focus { border-color: #2F6FDE; outline: none; }
+.pal-item svg { width: 44px; height: 34px; }
+.hmi-canvas-wrap { overflow: auto; background: #C9CED4; border-radius: 8px; position: relative; }
+.hmi-canvas { display: block; transform-origin: 0 0; }
+.hmi-canvas .sel-box { fill: none; stroke: #2F6FDE; stroke-width: 1.5; stroke-dasharray: 5 3; pointer-events: none; }
+.hmi-canvas .handle { fill: #fff; stroke: #2F6FDE; stroke-width: 1.5; cursor: nwse-resize; }
+.hmi-canvas .handle.pt { cursor: move; fill: #2F6FDE; }
+.hmi-canvas .rubber { fill: rgba(47, 111, 222, .08); stroke: #2F6FDE; stroke-dasharray: 4 3; }
+.hmi-canvas .grid-line { stroke: rgba(0, 0, 0, .06); }
+.hmi-toolbar { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.hmi-toolbar .sep { width: 1px; height: 24px; background: #D0D5DB; margin: 0 4px; }
+.hmi-props .field { margin-bottom: 6px; }
+.hmi-props h3 { margin: 10px 0 4px; font-size: 13px; }
+.bind-row { display: grid; grid-template-columns: 80px 1fr; gap: 4px; align-items: center; margin-bottom: 4px; }
+.bind-row input, .bind-row select { width: 100%; min-width: 0; }
+.xy { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.xy input { width: 100%; min-width: 0; }
+.hmi-status { font-size: 12px; color: #5B6B7B; margin-top: 4px; }
+@media (max-width: 1100px) { .hmi-editor { grid-template-columns: 1fr; height: auto; } .hmi-canvas-wrap { height: 60vh; } }
+/* drawings keep left-to-right coordinates (the symbols place their own texts for Arabic); each text still reads in its own direction */
+.hmi-svg, .hmi-canvas, .fp-trend-svg, .pal-item svg, .hmi-row-icon svg { direction: ltr; }
+.hmi-svg text, .hmi-canvas text, .fp-trend-svg text { unicode-bidi: plaintext; }
+/* labels stay readable where they cross pipes and busbars */
+.hmi-svg .hmi-label, .hmi-canvas text { paint-order: stroke; stroke: #E3E5E8; stroke-width: 4px; stroke-linejoin: round; }
+.fp-shelve { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
+.fp-shelve input { flex: 1; min-width: 140px; }

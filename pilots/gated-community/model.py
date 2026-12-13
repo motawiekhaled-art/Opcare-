@@ -23,6 +23,7 @@ import community as C
 
 TZ = ZoneInfo(C.TZ)
 RHO_G = 1000 * 9.81
+WATER_DUTY = 0.35                                              # share of 90-second slots in which a household draws water
 PRAYERS = [(5, 15), (11, 55), (14, 40), (17, 0), (18, 25)]     # Cairo, winter (good enough for loads)
 
 
@@ -134,7 +135,10 @@ class Model:
                 kw += 1.1 if vl.pool and 8 <= h < 16 else 0.0
                 kw += 7.0 if vl.ev and (h >= 22 or h < 2) and (lt.toordinal() + vl.plot) % 2 == 0 else 0.0
                 kw *= 1 + wobble(k, now, 900, 0.12)
-                lpm = vl.people * water_prof * (2.2 + wobble(k + "w", now, 300, 0.8))
+                # Households draw water in bursts (taps, showers, the tank's float valve), not a steady trickle, so the
+                # meter sees the flow stop many times an hour. Same average: the burst rate is divided by the duty.
+                burst = zlib.crc32(f"{k}:{int(now // 90)}".encode()) % 1000 < WATER_DUTY * 1000
+                lpm = vl.people * water_prof * (2.2 + wobble(k + "w", now, 300, 0.8)) / WATER_DUTY if burst else 0.0
                 lpm += 9.0 if vl.garden and 6.0 <= h < 6.5 else 0.0
                 gas = 0.012 * vl.people * (bump(h, 13, 0.7) + bump(h, 19.5, 0.8)) + 0.01 * water_prof
             else:
@@ -146,7 +150,9 @@ class Model:
             self.reg[f"{k}.kwh"] += kw * hr
             self.reg[f"{k}.m3"] += lpm * dt / 60000
             self.reg[f"{k}.gas"] += gas * hr
-            self.reg[f"{k}.flow_s"] = self.reg[f"{k}.flow_s"] + dt if lpm > 0.05 else 0.0
+            # an hour-long history step cannot see the pauses between bursts: there, only a leak keeps water running
+            running = lpm > 0.05 if dt <= 90 else leak > 0
+            self.reg[f"{k}.flow_s"] = self.reg[f"{k}.flow_s"] + dt if running else 0.0
             zone_kw[vl.zone] += kw
             domestic_lpm += lpm
             villas[k] = {"kw": round(kw, 3), "kwh": round(self.reg[f"{k}.kwh"], 2), "v": round(231.0 - 0.004 * zone_kw[vl.zone] + wobble(k + "v", now, 120, 1.2), 1) if on else 0.0,

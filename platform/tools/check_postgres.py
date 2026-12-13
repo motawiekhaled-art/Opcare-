@@ -142,6 +142,11 @@ def main(admin_dsn: str) -> None:
     st.save_alarm_changes([{**a1, "acked": True}], ["x|s1.b"],
                           [(1762192802000, "pump-trip|s1.c", "pump-trip", "s1.c", "pump-1", "high", "ack", "ahmed", None, "Pump 1 tripped", "it's reset")])
     st.delete_alarm_rule("gone")
+    # screens (roadmap 2.3)
+    st.save_screen({"screen_id": "ps", "name": "Pump station", "elements": [{"id": "p", "type": "pump"}]}, "khaled")
+    st.save_screen({"screen_id": "ps-b", "name": "Pump station B", "name_ar": "محطة الضخ", "elements": []}, "mona", keep=1)   # recorded, not run: a new id
+    st.save_screen({"screen_id": "gone", "name": "Old", "elements": []}, "khaled")
+    st.delete_screen("gone")
     # notifications (roadmap 2.2)
     st.save_notify_doc("person", "omar", {"person_id": "omar", "name": "Omar", "phone": "+201001110001"}, "khaled")
     st.save_notify_doc("person", "omar", {"person_id": "omar", "name": "Omar Hassan", "phone": "+201001110001"}, "khaled")
@@ -169,6 +174,7 @@ def main(admin_dsn: str) -> None:
     st.get_setting("history"); st.list_calcs(); st.tag_owner("s1.a"); st.asset_of_tag("s1.a"); st.timescale()
     st.list_alarm_rules(); st.load_alarm_states(); st.alarm_events(0, 10 ** 14); st.alarm_events(0, 10 ** 14, "pump-trip|s1.c", "s1.c", "pump-1", "ack", 5)
     st.alarm_activations(0); st.template_bindings("centrifugal-pump", "flow"); st.asset_names(); st.tag_assets(["s1.a", "s1.c"])
+    st.list_screens(); st.get_screen("ps"); st.screen_versions("ps"); st.screen_version("ps", 2); st.tag_values(["s1.a", "s1.c"]); st.asset_bindings("pump-1")
     st.notify_docs(); st.notify_docs("person"); st.open_pages(); st.pages(0); st.pages(0, "pump-trip|s1.c", 5)
     st.message_by_ref("wamid.1"); st.last_message_to("+201001110001", "whatsapp"); st.notify_log(0, 10 ** 14)
     st.notify_log(0, 10 ** 14, "pump-trip|s1.c", "omar", "sent", "p1", 5)
@@ -206,6 +212,9 @@ def main(admin_dsn: str) -> None:
         "deleted calculation gone": ("SELECT count(*) FROM calcs WHERE tag_id = 's1.gone'", "0"),
         "alarm rule upserted, deleted rule and its states gone": ("SELECT string_agg(doc->>'name', ',') || ' ' || (SELECT count(*) FROM alarm_state WHERE alarm_id LIKE 'gone|%') FROM alarm_rules", "Pump trip 0"),
         "alarm state upserted, normal one deleted": ("SELECT string_agg(alarm_id || ':' || (doc->>'acked'), ',') FROM alarm_state", "pump-trip|s1.c:true"),
+        "screens saved with versions, Arabic name kept, deleted screen gone": (
+            "SELECT string_agg(s.screen_id || ':' || coalesce(s.doc->>'name_ar', '-') || ':' || (SELECT string_agg(version::text, ',') FROM screen_versions v WHERE v.screen_id = s.screen_id), ',' ORDER BY s.screen_id) FROM screens s",
+            "ps:-:1,ps-b:محطة الضخ:1"),
         "notify doc upserted, deleted one gone": ("SELECT string_agg(kind || ':' || (doc->>'name'), ',') FROM notify_docs", "person:Omar Hassan"),
         "pages upserted with state": ("SELECT string_agg(page_id || ':' || state, ',' ORDER BY page_id) FROM notify_pages WHERE state = doc->>'state'", "p1:closed,p2:open"),
         "outbox ids returned and updated": ("SELECT string_agg(channel || ':' || status || ':' || attempts || ':' || coalesce(latency_ms::text, '-'), ',' ORDER BY id) FROM notify_log",

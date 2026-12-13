@@ -34,8 +34,8 @@
   const STATUS_TEXT = {queued: "Queued", retrying: "Retrying", sent: "Sent", delivered: "Delivered", read: "Read", grouped: "Sent in a group",
     failed: "Failed", undelivered: "Not delivered", cancelled: "Not needed (acknowledged)"};
   const KIND_TEXT = {alert: "Alarm", escalation: "Escalation", repeat: "Reminder", ack: "Acknowledged note", test: "Test"};
-  const fmtTime = (iso) => iso ? new Date(iso).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "";
-  const hhmm = (iso) => iso ? new Date(iso).toLocaleString([], {weekday: "short", hour: "2-digit", minute: "2-digit"}) : "";
+  const fmtTime = (iso) => iso ? new Date(iso).toLocaleString(window.OpcareI18n?.locale, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit"}) : "";
+  const hhmm = (iso) => iso ? new Date(iso).toLocaleString(window.OpcareI18n?.locale, {weekday: "short", hour: "2-digit", minute: "2-digit"}) : "";
   const field = (label, input, help) => h("label", {class: "field"}, h("span", {}, label), input, help ? h("span", {class: "muted small"}, help) : null);
   const enc = encodeURIComponent;
 
@@ -82,16 +82,16 @@
       !s.public_url && notSet.length < 4 ? h("p", {class: "muted small"}, "Messages carry no acknowledge link until an admin gives the platform's public address under Channels.") : null,
       h("h2", {}, "On call now"),
       s.on_call.length ? h("div", {class: "oncall-grid"}, s.on_call.map((r) => h("div", {class: "oncall-card", "data-rota": r.rota_id},
-        h("div", {class: "akpi-label"}, r.name, r.override ? h("span", {class: "chip"}, "cover") : null),
-        h("b", {}, r.people.length ? r.people.map((p) => p.name).join(", ") : "Nobody"),
+        h("div", {class: "akpi-label"}, h("span", {translate: "no"}, r.name), r.override ? h("span", {class: "chip"}, "cover") : null),
+        r.people.length ? h("b", {translate: "no"}, r.people.map((p) => p.name).join(", ")) : h("b", {}, "Nobody"),
         h("span", {class: "muted small"}, r.until ? `until ${hhmm(r.until)}` : "")))) : h("p", {class: "muted"}, "No rotas yet."),
       h("h2", {}, `Escalations in progress · ${s.open.length}`),
       s.open.length ? h("div", {class: "table-wrap"}, h("table", {class: "grid", id: "notify-open"},
         h("thead", {}, h("tr", {}, ["Alarm", "Policy", "Step", "Told", "Next escalation"].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, s.open.map((p) => h("tr", {"data-page": p.page_id},
-          h("td", {}, h("span", {class: `prio p-${p.alarm.priority}`}, p.alarm.priority), " ", p.alarm.message),
+          h("td", {}, h("span", {class: `prio p-${p.alarm.priority}`}, p.alarm.priority), " ", h("span", {translate: "no"}, window.OpcareI18n?.pick(p.alarm, "message") || p.alarm.message)),
           h("td", {}, p.policy_name), h("td", {class: "num"}, String(p.step + 1)),
-          h("td", {class: "small"}, p.paged.map((x) => x.name).join(", ") || "—"),
+          h("td", {class: "small", translate: "no"}, p.paged.map((x) => x.name).join(", ") || "—"),
           h("td", {class: "small"}, p.next ? hhmm(p.next) : "none (last step)")))))) : h("p", {class: "muted"}, "None: every notified alarm has been acknowledged."),
       h("p", {class: "muted small"}, `Messages sent ${s.sent} · in groups ${s.grouped} · failed ${s.failed} · waiting ${s.queued}`));
   }
@@ -116,7 +116,7 @@
           h("td", {}, h("span", {class: `nstatus s-${m.status}`}, STATUS_TEXT[m.status] || m.status), m.attempts > 1 ? h("span", {class: "muted small"}, ` · ${m.attempts} tries`) : null,
             m.error ? h("div", {class: "muted small"}, m.error) : null),
           h("td", {class: "num"}, m.latency_ms !== null && m.latency_ms !== undefined ? `${(m.latency_ms / 1000).toFixed(1)} s` : ""),
-          h("td", {class: "small"}, (m.text || "").slice(0, 160))))))));
+          h("td", {class: "small", translate: "no"}, (m.text || "").slice(0, 160))))))));
   }
 
   // ------------------------------------------------------------------ people
@@ -129,7 +129,7 @@
       h("div", {class: "table-wrap"}, h("table", {class: "grid", id: "people-table"},
         h("thead", {}, h("tr", {}, ["Name", "Role", "Mobile", "WhatsApp", "E-mail", "Language", "Test", ""].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, st.people.map((p) => h("tr", {"data-person": p.person_id, class: p.enabled ? "" : "muted"},
-          h("td", {}, h("b", {}, p.name), h("div", {class: "muted small mono"}, p.person_id, p.username ? ` · user ${p.username}` : "")),
+          h("td", {translate: "no"}, h("b", {}, p.name), h("div", {class: "muted small mono"}, p.person_id, p.username ? ` · user ${p.username}` : "")),
           h("td", {class: "small"}, p.role || ""), h("td", {class: "mono small"}, p.phone || ""), h("td", {class: "mono small"}, p.whatsapp || ""),
           h("td", {class: "small"}, p.email || ""), h("td", {}, p.language === "ar" ? "العربية" : "English"),
           h("td", {class: "actions-cell"}, ["whatsapp", "sms", "email"].filter((c) => ({whatsapp: p.whatsapp, sms: p.phone, email: p.email})[c]).map((c) =>
@@ -196,7 +196,7 @@
       h("div", {class: "table-wrap"}, h("table", {class: "grid", id: "rota-table"},
         h("thead", {}, h("tr", {}, ["Rota", "How", "On call now", "Until", ""].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, st.rotas.map((r) => h("tr", {"data-rota": r.rota_id},
-          h("td", {}, h("b", {}, r.name), h("div", {class: "muted small mono"}, r.rota_id)),
+          h("td", {translate: "no"}, h("b", {}, r.name), h("div", {class: "muted small mono"}, r.rota_id)),
           h("td", {class: "small"}, r.mode === "weekly" ? r.shifts.map((s) => `${s.name ? s.name + ": " : ""}${s.days.length === 7 ? "every day" : s.days.map((d) => DAY_TEXT[d]).join(" ")} ${s.from}–${s.to} ${s.people.map(name).join(", ")}`).join(" · ")
             : `${r.members.map(name).join(" → ")}, ${r.length_days} day(s) each, handover ${r.handover}`),
           h("td", {}, r.on_call.map(name).join(", ") || "Nobody"), h("td", {class: "small"}, r.until ? hhmm(r.until) : ""),
@@ -262,7 +262,7 @@
       h("div", {class: "table-wrap"}, h("table", {class: "grid", id: "policy-table"},
         h("thead", {}, h("tr", {}, ["Policy", "For", "Steps", ""].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, st.policies.map((p) => h("tr", {"data-policy": p.policy_id, class: p.enabled ? "" : "muted"},
-          h("td", {}, h("b", {}, p.name), h("div", {class: "muted small mono"}, p.policy_id, p.enabled ? "" : " · off")),
+          h("td", {translate: "no"}, h("b", {}, p.name), h("div", {class: "muted small mono"}, p.policy_id, p.enabled ? "" : " · off")),
           h("td", {class: "small"}, [p.match.priorities.length ? p.match.priorities.join(", ") : "every priority", p.match.areas.length ? `areas ${p.match.areas.join(", ")}` : "",
             p.match.rules.length ? `rules ${p.match.rules.join(", ")}` : ""].filter(Boolean).join(" · ")),
           h("td", {class: "small"}, h("ol", {class: "steps"}, p.steps.map((s) => h("li", {}, `${s.after_min ? `after ${s.after_min} min` : "at once"}: ${s.targets.map(targetText).join(", ")}${s.channels.length ? ` by ${s.channels.map((c) => CH_TEXT[c]).join(" + ")}` : ""}`)),

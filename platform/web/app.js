@@ -105,6 +105,7 @@
     const head = el("div", "source-head");
     const left = el("div");
     left.append(el("div", "source-name", s.name), el("div", "source-meta", `${s.type.toUpperCase()} · ${s.site} · rev ${s.revision}`));
+    left.setAttribute("translate", "no");
     head.append(left, el("span", `chip st-${state}`, STATE_LABEL[state] || state));
     card.append(head);
     if (st.devices?.length) {
@@ -164,7 +165,7 @@
   function makeRow(t) {
     const tr = el("tr");
     tr.tabIndex = 0;
-    const c1 = el("td"); c1.append(el("div", "tag-id", t.tag_id.replaceAll(".", ".\u200B")), el("div", "tag-src", t.source_id));  // break lines at dots
+    const c1 = el("td"); c1.setAttribute("translate", "no"); c1.append(el("div", "tag-id", t.tag_id.replaceAll(".", ".\u200B")), el("div", "tag-src", t.source_id));  // break lines at dots
     const c2 = el("td", "num"); const c3 = el("td"); const c4 = el("td", "time"); const c5 = el("td", "num time");
     tr.append(c1, c2, c3, c4, c5);
     tr.addEventListener("click", () => select(t.tag_id));
@@ -174,6 +175,7 @@
   function paintRow(t, flash) {
     const [, c2, c3, c4, c5] = t.row.children;
     c2.replaceChildren(el("span", "val", fmtValue(t.v, t.data_type)));
+    if (typeof t.v === "string") c2.setAttribute("translate", "no"); else c2.removeAttribute("translate");
     if (t.unit && t.v !== null && t.v !== undefined) c2.firstChild.append(el("span", "unit", t.unit));
     const cls = qClass(t.q);
     c3.replaceChildren(el("span", `q q-${cls}`, QUALITY[t.q] ?? (t.q === null ? "No data" : `Code ${t.q}`)));
@@ -313,6 +315,7 @@
     {
       if (msg.type === "values") {
         received += msg.values.length;
+        window.dispatchEvent(new CustomEvent("opcare:values", {detail: msg.values}));
         msg.values.forEach((v) => {
           const t = tags.get(v.t); if (!t) return;
           if (t.ts && v.ts < t.ts) return;

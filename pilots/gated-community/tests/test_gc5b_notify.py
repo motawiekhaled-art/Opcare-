@@ -120,12 +120,12 @@ def test_pump_trip_reaches_the_technician_who_replies(gc):
         before = len(prov.received)
         t0 = time.time()
         m.incident("pump_trip", pump=running)
-        wa = await wait_for(lambda: [x for x in prov.of("meta", tech["whatsapp"]) if "tripped" in x["params"][1]], "technician's WhatsApp")
-        sms = await wait_for(lambda: [x for x in prov.of("twilio", tech["phone"]) if "tripped" in (x["body"] or "")], "technician's SMS")
+        wa = await wait_for(lambda: [x for x in prov.of("meta", tech["whatsapp"]) if "فصل" in x["params"][1]], "technician's WhatsApp (in Arabic)")
+        sms = await wait_for(lambda: [x for x in prov.of("twilio", tech["phone"]) if "فصل" in (x["body"] or "")], "technician's SMS (in Arabic)")
         took = max(x["at"] for x in wa + sms) - t0
         assert took < 60
         assert wa[0]["params"][0] == "عالٍ" and wa[0]["json"]["template"]["language"]["code"] == "ar"
-        assert not any("tripped" in (x.get("body") or " ".join(x.get("params") or [])) for x in prov.received[before:]
+        assert not any("فصل" in (x.get("body") or " ".join(x.get("params") or [])) for x in prov.received[before:]
                        if x.get("to") in {g["phone"] for g in guards})                        # not the guards' business
         # he replies "تم" on WhatsApp (a signed webhook from Meta)
         payload = {"entry": [{"changes": [{"value": {"messages": [{"from": tech["whatsapp"].lstrip("+"), "type": "text", "text": {"body": "تم"}}]}}]}]}
@@ -154,10 +154,10 @@ def test_power_cut_is_one_message_not_fifty(gc):
             return len((await acall(p, "/api/alarms?rule=villa-power-off&limit=1000", token="gc-op"))[1]["alarms"]) >= 50
         await wait_for(fifty, "50 villa alarms", 60)
         alarmed = time.time() - t0
-        msgs = await wait_for(lambda: [x for x in prov.of("meta", tech["whatsapp"])[before:] if "Villa" in x["params"][1] or "إنذارات" in x["params"][1]],
+        msgs = await wait_for(lambda: [x for x in prov.of("meta", tech["whatsapp"])[before:] if "كهرباء" in x["params"][1] or "إنذارات" in x["params"][1]],
                               "the technician's WhatsApp", 60)
         await asyncio.sleep(p.platform.notify.group_s + 3)                  # anything held in the group window has gone by now
-        msgs = [x for x in prov.of("meta", tech["whatsapp"])[before:] if "Villa" in x["params"][1] or "إنذارات" in x["params"][1]]
+        msgs = [x for x in prov.of("meta", tech["whatsapp"])[before:] if "كهرباء" in x["params"][1] or "إنذارات" in x["params"][1]]
         assert 1 <= len(msgs) <= 2, [x["params"][1][:80] for x in msgs]
         assert any(x["params"][1].startswith("50 إنذارات") or x["params"][1].startswith("49 إنذارات") for x in msgs)
         took = max(x["at"] for x in msgs) - t0
@@ -184,8 +184,8 @@ def test_fire_guards_then_facility_manager_then_ack_by_link(gc):
         m.incident("fire_alarm")
         told = {}
         for who in guards + [sup]:
-            wa = await wait_for(lambda: [x for x in prov.of("meta", who["whatsapp"]) if "FIRE" in x["params"][1]], f"{who['name']} WhatsApp")
-            sms = await wait_for(lambda: [x for x in prov.of("twilio", who["phone"]) if "FIRE" in (x["body"] or "")], f"{who['name']} SMS")
+            wa = await wait_for(lambda: [x for x in prov.of("meta", who["whatsapp"]) if "إنذار حريق" in x["params"][1]], f"{who['name']} WhatsApp (in Arabic)")
+            sms = await wait_for(lambda: [x for x in prov.of("twilio", who["phone"]) if "إنذار حريق" in (x["body"] or "")], f"{who['name']} SMS (in Arabic)")
             told[who["name"]] = max(x["at"] for x in wa + sms) - t0
         assert max(told.values()) < 60, told
         assert wa[0]["params"][0] == "حرج"                                   # critical, in Arabic
@@ -199,7 +199,7 @@ def test_fire_guards_then_facility_manager_then_ack_by_link(gc):
         await wait_for(lambda: [x for x in prov.of("twilio", fm["phone"]) if "ESCALATION" in (x["body"] or "")], "facility manager's SMS", 15)
         # the first guard acknowledges from the link in his WhatsApp
         g = guards[0]
-        link = next(x for x in prov.of("meta", g["whatsapp"]) if "FIRE" in x["params"][1])["params"][3]
+        link = next(x for x in prov.of("meta", g["whatsapp"]) if "إنذار حريق" in x["params"][1])["params"][3]
         req = urllib.request.Request(link, data=b"", method="POST")
         page = await asyncio.to_thread(lambda: urllib.request.urlopen(req, timeout=10).read().decode())
         assert "تم الإقرار" in page and g["name"] in page

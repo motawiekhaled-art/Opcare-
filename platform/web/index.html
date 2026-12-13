@@ -6,6 +6,9 @@
 <title>Opcare DAQ</title>
 <link rel="icon" href="/static/opcare-logo.png">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/hmi.css">
+<script src="/static/i18n.js"></script>
+<script src="/static/i18n-ar.js"></script>
 </head>
 <body>
 <header class="top">
@@ -17,6 +20,7 @@
       <div class="app-sub" id="app-sub">Live values</div>
     </div>
     <nav class="tabs" aria-label="Main">
+      <a href="#screens" id="tab-screens" class="tab">Screens</a>
       <a href="#live" id="tab-live" class="tab">Live values</a>
       <a href="#alarms" id="tab-alarms" class="tab">Alarms <span id="alarm-badge" class="alarm-badge" hidden aria-live="polite"></span></a>
       <a href="#assets" id="tab-assets" class="tab">Assets</a>
@@ -26,7 +30,8 @@
   </div>
   <div class="top-right">
     <span class="live" id="live" data-state="connecting"><span class="dot" aria-hidden="true"></span><span id="live-text">Connecting</span></span>
-    <button type="button" class="user-btn" id="user" title="Change my password"></button>
+    <button type="button" class="btn ghost lang-btn" id="lang-btn" title="العربية" lang="ar">ع</button>
+    <button type="button" class="user-btn" id="user" title="Change my password" translate="no"></button>
     <button type="button" class="btn ghost" id="signout">Sign out</button>
   </div>
 </header>
@@ -98,6 +103,7 @@
 <main id="view-admin" class="page" hidden></main>
 <main id="view-assets" class="page assets-page" hidden></main>
 <main id="view-alarms" class="page alarms-page" hidden></main>
+<main id="view-screens" class="page screens-page" hidden></main>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
@@ -150,5 +156,15 @@
 <script src="/static/assets.js"></script>
 <script src="/static/alarms.js"></script>
 <script src="/static/notify.js"></script>
+<script src="/static/hmi-symbols.js"></script>
+<script src="/static/hmi.js"></script>
+<script src="/static/hmi-editor.js"></script>
+<script>
+  (() => {
+    const b = document.getElementById("lang-btn"), ar = window.OpcareI18n.rtl;
+    b.textContent = ar ? "EN" : "ع"; b.title = ar ? "English" : "العربية"; b.lang = ar ? "en" : "ar"; b.setAttribute("translate", "no");
+    b.addEventListener("click", () => window.OpcareI18n.set(ar ? "en" : "ar"));
+  })();
+</script>
 </body>
 </html>

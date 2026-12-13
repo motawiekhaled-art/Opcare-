@@ -196,6 +196,20 @@ def alarm_rules() -> list[dict]:
     rule("villa-power-off", "Villa without power", T("villa", "supply_on"), {"type": "equals", "value": False}, "low", "{asset}: no electricity", on=10)
     rule("bin-full", "Bin full", T("waste-bin", "fill_level"), {"type": "high", "limit": 90, "deadband": 10}, "low", "{asset}: {value} % full")
     rule("pool-chlorine-low", "Pool chlorine low", T("pool-plant", "free_chlorine"), {"type": "low", "limit": 1.0, "deadband": 0.1}, "low")
+    arabic = {   # rule: (name, message) in Arabic, for the guards and technicians
+        "fire": ("إنذار حريق", "إنذار حريق: {asset}"), "intruder": ("تسلل", "تسلل عند {asset}"),
+        "tank-very-low": ("منسوب الخزان منخفض جدًا", "{asset}: المنسوب {value} % (أقل من {limit} %)"), "pump-trip": ("فصل المضخة", "فصل {asset}"),
+        "tank-low": ("منسوب الخزان منخفض", "{asset}: المنسوب {value} % (أقل من {limit} %)"), "gate-forced": ("فتح البوابة بالقوة", "{asset}: فُتح الحاجز بالقوة"),
+        "fence-tamper": ("عبث بالسور", "عبث بالسور: {asset}"), "wet-well-high": ("منسوب البئر الرطب مرتفع", "{asset}: منسوب مرتفع، خطر فيضان"),
+        "tx-winding-hot": ("حرارة ملفات المحول مرتفعة", "{asset}: حرارة الملفات {value} °م"), "bin-fire": ("حرارة الحاوية مرتفعة (حريق؟)", "{asset}: {value} °م — حريق محتمل"),
+        "mv-comm": ("انقطاع الاتصال بوحدة 11 ك.ف", "انقطاع الاتصال بوحدة 11 ك.ف"), "villa-leak": ("تسريب مياه", "{asset}: مياه مستمرة (تسريب؟)"),
+        "pump-bearing-hot": ("حرارة كرسي المضخة مرتفعة", "{asset}: حرارة الكرسي {value} °م"), "chiller-alarm": ("إنذار المبرد", "إنذار المبرد: {asset}"),
+        "lift-fault": ("عطل المصعد", "عطل المصعد: {asset}"), "camera-offline": ("الكاميرا غير متصلة", "الكاميرا غير متصلة: {asset}"),
+        "water-loss-high": ("فاقد المياه مرتفع", "فاقد المياه {value} % من المياه المضخوخة"), "villa-power-off": ("فيلا بدون كهرباء", "{asset}: لا توجد كهرباء"),
+        "bin-full": ("الحاوية ممتلئة", "{asset}: ممتلئة {value} %"), "pool-chlorine-low": ("الكلور في حمام السباحة منخفض", "حمام السباحة: الكلور {value} مجم/لتر"),
+    }
+    for r in R:
+        r["name_ar"], r["message_ar"] = arabic[r["rule_id"]]
     return R
 
 
@@ -245,10 +259,10 @@ def notify_setup() -> dict:
 
 class Pilot:
     def __init__(self, db: str = "sqlite://:memory:", port: int | None = None, cameras: bool = True, chargers: bool = True,
-                 admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True, alarms: bool = True):
+                 admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True, alarms: bool = True, screens: bool = True, host: str = "127.0.0.1"):
         """history_days: run the model through that many past days (hourly) before going live, so there is history."""
-        self.db, self.port = db, port or free_port()
-        self.history_days, self.with_calcs, self.with_alarms = history_days, calcs, alarms
+        self.db, self.port, self.host = db, port or free_port(), host
+        self.history_days, self.with_calcs, self.with_alarms, self.with_screens = history_days, calcs, alarms, screens
         self.cameras, self.chargers = cameras, chargers
         self.twin = T.Twin(cameras=cameras, chargers=chargers)
         self.admin_password = admin_password
@@ -286,7 +300,7 @@ class Pilot:
         self.accounts = Accounts(self.store)
         await self.accounts.ensure_admin("admin", self.admin_password, "Facility manager")
         app = create_app(self.platform, self.tokens, accounts=self.accounts, login_hint={"username": "admin", "password": self.admin_password})
-        self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="error"))
+        self.server = uvicorn.Server(uvicorn.Config(app, host=self.host, port=self.port, log_level="error"))
         self._srv = asyncio.create_task(self.server.serve())
         while not self.server.started:
             await asyncio.sleep(0.05)
@@ -303,6 +317,8 @@ class Pilot:
         if self.with_alarms:
             await self.load_alarms()
             await self.load_notify()
+        if self.with_screens:
+            await self.load_screens()
         return self
 
     async def load_assets(self) -> None:
@@ -355,6 +371,20 @@ class Pilot:
         for kind, key in (("person", "people"), ("rota", "rotas"), ("policy", "policies")):
             for doc in cfg[key]:
                 await n.save_doc(kind, doc[f"{kind}_id"], doc, "pilot-setup")
+
+    async def load_screens(self) -> None:
+        """The compound's operator screens (screens.py), built from the asset bindings the platform has."""
+        from daq_platform.screens import clean_screen
+        from daq_platform.templates import TemplateService
+        import screens as S
+        rows = await self.store.run(self.store._q, "SELECT asset_id, role, tag_id FROM asset_tags")
+        bind: dict = {}
+        for a, r, t in rows:
+            bind.setdefault(a, {})[r] = t
+        roles = {tid: [r["role"] for r in t["roles"]] for tid, t in (await TemplateService(self.store).all()).items()}
+        for doc in S.screens(bind):
+            clean, _ = clean_screen(doc, doc["screen_id"], roles)
+            await self.store.run(self.store.save_screen, clean, "pilot-setup")
 
     async def stop(self) -> None:
         self.server.should_exit = True

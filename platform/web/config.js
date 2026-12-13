@@ -76,16 +76,19 @@
   // ------------------------------------------------------------------ router
   function route() {
     const hash = location.hash || "#live";
-    const view = (hash === "#alarms" || hash.startsWith("#alarms-")) ? "alarms" : hash === "#sources" ? "sources" : (hash === "#new-source" || hash.startsWith("#edit-")) ? "editor" : hash === "#admin" ? "admin"
+    const view = (hash === "#screens" || hash.startsWith("#screen-") || hash.startsWith("#wall")) ? "screens" : (hash === "#alarms" || hash.startsWith("#alarms-")) ? "alarms" : hash === "#sources" ? "sources" : (hash === "#new-source" || hash.startsWith("#edit-")) ? "editor" : hash === "#admin" ? "admin"
       : (hash === "#assets" || hash.startsWith("#asset-") || hash === "#templates" || hash.startsWith("#template-") || hash === "#calcs" || hash.startsWith("#calc-")) ? "assets" : "live";
     $("view-live").hidden = view !== "live"; $("view-sources").hidden = view !== "sources"; $("view-editor").hidden = view !== "editor";
-    $("view-admin").hidden = view !== "admin"; $("view-assets").hidden = view !== "assets"; $("view-alarms").hidden = view !== "alarms";
+    $("view-admin").hidden = view !== "admin"; $("view-assets").hidden = view !== "assets"; $("view-alarms").hidden = view !== "alarms"; $("view-screens").hidden = view !== "screens";
+    document.body.classList.toggle("kiosk", hash.startsWith("#wall"));
     const tab = view === "editor" ? "sources" : view;
-    [["tab-live", "live"], ["tab-alarms", "alarms"], ["tab-assets", "assets"], ["tab-sources", "sources"], ["tab-admin", "admin"]].forEach(([id, v]) => {
+    [["tab-screens", "screens"], ["tab-live", "live"], ["tab-alarms", "alarms"], ["tab-assets", "assets"], ["tab-sources", "sources"], ["tab-admin", "admin"]].forEach(([id, v]) => {
       $(id).classList.toggle("active", tab === v); $(id).setAttribute("aria-current", tab === v ? "page" : "false");
     });
-    $("app-sub").textContent = {live: "Live values", alarms: "Alarms", assets: "Asset model", sources: "Source configuration", editor: "Source configuration", admin: "Administration"}[view];
+    $("app-sub").textContent = {screens: "Screens", live: "Live values", alarms: "Alarms", assets: "Asset model", sources: "Source configuration", editor: "Source configuration", admin: "Administration"}[view];
+    if (view !== "screens") window.scrollTo(0, 0);        // a new page starts at its top (screens keep their place on a refresh)
     if (!token()) return;
+    if (view === "screens") { window.OpcareHMI?.route(hash).catch((e) => toast(e.message, "error")); return; }
     if (view === "alarms") { window.OpcareAlarms?.open(hash.startsWith("#alarms-") ? hash.slice(8) : "active").catch((e) => toast(e.message, "error")); return; }
     if (view === "admin") { window.OpcareAdmin?.open().catch((e) => toast(e.message, "error")); return; }
     if (view === "assets" && (hash === "#calcs" || hash.startsWith("#calc-"))) { window.OpcareAssets?.openCalcs(hash.startsWith("#calc-") ? decodeURIComponent(hash.slice(6)) : null).catch((e) => toast(e.message, "error")); return; }

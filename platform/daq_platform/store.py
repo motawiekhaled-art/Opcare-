@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 def iso_to_ms(ts: str) -> int:
@@ -789,6 +789,61 @@ class Store:
             d["ts"], d["updated"] = ms_to_iso(d["ts"]), ms_to_iso(d["updated"])
             out.append(d)
         return out
+
+    # ------------------------------------------------------------ screens (roadmap 2.3)
+    def list_screens(self) -> list[dict]:
+        return [{**(self._json(d) or {}), "updated": ms_to_iso(u), "updated_by": b}
+                for d, u, b in self._q("SELECT doc, updated_ms, updated_by FROM screens ORDER BY screen_id")]
+
+    def get_screen(self, screen_id: str) -> dict | None:
+        rows = self._q("SELECT doc, updated_ms, updated_by FROM screens WHERE screen_id = ?", (screen_id,))
+        return {**(self._json(rows[0][0]) or {}), "updated": ms_to_iso(rows[0][1]), "updated_by": rows[0][2]} if rows else None
+
+    def save_screen(self, doc: dict, user: str, keep: int = 30) -> int:
+        """Save a screen and keep it as a new version (the oldest beyond `keep` go). Returns the version number."""
+        sid, t = doc["screen_id"], now_ms()
+        try:
+            rows = self._q("SELECT max(version) FROM screen_versions WHERE screen_id = ?", (sid,))
+            version = (rows[0][0] or 0) + 1 if rows else 1
+            doc = {**doc, "version": version}
+            self._x("""INSERT INTO screens (screen_id, doc, updated_ms, updated_by) VALUES (?, {J}, ?, ?)
+                       ON CONFLICT (screen_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                    (sid, json.dumps(doc), t, user), commit=False)
+            self._x("INSERT INTO screen_versions (screen_id, version, doc, saved_ms, saved_by) VALUES (?, ?, {J}, ?, ?)",
+                    (sid, version, json.dumps(doc), t, user), commit=False)
+            self._x("DELETE FROM screen_versions WHERE screen_id = ? AND version <= ?", (sid, version - keep), commit=False)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        return version
+
+    def delete_screen(self, screen_id: str) -> int:
+        n = self._x("DELETE FROM screens WHERE screen_id = ?", (screen_id,))
+        self._x("DELETE FROM screen_versions WHERE screen_id = ?", (screen_id,))
+        return n
+
+    def screen_versions(self, screen_id: str) -> list[dict]:
+        return [{"version": v, "saved": ms_to_iso(t), "saved_by": b, "elements": len((self._json(d) or {}).get("elements", []))}
+                for v, d, t, b in self._q("SELECT version, doc, saved_ms, saved_by FROM screen_versions WHERE screen_id = ? ORDER BY version DESC", (screen_id,))]
+
+    def screen_version(self, screen_id: str, version: int) -> dict | None:
+        rows = self._q("SELECT doc FROM screen_versions WHERE screen_id = ? AND version = ?", (screen_id, version))
+        return self._json(rows[0][0]) if rows else None
+
+    def tag_values(self, tag_ids: list[str]) -> dict[str, dict]:
+        """Latest value, quality, time, unit and type of each tag (the tags a screen shows)."""
+        out = {}
+        for i in range(0, len(tag_ids), 500):
+            part = tag_ids[i:i + 500]
+            for t, dt, unit, v, q, ts in self._q(f"""SELECT t.tag_id, t.data_type, t.unit, l.v, l.q, l.ts_ms FROM tags t LEFT JOIN latest l ON l.tag_id = t.tag_id
+                                                    WHERE t.tag_id IN ({', '.join('?' * len(part))})""", tuple(part)):
+                out[t] = {"v": json.loads(v) if v is not None else None, "q": q, "ts": ms_to_iso(ts) if ts else None, "unit": unit, "data_type": dt}
+        return out
+
+    def asset_bindings(self, asset_id: str) -> dict[str, str]:
+        """{role: tag_id} of one asset."""
+        return {r: t for r, t in self._q("SELECT role, tag_id FROM asset_tags WHERE asset_id = ?", (asset_id,))}
 
     def template_bindings(self, template_id: str, role: str) -> list[tuple]:
         """(asset_id, tag_id) for every asset of a template that binds the role."""
