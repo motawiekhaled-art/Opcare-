@@ -431,3 +431,28 @@ ol.steps { margin: 0; padding-inline-start: 18px; }
 [dir="rtl"] .mono, [dir="rtl"] code, [dir="rtl"] input[type="tel"], [dir="rtl"] input[type="email"] { direction: ltr; unicode-bidi: plaintext; }
 [dir="rtl"] .num { direction: ltr; unicode-bidi: plaintext; }
 .lang-btn { min-width: 44px; font-weight: 700; }
+
+/* reports (roadmap 2.4) */
+.report-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin: 14px 0; }
+.report-card { display: flex; flex-direction: column; gap: 4px; }
+.report-card .report-open { font-size: 16px; text-decoration: none; color: var(--ink); }
+.report-toolbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin: 12px 0; }
+.report-period { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.report-files { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.report-doc { display: flex; flex-direction: column; gap: 12px; }
+.report-head h2 { margin: 0; }
+.report-sec h3 { margin: 0 0 10px; }
+.report-figs { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-bottom: 8px; }
+.rfig { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: #fff; border-inline-start-width: 4px; }
+.rfig.p-critical { border-inline-start-color: #C0392B; } .rfig.p-high { border-inline-start-color: #E67E22; }
+.rfig.p-medium { border-inline-start-color: #D4AC0D; } .rfig.p-low { border-inline-start-color: #2E86C1; }
+.rfig-label { font-size: 12px; color: #5B6B7B; }
+.rfig-val { font-size: 22px; font-weight: 700; color: var(--ink); }
+.rfig-val small { font-size: 13px; font-weight: 400; color: #5B6B7B; }
+.report-table tfoot th, .report-table tfoot td { font-weight: 700; background: #F6F8FA; }
+.rsec { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 10px 0; background: #FBFCFD; }
+.rsec-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.rsec-items input { width: 100%; min-width: 6em; }
+ul.plain { list-style: none; padding: 0; margin: 0; }
+@media print { header.top, .accent, .report-toolbar, .page-head .actions { display: none !important; } .report-sec { break-inside: avoid; } }
+[dir="rtl"] .rfig-val { direction: ltr; text-align: right; }

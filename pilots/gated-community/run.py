@@ -53,6 +53,9 @@ async def main() -> None:
             p.twin.model.incident(name, **kw)
         print(f"\n  Opcare Gardens pilot: {len(p.twin.sources())} sources, {p.twin.tag_count():,} tags", flush=True)
         print(f"  Open {p.base}/  — sign in as admin / {a.admin_password}", flush=True)
+        if p.with_alarms:
+            from pilot import TECH_PASSWORD, TECH_USERS
+            print(f"  Technician app: {p.base}/app/  — {', '.join(TECH_USERS.values())} / {TECH_PASSWORD}", flush=True)
         if a.usability:
             import logging
             logging.getLogger("opcare.notify").setLevel(logging.ERROR)     # no channels on the pilot: keep the console readable

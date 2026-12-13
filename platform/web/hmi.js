@@ -74,10 +74,10 @@
           st.screens.length ? h("button", {type: "button", class: "btn", id: "wall-open", onclick: () => wallDialog(root)}, "Wall display…") : null,
           can("engineer") ? h("a", {class: "btn primary", href: "#screen-new", id: "screen-new"}, "New screen") : null)),
       ...(st.screens.length ? folders.map((f) => h("section", {class: "panel screen-folder"},
-        f ? h("h2", {translate: "no"}, f) : null,
+        f ? h("h2", {translate: "no"}, L().pick(st.screens.find((s) => (s.folder || "") === f), "folder") || f) : null,
         h("div", {class: "screen-cards"}, st.screens.filter((s) => (s.folder || "") === f).map((s) => h("div", {class: "screen-card", "data-screen": s.screen_id},
           h("a", {class: "screen-open", href: `#screen-${enc(s.screen_id)}`}, h("b", {translate: "no"}, name(s)), s.home ? h("span", {class: "chip"}, "home") : null),
-          h("div", {class: "muted small"}, s.template ? [h("span", {}, "for every"), " ", h("span", {translate: "no"}, s.template), " · "] : null, `${s.elements} elements`),
+          s.template ? h("div", {class: "muted small"}, h("span", {}, "for every"), " ", h("span", {translate: "no"}, s.template)) : null,
           s.description ? h("div", {class: "small", translate: "no"}, s.description) : null,
           can("engineer") ? h("a", {class: "small", href: `#screen-edit-${enc(s.screen_id)}`, "data-edit": s.screen_id}, "Edit") : null)))))
         : [h("div", {class: "panel"}, h("p", {class: "muted"}, can("engineer") ? "No screens yet. Make the first one with New screen." : "No screens yet."))]));
@@ -240,7 +240,7 @@
   }
   function render(v) {
     const root = v.root, doc = v.doc;
-    const title = L().pick(doc, "name") + (v.asset && v.assets[v.asset] ? ` · ${v.assets[v.asset].name}` : "");
+    const title = L().pick(doc, "name") + (v.asset && v.assets[v.asset] ? ` · ${L().pick(v.assets[v.asset], "name")}` : "");
     const head = v.wall ? null : h("div", {class: "hmi-head"},
       h("div", {class: "hmi-title"}, h("a", {href: "#screens", class: "small"}, "Screens"), h("h1", {translate: "no", id: "hmi-title"}, title)),
       h("div", {class: "actions"},
@@ -309,7 +309,7 @@
   // ------------------------------------------------------------------ faceplate
   async function faceplate(v, e) {
     closeFaceplate(v);
-    const d = SYM().all[e.type], asset = e.asset || v.asset, name = (asset && v.assets[asset]?.name) || L().pick(e, "label") || L().pick(d, "name");
+    const d = SYM().all[e.type], asset = e.asset || v.asset, name = (asset && v.assets[asset] && L().pick(v.assets[asset], "name")) || L().pick(e, "label") || L().pick(d, "name");
     const box = h("div", {class: "faceplate", id: "faceplate", role: "dialog", "aria-modal": "false", "aria-label": name});
     const body = h("div", {class: "fp-body"});
     const trendBox = h("div", {class: "fp-trend"});
@@ -404,7 +404,7 @@
     const row = (e) => {
       const d = SYM().all[e.type], {s, q, unit} = slotsOf(v, e), al = alarmsOf(v, e), top = al[0];
       const stateOf = () => { const x = s.value, k = x === true ? "true" : x === false ? "false" : String(x); const m = (e.props?.states || []).find((y) => String(y.value) === k); return m ? L().pick(m, "text") : ""; };
-      const label = L().pick(e, "label") || (e.asset && v.assets[e.asset]?.name) || nearLabel(v, e) || (e.type === "state" && stateOf()) || (d?.widget && boundTags(v, e)[0]) || L().pick(d, "name");
+      const label = L().pick(e, "label") || (e.asset && v.assets[e.asset] && L().pick(v.assets[e.asset], "name")) || nearLabel(v, e) || (e.type === "state" && stateOf()) || (d?.widget && boundTags(v, e)[0]) || L().pick(d, "name");
       let status;
       if (e.type === "alarms") return h("div", {class: "hmi-row alarms-row"}, h("b", {}, label), h("ul", {class: "fp-alarms"}, ctx(v, e).alarms.slice(0, 10).map((a) => {
         // tapping an alarm opens the faceplate of what raised it, when that is on this screen (people tap the alarm first)

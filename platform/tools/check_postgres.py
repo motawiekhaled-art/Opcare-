@@ -52,6 +52,8 @@ class CaptureConn:
 def literal(v) -> str:
     if v is None:
         return "NULL"
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        return "'\\x" + bytes(v).hex() + "'::bytea"
     if isinstance(v, bool):
         return "TRUE" if v else "FALSE"
     if isinstance(v, (int, float)):
@@ -119,7 +121,7 @@ def main(admin_dsn: str) -> None:
     st.delete_user("viewer1")
     # asset model, templates (roadmap 1.1, 1.2)
     st.save_assets([{"asset_id": "site-1", "parent_id": None, "kind": "site", "name": "Site 1", "attrs": {"Owner": "O'Brien"}},
-                    {"asset_id": "pump-1", "parent_id": "site-1", "kind": "equipment", "name": "Pump 1", "attrs": {"Rated power": 90}, "template": "centrifugal-pump"}],
+                    {"asset_id": "pump-1", "parent_id": "site-1", "kind": "equipment", "name": "Pump 1", "name_ar": "مضخة 1", "attrs": {"Rated power": 90}, "template": "centrifugal-pump"}],
                    "khaled", {"pump-1": [{"role": "flow", "tag_id": "s1.a"}]}, [])
     st.save_template({"template_id": "my-pump", "name": "My pump", "kind": "equipment", "roles": [{"role": "flow"}]}, "khaled")
     st.save_template({"template_id": "my-pump", "name": "My pump v2", "kind": "equipment", "roles": [{"role": "flow"}]}, "khaled")
@@ -155,6 +157,28 @@ def main(admin_dsn: str) -> None:
     page = {"page_id": "p1", "alarm_id": "pump-trip|s1.c", "policy_id": "urgent", "state": "open", "created_ms": 1762192801000, "links": {"tok": {"person": "omar"}}}
     st.save_pages([page])
     st.save_pages([{**page, "state": "closed"}, {**page, "page_id": "p2"}])
+    # reports and field work (roadmap 2.4)
+    st.save_report({"report_id": "daily", "name": "Daily", "period": "day", "sections": []}, "khaled")
+    st.save_report({"report_id": "daily", "name": "Daily report", "name_ar": "التقرير اليومي", "period": "day", "sections": []}, "khaled")
+    st.save_report({"report_id": "gone", "name": "Old", "period": "day", "sections": []}, "khaled")
+    st.delete_report("gone")
+    st.save_report_run({"run_id": "r1", "report_id": "daily", "from_ms": 1762120800000, "to_ms": 1762207200000, "created_ms": 1762232400000, "trigger": "schedule",
+                        "doc": {"name": "Daily report", "sections": [{"type": "figures", "items": [{"value": 12.5}]}]}, "delivery": [{"person_id": "omar", "status": "queued"}]})
+    st.save_report_run({"run_id": "r1", "report_id": "daily", "from_ms": 1762120800000, "to_ms": 1762207200000, "created_ms": 1762232400000, "trigger": "schedule",
+                        "doc": {"name": "Daily report", "sections": []}, "delivery": [{"person_id": "omar", "status": "queued"}, {"person_id": "mona", "status": "queued"}]})
+    st.create_work_order({"title": "Pump 1 tripped", "asset_id": "pump-1", "alarm_id": "pump-trip|s1.c", "state": "open", "log": []})   # id 1 on a fresh table
+    st.update_work_order(1, {"title": "Pump 1 tripped", "asset_id": "pump-1", "state": "done", "result": "contactor replaced", "log": [{"kind": "state", "text": "done"}]})
+    st.add_photo("ph1", 1, "image/jpeg", b"\xff\xd8\xff\xe0 it's a photo", "ahmed")
+    st.save_round({"round_id": "plant", "name": "Plant", "points": [{"tag_id": "s1.manual.genset"}]}, "khaled")
+    st.save_round({"round_id": "old", "name": "Old", "points": []}, "khaled")
+    st.delete_round("old")
+    st.register_manual_tags([{"tag_id": "s1.manual.genset", "label": "Generator hours", "unit": "h"}, {"tag_id": "s1.a", "label": "already a connector tag"}], "s1")
+    st.add_manual_readings([{"round_id": "plant", "tag_id": "s1.manual.genset", "ts_ms": 1762192801000, "value": 4120.5, "username": "ahmed", "note": "it's ok", "client_id": "c1"},
+                            {"round_id": "plant", "tag_id": "s1.manual.genset", "ts_ms": 1762192901000, "value": 4121.0, "username": "ahmed", "client_id": "c2"}])
+    st.save_push_subscription("https://push.example/1", "ahmed", {"keys": {"p256dh": "BP", "auth": "au"}})
+    st.save_push_subscription("https://push.example/1", "ahmed", {"keys": {"p256dh": "BP2", "auth": "au"}})
+    st.save_push_subscription("https://push.example/gone", "ahmed", {"keys": {}})
+    st.delete_push_subscription("https://push.example/gone")
     ids = st.log_messages([{"ts_ms": 1762192801000, "page_id": "p1", "alarm_id": "pump-trip|s1.c", "person_id": "omar", "channel": "whatsapp",
                             "address": "+201001110001", "kind": "alert", "status": "queued"},
                            {"ts_ms": 1762192801000, "page_id": "p1", "alarm_id": "pump-trip|s1.c", "person_id": "omar", "channel": "sms",
@@ -178,6 +202,9 @@ def main(admin_dsn: str) -> None:
     st.notify_docs(); st.notify_docs("person"); st.open_pages(); st.pages(0); st.pages(0, "pump-trip|s1.c", 5)
     st.message_by_ref("wamid.1"); st.last_message_to("+201001110001", "whatsapp"); st.notify_log(0, 10 ** 14)
     st.notify_log(0, 10 ** 14, "pump-trip|s1.c", "omar", "sent", "p1", 5)
+    st.list_reports(); st.report_runs(); st.report_runs("daily", 5); st.get_report_run("r1"); st.last_report_run("daily"); st.alarm_event_rows(0, 10 ** 14)
+    st.bool_starts(["s1.c", "s1.a"], 0, 10 ** 14); st.get_work_order(1); st.work_orders(); st.work_orders("open"); st.work_orders("done", 0, 10 ** 14, "pump-trip|s1.c", 5)
+    st.get_photo("ph1"); st.list_rounds(); st.manual_readings(0, 10 ** 14); st.push_subscriptions(); st.push_subscriptions("ahmed")
 
     statements = [render(s, p) for s, p in st._conn.log if s != "COMMIT"]
     psql(dsn, "BEGIN;\n" + "\n".join(statements[:queries]) + "\nCOMMIT;")
@@ -219,6 +246,13 @@ def main(admin_dsn: str) -> None:
         "pages upserted with state": ("SELECT string_agg(page_id || ':' || state, ',' ORDER BY page_id) FROM notify_pages WHERE state = doc->>'state'", "p1:closed,p2:open"),
         "outbox ids returned and updated": ("SELECT string_agg(channel || ':' || status || ':' || attempts || ':' || coalesce(latency_ms::text, '-'), ',' ORDER BY id) FROM notify_log",
                                             "whatsapp:sent:1:812,sms:failed:3:-"),
+        "asset name in Arabic kept": ("SELECT name_ar FROM assets WHERE asset_id = 'pump-1'", "مضخة 1"),
+        "report upserted, deleted one gone; run upserted": ("SELECT string_agg(doc->>'name_ar', ',') || ' ' || (SELECT jsonb_array_length(delivery) FROM report_runs WHERE run_id = 'r1') FROM report_defs", "التقرير اليومي 2"),
+        "work order closed with its photo": ("SELECT w.wo_id || ':' || w.state || ':' || (w.closed_ms IS NOT NULL)::text || ':' || length(p.data) FROM work_orders w JOIN work_order_photos p USING (wo_id)", "1:done:true:17"),
+        "manual tag registered, connector tag kept, readings stored": (
+            "SELECT string_agg(tag_id || '=' || source_id, ',' ORDER BY tag_id) || ' ' || (SELECT string_agg(value::text, ',' ORDER BY ts_ms) FROM manual_readings) FROM tags WHERE tag_id IN ('s1.a', 's1.manual.genset')",
+            "s1.a=src,s1.manual.genset=manual 4120.5,4121"),
+        "push subscription upserted, deleted one gone": ("SELECT string_agg(endpoint || ':' || (doc->'keys'->>'p256dh'), ',') FROM push_subscriptions", "https://push.example/1:BP2"),
         "alarm journal in order with ids": ("SELECT string_agg(event || ':' || coalesce(username, '-') || ':' || coalesce(comment, '-'), ',' ORDER BY id) FROM alarm_events", "active:-:-,ack:ahmed:it's reset"),
     }
     failed = 0
@@ -231,7 +265,7 @@ def main(admin_dsn: str) -> None:
     st2.dialect, st2._conn = "postgres", CaptureConn()
     st2.delete_source("src")
     psql(dsn, "BEGIN;\n" + "\n".join(render(s, p) for s, p in st2._conn.log if s != "COMMIT") + "\nCOMMIT;")
-    gone = psql(dsn, "SELECT (SELECT count(*) FROM sources) + (SELECT count(*) FROM tags WHERE source_id <> 'calc') + (SELECT count(*) FROM source_status)")
+    gone = psql(dsn, "SELECT (SELECT count(*) FROM sources) + (SELECT count(*) FROM tags WHERE source_id NOT IN ('calc', 'manual')) + (SELECT count(*) FROM source_status)")
     print(("PASS " if gone == "0" else "FAIL ") + f"delete removes source, tags and status: {gone}")
     failed += gone != "0"
     timescale = psql(dsn, "SELECT count(*) FROM pg_extension WHERE extname = 'timescaledb'")

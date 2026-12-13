@@ -73,7 +73,10 @@ class Providers:
             def do_POST(self):
                 raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 path = urllib.parse.urlsplit(self.path).path
-                if "/Messages.json" in path:
+                if path.startswith("/push/"):                            # a browser push service (Web Push, reports 2.4)
+                    kind, item = "push", {"kind": "push", "to": path, "raw": raw, "headers": dict(self.headers)}
+                    reply = {}
+                elif "/Messages.json" in path:
                     kind, form = "twilio", dict(urllib.parse.parse_qsl(raw.decode()))
                     item = {"kind": kind, "to": form.get("To", "").removeprefix("whatsapp:"), "whatsapp": form.get("To", "").startswith("whatsapp:"),
                             "body": form.get("Body"), "form": form, "auth": self.headers.get("Authorization")}
@@ -94,8 +97,11 @@ class Providers:
                 if prov._failing(kind):
                     self._answer(500, {"error": "temporarily unavailable"})
                     return
+                if kind == "push" and path.endswith("/gone"):
+                    self._answer(410, {"error": "subscription expired"})
+                    return
                 prov.add(item)
-                self._answer(201 if kind == "twilio" else 200, reply)
+                self._answer(201 if kind in ("twilio", "push") else 200, reply)
         return H
 
 
@@ -146,9 +152,10 @@ class _SMTPHandler(socketserver.StreamRequestHandler):
                 msg = email.message_from_bytes(b"".join(buf), policy=email.policy.default)
                 text = msg.get_body(("plain",))
                 htmlpart = msg.get_body(("html",))
+                atts = [(a.get_filename(), a.get_content_type(), a.get_payload(decode=True)) for a in msg.iter_attachments()]
                 for r in rcpt:
                     self.server.prov.add({"kind": "email", "to": r, "from": mail_from, "subject": msg["Subject"], "body": text.get_content() if text else "",
-                                          "html": htmlpart.get_content() if htmlpart else None, "auth": user})
+                                          "html": htmlpart.get_content() if htmlpart else None, "auth": user, "attachments": atts})
                 rcpt = []
                 say("250 OK queued")
             elif up == "QUIT":

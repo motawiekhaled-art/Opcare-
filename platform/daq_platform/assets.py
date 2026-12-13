@@ -48,9 +48,9 @@ class AssetService:
             raise ApiError(404, "NOT_FOUND", f"asset {asset_id} not found")
         path, p = [], a["parent_id"]
         while p and p in assets and len(path) < 50:
-            path.insert(0, {"asset_id": p, "name": assets[p]["name"], "kind": assets[p]["kind"]})
+            path.insert(0, {"asset_id": p, "name": assets[p]["name"], "name_ar": assets[p].get("name_ar"), "kind": assets[p]["kind"]})
             p = assets[p]["parent_id"]
-        children = [{"asset_id": c["asset_id"], "name": c["name"], "kind": c["kind"], "tags": c["tags"]}
+        children = [{"asset_id": c["asset_id"], "name": c["name"], "name_ar": c.get("name_ar"), "kind": c["kind"], "tags": c["tags"]}
                     for c in assets.values() if c["parent_id"] == asset_id]
         tags = (await self.store.run(self.store.asset_tags, [asset_id])).get(asset_id, [])
         out = {**a, "path": path, "children": sorted(children, key=lambda c: c["name"].lower()), "tag_bindings": tags,
@@ -69,7 +69,7 @@ class AssetService:
         assets = await self.store.run(self.store.list_assets)
         tags = await self.store.run(self.store.asset_tags, None)
         return {"format": "opcare-assets/1", "assets": [
-            {k: a[k] for k in ("asset_id", "parent_id", "kind", "name", "description", "attrs", "sort", "template") if a.get(k) not in (None, "", {})}
+            {k: a[k] for k in ("asset_id", "parent_id", "kind", "name", "name_ar", "description", "attrs", "sort", "template") if a.get(k) not in (None, "", {})}
             | ({"tags": [{"role": b["role"], "tag_id": b["tag_id"]} for b in tags[a["asset_id"]]]} if a["asset_id"] in tags else {})
             for a in assets]}
 
@@ -81,6 +81,7 @@ class AssetService:
             return {}
         a = {"asset_id": str(doc.get("asset_id") or "").strip(), "parent_id": (str(doc["parent_id"]).strip() or None) if doc.get("parent_id") else None,
              "kind": str(doc.get("kind") or "").strip(), "name": str(doc.get("name") or "").strip(),
+             "name_ar": str(doc.get("name_ar") or "").strip() or None,
              "description": str(doc.get("description") or "").strip(), "attrs": doc.get("attrs") or {},
              "sort": doc.get("sort") or 0, "template": doc.get("template") or None}
         if not ID_RE.match(a["asset_id"]):
@@ -89,6 +90,8 @@ class AssetService:
             errors.append(f"{path}/kind: '{a['kind']}' is not one of {', '.join(KINDS)}")
         if not a["name"] or len(a["name"]) > 200:
             errors.append(f"{path}/name: 1-200 characters")
+        if a["name_ar"] and len(a["name_ar"]) > 200:
+            errors.append(f"{path}/name_ar: at most 200 characters")
         if len(a["description"]) > 2000:
             errors.append(f"{path}/description: at most 2000 characters")
         if not isinstance(a["attrs"], dict) or len(a["attrs"]) > 100:
@@ -204,7 +207,7 @@ class AssetService:
             raise ApiError(400, "BAD_REQUEST", "body must be an object")
         if doc.get("asset_id", asset_id) != asset_id:
             raise ApiError(400, "BAD_REQUEST", "an asset's id cannot change (create a new one and move its children)")
-        merged = {**old, **{k: v for k, v in doc.items() if k in ("parent_id", "kind", "name", "description", "attrs", "sort", "template", "tags")}}
+        merged = {**old, **{k: v for k, v in doc.items() if k in ("parent_id", "kind", "name", "name_ar", "description", "attrs", "sort", "template", "tags")}}
         errors: list[str] = []
         a = self._clean(merged, asset_id, errors)
         if errors:
@@ -311,7 +314,7 @@ class AssetService:
                 aid = base
                 while aid in existing or aid in changed:
                     aid, n = f"{base}-{n}", n + 1
-            doc = {"asset_id": aid, "parent_id": body.get("parent_id") or it.get("parent_id"), "kind": t["kind"], "name": it["name"],
+            doc = {"asset_id": aid, "parent_id": body.get("parent_id") or it.get("parent_id"), "kind": t["kind"], "name": it["name"], "name_ar": it.get("name_ar"),
                    "description": it.get("description") or "", "attrs": it.get("attrs") or {}, "template": template_id}
             a = self._clean(doc, f"items/{i}", errors)
             if not a:
@@ -368,7 +371,7 @@ class AssetService:
 
     @staticmethod
     def _from_csv(text: str, errors: list) -> list[dict]:
-        """Columns asset_id, parent_id, kind, name, description, tags ("role=tag_id; role=tag_id"), and any others as
+        """Columns asset_id, parent_id, kind, name, name_ar, description, tags ("role=tag_id; role=tag_id"), and any others as
         attributes. A header row is required; ',' or ';' separated."""
         sample = text[:4096]
         delim = ";" if sample.count(";") > sample.count(",") else ","
@@ -390,8 +393,8 @@ class AssetService:
                 if not tag:
                     errors.append(f"line {n}: tags: '{part}' is not role=tag_id")
                 tags.append({"role": role.strip(), "tag_id": tag.strip()})
-            attrs = {k: v for k, v in row.items() if k not in ("asset_id", "parent_id", "kind", "name", "description", "tags", "sort") and k and v}
-            a = {"asset_id": row["asset_id"], "parent_id": row.get("parent_id") or None, "kind": row["kind"].lower(), "name": row["name"],
+            attrs = {k: v for k, v in row.items() if k not in ("asset_id", "parent_id", "kind", "name", "name_ar", "description", "tags", "sort") and k and v}
+            a = {"asset_id": row["asset_id"], "parent_id": row.get("parent_id") or None, "kind": row["kind"].lower(), "name": row["name"], "name_ar": row.get("name_ar") or None,
                  "description": row.get("description", ""), "attrs": attrs}
             if row.get("sort"):
                 try:

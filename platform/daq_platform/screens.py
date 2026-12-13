@@ -75,7 +75,7 @@ def clean_screen(doc: dict, screen_id: str, templates: dict | None = None) -> tu
     size = doc.get("size") or {}
     w, h = _num(size.get("w", 1920), 320, 7680, "size.w"), _num(size.get("h", 1080), 240, 4320, "size.h")
     out = {"screen_id": screen_id, "name": name[:80], "name_ar": _short(doc.get("name_ar"), 80) or None,
-           "folder": _short(doc.get("folder"), 60) or None, "description": _short(doc.get("description"), 400) or None,
+           "folder": _short(doc.get("folder"), 60) or None, "folder_ar": _short(doc.get("folder_ar"), 60) or None, "description": _short(doc.get("description"), 400) or None,
            "size": {"w": w, "h": h}, "background": doc.get("background") if COLOR.fullmatch(str(doc.get("background") or "")) else None,
            "template": None, "home": bool(doc.get("home")), "order": int(doc.get("order") or 0) if str(doc.get("order") or "0").lstrip("-").isdigit() else 0}
     template_roles = None

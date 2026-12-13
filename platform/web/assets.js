@@ -35,6 +35,7 @@
   }
   const ROLES = {viewer: 1, operator: 2, engineer: 3, admin: 4};
   const can = (role) => (ROLES[window.opcareMe?.role] || 0) >= ROLES[role];
+  const nm = (a) => (window.OpcareI18n ? window.OpcareI18n.pick(a, "name") : a.name) || a.name;   // Arabic name in Arabic
   const KIND_TEXT = {enterprise: "Enterprise", site: "Site", area: "Area", unit: "Unit / line", equipment: "Equipment"};
   const KIND_ICON = {enterprise: "◆", site: "▣", area: "▤", unit: "▥", equipment: "●"};
   const MAX_SEARCH = 300;
@@ -206,7 +207,7 @@
         : h("span", {class: "twist"}, ""),
       h("button", {type: "button", class: "node-btn", onclick: () => select(a.asset_id)},
         h("span", {class: `kind k-${a.kind}`, title: KIND_TEXT[a.kind]}, KIND_ICON[a.kind] || "•"), " ",
-        h("span", {class: "node-name"}, a.name),
+        h("span", {class: "node-name", translate: "no"}, nm(a)),
         a.tags ? h("span", {class: "muted small"}, ` · ${a.tags} tag${a.tags > 1 ? "s" : ""}`) : null,
         flat && pathText ? h("span", {class: "muted small node-path"}, ` — ${pathText}`) : null));
   }
@@ -223,7 +224,7 @@
     if (st.form) return h("section", {class: "panel detail-panel"}, form());
     const d = st.detail;
     if (!d) return h("section", {class: "panel detail-panel"}, h("p", {class: "muted"}, st.assets.length ? "Choose an asset in the hierarchy." : "Start with the top of your organisation: the enterprise, or a site."));
-    const crumbs = h("nav", {class: "crumbs", "aria-label": "Path"}, d.path.map((p) => [h("a", {href: `#asset-${encodeURIComponent(p.asset_id)}`, onclick: (e) => { e.preventDefault(); select(p.asset_id); }}, p.name), " › "]), h("b", {}, d.name));
+    const crumbs = h("nav", {class: "crumbs", "aria-label": "Path"}, d.path.map((p) => [h("a", {href: `#asset-${encodeURIComponent(p.asset_id)}`, onclick: (e) => { e.preventDefault(); select(p.asset_id); }}, nm(p)), " › "]), h("b", {translate: "no"}, nm(d)));
     const ti = d.template_info, conf = d.conformance;
     const tAttrs = ti?.attributes || [];
     const attrs = [...tAttrs.map((a) => [`${a.name}${a.unit ? ` (${a.unit})` : ""}`, d.attrs?.[a.name], a.required]),
@@ -232,12 +233,18 @@
     return h("section", {class: "panel detail-panel", id: "asset-detail", "aria-labelledby": "a-name"},
       crumbs,
       h("div", {class: "detail-top"},
-        h("div", {}, h("h2", {id: "a-name"}, d.name), h("div", {class: "muted small"}, `${KIND_TEXT[d.kind]} · ${d.asset_id}${d.updated ? ` · changed ${new Date(d.updated).toLocaleString(window.OpcareI18n?.locale, {dateStyle: "medium", timeStyle: "short"})} by ${d.updated_by}` : ""}`)),
+        h("div", {}, h("h2", {id: "a-name", translate: "no"}, nm(d)), h("div", {class: "muted small"}, `${KIND_TEXT[d.kind]} · ${d.asset_id}${d.updated ? ` · changed ${new Date(d.updated).toLocaleString(window.OpcareI18n?.locale, {dateStyle: "medium", timeStyle: "short"})} by ${d.updated_by}` : ""}`)),
         h("div", {class: "actions"},
           can("engineer") && d.allowed_children.length ? h("button", {type: "button", class: "btn primary", id: "add-child", onclick: () => startAdd(d)}, "Add child") : null,
           can("engineer") ? h("button", {type: "button", class: "btn", id: "edit-asset", onclick: () => startEdit(d)}, "Edit") : null,
           can("engineer") && ti && !ti.missing ? h("button", {type: "button", class: "btn", id: "auto-bind", onclick: () => startAuto(d)}, "Auto-bind…") : null,
           can("engineer") ? h("button", {type: "button", class: "btn", id: "bind-tags", onclick: () => startBind(d)}, "Tags…") : null,
+          h("button", {type: "button", class: "btn ghost", id: "qr-stickers", title: "QR stickers for the technicians' app", onclick: async () => {
+            const tok = (() => { try { return sessionStorage.getItem("opcare-token"); } catch (e) { return ""; } })();
+            const res = await fetch(`/api/qr-stickers?parent=${encodeURIComponent(d.asset_id)}`, {headers: {Authorization: `Bearer ${tok}`}});
+            const w = window.open("", "_blank");
+            if (w) { w.document.write(await res.text()); w.document.close(); }
+          }}, "QR stickers"),
           can("admin") ? h("button", {type: "button", class: "btn danger-ghost", id: "delete-asset", onclick: () => { st.deleting = d.asset_id; render(); }}, "Delete") : null)),
       st.deleting === d.asset_id ? deleteBox(d) : null,
       ti ? h("div", {class: "tpl-line", id: "a-template"}, "Template ", h("a", {href: `#template-${encodeURIComponent(ti.template_id)}`}, ti.name),
@@ -299,7 +306,7 @@
   async function startEdit(d) {
     const tpl = d.template_info && !d.template_info.missing ? await fullTemplate(d.template) : null;
     const names = new Set((tpl?.attributes || []).map((a) => a.name));
-    st.form = {mode: "edit", asset_id: d.asset_id, kind: d.kind, kinds: [d.kind], name: d.name, description: d.description || "", parent: d.parent_id,
+    st.form = {mode: "edit", asset_id: d.asset_id, kind: d.kind, kinds: [d.kind], name: d.name, name_ar: d.name_ar || "", description: d.description || "", parent: d.parent_id,
       attrs: [...Object.entries(d.attrs || {}).filter(([k]) => !names.has(k)).map(([k, v]) => [k, String(v)]), ["", ""]],
       template: d.template || "", tpl, tvals: Object.fromEntries(Object.entries(d.attrs || {}).filter(([k]) => names.has(k)).map(([k, v]) => [k, typeof v === "boolean" ? String(v) : String(v)]))};
     st.error = null; render(); $("f-name")?.focus();
@@ -346,6 +353,7 @@
         field("Kind", kindSel, f.mode === "add" ? "Where it sits in the ISA-95 hierarchy." : null),
         tplSel ? field("Template", tplSel, "An equipment type: its attributes and the tags it has.") : null,
         field("Name", h("input", {id: "f-name", required: true, maxlength: 200, value: f.name, oninput: (e) => { f.name = e.target.value; }})),
+        field("Name in Arabic", h("input", {id: "f-name-ar", dir: "rtl", maxlength: 200, value: f.name_ar || "", placeholder: "مضخة رفع P-1", oninput: (e) => { f.name_ar = e.target.value; }})),
         f.mode === "add" ? field("Id (optional)", h("input", {id: "f-id", maxlength: 100, value: f.asset_id, placeholder: "made from the name", oninput: (e) => { f.asset_id = e.target.value.trim().toLowerCase(); }}),
           "Lower-case letters, digits, dot, dash; it cannot change later.") : null),
       field("Description", h("textarea", {id: "f-desc", rows: 2, maxlength: 2000, oninput: (e) => { f.description = e.target.value; }}, f.description)),
@@ -372,7 +380,7 @@
     const attrs = {};
     for (const [k, v] of f.attrs) { if (k.trim() && v.trim()) attrs[k.trim()] = /^-?\d+(\.\d+)?$/.test(v.trim()) ? Number(v.trim()) : v.trim(); }
     for (const a of f.tpl?.attributes || []) { const v = String(f.tvals[a.name] ?? "").trim(); if (v) attrs[a.name] = v; }
-    const doc = {name: f.name.trim(), description: f.description.trim(), attrs, template: f.template || null};
+    const doc = {name: f.name.trim(), name_ar: (f.name_ar || "").trim() || null, description: f.description.trim(), attrs, template: f.template || null};
     const r = f.mode === "add" ? await api("/api/assets", "POST", {...doc, kind: f.kind, parent_id: f.parent, ...(f.asset_id ? {asset_id: f.asset_id} : {})})
       : await api(`/api/assets/${encodeURIComponent(f.asset_id)}`, "PUT", doc);
     if (!r.ok) { st.error = msg(r) + (r.data?.error?.details?.length > 1 ? ` (${r.data.error.details.length} problems)` : ""); render(); return; }
