@@ -74,6 +74,11 @@ async def wait_for(check, what, seconds=60):
     raise AssertionError(f"{what}: not within {seconds} s")
 
 
+def alarm_wa(prov, phone):
+    """WhatsApp alarm messages to a number (the alarm template's 4 parameters; a report is a plain text)."""
+    return [x for x in prov.of("meta", phone) if len(x.get("params") or []) >= 4]
+
+
 def run(loop, coro):
     return loop.run_until_complete(coro)
 
@@ -120,7 +125,7 @@ def test_pump_trip_reaches_the_technician_who_replies(gc):
         before = len(prov.received)
         t0 = time.time()
         m.incident("pump_trip", pump=running)
-        wa = await wait_for(lambda: [x for x in prov.of("meta", tech["whatsapp"]) if "فصل" in x["params"][1]], "technician's WhatsApp (in Arabic)")
+        wa = await wait_for(lambda: [x for x in alarm_wa(prov, tech["whatsapp"]) if "فصل" in x["params"][1]], "technician's WhatsApp (in Arabic)")
         sms = await wait_for(lambda: [x for x in prov.of("twilio", tech["phone"]) if "فصل" in (x["body"] or "")], "technician's SMS (in Arabic)")
         took = max(x["at"] for x in wa + sms) - t0
         assert took < 60
@@ -134,7 +139,7 @@ def test_pump_trip_reaches_the_technician_who_replies(gc):
             "Content-Type": "application/json", "X-Hub-Signature-256": "sha256=" + hmac.new(b"wa-app-secret", raw, hashlib.sha256).hexdigest()})
         assert await asyncio.to_thread(lambda: urllib.request.urlopen(req, timeout=10).status) == 200
         _, al = await acall(p, "/api/alarms?rule=pump-trip&limit=10&shelved=1")
-        assert al["alarms"][0]["acked_by"] == f"{tech['name']} (reply)"
+        assert al["alarms"][0]["acked_by"] == (tech.get("username") or f"{tech['name']} (reply)")    # his app user since step 2.4
         m.clear()
         return took
     took = run(loop, go())
@@ -147,17 +152,17 @@ def test_power_cut_is_one_message_not_fifty(gc):
     _, tech = _on_call(p)
 
     async def go():
-        before = len(prov.of("meta", tech["whatsapp"]))
+        before = len(alarm_wa(prov, tech["whatsapp"]))
         t0 = time.time()
         m.incident("power_cut", zone="c")
         async def fifty():
             return len((await acall(p, "/api/alarms?rule=villa-power-off&limit=1000", token="gc-op"))[1]["alarms"]) >= 50
         await wait_for(fifty, "50 villa alarms", 60)
         alarmed = time.time() - t0
-        msgs = await wait_for(lambda: [x for x in prov.of("meta", tech["whatsapp"])[before:] if "كهرباء" in x["params"][1] or "إنذارات" in x["params"][1]],
+        msgs = await wait_for(lambda: [x for x in alarm_wa(prov, tech["whatsapp"])[before:] if "كهرباء" in x["params"][1] or "إنذارات" in x["params"][1]],
                               "the technician's WhatsApp", 60)
         await asyncio.sleep(p.platform.notify.group_s + 3)                  # anything held in the group window has gone by now
-        msgs = [x for x in prov.of("meta", tech["whatsapp"])[before:] if "كهرباء" in x["params"][1] or "إنذارات" in x["params"][1]]
+        msgs = [x for x in alarm_wa(prov, tech["whatsapp"])[before:] if "كهرباء" in x["params"][1] or "إنذارات" in x["params"][1]]
         assert 1 <= len(msgs) <= 2, [x["params"][1][:80] for x in msgs]
         assert any(x["params"][1].startswith("50 إنذارات") or x["params"][1].startswith("49 إنذارات") for x in msgs)
         took = max(x["at"] for x in msgs) - t0
@@ -184,7 +189,7 @@ def test_fire_guards_then_facility_manager_then_ack_by_link(gc):
         m.incident("fire_alarm")
         told = {}
         for who in guards + [sup]:
-            wa = await wait_for(lambda: [x for x in prov.of("meta", who["whatsapp"]) if "إنذار حريق" in x["params"][1]], f"{who['name']} WhatsApp (in Arabic)")
+            wa = await wait_for(lambda: [x for x in alarm_wa(prov, who["whatsapp"]) if "إنذار حريق" in x["params"][1]], f"{who['name']} WhatsApp (in Arabic)")
             sms = await wait_for(lambda: [x for x in prov.of("twilio", who["phone"]) if "إنذار حريق" in (x["body"] or "")], f"{who['name']} SMS (in Arabic)")
             told[who["name"]] = max(x["at"] for x in wa + sms) - t0
         assert max(told.values()) < 60, told
@@ -199,7 +204,7 @@ def test_fire_guards_then_facility_manager_then_ack_by_link(gc):
         await wait_for(lambda: [x for x in prov.of("twilio", fm["phone"]) if "ESCALATION" in (x["body"] or "")], "facility manager's SMS", 15)
         # the first guard acknowledges from the link in his WhatsApp
         g = guards[0]
-        link = next(x for x in prov.of("meta", g["whatsapp"]) if "إنذار حريق" in x["params"][1])["params"][3]
+        link = next(x for x in alarm_wa(prov, g["whatsapp"]) if "إنذار حريق" in x["params"][1])["params"][3]
         req = urllib.request.Request(link, data=b"", method="POST")
         page = await asyncio.to_thread(lambda: urllib.request.urlopen(req, timeout=10).read().decode())
         assert "تم الإقرار" in page and g["name"] in page
@@ -207,7 +212,7 @@ def test_fire_guards_then_facility_manager_then_ack_by_link(gc):
         assert al["alarms"][0]["acked_by"] == f"{g['name']} (link)"
         # everyone told hears it; the general manager (minute 10) is never paged
         await wait_for(lambda: [x for x in prov.of("twilio", fm["phone"]) if f"Acknowledged by {g['name']}" in (x["body"] or "")], "the facility manager hears (SMS, her first channel)", 15)
-        await wait_for(lambda: [x for x in prov.of("meta", sup["whatsapp"]) if x["params"][0] == "OK"], "the supervisor hears", 15)
+        await wait_for(lambda: [x for x in alarm_wa(prov, sup["whatsapp"]) if x["params"][0] == "OK"], "the supervisor hears", 15)
         n.clock = lambda: int(time.time() * 1000) + 20 * 60_000
         n._wake.set()
         await asyncio.sleep(3)

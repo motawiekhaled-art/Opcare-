@@ -41,6 +41,11 @@
   const st = {view: "active", alarms: new Map(), summary: null, filter: {q: "", priority: "", area: "", shelved: false}, form: null, error: null,
     pending: [], flushTimer: null, rules: null, history: null, hours: 24, kpis: null, templates: null, rform: null, rerror: null};
 
+  // an area's name in the interface language (alarms carry area_ar since roadmap 2.4)
+  function areaText(area) {
+    const a = [...st.alarms.values()].find((x) => x.area === area);
+    return (window.OpcareI18n && a) ? window.OpcareI18n.pick(a, "area") : area;
+  }
   // ------------------------------------------------------------------ badge (every screen)
   function badge() {
     const b = $("alarm-badge"), s = st.summary;
@@ -130,7 +135,7 @@
         h("select", {id: "alarm-priority", "aria-label": "Priority", onchange: (e) => { st.filter.priority = e.target.value; refreshTable(); }},
           h("option", {value: ""}, "All priorities"), PRIO.map((p) => h("option", {value: p, selected: st.filter.priority === p ? true : undefined}, PRIO_TEXT[p]))),
         h("select", {id: "alarm-area", "aria-label": "Area", onchange: (e) => { st.filter.area = e.target.value; refreshTable(); }},
-          h("option", {value: ""}, "All areas"), areas.map((a) => h("option", {value: a, selected: st.filter.area === a ? true : undefined}, a))),
+          h("option", {value: ""}, "All areas"), areas.map((a) => h("option", {value: a, translate: "no", selected: st.filter.area === a ? true : undefined}, areaText(a)))),
         h("label", {class: "check"}, h("input", {type: "checkbox", id: "alarm-shelved", checked: st.filter.shelved ? true : undefined,
           onchange: async (e) => { st.filter.shelved = e.target.checked; await loadAlarms(); refreshTable(); }}), " Show shelved"),
         can("operator") ? h("button", {type: "button", class: "btn", id: "ack-shown", onclick: ackShown}, "Acknowledge all shown") : null),
@@ -144,7 +149,7 @@
       h("td", {}, h("span", {class: `prio p-${a.priority}`}, PRIO_TEXT[a.priority])),
       h("td", {}, h("span", {class: `astate s-${a.state}`}, a.shelved ? "Shelved" : STATE_TEXT[a.state]), a.chattering ? h("span", {class: "chip must", title: "3 or more times in the last minute"}, "chattering") : null),
       h("td", {class: "small"}, fmtTime(a.activated)),
-      h("td", {}, h("div", {translate: "no"}, window.OpcareI18n ? window.OpcareI18n.pick(a, "message") : a.message), h("div", {class: "muted small mono", translate: "no"}, a.tag_id, a.area ? ` · ${a.area}` : "", a.count > 1 ? ` · ${a.count}×` : "",
+      h("td", {}, h("div", {translate: "no"}, window.OpcareI18n ? window.OpcareI18n.pick(a, "message") : a.message), h("div", {class: "muted small mono", translate: "no"}, a.tag_id, a.area ? ` · ${areaText(a.area)}` : "", a.count > 1 ? ` · ${a.count}×` : "",
         a.shelved ? ` · shelved by ${a.shelved_by} until ${fmtTime(a.shelved_until)}: ${a.shelve_reason}` : "", a.acked_by ? ` · ack ${a.acked_by}` : "")),
       h("td", {class: "num"}, fmtVal(a)),
       h("td", {class: "actions-cell"},

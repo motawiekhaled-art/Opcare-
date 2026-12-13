@@ -5,7 +5,9 @@ ticketing system ...). Python standard library only: smtplib and urllib, run in 
 Every sender has send(msg) -> provider reference, and raises SendError with a readable reason. Passwords and tokens are
 never in the configuration: it names a secret (`*_ref`), read when sending.
 
-msg = {"to": address, "subject": str, "text": str, "html": str | None, "params": [str, ...] (WhatsApp template), "payload": dict (webhook)}
+msg = {"to": address, "subject": str, "text": str, "html": str | None, "params": [str, ...] (WhatsApp template), "payload": dict (webhook),
+       "attachments": [(file name, bytes, mime type)] (e-mail, reports), "template_key": the channel setting naming the template
+       (WhatsApp; default "template", reports use "report_template")}
 """
 from __future__ import annotations
 
@@ -23,8 +25,8 @@ from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
 TIMEOUT_S = 15
-CHANNELS = ("whatsapp", "sms", "email", "webhook")
-PROVIDERS = {"email": ("smtp",), "sms": ("twilio", "http"), "whatsapp": ("meta", "twilio"), "webhook": ("webhook",)}
+CHANNELS = ("whatsapp", "sms", "email", "webhook", "push")
+PROVIDERS = {"email": ("smtp",), "sms": ("twilio", "http"), "whatsapp": ("meta", "twilio"), "webhook": ("webhook",), "push": ("webpush",)}
 
 
 class SendError(Exception):
@@ -66,6 +68,9 @@ class SmtpSender(Sender):
         m.set_content(msg["text"])
         if msg.get("html"):
             m.add_alternative(msg["html"], subtype="html")
+        for name, data, mime in msg.get("attachments") or []:
+            main, _, sub = mime.partition("/")
+            m.add_attachment(data, maintype=main, subtype=sub or "octet-stream", filename=name)
         security, port = c.get("security", "starttls"), int(c.get("port") or {"ssl": 465, "starttls": 587}.get(c.get("security", "starttls"), 25))
         ctx = ssl.create_default_context()
         helo = c.get("helo_name") or socket.gethostname() or "opcare"    # not getfqdn(): a slow DNS lookup must not delay alarms
@@ -163,10 +168,11 @@ class MetaWhatsAppSender(Sender):
     def send(self, msg: dict) -> str:
         c = self.cfg
         to = msg["to"].lstrip("+")
-        if c.get("template"):
+        template = c.get(msg.get("template_key") or "template")
+        if template:
             params = [{"type": "text", "text": (p or "-")[:1000]} for p in (msg.get("params") or [])]
             payload = {"messaging_product": "whatsapp", "to": to, "type": "template",
-                       "template": {"name": c["template"], "language": {"code": msg.get("language") or c.get("language") or "en"},
+                       "template": {"name": template, "language": {"code": msg.get("language") or c.get("language") or "en"},
                                     "components": [{"type": "body", "parameters": params}]}}
         else:
             payload = {"messaging_product": "whatsapp", "to": to, "type": "text", "text": {"body": msg["text"][:4096], "preview_url": False}}

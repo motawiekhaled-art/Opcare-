@@ -25,6 +25,9 @@ quality, source state and events react. `--no-faults` turns that off.
 | `daq_platform/server.py` | Production entry point (environment variables documented in the file) |
 | `web/` | Live-values screen (sources, KPIs, live table, history chart, events) and configuration screens (`config.js`): sources list with enable/disable/delete, and the four-step wizard from the Opcare design — source type and protocol, connection and devices, tags (with Excel/CSV paste and Read), review with server-side check. Plain JavaScript, no build step |
 | `daq_platform/catalog.py` | Source types and protocols shown in the wizard, each marked Available (connector installed), In development (specified) or Planned |
+| `daq_platform/reports.py` + `report_files.py` | Shift, daily and monthly reports from history, alarms and field work; PDF (Arabic shaping) and Excel; schedule and delivery |
+| `daq_platform/fieldwork.py` + `webpush.py` | The technician app's server side: my alarms, work orders with photos, asset cards for QR stickers, meter rounds; Web Push |
+| `web/reports.js` · `web/app/` | The Reports tab · the technician app (installable web app with its own service worker) |
 | `tools/check_postgres.py` | Runs the schema and every Store statement on a real PostgreSQL server |
 
 ## API (all JSON; `Authorization: Bearer <token>`)
@@ -63,11 +66,24 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/notify/log?hours=&from=&to=&alarm=&person=&status=&page=&limit=` | operator | Every message: who, channel, kind (alarm, escalation, reminder, acknowledged, test), status, delay, attempts, error; addresses masked below engineer |
 | `GET /api/notify/pages?hours=&alarm=` | operator | Escalations (open and closed): steps sent, who was told, who acknowledged |
 | `GET /api/notify/{people\|rotas\|policies}` · `POST` · `PUT …/{id}` · `DELETE` | engineer | People, on-call rotas (with who is on call now), escalation policies |
-| `GET /api/notify/channels` · `PUT /api/notify/channels/{whatsapp\|sms\|email\|webhook}` · `DELETE` | engineer · admin | Channel set-up (secret names, never values) |
+| `GET /api/notify/channels` · `PUT /api/notify/channels/{whatsapp\|sms\|email\|webhook\|push}` · `DELETE` | engineer · admin | Channel set-up (secret names, never values) |
 | `GET /api/notify/settings` · `PUT` | engineer · admin | Public address (for links and webhooks), group window |
 | `POST /api/notify/test` | engineer | Send a test message `{person, channel}`; answers sent or the reason, with the delay |
 | `GET` · `POST /a/{token}` | — (the link) | Acknowledge from a message |
 | `POST /api/notify/inbound/twilio` · `GET` · `POST /api/notify/inbound/meta` | — (signed) | Replies ("ACK", "تم") and delivery receipts |
+| `GET /api/reports` · `POST` · `GET /api/reports/{id}` · `PUT` · `DELETE` | viewer · engineer | Report definitions (with the last report made) |
+| `GET /api/reports/{id}/view?day=YYYY-MM-DD[&shift=n] \| ?month=YYYY-MM` | viewer | The report for a period, computed now (none: the last complete period) |
+| `GET /api/reports/{id}/file?format=pdf\|xlsx&lang=ar\|en&…` | viewer | The same as a file |
+| `POST /api/reports/{id}/send {day, shift, month}` | engineer | Make it and send it to its people now (e-mail with files, WhatsApp summary) |
+| `GET /api/report-runs?report=` · `GET /api/report-runs/{run}` · `…/file` | viewer | Reports made (on schedule or by hand), shown again with the figures as sent |
+| `GET /api/my/alarms?all=` | viewer | The alarms of the policies that call the signed-in person (directly or through a rota he is in) |
+| `GET /api/work-orders?state=open\|done\|…&mine=` · `POST` · `GET /api/work-orders/{n}` · `PATCH` | viewer · operator | Work orders: from an alarm (`{alarm_id}`) or by hand; `PATCH {state, note, assignee, result}` (closing needs `result`) |
+| `POST /api/work-orders/{n}/photos?caption=` (body: the image) · `GET /api/photos/{id}` | operator · viewer | JPEG, PNG or WebP up to 6 MB, 12 per work order |
+| `GET /api/assets/{id}/card` · `GET /api/assets/{id}/qr.svg?base=` · `GET /api/qr-stickers?parent=` | viewer | What a QR sticker opens: live values, alarms, open work orders · the sticker's QR code · a printable A4 sheet of stickers |
+| `GET /api/rounds` · `POST` · `GET /api/rounds/{id}` · `PUT` · `DELETE` | viewer · engineer | Meter rounds: readings taken by hand (new tags are registered with source `manual`) |
+| `POST /api/rounds/{id}/readings {readings: [{tag_id, value, ts?, note?, client_id}], confirm}` | operator | Readings into history; a counter going back or a value out of range is questioned first; a `client_id` sent twice is kept once |
+| `GET /api/push/key` · `POST /api/push/subscribe {subscription}` · `POST /api/push/unsubscribe` | viewer | Web Push for the technician app |
+| `GET /app/` | — | The technician app |
 | `GET /api/events?limit=&since=` | viewer | Events |
 | `GET /api/stats` | viewer | Ingest counters, sequence gaps, live clients |
 | `GET /api/assets` · `GET /api/assets/{id}` | viewer | The asset hierarchy (enterprise › site › area › unit › equipment, ISA-95) with tag counts · one asset with its path, children, attributes and bound tags with live values |
@@ -227,6 +243,49 @@ someone else's newer save is refused with their name.
 - bindings with tag search; links to screens, assets and pages;
 - "From an asset" (a frame with a value for each of its tags), and versions.
 
+## Reports
+
+`daq_platform/reports.py`, `report_files.py`, the Reports tab (`web/reports.js`).
+
+**What a report is.** A name in English and Arabic, a period (shift, day or month) and sections:
+- **figures** from tags: average, lowest, highest, first, last, the increase of a counter (an energy or water meter),
+  a rate times the hours (kW → kWh, m³/h → m³), running hours and starts of an on/off tag;
+- **tables** with one row per asset of a template (e.g. every villa, every pump), sorted, optionally the first N, with
+  a total of the columns that add up;
+- **alarms** (by priority, the most frequent, average time to acknowledge, still active at the end);
+- **work orders** (opened, closed, open at the end) and **readings** taken by hand.
+
+**From the same history as everything else.** Shift and day reports read the hourly rollups, monthly reports the daily
+ones, the history the History page and `/api/history` read; a counter's increase is its last value in the period minus
+its last value before it. So a report reconciles with history (the step's test, `test_reports.py`, adds the readings up
+by hand as well). A meter that went backwards gives no figure rather than a wrong one.
+
+**Files.** PDF (ReportLab with HarfBuzz shaping, font IBM Plex Sans Arabic under the SIL Open Font Licence; words and
+runs of mixed Arabic and Latin lines are ordered by `visual()`) and Excel (XlsxWriter; numbers stay numbers, totals are
+live `SUM` formulas, the sheet runs right to left in Arabic). Each in Arabic or English.
+
+**When and to whom.** A day's report the next morning at `send_at`, a month's on the 1st, a shift's 15 minutes after the
+shift. People named, and whoever is on call in the rotas named, each in his own language: e-mail with the files,
+WhatsApp a summary and a link (a WhatsApp template `report_template` when set). It goes through the notification
+outbox, so it is retried and logged like an alarm message. Every report made is kept with its figures.
+
+## Technician app
+
+`web/app/` (served at `/app/`), `daq_platform/fieldwork.py`, `webpush.py`. An installable web app: opened once in the
+phone's browser, "Add to Home screen", and it starts like an app, Arabic by default.
+
+- **My alarms**: the alarms of the policies that call him (his user is linked to his name under Who is told).
+  Acknowledge, put aside for a while with a reason, open a work order.
+- **Work orders**: opened from an alarm (its message, asset and priority) or by hand; start, notes, photos (shrunk to
+  1,600 pixels on the phone), and closed with what was done. Opening and closing are written in the alarm's journal.
+- **Scan**: the QR sticker on a pump or a meter (`/api/qr-stickers?parent=…` prints them, three across on A4) opens the
+  asset's card: live values, alarms, open work orders. Where the browser cannot read QR codes, search by name.
+- **Readings**: meter rounds for what has no connection. What is typed is kept on the phone, and sent when the signal
+  comes back; readings go into history like connector values (alarms and calculations included).
+- **Alerts**: with the `push` channel set up and alerts turned on in the app, policies can send to `push`: the phone
+  shows the alarm even with the app closed (Web Push, RFC 8291 encryption, VAPID; the push service sees only
+  encrypted bytes). The server's push key is made on first use.
+
 ## Language (English, Arabic)
 
 `web/i18n.js` and `web/i18n-ar.js`. The language button in the header switches the whole interface to Arabic, right
@@ -237,7 +296,9 @@ placeholder, title or aria-label it has in the dictionary. Texts with numbers in
 never translated: tag ids, names, alarm messages, and anything inside `translate="no"`.
 
 **Bilingual data:**
-- screen and element labels (`label_ar`);
+- asset names (`name_ar`, in the asset form, exports and CSV imports), and the names of people, rotas and policies:
+  alarm messages, faceplates, lists, reports and the app use them in Arabic;
+- screen and element labels (`label_ar`), screen folders (`folder_ar`);
 - alarm rules (`name_ar`, `message_ar`); people whose language is Arabic also get their notifications in Arabic.
 
 **Dates and numbers.** Dates are in Arabic with Latin digits (`ar-EG-u-nu-latn`).

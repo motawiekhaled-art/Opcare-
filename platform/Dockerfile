@@ -9,9 +9,12 @@ LABEL org.opencontainers.image.title="Opcare DAQ central platform" \
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPCARE_SCHEMA_DIR=/opcare/schemas PYTHONPATH=/app
 
 # starlette, uvicorn (BSD); paho-mqtt (EPL-2.0/EDL-1.0); psycopg 3 (LGPL-3.0, used unmodified as a library);
-# jsonschema, referencing (MIT); cryptography (Apache-2.0 OR BSD-3-Clause, OPC UA client certificates)
+# jsonschema, referencing (MIT); cryptography (Apache-2.0 OR BSD-3-Clause, OPC UA client certificates, Web Push);
+# reports (roadmap 2.4): reportlab (BSD) with uharfbuzz (Apache-2.0) for Arabic PDF, XlsxWriter (BSD) for Excel,
+# segno (BSD) for the QR stickers. The report font, IBM Plex Sans Arabic, is under the SIL Open Font Licence (fonts/).
 RUN pip install --no-cache-dir "starlette>=0.40" "uvicorn>=0.30" "paho-mqtt>=2.1,<3" "psycopg[binary]>=3.2" \
-    "jsonschema>=4.18" "referencing>=0.30" "cryptography>=42" "tzdata>=2024.1"
+    "jsonschema>=4.18" "referencing>=0.30" "cryptography>=42" "tzdata>=2024.1" \
+    "reportlab>=4.1" "uharfbuzz>=0.39" "XlsxWriter>=3.1" "segno>=1.5"
 
 COPY connectors/sdk-python/opcare_connector_sdk /app/opcare_connector_sdk
 COPY platform/daq_platform /app/daq_platform

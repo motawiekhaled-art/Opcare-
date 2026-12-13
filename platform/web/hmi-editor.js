@@ -452,6 +452,7 @@
       field("Name", h("input", {id: "s-name", value: d.name || "", required: true, onchange: (ev) => set(() => { d.name = ev.target.value; $("ed-title").textContent = d.name; })})),
       field("Name in Arabic", h("input", {id: "s-name-ar", dir: "rtl", value: d.name_ar || "", onchange: (ev) => set(() => { d.name_ar = ev.target.value || null; })})),
       field("Folder", h("input", {id: "s-folder", value: d.folder || "", placeholder: "Water", onchange: (ev) => set(() => { d.folder = ev.target.value || null; })})),
+      field("Folder in Arabic", h("input", {id: "s-folder-ar", dir: "rtl", value: d.folder_ar || "", placeholder: "المياه", onchange: (ev) => set(() => { d.folder_ar = ev.target.value || null; })})),
       h("div", {class: "field"}, h("span", {}, "Size (px)"), h("div", {class: "xy"},
         h("input", {type: "number", id: "s-w", value: d.size.w, onchange: (ev) => set(() => { d.size.w = Number(ev.target.value); canvas(); })}),
         h("input", {type: "number", id: "s-h", value: d.size.h, onchange: (ev) => set(() => { d.size.h = Number(ev.target.value); canvas(); })}))),

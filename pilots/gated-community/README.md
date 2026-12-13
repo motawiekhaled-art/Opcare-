@@ -108,7 +108,8 @@ clears when the power returns.
 | GC.5 Alarms | 20 alarm rules watching 703 tags; 8 incident scenarios and a zone power cut | right alarm, right priority, every protocol (pass); flood handled; journal and figures complete (pass) | done (twin) |
 | GC.5b Notifications | 12 people, guard shifts and a maintenance rotation, 4 escalation policies | the right person within a minute (1–5 s); escalation when not acknowledged; flood as one message; acknowledge by link and by reply (pass) | done (twin) |
 | GC.6 Screens | 12 screens (673 elements, 775 bindings) for overview, water, power, security, clubhouse, neighbourhoods, pumps; English and Arabic | incidents shown on the right equipment and rolled up; ten operator tasks done by script; three staff unaided (to do on site) | twin done; staff test to do |
-| GC.7–GC.8 | reports, energy and carbon, maintenance / control / AI | each phase gate run on the community | |
+| GC.6b Reports and technician app | Arabic names for all 473 assets, 12 people, rotas and policies; daily facility, security shift and monthly utilities reports (PDF, Excel, e-mail, WhatsApp); technician accounts, a weekly meter round, QR stickers | daily report equals history figure by figure, and the 300 villa meters added up (pass); a technician's alarm → work order → readings, in today's report and on his phone (pass) | done (twin) |
+| GC.7–GC.8 | energy and carbon, maintenance / control / AI | each phase gate run on the community | |
 
 ## Notifications
 
@@ -167,8 +168,37 @@ staff, in Arabic and English, with a moderator script and score sheet. `python p
 moderator console to start the incidents. `tests/test_gc6_usability_tasks.py` does the same ten tasks automatically
 (0–5 clicks each).
 
+## Reports and the technician app
+
+`reports()`, `meter_round()` and `TECH_USERS` in `pilot.py`; Arabic names in `names_ar.py` (a rule per kind of asset;
+a new kind of asset without a rule stops the pilot from starting).
+
+| Report | When | To | What |
+|---|---|---|---|
+| Daily facility report | every morning at 07:00 | facility manager, general manager (e-mail with PDF and Excel), the technician on call (WhatsApp) | grid and solar energy, peak demand, water in and pumped, water loss, pumping energy per m³, lowest tank level, sewage; gate entries; the booster pumps (hours, starts, energy, flow); the ten villas using most electricity (and the total of all 300); alarms; work orders; readings by hand |
+| Security shift report | 15 min after each guard shift | the security supervisor (WhatsApp, e-mail) | gate entries, most visitors inside, alarms, work orders |
+| Monthly utilities report | the 1st at 08:00 | facility manager, general manager | the utilities, all 300 villas (electricity, water, gas), pumps, alarms, work orders |
+
+The technicians and the security supervisor sign in to the app at `/app/` (`run.py` prints the users). The weekly
+plant round has the standby generator's hour meter and fuel, and the irrigation well's hour meter and level (no
+connection to them yet). The Assets tab prints QR stickers for any part of the compound.
+
+**GC.6b tests:**
+- every asset, person, rota and policy has an Arabic name; a pump trip reads «فصل مضخة رفع P-2»;
+- yesterday's daily report equals `/api/history` for the same day figure by figure, and its villas' total equals the 300
+  meters added up one by one;
+- the shift and monthly reports are made; the daily report as PDF and Excel in both languages;
+- Ahmed (maintenance on call) gets the pump trip in his alarms, opens a work order from it, reads the pump's card and
+  types the generator readings; today's report shows the work order and the readings; his phone shows the same.
+
 ## Found by the pilot so far
 
+- **False leak alarms in 276 of 300 villas (fixed in the screens PR):** the twin's households drew water as a steady
+  trickle, so every occupied villa's meter saw flow for more than two hours and flagged a leak. Found by the simulated
+  staff session (the alarm badge read 276). Household water now comes in bursts; only real leaks flag.
+- **Calculated figures missing in past reports (fixed in the reports PR):** the twin's history had the connector values
+  but not the calculations, so yesterday's report had no solar energy. The pilot now works the calculations out over
+  the history too, where their inputs have history.
 - **Acknowledge all ignored some filters (fixed in the alarms PR):** "acknowledge all" with a rule, tag or state filter
   acknowledged every unacknowledged alarm, including ones the operator had not seen. Found by the zone power-cut
   scenario (59 acknowledged instead of 50).

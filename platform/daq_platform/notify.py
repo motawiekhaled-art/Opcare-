@@ -75,7 +75,7 @@ def clean_person(doc: dict, pid: str) -> dict:
     name = str(doc.get("name") or "").strip()
     if not name:
         errs.append("name: required")
-    out = {"person_id": pid, "name": name[:80], "enabled": doc.get("enabled", True) is not False,
+    out = {"person_id": pid, "name": name[:80], "name_ar": str(doc.get("name_ar") or "").strip()[:80] or None, "enabled": doc.get("enabled", True) is not False,
            "language": doc.get("language") if doc.get("language") in TEXT else "en"}
     for key, rx, what in (("email", EMAIL, "an e-mail address"), ("phone", E164, "international format, e.g. +201001234567"),
                           ("whatsapp", E164, "international format, e.g. +201001234567")):
@@ -98,7 +98,8 @@ def clean_rota(doc: dict, rid: str, people: set) -> dict:
     errs = []
     if not ID_RE.fullmatch(rid or ""):
         errs.append("rota_id: lower-case letters, digits and dashes")
-    out = {"rota_id": rid, "name": str(doc.get("name") or rid).strip()[:80], "mode": doc.get("mode", "weekly")}
+    out = {"rota_id": rid, "name": str(doc.get("name") or rid).strip()[:80], "name_ar": str(doc.get("name_ar") or "").strip()[:80] or None,
+           "mode": doc.get("mode", "weekly")}
     tz = doc.get("timezone")
     if tz:
         try:
@@ -210,7 +211,7 @@ def clean_policy(doc: dict, pid: str, people: set, rotas: set) -> dict:
             errs.append(f"steps[{i}].targets: at least one rota or person")
         chans = [c for c in (st.get("channels") or []) if c in CHANNELS and c != "webhook"]
         if not chans and not any("webhook" in t for t in targets):
-            errs.append(f"steps[{i}].channels: one or more of whatsapp, sms, email")
+            errs.append(f"steps[{i}].channels: one or more of whatsapp, sms, email, push")
         steps.append({"after_min": after, "targets": targets, "channels": chans})
     try:
         repeat = float(doc.get("repeat_min") or 0)
@@ -221,14 +222,15 @@ def clean_policy(doc: dict, pid: str, people: set, rotas: set) -> dict:
         repeat = 0
     if errs:
         raise _err(errs[0], errs)
-    return {"policy_id": pid, "name": str(doc.get("name") or pid).strip()[:80], "enabled": doc.get("enabled", True) is not False,
+    return {"policy_id": pid, "name": str(doc.get("name") or pid).strip()[:80], "name_ar": str(doc.get("name_ar") or "").strip()[:80] or None,
+            "enabled": doc.get("enabled", True) is not False,
             "match": match, "steps": steps, "repeat_min": repeat, "stop_when_cleared": bool(doc.get("stop_when_cleared")),
             "notify_ack": doc.get("notify_ack", True) is not False}
 
 
 def clean_channel(doc: dict, cid: str) -> dict:
     if cid not in CHANNELS:
-        raise ApiError(404, "NOT_FOUND", f"no channel '{cid}': whatsapp, sms, email or webhook")
+        raise ApiError(404, "NOT_FOUND", f"no channel '{cid}': whatsapp, sms, email, webhook or push")
     if not isinstance(doc, dict):
         raise _err("body must be an object")
     provider = doc.get("provider") or PROVIDERS[cid][0]
@@ -236,7 +238,7 @@ def clean_channel(doc: dict, cid: str) -> dict:
         raise _err(f"provider: {' or '.join(PROVIDERS[cid])}")
     need = {("email", "smtp"): ("host", "sender"), ("sms", "twilio"): ("account_sid", "auth_token_ref", "sender"), ("sms", "http"): ("url",),
             ("whatsapp", "meta"): ("phone_number_id", "access_token_ref"), ("whatsapp", "twilio"): ("account_sid", "auth_token_ref", "sender"),
-            ("webhook", "webhook"): ("url",)}[(cid, provider)]
+            ("webhook", "webhook"): ("url",), ("push", "webpush"): ("subject",)}[(cid, provider)]
     missing = [k for k in need if not str(doc.get(k) or "").strip()]
     if missing:
         raise _err(f"{missing[0]}: required for {cid} by {provider}", [f"{k}: required" for k in missing])
@@ -248,6 +250,8 @@ def clean_channel(doc: dict, cid: str) -> dict:
             raise _err(f"{k}: the name of a stored secret")
         if re.search(r"(password|token|secret|key)$", k) and not k.endswith("_ref") and v:
             raise _err(f"{k}: do not put passwords or tokens here; store them as a secret and give its name in {k}_ref")
+    if cid == "push" and not re.match(r"(mailto:|https://)", str(doc.get("subject"))):
+        raise _err("subject: a contact for the push services, mailto:someone@company.com or https://…")
     if cid == "email" and doc.get("security", "starttls") not in ("starttls", "ssl", "none"):
         raise _err("security: starttls, ssl or none")
     keep = {"provider": provider, "enabled": doc.get("enabled", True) is not False}
@@ -404,7 +408,7 @@ class Notifier:
         for rid, r in self.rotas.items():
             ids = on_call(r, now, self.tz)
             nxt = next_change(r, now, self.tz)
-            out.append({"rota_id": rid, "name": r["name"], "people": [{"person_id": i, "name": self.people.get(i, {}).get("name", i)} for i in ids],
+            out.append({"rota_id": rid, "name": r["name"], "name_ar": r.get("name_ar"), "people": [self._person(i) for i in ids],
                         "until": ms_to_iso(nxt) if nxt else None, "override": any(iso_to_ms(o["from"]) <= now < iso_to_ms(o["to"]) for o in r.get("overrides", []))})
         return out
 
@@ -427,9 +431,9 @@ class Notifier:
             for pol in self.policies.values():
                 if pol["policy_id"] in open_for or not self.matches(pol, a):
                     continue
-                page = {"page_id": uuid.uuid4().hex[:12], "alarm_id": a["alarm_id"], "policy_id": pol["policy_id"], "policy_name": pol["name"],
+                page = {"page_id": uuid.uuid4().hex[:12], "alarm_id": a["alarm_id"], "policy_id": pol["policy_id"], "policy_name": pol["name"], "policy_name_ar": pol.get("name_ar"),
                         "state": "open", "created_ms": now, "alarm_ms": a.get("event_ms") or now, "step": -1, "last_sent_ms": None,
-                        "alarm": {k: a.get(k) for k in ("rule_id", "tag_id", "asset_id", "asset_name", "area", "priority", "message", "message_ar", "value", "unit")},
+                        "alarm": {k: a.get(k) for k in ("rule_id", "tag_id", "asset_id", "asset_name", "asset_name_ar", "area", "area_ar", "priority", "message", "message_ar", "value", "unit")},
                         "paged": [], "channels_used": {}, "links": {}, "steps_sent": []}
                 self.pages[page["page_id"]] = page
                 await self._advance(page, now)
@@ -516,7 +520,18 @@ class Notifier:
 
     @staticmethod
     def _address(person: dict, ch: str) -> str | None:
-        return {"whatsapp": person.get("whatsapp"), "sms": person.get("phone"), "email": person.get("email")}.get(ch)
+        return {"whatsapp": person.get("whatsapp"), "sms": person.get("phone"), "email": person.get("email"),
+                "push": person.get("username")}.get(ch)
+
+    def queue_report(self, pid: str, ch: str, addr: str, content: dict) -> None:
+        """A report (roadmap 2.4) for one person on one channel: the content is ready (in the person's language); it goes
+        through the outbox like an alarm message, with its retries and its line in the log."""
+        now = self.clock()
+        self.outbox.append({"ts_ms": now, "page_id": None, "alarm_id": None, "person_id": pid, "channel": ch, "address": addr, "kind": "report",
+                            "status": "queued", "due_ms": now, "attempts": 0, "step": None, "content": content, "text": content["subject"][:2000]})
+
+    def wake(self) -> None:
+        self._wake.set()
 
     def _queue(self, page, pid, ch, addr, kind, now, idx) -> None:
         self.outbox.append({"ts_ms": now, "page_id": page["page_id"], "alarm_id": page["alarm_id"], "person_id": pid, "channel": ch,
@@ -558,10 +573,14 @@ class Notifier:
         return p["name"] if p else user
 
     def page_view(self, p: dict) -> dict:
-        return {k: p.get(k) for k in ("page_id", "alarm_id", "policy_id", "policy_name", "state", "step", "alarm", "steps_sent", "close_reason", "closed_by")} | {
+        return {k: p.get(k) for k in ("page_id", "alarm_id", "policy_id", "policy_name", "policy_name_ar", "state", "step", "alarm", "steps_sent", "close_reason", "closed_by")} | {
             "created": ms_to_iso(p["created_ms"]), "next": ms_to_iso(p["next_ms"]) if p.get("next_ms") else None,
             "closed": ms_to_iso(p["closed_ms"]) if p.get("closed_ms") else None,
-            "paged": [{"person_id": i, "name": self.people.get(i, {}).get("name", i)} for i in p["paged"]]}
+            "paged": [self._person(i) for i in p["paged"]]}
+
+    def _person(self, pid: str) -> dict:
+        person = self.people.get(pid, {})
+        return {"person_id": pid, "name": person.get("name", pid), "name_ar": person.get("name_ar")}
 
     # -------------------------------------------------------------- texts
     def _time(self, ms: int) -> str:
@@ -578,6 +597,8 @@ class Notifier:
         T = TEXT[lang]
         first = msgs[0]
         page = self._page_any(first["page_id"])
+        if first["kind"] == "report":
+            return first["content"]
         if first["kind"] == "test":
             t = T["test"].format(channel=first["channel"])
             return {"subject": "Opcare test", "text": t, "html": None, "params": ["TEST", t, self._time(self.clock()), "-"], "payload": {"type": "test", "text": t}}
@@ -698,9 +719,12 @@ class Notifier:
                 m["attempts"] += 1
             if not cfg or not cfg.get("enabled", True):
                 raise SendError(f"the {first['channel']} channel is not set up")
-            sender = make_sender(first["channel"], cfg, self.secret, self.public_url)
-            msg = {"to": first["address"], "language": lang, **content}
-            ref = await asyncio.to_thread(sender.send, msg)
+            if first["channel"] == "push":
+                ref = await self._push(first["address"], content, cfg)
+            else:
+                sender = make_sender(first["channel"], cfg, self.secret, self.public_url)
+                msg = {"to": first["address"], "language": lang, **content}
+                ref = await asyncio.to_thread(sender.send, msg)
             done = self.clock()
             first.update(ref=ref, latency_ms=done - first["ts_ms"], error=None)
             for i, m in enumerate(batch):
@@ -729,6 +753,38 @@ class Notifier:
             for m in batch:
                 self._busy.discard(m["id"])
             self._wake.set()
+
+    # -------------------------------------------------------------- push to the technician app (roadmap 2.4)
+    async def vapid(self) -> dict:
+        """The server's push key pair, made on first use and kept in the settings."""
+        from . import webpush
+        v = await self.store.run(self.store.get_setting, "push.vapid")
+        if not v:
+            v = webpush.new_vapid()
+            await self.store.run(self.store.set_setting, "push.vapid", v, "system")
+        return v
+
+    async def _push(self, username: str, content: dict, cfg: dict) -> str:
+        from . import webpush
+        subs = await self.store.run(self.store.push_subscriptions, username)
+        if not subs:
+            raise SendError(f"no phone of {username} has the app's alerts turned on")
+        vapid = await self.vapid()
+        p = content.get("payload") or {}
+        message = {"title": content["subject"], "body": content["text"][:400], "tag": p.get("alarms", [{}])[0].get("alarm_id") if p.get("alarms") else p.get("type"),
+                   "url": "/app/#alarms", "priority": (p.get("alarms") or [{}])[0].get("priority")}
+        ok, errors = 0, []
+        for sub in subs:
+            try:
+                await asyncio.to_thread(webpush.send, sub, message, vapid, cfg["subject"])
+                ok += 1
+            except webpush.PushError as e:
+                errors.append(str(e))
+                if e.gone:
+                    await self.store.run(self.store.delete_push_subscription, sub["endpoint"])
+        if not ok:
+            raise SendError("; ".join(errors)[:300])
+        return f"push:{ok}"
 
     # -------------------------------------------------------------- worker
     def start(self) -> None:

@@ -37,7 +37,8 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions (username);
 CREATE TABLE IF NOT EXISTS assets (
     asset_id TEXT PRIMARY KEY, parent_id TEXT, kind TEXT NOT NULL, name TEXT NOT NULL, description TEXT,
-    attrs TEXT, sort INTEGER NOT NULL DEFAULT 0, template TEXT, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
+    attrs TEXT, sort INTEGER NOT NULL DEFAULT 0, template TEXT, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL,
+    name_ar TEXT);
 CREATE INDEX IF NOT EXISTS assets_parent ON assets (parent_id);
 CREATE TABLE IF NOT EXISTS asset_tags (
     asset_id TEXT NOT NULL, role TEXT NOT NULL, tag_id TEXT NOT NULL UNIQUE, PRIMARY KEY (asset_id, role));
@@ -88,3 +89,23 @@ CREATE INDEX IF NOT EXISTS notify_log_ref ON notify_log (provider_ref);
 CREATE TABLE IF NOT EXISTS screens (screen_id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS screen_versions (screen_id TEXT NOT NULL, version INTEGER NOT NULL, doc TEXT NOT NULL, saved_ms INTEGER NOT NULL,
     saved_by TEXT NOT NULL, PRIMARY KEY (screen_id, version));
+
+-- reports (roadmap 2.4): definitions; every report made (the figures as computed, so a sent report can be shown again)
+CREATE TABLE IF NOT EXISTS report_defs (report_id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS report_runs (run_id TEXT PRIMARY KEY, report_id TEXT NOT NULL, from_ms INTEGER NOT NULL, to_ms INTEGER NOT NULL,
+    created_ms INTEGER NOT NULL, trigger TEXT NOT NULL, doc TEXT NOT NULL, delivery TEXT);
+CREATE INDEX IF NOT EXISTS report_runs_report ON report_runs (report_id, to_ms);
+
+-- field work (roadmap 2.4, technician app): work orders with their history and photos; meter rounds; push subscriptions
+CREATE TABLE IF NOT EXISTS work_orders (wo_id INTEGER PRIMARY KEY AUTOINCREMENT, state TEXT NOT NULL, asset_id TEXT, alarm_id TEXT,
+    doc TEXT NOT NULL, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL, closed_ms INTEGER);
+CREATE INDEX IF NOT EXISTS work_orders_state ON work_orders (state, updated_ms);
+CREATE INDEX IF NOT EXISTS work_orders_created ON work_orders (created_ms);
+CREATE TABLE IF NOT EXISTS work_order_photos (photo_id TEXT PRIMARY KEY, wo_id INTEGER NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL,
+    created_ms INTEGER NOT NULL, created_by TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS work_order_photos_wo ON work_order_photos (wo_id);
+CREATE TABLE IF NOT EXISTS meter_rounds (round_id TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_ms INTEGER NOT NULL, updated_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS manual_readings (id INTEGER PRIMARY KEY AUTOINCREMENT, round_id TEXT, tag_id TEXT NOT NULL, ts_ms INTEGER NOT NULL,
+    value REAL NOT NULL, username TEXT NOT NULL, note TEXT, client_id TEXT UNIQUE);
+CREATE INDEX IF NOT EXISTS manual_readings_ts ON manual_readings (ts_ms);
+CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint TEXT PRIMARY KEY, username TEXT NOT NULL, doc TEXT NOT NULL, created_ms INTEGER NOT NULL);

@@ -101,7 +101,7 @@ def test_incidents_on_the_screens_in_arabic(gc):
             await pg.screenshot(path="/tmp/gc6-water-ar.png")
             await pg.click(sel)
             await pg.wait_for_selector("#faceplate [data-fp-ack]")
-            assert "Booster pump" in await pg.inner_text("#faceplate")
+            assert "مضخة رفع P-2" in await pg.inner_text("#faceplate")            # the asset's Arabic name (2.4)
             await pg.click("#faceplate [data-fp-ack]")
             await pg.wait_for_selector(f"{sel} .hmi-amark:not(.hmi-blink)", timeout=10000)
             await pg.click("#fp-close")
@@ -124,7 +124,7 @@ def test_incidents_on_the_screens_in_arabic(gc):
             await pg.set_viewport_size({"width": 1920, "height": 1150})
             await pg.goto(f"{p.base}/?token=gc6-op&lang=ar#screen-pump-detail~ps1-p2")
             await pg.wait_for_selector("#hmi-svg")
-            assert "Booster pump P-2" in await pg.inner_text("#hmi-title")
+            assert "مضخة رفع P-2" in await pg.inner_text("#hmi-title")
             await pg.wait_for_function("[...document.querySelectorAll(\"#hmi-svg [data-type='bar']\")].some((g) => /\\d/.test(g.textContent))")
             # the wall display
             await pg.goto(f"{p.base}/?token=gc6-view&lang=ar#wall-overview,water,power,security~5")

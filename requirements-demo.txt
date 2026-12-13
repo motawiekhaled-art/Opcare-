@@ -9,3 +9,8 @@ cryptography>=42
 tzdata>=2024.1
 # asyncssh (EPL-2.0, used unmodified as a library): SSH for the NETCONF connector and the demo's edge router
 asyncssh==2.*
+# reports (roadmap 2.4): reportlab (BSD) + uharfbuzz (Apache-2.0) for Arabic PDF, XlsxWriter (BSD) for Excel, segno (BSD) QR stickers
+reportlab>=4.1
+uharfbuzz>=0.39
+XlsxWriter>=3.1
+segno>=1.5

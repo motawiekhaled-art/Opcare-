@@ -5702,6 +5702,7 @@
     if (path.startsWith("/api/calcs/") && method === "DELETE") return "admin";
     if (path.startsWith("/api/alarm-rules") && method !== "GET") return "engineer";
     if (path.startsWith("/api/screens") && method !== "GET") return "engineer";
+    if (path.startsWith("/api/reports") && method !== "GET") return "engineer";
     if ((path.startsWith("/api/notify/channels") || path === "/api/notify/settings") && method !== "GET") return "admin";
     if (path.startsWith("/api/notify/") && !["/api/notify/log", "/api/notify/pages"].includes(path)) return "engineer";
     if (path.startsWith("/api/notify")) return "operator";
@@ -6551,6 +6552,62 @@
     const kt = knownTags();
     return {...full, warnings: scrTags(doc).filter((tg) => !kt.has(tg)).map((tg) => `tag ${tg} does not exist (yet)`)};
   }
+  // ------------------------------------------------------------------ reports (roadmap 2.4): the page works on the demo's
+  // own history (the last hours this browser has run); files and sending are made by the real platform only
+  const reps = new Map();
+  (() => {
+    const T = "ss-giza.mcc01.";
+    reps.set("mcc-shift", {report_id: "mcc-shift", name: "MCC-01 shift report", name_ar: "تقرير وردية لوحة MCC-01", period: "shift", send_at: "07:00", enabled: true,
+      shifts: [{name: "Day", name_ar: "النهارية", from: "08:00", to: "20:00"}, {name: "Night", name_ar: "الليلية", from: "20:00", to: "08:00"}],
+      sections: [{type: "figures", title: "Power", title_ar: "الطاقة", items: [
+        {label: "Incomer power, average", label_ar: "متوسط قدرة الدخل", tag: T + "incomer.p-total", agg: "avg", unit: "kW", decimals: 0},
+        {label: "Incomer power, peak", label_ar: "أقصى قدرة للدخل", tag: T + "incomer.p-total", agg: "max", unit: "kW", decimals: 0},
+        {label: "Energy (power × hours)", label_ar: "الطاقة (القدرة × الساعات)", tag: T + "incomer.p-total", agg: "energy", unit: "kWh", decimals: 0},
+        {label: "TR-1 winding, highest", label_ar: "أعلى حرارة لملفات المحول", tag: T + "tr1.winding-temp", agg: "max", unit: "°C", decimals: 1}]},
+        {type: "alarms", title: "Alarms", title_ar: "الإنذارات"}],
+      delivery: {people: [], rotas: [], channels: ["email"], formats: ["pdf"]}, updated: iso(now()), updated_by: "khaled"});
+  })();
+  async function reportsApi(method, p, body, who, url) {
+    let m;
+    if (p === "/api/reports" && method === "GET") return json({reports: [...reps.values()].map((r) => ({...r, last_run: null})), stats: {made: 0, sent: 0, failed: 0},
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"});
+    if (p === "/api/report-runs") return json({runs: []});
+    if (p === "/api/reports" && method === "POST") {
+      if (!body?.report_id || !body?.sections?.length) return err(400, "BAD_REQUEST", "report_id and at least one section");
+      if (reps.has(body.report_id)) return err(409, "EXISTS", `report '${body.report_id}' already exists`);
+      reps.set(body.report_id, {...body, updated: iso(now()), updated_by: who.username}); return json(reps.get(body.report_id), 201);
+    }
+    if ((m = p.match(/^\/api\/reports\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]);
+      if (!reps.has(id)) return err(404, "NOT_FOUND", `no report '${id}'`);
+      if (method === "GET") return json(reps.get(id));
+      if (method === "PUT") { reps.set(id, {...body, report_id: id, updated: iso(now()), updated_by: who.username}); return json(reps.get(id)); }
+      if (method === "DELETE") { reps.delete(id); return json({deleted: id}); }
+    }
+    if ((m = p.match(/^\/api\/reports\/([^/]+)\/view$/))) {
+      const r = reps.get(decodeURIComponent(m[1]));
+      if (!r) return err(404, "NOT_FOUND", "no such report");
+      const to = now(), from = to - 12 * 3600000, hours = (to - from) / 3600000;       // the demo has only the hours it has been open
+      const sections = r.sections.map((s) => {
+        if (s.type === "figures") return {...s, items: s.items.map((it) => {
+          const pts = (history.get(it.tag) || []).filter((x) => Date.parse(x.ts) >= from && typeof x.v === "number" && x.q >= 192).map((x) => x.v);
+          const avg = pts.length ? pts.reduce((a, b) => a + b, 0) / pts.length : null;
+          const value = !pts.length ? null : it.agg === "avg" ? avg : it.agg === "max" ? Math.max(...pts) : it.agg === "min" ? Math.min(...pts) : it.agg === "energy" ? avg * Math.min(hours, (to - Date.parse((history.get(it.tag) || [])[0]?.ts || to)) / 3600000)
+            : it.agg === "last" ? pts[pts.length - 1] : it.agg === "delta" ? pts[pts.length - 1] - pts[0] : avg;
+          return {...it, value};
+        })};
+        if (s.type === "alarms") return {...s, by_priority: {critical: 0, high: 0, medium: 0, low: 0}, total: 0, top: [], standing: 0, mean_ack_min: null};
+        if (s.type === "workorders") return {...s, opened: 0, closed: 0, open_at_end: 0, items: []};
+        if (s.type === "readings") return {...s, items: []};
+        return {...s, rows: [], total: (s.columns || []).map(() => null), count: 0};
+      });
+      return json({report_id: r.report_id, name: r.name, name_ar: r.name_ar, site: "Giza substation (demo)", site_ar: "محطة الجيزة (عرض)",
+        period: {kind: r.period, from: iso(from), to: iso(to), from_ms: from, to_ms: to, label: "The last 12 hours (demo)", label_ar: "آخر 12 ساعة (عرض)"}, generated: iso(to), sections});
+    }
+    if (/^\/api\/(reports\/[^/]+\/(file|send)|report-runs\/)/.test(p))
+      return err(501, "NOT_AVAILABLE", "PDF and Excel files, and sending by e-mail and WhatsApp, are made by the platform, not in this browser demo");
+    return null;
+  }
   async function screensApi(method, p, body, who, url) {
     let m;
     if (p === "/api/values") return json(tagValues((url.searchParams.get("tags") || "").split(",").filter(Boolean)));
@@ -6603,6 +6660,7 @@
     if (p.startsWith("/api/alarm")) { const r = await alarmsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/notify")) { const r = await notifyApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/screens") || p === "/api/values") { const r = await screensApi(method, p, body, who, url); if (r) return r; }
+    if (p.startsWith("/api/reports") || p.startsWith("/api/report-runs")) { const r = await reportsApi(method, p, body, who, url); if (r) return r; }
     if (p === "/api/history" || p === "/api/history-settings" || p.startsWith("/api/calcs")) { const r = await calcsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/assets") || p.startsWith("/api/templates")) {
       if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); }

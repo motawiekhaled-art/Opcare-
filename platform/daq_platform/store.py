@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 def iso_to_ms(ts: str) -> int:
@@ -65,9 +65,13 @@ class Store:
                 else self.url.removeprefix("sqlite:///")
             self._conn = sqlite3.connect(path or ":memory:", check_same_thread=False)
             self._conn.executescript((SQL_DIR / "sqlite.sql").read_text())
+            if "name_ar" not in {r[1] for r in self._q("PRAGMA table_info(assets)")}:      # made before schema 9
+                self._x("ALTER TABLE assets ADD COLUMN name_ar TEXT")
         rows = self._q("SELECT version FROM schema_version")
         if not rows:
             self._x("INSERT INTO schema_version (version) VALUES (?)", (SCHEMA_VERSION,))
+        elif rows[0][0] < SCHEMA_VERSION:
+            self._x("UPDATE schema_version SET version = ?", (SCHEMA_VERSION,))
 
     def _sql(self, sql: str) -> str:
         if self.dialect == "postgres":
@@ -547,11 +551,11 @@ class Store:
         self._x("DELETE FROM sessions WHERE username = ? AND token_hash <> ?", (username, keep or ""))
 
     # ------------------------------------------------------------ assets (ISA-95 hierarchy)
-    ASSET_COLS = "asset_id, parent_id, kind, name, description, attrs, sort, template, updated_ms, updated_by"
+    ASSET_COLS = "asset_id, parent_id, kind, name, description, attrs, sort, template, updated_ms, updated_by, name_ar"
 
     def _asset(self, row) -> dict:
-        aid, parent, kind, name, desc, attrs, sort, template, ums, uby = row
-        return {"asset_id": aid, "parent_id": parent, "kind": kind, "name": name, "description": desc or "",
+        aid, parent, kind, name, desc, attrs, sort, template, ums, uby, name_ar = row
+        return {"asset_id": aid, "parent_id": parent, "kind": kind, "name": name, "name_ar": name_ar or None, "description": desc or "",
                 "attrs": self._json(attrs) or {}, "sort": sort, "template": template, "updated": ms_to_iso(ums), "updated_by": uby}
 
     def list_assets(self) -> list[dict]:
@@ -577,14 +581,14 @@ class Store:
                 self._x("DELETE FROM asset_tags WHERE asset_id = ?", (aid,), commit=False)
                 self._x("DELETE FROM assets WHERE asset_id = ?", (aid,), commit=False)
             if assets:
-                self._x("""INSERT INTO assets (asset_id, parent_id, kind, name, description, attrs, sort, template, updated_ms, updated_by)
-                           VALUES (?, ?, ?, ?, ?, {J}, ?, ?, ?, ?)
+                self._x("""INSERT INTO assets (asset_id, parent_id, kind, name, description, attrs, sort, template, updated_ms, updated_by, name_ar)
+                           VALUES (?, ?, ?, ?, ?, {J}, ?, ?, ?, ?, ?)
                            ON CONFLICT (asset_id) DO UPDATE SET parent_id = excluded.parent_id, kind = excluded.kind,
-                             name = excluded.name, description = excluded.description, attrs = excluded.attrs,
+                             name = excluded.name, name_ar = excluded.name_ar, description = excluded.description, attrs = excluded.attrs,
                              sort = excluded.sort, template = excluded.template, updated_ms = excluded.updated_ms,
                              updated_by = excluded.updated_by""",
                         many=[(a["asset_id"], a.get("parent_id"), a["kind"], a["name"], a.get("description") or "",
-                               json.dumps(a.get("attrs") or {}), int(a.get("sort") or 0), a.get("template"), t, user) for a in assets],
+                               json.dumps(a.get("attrs") or {}), int(a.get("sort") or 0), a.get("template"), t, user, a.get("name_ar") or None) for a in assets],
                         commit=False)
             for aid, tags in (bindings or {}).items():
                 self._x("DELETE FROM asset_tags WHERE asset_id = ?", (aid,), commit=False)
@@ -851,8 +855,8 @@ class Store:
                           WHERE a.template = ? AND b.role = ?""", (template_id, role))
 
     def asset_names(self) -> dict[str, tuple]:
-        """{asset_id: (name, parent_id)} for every asset."""
-        return {a: (n, p) for a, n, p in self._q("SELECT asset_id, name, parent_id FROM assets")}
+        """{asset_id: (name, parent_id, name in Arabic or None)} for every asset."""
+        return {a: (n, p, ar or None) for a, n, p, ar in self._q("SELECT asset_id, name, parent_id, name_ar FROM assets")}
 
     def tag_assets(self, tag_ids: list[str]) -> dict[str, str]:
         out = {}
@@ -867,3 +871,177 @@ class Store:
             part = tag_ids[i:i + 500]
             found |= {r[0] for r in self._q(f"SELECT tag_id FROM tags WHERE tag_id IN ({', '.join('?' * len(part))})", tuple(part))}
         return found
+
+    # ------------------------------------------------------------ reports (roadmap 2.4)
+    def list_reports(self) -> list[dict]:
+        return [{**(self._json(d) or {}), "updated": ms_to_iso(u), "updated_by": b}
+                for d, u, b in self._q("SELECT doc, updated_ms, updated_by FROM report_defs ORDER BY report_id")]
+
+    def save_report(self, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO report_defs (report_id, doc, updated_ms, updated_by) VALUES (?, {J}, ?, ?)
+                   ON CONFLICT (report_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (doc["report_id"], json.dumps(doc), now_ms(), user))
+
+    def delete_report(self, report_id: str) -> int:
+        return self._x("DELETE FROM report_defs WHERE report_id = ?", (report_id,))
+
+    def save_report_run(self, run: dict) -> None:
+        self._x("""INSERT INTO report_runs (run_id, report_id, from_ms, to_ms, created_ms, trigger, doc, delivery) VALUES (?, ?, ?, ?, ?, ?, {J}, {J})
+                   ON CONFLICT (run_id) DO UPDATE SET doc = excluded.doc, delivery = excluded.delivery""",
+                (run["run_id"], run["report_id"], run["from_ms"], run["to_ms"], run["created_ms"], run["trigger"], json.dumps(run["doc"]),
+                 json.dumps(run.get("delivery") or [])))
+
+    def report_runs(self, report_id: str | None = None, limit: int = 100) -> list[dict]:
+        sql, params = "SELECT run_id, report_id, from_ms, to_ms, created_ms, trigger, delivery FROM report_runs", []
+        if report_id:
+            sql, params = sql + " WHERE report_id = ?", [report_id]
+        return [{"run_id": r, "report_id": rep, "from": ms_to_iso(f), "to": ms_to_iso(t), "from_ms": f, "to_ms": t, "created": ms_to_iso(c),
+                 "trigger": tr, "delivery": self._json(d) or []}
+                for r, rep, f, t, c, tr, d in self._q(sql + " ORDER BY created_ms DESC LIMIT ?", (*params, limit))]
+
+    def get_report_run(self, run_id: str) -> dict | None:
+        rows = self._q("SELECT run_id, report_id, from_ms, to_ms, created_ms, trigger, doc, delivery FROM report_runs WHERE run_id = ?", (run_id,))
+        if not rows:
+            return None
+        r, rep, f, t, c, tr, doc, d = rows[0]
+        return {"run_id": r, "report_id": rep, "from_ms": f, "to_ms": t, "created": ms_to_iso(c), "trigger": tr, "doc": self._json(doc), "delivery": self._json(d) or []}
+
+    def last_report_run(self, report_id: str, trigger: str = "schedule") -> int | None:
+        rows = self._q("SELECT max(to_ms) FROM report_runs WHERE report_id = ? AND trigger = ?", (report_id, trigger))
+        return rows[0][0] if rows and rows[0][0] is not None else None
+
+    def alarm_event_rows(self, from_ms: int, to_ms: int, limit: int = 500000) -> list[tuple]:
+        """(ts_ms, alarm_id, rule_id, asset_id, priority, event) oldest first (for reports)."""
+        return self._q("""SELECT ts_ms, alarm_id, rule_id, asset_id, priority, event FROM alarm_events WHERE ts_ms >= ? AND ts_ms < ?
+                          ORDER BY ts_ms, id LIMIT ?""", (from_ms, to_ms, limit))
+
+    def bool_starts(self, tag_ids: list[str], from_ms: int, to_ms: int) -> dict[str, int]:
+        """How many times each on/off tag went from off to on in [from, to) (Good readings; the first reading counts if on
+        and the one before the period was off)."""
+        out: dict[str, int] = {}
+        for i in range(0, len(tag_ids), 200):
+            part = tag_ids[i:i + 200]
+            marks = ", ".join("?" * len(part))
+            for t, n in self._q(f"""SELECT tag_id, COUNT(*) FROM (
+                                      SELECT tag_id, ts_ms, v_num, LAG(v_num) OVER (PARTITION BY tag_id ORDER BY ts_ms) AS prev FROM readings
+                                      WHERE tag_id IN ({marks}) AND q >= 192 AND v_num IS NOT NULL AND ts_ms >= ? AND ts_ms < ?) x
+                                    WHERE ts_ms >= ? AND v_num > 0.5 AND prev IS NOT NULL AND prev <= 0.5 GROUP BY tag_id""",
+                                (*part, from_ms - 86400000, to_ms, from_ms)):
+                out[t] = int(n)
+        return out
+
+    # ------------------------------------------------------------ field work (roadmap 2.4, technician app)
+    def create_work_order(self, doc: dict) -> int:
+        t = now_ms()
+        cur = self._conn.cursor()
+        try:
+            cur.execute(self._sql("""INSERT INTO work_orders (state, asset_id, alarm_id, doc, created_ms, updated_ms) VALUES (?, ?, ?, {J}, ?, ?) RETURNING wo_id"""),
+                        (doc["state"], doc.get("asset_id"), doc.get("alarm_id"), json.dumps(doc), t, t))
+            rows = cur.fetchall()
+            wo_id = rows[0][0] if rows else 0
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        return int(wo_id)
+
+    def update_work_order(self, wo_id: int, doc: dict) -> None:
+        t = now_ms()
+        self._x("UPDATE work_orders SET state = ?, asset_id = ?, doc = {J}, updated_ms = ?, closed_ms = ? WHERE wo_id = ?",
+                (doc["state"], doc.get("asset_id"), json.dumps(doc), t, t if doc["state"] in ("done", "cancelled") else None, wo_id))
+
+    def get_work_order(self, wo_id: int) -> dict | None:
+        rows = self._q("SELECT wo_id, doc, created_ms, updated_ms, closed_ms FROM work_orders WHERE wo_id = ?", (wo_id,))
+        return self._wo(rows[0]) if rows else None
+
+    def _wo(self, row) -> dict:
+        i, d, c, u, cl = row
+        return {**(self._json(d) or {}), "wo_id": int(i), "created_ms": c, "updated_ms": u, "closed_ms": cl,
+                "created": ms_to_iso(c), "updated": ms_to_iso(u), "closed": ms_to_iso(cl) if cl else None}
+
+    def work_orders(self, state: str | None = None, from_ms: int | None = None, to_ms: int | None = None, alarm_id: str | None = None,
+                    limit: int = 500) -> list[dict]:
+        """Newest first. from/to: created or closed in the range, or open across it."""
+        sql, params = "SELECT wo_id, doc, created_ms, updated_ms, closed_ms FROM work_orders WHERE 1 = 1", []
+        if state == "open":
+            sql += " AND state IN ('open', 'in_progress')"
+        elif state:
+            sql, params = sql + " AND state = ?", params + [state]
+        if alarm_id:
+            sql, params = sql + " AND alarm_id = ?", params + [alarm_id]
+        if from_ms is not None and to_ms is not None:
+            sql += " AND created_ms < ? AND (closed_ms IS NULL OR closed_ms >= ?)"
+            params += [to_ms, from_ms]
+        return [self._wo(r) for r in self._q(sql + " ORDER BY wo_id DESC LIMIT ?", (*params, limit))]
+
+    def add_photo(self, photo_id: str, wo_id: int, mime: str, data: bytes, user: str) -> None:
+        self._x("INSERT INTO work_order_photos (photo_id, wo_id, mime, data, created_ms, created_by) VALUES (?, ?, ?, ?, ?, ?)",
+                (photo_id, wo_id, mime, data, now_ms(), user))
+
+    def get_photo(self, photo_id: str) -> tuple | None:
+        rows = self._q("SELECT wo_id, mime, data FROM work_order_photos WHERE photo_id = ?", (photo_id,))
+        return (rows[0][0], rows[0][1], bytes(rows[0][2])) if rows else None
+
+    def list_rounds(self) -> list[dict]:
+        return [{**(self._json(d) or {}), "updated": ms_to_iso(u), "updated_by": b}
+                for d, u, b in self._q("SELECT doc, updated_ms, updated_by FROM meter_rounds ORDER BY round_id")]
+
+    def save_round(self, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO meter_rounds (round_id, doc, updated_ms, updated_by) VALUES (?, {J}, ?, ?)
+                   ON CONFLICT (round_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (doc["round_id"], json.dumps(doc), now_ms(), user))
+
+    def delete_round(self, round_id: str) -> int:
+        return self._x("DELETE FROM meter_rounds WHERE round_id = ?", (round_id,))
+
+    def register_manual_tags(self, points: list[dict], site: str) -> None:
+        """Tags read by hand on a meter round (source 'manual'); tags that already come from a connector keep it."""
+        try:
+            self._x("INSERT INTO sites (site_id, name) VALUES (?, ?) ON CONFLICT (site_id) DO NOTHING", (site, site), commit=False)
+            for p in points:
+                self._x("""INSERT INTO tags (tag_id, source_id, site_id, data_type, unit, name) VALUES (?, 'manual', ?, 'float', ?, ?)
+                           ON CONFLICT (tag_id) DO NOTHING""", (p["tag_id"], site, p.get("unit"), p.get("label")), commit=False)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def add_manual_readings(self, rows: list[dict]) -> list[bool]:
+        """Insert readings; one sent twice (same client_id, e.g. a phone re-sending after a lost answer) is kept once.
+        Returns per row whether it was new."""
+        ids = [r["client_id"] for r in rows if r.get("client_id")]
+        seen = {c for (c,) in self._q(f"SELECT client_id FROM manual_readings WHERE client_id IN ({', '.join('?' * len(ids))})", tuple(ids))} if ids else set()
+        out = []
+        try:
+            for r in rows:
+                if r.get("client_id") and r["client_id"] in seen:
+                    out.append(False)
+                    continue
+                seen.add(r.get("client_id"))
+                self._x("INSERT INTO manual_readings (round_id, tag_id, ts_ms, value, username, note, client_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (r.get("round_id"), r["tag_id"], r["ts_ms"], r["value"], r["username"], r.get("note"), r.get("client_id")), commit=False)
+                out.append(True)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+        return out
+
+    def manual_readings(self, from_ms: int, to_ms: int, limit: int = 2000) -> list[dict]:
+        return [{"id": i, "round_id": r, "tag_id": t, "ts_ms": ts, "value": v, "by": u, "note": n}
+                for i, r, t, ts, v, u, n in self._q("""SELECT id, round_id, tag_id, ts_ms, value, username, note FROM manual_readings
+                                                       WHERE ts_ms >= ? AND ts_ms < ? ORDER BY ts_ms LIMIT ?""", (from_ms, to_ms, limit))]
+
+    def save_push_subscription(self, endpoint: str, username: str, doc: dict) -> None:
+        self._x("""INSERT INTO push_subscriptions (endpoint, username, doc, created_ms) VALUES (?, ?, {J}, ?)
+                   ON CONFLICT (endpoint) DO UPDATE SET username = excluded.username, doc = excluded.doc""",
+                (endpoint, username, json.dumps(doc), now_ms()))
+
+    def push_subscriptions(self, username: str | None = None) -> list[dict]:
+        sql, params = "SELECT endpoint, username, doc FROM push_subscriptions", ()
+        if username:
+            sql, params = sql + " WHERE username = ?", (username,)
+        return [{"endpoint": e, "username": u, **(self._json(d) or {})} for e, u, d in self._q(sql, params)]
+
+    def delete_push_subscription(self, endpoint: str) -> int:
+        return self._x("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))

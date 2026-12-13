@@ -116,8 +116,10 @@ CREATE TABLE IF NOT EXISTS assets (
     sort        INTEGER NOT NULL DEFAULT 0,
     template    TEXT,
     updated_ms  BIGINT NOT NULL,
-    updated_by  TEXT NOT NULL
+    updated_by  TEXT NOT NULL,
+    name_ar     TEXT                       -- the name in Arabic (roadmap 2.4); shown when the interface is in Arabic
 );
+ALTER TABLE assets ADD COLUMN IF NOT EXISTS name_ar TEXT;    -- databases made before schema 9
 CREATE INDEX IF NOT EXISTS assets_parent ON assets (parent_id);
 CREATE TABLE IF NOT EXISTS asset_tags (
     asset_id TEXT NOT NULL,
@@ -231,3 +233,23 @@ CREATE INDEX IF NOT EXISTS notify_log_ref ON notify_log (provider_ref);
 CREATE TABLE IF NOT EXISTS screens (screen_id TEXT PRIMARY KEY, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL, updated_by TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS screen_versions (screen_id TEXT NOT NULL, version INTEGER NOT NULL, doc JSONB NOT NULL, saved_ms BIGINT NOT NULL,
     saved_by TEXT NOT NULL, PRIMARY KEY (screen_id, version));
+
+-- reports (roadmap 2.4): definitions; every report made (the figures as computed, so a sent report can be shown again)
+CREATE TABLE IF NOT EXISTS report_defs (report_id TEXT PRIMARY KEY, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL, updated_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS report_runs (run_id TEXT PRIMARY KEY, report_id TEXT NOT NULL, from_ms BIGINT NOT NULL, to_ms BIGINT NOT NULL,
+    created_ms BIGINT NOT NULL, trigger TEXT NOT NULL, doc JSONB NOT NULL, delivery JSONB);
+CREATE INDEX IF NOT EXISTS report_runs_report ON report_runs (report_id, to_ms);
+
+-- field work (roadmap 2.4, technician app): work orders with their history and photos; meter rounds; push subscriptions
+CREATE TABLE IF NOT EXISTS work_orders (wo_id BIGSERIAL PRIMARY KEY, state TEXT NOT NULL, asset_id TEXT, alarm_id TEXT,
+    doc JSONB NOT NULL, created_ms BIGINT NOT NULL, updated_ms BIGINT NOT NULL, closed_ms BIGINT);
+CREATE INDEX IF NOT EXISTS work_orders_state ON work_orders (state, updated_ms);
+CREATE INDEX IF NOT EXISTS work_orders_created ON work_orders (created_ms);
+CREATE TABLE IF NOT EXISTS work_order_photos (photo_id TEXT PRIMARY KEY, wo_id BIGINT NOT NULL, mime TEXT NOT NULL, data BYTEA NOT NULL,
+    created_ms BIGINT NOT NULL, created_by TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS work_order_photos_wo ON work_order_photos (wo_id);
+CREATE TABLE IF NOT EXISTS meter_rounds (round_id TEXT PRIMARY KEY, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL, updated_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS manual_readings (id BIGSERIAL PRIMARY KEY, round_id TEXT, tag_id TEXT NOT NULL, ts_ms BIGINT NOT NULL,
+    value DOUBLE PRECISION NOT NULL, username TEXT NOT NULL, note TEXT, client_id TEXT UNIQUE);
+CREATE INDEX IF NOT EXISTS manual_readings_ts ON manual_readings (ts_ms);
+CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint TEXT PRIMARY KEY, username TEXT NOT NULL, doc JSONB NOT NULL, created_ms BIGINT NOT NULL);
