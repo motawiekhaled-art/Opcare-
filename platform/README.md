@@ -76,6 +76,7 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/reports/{id}/file?format=pdf\|xlsx&lang=ar\|en&…` | viewer | The same as a file |
 | `POST /api/reports/{id}/send {day, shift, month}` | engineer | Make it and send it to its people now (e-mail with files, WhatsApp summary) |
 | `GET /api/report-runs?report=` · `GET /api/report-runs/{run}` · `…/file` | viewer | Reports made (on schedule or by hand), shown again with the figures as sent |
+| `GET /api/pilot` · `PUT /api/pilot {start, days, target, source_share}` | viewer · admin | Pilot monitoring (Gate 2): uptime minute by minute, daily use, outages, the verdict |
 | `GET /api/my/alarms?all=` | viewer | The alarms of the policies that call the signed-in person (directly or through a rota he is in) |
 | `GET /api/work-orders?state=open\|done\|…&mine=` · `POST` · `GET /api/work-orders/{n}` · `PATCH` | viewer · operator | Work orders: from an alarm (`{alarm_id}`) or by hand; `PATCH {state, note, assignee, result}` (closing needs `result`) |
 | `POST /api/work-orders/{n}/photos?caption=` (body: the image) · `GET /api/photos/{id}` | operator · viewer | JPEG, PNG or WebP up to 6 MB, 12 per work order |
@@ -269,6 +270,17 @@ live `SUM` formulas, the sheet runs right to left in Arabic). Each in Arabic or 
 shift. People named, and whoever is on call in the rotas named, each in his own language: e-mail with the files,
 WhatsApp a summary and a link (a WhatsApp template `report_template` when set). It goes through the notification
 outbox, so it is retried and logged like an alarm message. Every report made is kept with its figures.
+
+## Pilot monitoring (Gate 2)
+
+`daq_platform/pilot_monitor.py`, Reports › Pilot monitoring (Gate 2). Always on, so a customer pilot needs no extra tool.
+Each minute the platform writes how many enabled sources are connected and how many values arrived; a minute is
+**good** when it ran, values arrived and at least 90 % of the sources were connected. Uptime is good minutes over the
+pilot's minutes; a minute with no row means the platform was down. Requests by people signed in with a user name (not
+machine tokens) count as use, per person and day, and changes as actions. The verdict: on track (the downtime so far
+fits the allowance, 216 minutes for 99.5 % of 30 days, and every day used) or passed (30 days over, uptime and daily use
+met). Outages of 2 minutes or more are listed with their kind. A report section `pilot` puts any period's uptime, outages
+and users into a report. The pilot kit: `docs/pilot/gate2-pilot-kit.md`; the twin rehearsal: `deploy/pilot-twin/`.
 
 ## Technician app
 

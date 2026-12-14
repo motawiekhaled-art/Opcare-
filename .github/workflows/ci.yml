@@ -1042,9 +1042,17 @@ jobs:
   docker:
     name: Container images build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: "Gate 2 rehearsal image: the twin and the platform start, and answer on /api/health"
+        run: |
+          docker build -f deploy/pilot-twin/Dockerfile -t opcare/pilot-twin:ci .
+          docker run -d --name twin -p 8090:8090 opcare/pilot-twin:ci python pilots/gated-community/run.py --db sqlite:////data/gc.db --history-days 0.2 --host 0.0.0.0 --port 8090 --no-cameras
+          for i in $(seq 1 90); do curl -fs http://127.0.0.1:8090/api/health && break; sleep 2; done
+          curl -fs http://127.0.0.1:8090/app/ > /dev/null
+          docker logs twin | tail -5
+          docker rm -f twin
       - name: Modbus connector image
         run: docker build -f connectors/modbus/Dockerfile -t opcare/connector-modbus:ci .
       - name: UDP connector image

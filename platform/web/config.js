@@ -76,7 +76,7 @@
   // ------------------------------------------------------------------ router
   function route() {
     const hash = location.hash || "#live";
-    const view = (hash === "#screens" || hash.startsWith("#screen-") || hash.startsWith("#wall")) ? "screens" : (hash === "#reports" || hash.startsWith("#report-")) ? "reports" : (hash === "#alarms" || hash.startsWith("#alarms-")) ? "alarms" : hash === "#sources" ? "sources" : (hash === "#new-source" || hash.startsWith("#edit-")) ? "editor" : hash === "#admin" ? "admin"
+    const view = (hash === "#screens" || hash.startsWith("#screen-") || hash.startsWith("#wall")) ? "screens" : (hash === "#reports" || hash.startsWith("#report-") || hash === "#pilot-gate") ? "reports" : (hash === "#alarms" || hash.startsWith("#alarms-")) ? "alarms" : hash === "#sources" ? "sources" : (hash === "#new-source" || hash.startsWith("#edit-")) ? "editor" : hash === "#admin" ? "admin"
       : (hash === "#assets" || hash.startsWith("#asset-") || hash === "#templates" || hash.startsWith("#template-") || hash === "#calcs" || hash.startsWith("#calc-")) ? "assets" : "live";
     $("view-live").hidden = view !== "live"; $("view-sources").hidden = view !== "sources"; $("view-editor").hidden = view !== "editor";
     $("view-admin").hidden = view !== "admin"; $("view-assets").hidden = view !== "assets"; $("view-alarms").hidden = view !== "alarms"; $("view-screens").hidden = view !== "screens";

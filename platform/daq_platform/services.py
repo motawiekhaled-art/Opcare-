@@ -82,8 +82,10 @@ class Platform:
         self.history = HistoryService(store)
         from .reports import ReportService
         from .fieldwork import FieldWork
-        self.reports = ReportService(store, self.alarms, self.notify)
+        self.reports = ReportService(store, self.alarms, self.notify, platform=self)
         self.field = FieldWork(store, self)
+        from .pilot_monitor import PilotMonitor
+        self.pilot = PilotMonitor(store, self)
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
@@ -100,6 +102,8 @@ class Platform:
         await self.reports.load()
         self.reports.start()
         await self.field.load()
+        await self.pilot.load()
+        self.pilot.start()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())
         self._jobs = asyncio.create_task(self._housekeeping())
@@ -113,6 +117,7 @@ class Platform:
         await asyncio.gather(*tasks, return_exceptions=True)
         await self.notify.stop()
         await self.reports.stop()
+        await self.pilot.stop()
         try:
             await self.store.run(self.store.flush_rollups)
         except Exception as exc:                                       # pragma: no cover

@@ -191,6 +191,12 @@ connection to them yet). The Assets tab prints QR stickers for any part of the c
 - Ahmed (maintenance on call) gets the pump trip in his alarms, opens a work order from it, reads the pump's card and
   types the generator readings; today's report shows the work order and the readings; his phone shows the same.
 
+## Gate 2 rehearsal
+
+`deploy/pilot-twin/` runs the twin and the platform on a cloud server for 30 days on one database (`docs/pilot/gate2-pilot-kit.md`).
+`run.py --db FILE` keeps the twin's meters next to the database (`FILE.twin.json`) and makes the history only on the first
+start, so restarts do not set counters back. `test_gate2_rehearsal.py` restarts the pilot and checks both.
+
 ## Found by the pilot so far
 
 - **False leak alarms in 276 of 300 villas (fixed in the screens PR):** the twin's households drew water as a steady

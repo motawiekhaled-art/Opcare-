@@ -212,6 +212,18 @@ window.OpcareI18n.add("ar", {
   "Template for reports (optional)": "قالب التقارير (اختياري)",
   "Sent to {n} address(es).": "أُرسل إلى {n} عنوان.", "Total of all {n}": "إجمالي الكل ({n})", "Edit {name}": "تعديل {name}", "{name} saved.": "تم حفظ {name}.",
   "Delete {name}?": "حذف {name}؟", "Excel": "إكسل",
+  "Uptime and use": "الإتاحة والاستخدام", "uptime and use": "الإتاحة والاستخدام", "platform not running": "المنصة لا تعمل", "no data arriving": "لا تصل بيانات",
+  "sources disconnected": "مصادر غير متصلة", "Uptime": "نسبة الإتاحة", "target": "المستهدف", "Platform running": "المنصة تعمل",
+  "Down or without data": "متوقفة أو بدون بيانات", "Days used": "أيام الاستخدام", "People who used it": "من استخدمها", "No outages.": "لا توجد انقطاعات.",
+  "Minutes": "الدقائق", "What went wrong": "السبب", "Pilot monitoring (Gate 2)": "متابعة التجربة (البوابة 2)",
+  "Uptime and daily use, measured by the platform itself": "الإتاحة والاستخدام اليومي، تقيسهما المنصة بنفسها", "First day of the pilot": "أول يوم في التجربة",
+  "Days": "الأيام", "Uptime target (%)": "نسبة الإتاحة المستهدفة (%)", "Sources that must be connected (%)": "المصادر التي يجب أن تكون متصلة (%)",
+  "Gate 2: a 30-day pilot at a customer, uptime of at least 99.5 % and the platform used every day. Measured here, minute by minute: a minute is good when the platform runs, values arrive and enough sources are connected.":
+    "البوابة 2: تجربة لمدة 30 يومًا لدى عميل، بإتاحة لا تقل عن 99.5 % واستخدام المنصة كل يوم. تُقاس هنا دقيقة بدقيقة: الدقيقة جيدة عندما تعمل المنصة وتصل القيم وتكون المصادر الكافية متصلة.",
+  "Nothing measured yet: the first minute is recorded a minute after the platform starts.": "لم يُقس شيء بعد: تُسجّل أول دقيقة بعد دقيقة من تشغيل المنصة.",
+  "Passed": "اجتازت", "On track": "على المسار", "Behind": "متأخرة", "Not passed": "لم تجتز", "Gate 2": "البوابة 2", "days measured": "يوم مُقاس",
+  "allowed in the pilot": "المسموح في التجربة", "Used every day": "مستخدمة كل يوم", "to": "إلى", "Day by day": "يومًا بيوم",
+  "Day": "اليوم", "Changes made": "التغييرات", "Outages (2 minutes or more)": "الانقطاعات (دقيقتان أو أكثر)", "Saved.": "تم الحفظ.",
 }, [
   ["^Sent to (\\d+) address\\(es\\)\\.$", "أُرسل إلى $1 عنوان."],
   ["^Total of all (\\d+)$", "إجمالي الكل ($1)"],

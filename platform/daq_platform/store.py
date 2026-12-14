@@ -1045,3 +1045,37 @@ class Store:
 
     def delete_push_subscription(self, endpoint: str) -> int:
         return self._x("DELETE FROM push_subscriptions WHERE endpoint = ?", (endpoint,))
+
+    # ------------------------------------------------------------ pilot monitoring (roadmap Gate 2)
+    def save_minute(self, minute_ms: int, sources_total: int, sources_up: int, values_n: int) -> None:
+        self._x("""INSERT INTO uptime_minutes (minute_ms, sources_total, sources_up, values_n) VALUES (?, ?, ?, ?)
+                   ON CONFLICT (minute_ms) DO UPDATE SET sources_total = excluded.sources_total, sources_up = excluded.sources_up,
+                     values_n = uptime_minutes.values_n + excluded.values_n""", (minute_ms, sources_total, sources_up, values_n))
+
+    def minutes(self, from_ms: int, to_ms: int) -> list[tuple]:
+        """(minute_ms, sources_total, sources_up, values_n) in [from, to), oldest first."""
+        return self._q("SELECT minute_ms, sources_total, sources_up, values_n FROM uptime_minutes WHERE minute_ms >= ? AND minute_ms < ? ORDER BY minute_ms",
+                       (from_ms, to_ms))
+
+    def first_minute(self) -> int | None:
+        rows = self._q("SELECT min(minute_ms) FROM uptime_minutes")
+        return rows[0][0] if rows and rows[0][0] is not None else None
+
+    def add_usage(self, rows: list[tuple]) -> None:
+        """[(day, username, requests, actions, first_ms, last_ms)] added to the day's counts."""
+        try:
+            for r in rows:
+                self._x("""INSERT INTO usage_daily (day, username, requests, actions, first_ms, last_ms) VALUES (?, ?, ?, ?, ?, ?)
+                           ON CONFLICT (day, username) DO UPDATE SET requests = usage_daily.requests + excluded.requests,
+                             actions = usage_daily.actions + excluded.actions, first_ms = LEAST(usage_daily.first_ms, excluded.first_ms),
+                             last_ms = GREATEST(usage_daily.last_ms, excluded.last_ms)""".replace("LEAST(", "min(" if self.dialect == "sqlite" else "LEAST(")
+                        .replace("GREATEST(", "max(" if self.dialect == "sqlite" else "GREATEST("), r, commit=False)
+            self._conn.commit()
+        except Exception:
+            self._conn.rollback()
+            raise
+
+    def usage(self, from_day: str, to_day: str) -> list[dict]:
+        return [{"day": d, "username": u, "requests": r, "actions": a, "first_ms": f, "last_ms": l}
+                for d, u, r, a, f, l in self._q("""SELECT day, username, requests, actions, first_ms, last_ms FROM usage_daily
+                                                   WHERE day >= ? AND day <= ? ORDER BY day, username""", (from_day, to_day))]

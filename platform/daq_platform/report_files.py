@@ -25,13 +25,17 @@ WORDS = {
            "times": "Times", "ack": "Average time to acknowledge", "standing": "Still active at the end", "min": "min",
            "nothing": "Nothing in this period.", "opened": "Opened", "closed": "Closed", "open_end": "Open at the end",
            "job": "Job", "asset": "Asset", "state": "State", "by": "By", "reading": "Reading", "value": "Value", "when": "When",
-           "no_data": "no data", "site": "Site"},
+           "no_data": "no data", "site": "Site", "pilot": "Uptime and use", "uptime": "Uptime", "platform_up": "Platform running",
+           "downtime": "Down or without data", "people": "People who used it", "days_used": "Days used", "outages": "Outages",
+           "kind_down": "platform not running", "kind_no_data": "no data arriving", "kind_sources": "sources disconnected", "target": "target"},
     "ar": {"period": "الفترة", "generated": "أُعدّ في", "total": "الإجمالي", "alarms": "الإنذارات",
            "critical": "حرج", "high": "عالي", "medium": "متوسط", "low": "منخفض", "all": "الكل", "top": "الأكثر تكرارًا",
            "times": "مرات", "ack": "متوسط زمن الإقرار", "standing": "ما زالت نشطة في النهاية", "min": "دقيقة",
            "nothing": "لا شيء في هذه الفترة.", "opened": "فُتحت", "closed": "أُغلقت", "open_end": "مفتوحة في النهاية",
            "job": "أمر العمل", "asset": "الأصل", "state": "الحالة", "by": "بواسطة", "reading": "القراءة", "value": "القيمة", "when": "الوقت",
-           "no_data": "لا توجد بيانات", "site": "الموقع"},
+           "no_data": "لا توجد بيانات", "site": "الموقع", "pilot": "الإتاحة والاستخدام", "uptime": "نسبة الإتاحة", "platform_up": "المنصة تعمل",
+           "downtime": "متوقفة أو بدون بيانات", "people": "من استخدمها", "days_used": "أيام الاستخدام", "outages": "الانقطاعات",
+           "kind_down": "المنصة لا تعمل", "kind_no_data": "لا تصل بيانات", "kind_sources": "مصادر غير متصلة", "target": "المستهدف"},
 }
 STATE_AR = {"open": "مفتوح", "in_progress": "قيد التنفيذ", "done": "منتهٍ", "cancelled": "ملغى"}
 
@@ -297,6 +301,18 @@ def pdf(report: dict, lang: str = "en") -> bytes:
                       [[f"#{w['wo_id']} {w['title']}", pick(w, "asset_name", lang), STATE_AR.get(w["state"], w["state"]) if rtl else w["state"].replace("_", " "),
                         w.get("assignee") or ""] for w in sec["items"]],
                       widths=[(PW - 2 * M) * 0.42, (PW - 2 * M) * 0.26, (PW - 2 * M) * 0.14, (PW - 2 * M) * 0.18])
+        elif t == "pilot":
+            pct = lambda v: f"{v:.2f} %" if v is not None else "—"            # noqa: E731
+            table([(W["uptime"], "num"), (W["platform_up"], "num"), (W["downtime"], "num"), (W["days_used"], "num")],
+                  [[f"{pct(sec['uptime'])} ({W['target']} {sec['target']:g} %)", pct(sec["platform_up"]), f"{sec['downtime_minutes']} {W['min']}",
+                    str(sec["days_used"])]], widths=[(PW - 2 * M) * 0.34, (PW - 2 * M) * 0.22, (PW - 2 * M) * 0.24, (PW - 2 * M) * 0.2])
+            need(20)
+            text(X(M), y, f"{W['people']}: {', '.join(sec['people']) or '—'}", 9)
+            y -= 18
+            if sec["outages"]:
+                table([(W["outages"], "text"), (W["min"], "num")],
+                      [[f"{o.get('local') or o['start'][:16]} · {W['kind_' + o['kind']]}", str(o["minutes"])] for o in sec["outages"]],
+                      widths=[(PW - 2 * M) * 0.8, (PW - 2 * M) * 0.2])
         elif t == "readings":
             if sec["items"]:
                 table([(W["asset"], "text"), (W["reading"], "text"), (W["value"], "num"), (W["when"], "text"), (W["by"], "text")],
@@ -410,6 +426,17 @@ def xlsx(report: dict, lang: str = "en") -> bytes:
                 ws.write_row(r, 0, [f"#{w['wo_id']} {w['title']}", pick(w, "asset_name", lang),
                                     STATE_AR.get(w["state"], w["state"]) if lang == "ar" else w["state"], w.get("assignee") or ""], f_txt)
                 r += 1
+        elif t == "pilot":
+            for j, (k, v) in enumerate(((W["uptime"], sec["uptime"]), (W["platform_up"], sec["platform_up"]), (W["downtime"], sec["downtime_minutes"]),
+                                        (W["days_used"], sec["days_used"]))):
+                ws.write(r, j, k, f_h)
+                if v is not None:
+                    ws.write_number(r + 1, j, v, nf(2 if j < 2 else 0))
+            r += 3
+            for o in sec["outages"]:
+                ws.write_row(r, 0, [o.get("local") or o["start"], W["kind_" + o["kind"]]], f_txt)
+                ws.write_number(r, 2, o["minutes"], nf(0))
+                r += 1
         elif t == "readings":
             for j, k in enumerate((W["asset"], W["reading"], W["value"], W["when"], W["by"])):
                 ws.write(r, j, k, f_h)
@@ -434,6 +461,8 @@ def whatsapp_text(report: dict, lang: str, link: str | None) -> str:
         if sec["type"] == "figures":
             for it in sec["items"][:6]:
                 lines.append(f"{pick(it, 'label', lang)}: {fmt(it['value'], it.get('decimals'))} {it.get('unit') or ''}".strip())
+        elif sec["type"] == "pilot" and sec.get("uptime") is not None:
+            lines.append(f"{W['uptime']}: {sec['uptime']:.2f} % · {W['days_used']}: {sec['days_used']}")
         elif sec["type"] == "alarms":
             lines.append(f"{W['alarms']}: {sec['total']} ({W['critical']} {sec['by_priority'].get('critical', 0)}, {W['high']} {sec['by_priority'].get('high', 0)})")
     if link:

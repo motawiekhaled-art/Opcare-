@@ -1,0 +1,32 @@
+# Gate 2 rehearsal: the 300-villa twin and the platform on a small cloud server for 30 days.
+#   1. Point a domain name at the server (an A record), e.g. pilot.opcare-demo.com.
+#   2. On the server:  git clone …; cd Opcare-; DOMAIN=pilot.opcare-demo.com docker compose -f deploy/pilot-twin/docker-compose.yml up -d --build
+#   3. Open https://pilot.opcare-demo.com/ (admin / Opcare@2026, change it in Admin) and https://…/app/ on phones.
+# Caddy gets the HTTPS certificate by itself (Let's Encrypt); phones need HTTPS for the technician app's
+# service worker, camera and push alerts.
+services:
+  twin:
+    build:
+      context: ../..
+      dockerfile: deploy/pilot-twin/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - twin-data:/data
+    expose:
+      - "8090"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to twin:8090
+    volumes:
+      - caddy-data:/data
+    depends_on:
+      - twin
+volumes:
+  twin-data:
+  caddy-data:
