@@ -407,6 +407,7 @@ class Twin:
         bn("club", "clubhouse.fire-panel.zones-in-alarm", "float", lambda v: v["club"]["fire"]["zones_in_alarm"], None, 95)
         for i in range(4):
             bn("club", f"clubhouse.lighting-zone-{i + 1}.on", "bool", (lambda v, i=i: v["club"]["lighting"][i]))
+        bn("club", "clubhouse.weather.outdoor-temp", "float", lambda v: v["temp"], "°C", 62)      # roof weather station (step 3.2)
         for b in ("mosque", "school"):
             bn(b, f"{b}.hvac.running", "bool", (lambda v, b=b: v[b]["ac_on"]))
             bn(b, f"{b}.hall-temp", "float", (lambda v, b=b: v[b]["temp"]), "°C", 62)

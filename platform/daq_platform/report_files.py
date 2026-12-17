@@ -27,7 +27,10 @@ WORDS = {
            "job": "Job", "asset": "Asset", "state": "State", "by": "By", "reading": "Reading", "value": "Value", "when": "When",
            "no_data": "no data", "site": "Site", "pilot": "Uptime and use", "uptime": "Uptime", "platform_up": "Platform running",
            "downtime": "Down or without data", "people": "People who used it", "days_used": "Days used", "outages": "Outages",
-           "kind_down": "platform not running", "kind_no_data": "no data arriving", "kind_sources": "sources disconnected", "target": "target"},
+           "kind_down": "platform not running", "kind_no_data": "no data arriving", "kind_sources": "sources disconnected", "target": "target",
+           "scope1": "Scope 1 (fuel, vehicles, refrigerants)", "scope2l": "Scope 2, location-based (electricity)", "scope2m": "Scope 2, market-based",
+           "scope12": "Scopes 1 + 2", "scope3": "Scope 3 (residents' homes, reported apart)", "t_co2e": "t CO2e", "source": "Source",
+           "activity": "Activity", "intensity": "Intensity", "avoided": "Memo (not subtracted)", "gwp": "GWP", "incomplete": "Some data is missing for the period.", "memo_kyoto": "memo, not a Kyoto gas"},
     "ar": {"period": "الفترة", "generated": "أُعدّ في", "total": "الإجمالي", "alarms": "الإنذارات",
            "critical": "حرج", "high": "عالي", "medium": "متوسط", "low": "منخفض", "all": "الكل", "top": "الأكثر تكرارًا",
            "times": "مرات", "ack": "متوسط زمن الإقرار", "standing": "ما زالت نشطة في النهاية", "min": "دقيقة",
@@ -35,7 +38,10 @@ WORDS = {
            "job": "أمر العمل", "asset": "الأصل", "state": "الحالة", "by": "بواسطة", "reading": "القراءة", "value": "القيمة", "when": "الوقت",
            "no_data": "لا توجد بيانات", "site": "الموقع", "pilot": "الإتاحة والاستخدام", "uptime": "نسبة الإتاحة", "platform_up": "المنصة تعمل",
            "downtime": "متوقفة أو بدون بيانات", "people": "من استخدمها", "days_used": "أيام الاستخدام", "outages": "الانقطاعات",
-           "kind_down": "المنصة لا تعمل", "kind_no_data": "لا تصل بيانات", "kind_sources": "مصادر غير متصلة", "target": "المستهدف"},
+           "kind_down": "المنصة لا تعمل", "kind_no_data": "لا تصل بيانات", "kind_sources": "مصادر غير متصلة", "target": "المستهدف",
+           "scope1": "النطاق 1 (وقود ومركبات ووسائط تبريد)", "scope2l": "النطاق 2، حسب الموقع (الكهرباء)", "scope2m": "النطاق 2، حسب السوق",
+           "scope12": "النطاقان 1 و2", "scope3": "النطاق 3 (منازل السكان، منفصل)", "t_co2e": "طن مكافئ ثاني أكسيد الكربون", "source": "المصدر",
+           "activity": "النشاط", "intensity": "الكثافة", "avoided": "للعلم (لا يُخصم)", "gwp": "إمكانية الاحترار", "incomplete": "بعض البيانات ناقصة لهذه الفترة.", "memo_kyoto": "للعلم، ليس من غازات كيوتو"},
 }
 STATE_AR = {"open": "مفتوح", "in_progress": "قيد التنفيذ", "done": "منتهٍ", "cancelled": "ملغى"}
 
@@ -301,6 +307,30 @@ def pdf(report: dict, lang: str = "en") -> bytes:
                       [[f"#{w['wo_id']} {w['title']}", pick(w, "asset_name", lang), STATE_AR.get(w["state"], w["state"]) if rtl else w["state"].replace("_", " "),
                         w.get("assignee") or ""] for w in sec["items"]],
                       widths=[(PW - 2 * M) * 0.42, (PW - 2 * M) * 0.26, (PW - 2 * M) * 0.14, (PW - 2 * M) * 0.18])
+        elif t == "carbon":
+            tt = sec.get("totals")
+            if not tt:
+                need(20)
+                text(X(M), y, W["nothing"], 9)
+                y -= 20
+            else:
+                rows_ = [[W["scope1"], fmt(tt["scope1"], 2)], [W["scope2l"], fmt(tt["scope2_location"], 2)], [W["scope2m"], fmt(tt["scope2_market"], 2)],
+                         [W["scope12"], fmt(tt["scope12"], 2)], [W["scope3"], fmt(tt["scope3"], 2)]]
+                if sec.get("intensity") and tt.get("intensity") is not None:
+                    rows_.append([f"{W['intensity']}: {pick(sec['intensity'], 'label', lang)}", fmt(tt["intensity"], 3)])
+                table([(W["source"], "text"), (W["t_co2e"], "num")], rows_, widths=[(PW - 2 * M) * 0.7, (PW - 2 * M) * 0.3])
+                if sec["sources"]:
+                    table([(W["source"], "text"), (W["activity"], "num"), (W["t_co2e"], "num")],
+                          [[pick(x, "name", lang) + ("" if x.get("kyoto", True) else f" ({W['memo_kyoto']})"), f"{fmt(x['activity'], 0)} {x['unit'] or ''}".strip(), fmt(x["co2e_t"], 2)]
+                           for x in sec["sources"][:10]],
+                          widths=[(PW - 2 * M) * 0.55, (PW - 2 * M) * 0.25, (PW - 2 * M) * 0.2])
+                for m in sec.get("memo") or []:
+                    need(16)
+                    text(X(M), y, f"{W['avoided']}: {pick(m, 'label', lang)} {fmt(m['co2e_t'], 2)} {W['t_co2e']}", 9)
+                    y -= 16
+                need(16)
+                text(X(M), y, f"{W['gwp']}: IPCC {sec['gwp']}" + ("" if sec.get("complete", True) else f" · {W['incomplete']}"), 8)
+                y -= 16
         elif t == "pilot":
             pct = lambda v: f"{v:.2f} %" if v is not None else "—"            # noqa: E731
             table([(W["uptime"], "num"), (W["platform_up"], "num"), (W["downtime"], "num"), (W["days_used"], "num")],
@@ -426,6 +456,25 @@ def xlsx(report: dict, lang: str = "en") -> bytes:
                 ws.write_row(r, 0, [f"#{w['wo_id']} {w['title']}", pick(w, "asset_name", lang),
                                     STATE_AR.get(w["state"], w["state"]) if lang == "ar" else w["state"], w.get("assignee") or ""], f_txt)
                 r += 1
+        elif t == "carbon":
+            tt = sec.get("totals") or {}
+            for k, key in ((W["scope1"], "scope1"), (W["scope2l"], "scope2_location"), (W["scope2m"], "scope2_market"), (W["scope12"], "scope12"),
+                           (W["scope3"], "scope3"), (W["intensity"], "intensity")):
+                ws.write(r, 0, k, f_txt)
+                if tt.get(key) is not None:
+                    ws.write_number(r, 1, tt[key], nf(3))
+                r += 1
+            r += 1
+            for j, k in enumerate((W["source"], W["activity"], "", W["t_co2e"])):
+                ws.write(r, j, k, f_h)
+            r += 1
+            for x in sec.get("sources") or []:
+                ws.write(r, 0, pick(x, "name", lang), f_txt)
+                if x["activity"] is not None:
+                    ws.write_number(r, 1, x["activity"], nf(None))
+                ws.write(r, 2, x["unit"] or "", f_txt)
+                ws.write_number(r, 3, x["co2e_t"], nf(3))
+                r += 1
         elif t == "pilot":
             for j, (k, v) in enumerate(((W["uptime"], sec["uptime"]), (W["platform_up"], sec["platform_up"]), (W["downtime"], sec["downtime_minutes"]),
                                         (W["days_used"], sec["days_used"]))):
@@ -461,6 +510,9 @@ def whatsapp_text(report: dict, lang: str, link: str | None) -> str:
         if sec["type"] == "figures":
             for it in sec["items"][:6]:
                 lines.append(f"{pick(it, 'label', lang)}: {fmt(it['value'], it.get('decimals'))} {it.get('unit') or ''}".strip())
+        elif sec["type"] == "carbon" and sec.get("totals"):
+            tt = sec["totals"]
+            lines.append(f"CO2e: {W['scope12']} {fmt(tt['scope12'], 1)} t · {W['scope3']} {fmt(tt['scope3'], 1)} t")
         elif sec["type"] == "pilot" and sec.get("uptime") is not None:
             lines.append(f"{W['uptime']}: {sec['uptime']:.2f} % · {W['days_used']}: {sec['days_used']}")
         elif sec["type"] == "alarms":
