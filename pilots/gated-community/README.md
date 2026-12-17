@@ -241,6 +241,16 @@ carbon and ESG report*, sends the inventory with the utilities figures.
 - the audit trail leads to the receipts and the meter days;
 - the ESG report carries the same totals, as PDF in both languages.
 
+## Gate 3 rehearsal
+
+The monthly carbon and ESG report names the developer's general manager as the person who accepts it.
+`test_gate3_rehearsal.py` checks the whole exchange:
+1. He gets the link and reads the report with no account.
+2. He asks for corrections: a missing generator refill.
+3. The operator types the receipt in.
+4. The report is sent again, with Scope 1 higher by the hand-worked amount.
+5. He accepts it, and Gate 3 is passed. The procedure for the real site is in `docs/pilot/gate3-acceptance.md`.
+
 ## Gate 2 rehearsal
 
 `deploy/pilot-twin/` runs the twin and the platform on a cloud server for 30 days on one database (`docs/pilot/gate2-pilot-kit.md`).

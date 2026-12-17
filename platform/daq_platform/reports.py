@@ -14,6 +14,7 @@ A report definition says what to show and when to send it:
         {"type": "pilot", "title": ...} (uptime and daily use, Gate 2),
         {"type": "carbon", "title": ...} (greenhouse-gas emissions by scope, step 3.3)],
      "delivery": {"people": [person_id], "rotas": [rota_id], "channels": ["email", "whatsapp"], "formats": ["pdf", "xlsx"]},
+     "acceptance": {"people": [person_id], "due_days": 10}   (optional, Gate 3: the customer accepts each report sent)
      "enabled": true}
 
 Aggregates (the same history the History page and /api/history read, so a report reconciles with them):
@@ -136,6 +137,11 @@ def clean_report(doc: dict, rid: str) -> dict:
     out["delivery"] = {"people": [str(x) for x in d.get("people") or []][:50], "rotas": [str(x) for x in d.get("rotas") or []][:10],
                        "channels": [c for c in d.get("channels") or ["email"] if c in CHANNELS],
                        "formats": [f for f in d.get("formats") or ["pdf"] if f in FORMATS]}
+    a = doc.get("acceptance") or {}
+    if not isinstance(a, dict):
+        errs.append("acceptance: an object {people, due_days}")
+        a = {}
+    out["acceptance"] = {"people": [str(x) for x in a.get("people") or []][:10], "due_days": max(1, min(int(a.get("due_days") or 10), 60))} if a.get("people") else None
     if errs:
         raise _err(errs[0], errs)
     return out
@@ -446,6 +452,9 @@ class ReportService:
         if deliver:
             run["delivery"] = await self.deliver(r, run)
         await self.store.run(self.store.save_report_run, run)
+        acc = getattr(self.platform, "acceptance", None) if self.platform else None
+        if deliver and acc and r.get("acceptance"):
+            run["acceptance"] = await acc.request(run, r["acceptance"]["people"], "schedule" if trigger == "schedule" else "report", r["acceptance"]["due_days"])
         self.stats["made"] += 1
         return run
 

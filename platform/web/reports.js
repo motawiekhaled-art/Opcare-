@@ -56,6 +56,7 @@
     if (!root) return;
     if (!window.opcareMe) { const r = await api("/api/me"); if (r.ok) window.opcareMe = r.data; }    // the role decides what is offered
     if (hash === "#pilot-gate") return gate(root);
+    if (hash === "#acceptance-gate") return acceptanceGate(root);
     if (hash === "#report-new") return edit(root, null);
     let m = hash.match(/^#report-edit-(.+)$/);
     if (m) return edit(root, decodeURIComponent(m[1]));
@@ -78,7 +79,9 @@
         h("div", {}, h("h1", {}, "Reports"), h("p", {class: "muted"}, "Shift, daily and monthly reports from history, alarms and field work. Open one to read it, download it or send it.")),
         h("div", {class: "actions"}, can("engineer") ? h("a", {class: "btn primary", href: "#report-new", id: "report-new"}, "New report") : null)),
       h("div", {class: "report-cards"}, h("a", {class: "panel report-card gate-card", href: "#pilot-gate", id: "pilot-gate-card"},
-        h("b", {}, "Pilot monitoring (Gate 2)"), h("div", {class: "muted small"}, "Uptime and daily use, measured by the platform itself"))),
+        h("b", {}, "Pilot monitoring (Gate 2)"), h("div", {class: "muted small"}, "Uptime and daily use, measured by the platform itself")),
+        h("a", {class: "panel report-card gate-card", href: "#acceptance-gate", id: "acceptance-gate-card"},
+          h("b", {}, "Report acceptance (Gate 3)"), h("div", {class: "muted small"}, "The customer accepts each monthly energy and carbon report"))),
       st.reports.length ? h("div", {class: "report-cards"}, st.reports.map((x) => h("div", {class: "panel report-card", "data-report": x.report_id},
         h("a", {class: "report-open", href: `#report-${enc(x.report_id)}`}, h("b", {translate: "no"}, pick(x, "name"))),
         h("div", {class: "muted small"}, PERIOD_TEXT[x.period], x.enabled && (x.delivery.people.length || x.delivery.rotas.length) ? [" · ", sendText(x)] : [" · ", h("span", {}, "made on request")]),
@@ -169,6 +172,7 @@
           onclick: () => download(`/api/report-runs/${enc(run)}/file?format=${f}&lang=${lang}`, `${d.report_id}-${d.period.from.slice(0, 10)}.${f}`)},
           fileLabel(f, lang)))))),
       render(d),
+      can("engineer") ? await askAcceptance(run) : null,
       r.data.delivery.length ? h("section", {class: "panel"}, h("h2", {}, "Sent to"), h("ul", {class: "plain"}, r.data.delivery.map((x) =>
         h("li", {}, h("span", {translate: "no"}, x.person_id), ` · ${x.channel} · `, x.status === "queued" ? "sent" : h("span", {class: "muted"}, x.reason || x.status))))) : null);
   }
@@ -401,6 +405,9 @@
           h("div", {class: "field"}, h("span", {}, "By"), checks([{k: "email", t: "E-mail (with the files)"}, {k: "whatsapp", t: "WhatsApp (a summary and a link)"}], f.delivery.channels, "k", (x) => L().t(x.t))),
           h("div", {class: "field"}, h("span", {}, "Files"), checks([{k: "pdf", t: "PDF"}, {k: "xlsx", t: "Excel"}], f.delivery.formats, "k", (x) => x.t))),
         h("p", {class: "muted small"}, "Each person gets the report in his own language (Arabic or English, as set under Alarms › Who is told)."),
+        h("h2", {}, "Who accepts it"),
+        h("div", {class: "field", id: "rf-acceptance"}, h("span", {}, "Each report sent asks these people to accept it (a link to read it and accept it or ask for corrections)"),
+          checks(R.people, (f.acceptance = f.acceptance || {people: [], due_days: 10}).people, "person_id", (p) => pick(p, "name"))),
         st.error ? h("div", {class: "error", role: "alert", id: "report-error"}, st.error) : null,
         h("div", {class: "row-end"},
           h("a", {class: "btn ghost", href: f._rid ? `#report-${enc(f._rid)}` : "#reports", onclick: () => { st.form = null; }}, "Cancel"),
@@ -411,6 +418,47 @@
             st.form = null; location.hash = "#reports";
           }}, "Delete") : null,
           h("button", {type: "submit", class: "btn primary", id: "report-save"}, "Save report"))));
+  }
+
+
+  // ------------------------------------------------------------------ Gate 3: the customer accepts the report
+  const ACC_TEXT = {pending: "Waiting", accepted: "Accepted", rejected: "Corrections requested"};
+  async function askAcceptance(run) {
+    const ppl = (await api("/api/notify/people")).data;
+    const people = ppl?.people || ppl || [];
+    const chosen = new Set();
+    const out = h("div", {id: "acceptance-links"});
+    return h("section", {class: "panel", id: "ask-acceptance"}, h("h2", {}, "Ask for acceptance"),
+      h("p", {class: "muted small"}, "Each person gets a link by e-mail or WhatsApp to read this report and accept it, or ask for corrections with a comment. The links are shown here once, to pass on by hand if needed."),
+      h("div", {class: "people-pick"}, people.map((p) => h("label", {class: "check"}, h("input", {type: "checkbox", value: p.person_id, onchange: (e) => { e.target.checked ? chosen.add(p.person_id) : chosen.delete(p.person_id); }}),
+        h("span", {translate: "no"}, pick(p, "name"))))),
+      h("div", {class: "toolbar"}, h("button", {type: "button", class: "btn primary", id: "acceptance-send", onclick: async () => {
+        const r = await api(`/api/report-runs/${enc(run)}/acceptance`, "POST", {people: [...chosen]});
+        if (!r.ok) { toast(msg(r), "error"); return; }
+        out.replaceChildren(h("ul", {class: "plain"}, r.data.links.map((l) => h("li", {}, h("span", {translate: "no"}, l.name), ": ",
+          h("a", {href: l.path, target: "_blank", rel: "noopener", class: "mono small", translate: "no"}, location.origin + l.path)))));
+        toast(L().t("Sent for acceptance."));
+      }}, "Send for acceptance")), out);
+  }
+  async function acceptanceGate(root) {
+    const r = await api("/api/acceptance");
+    if (!r.ok) throw new Error(msg(r));
+    const g = r.data.gate;
+    put(root, h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#reports", class: "small"}, "Reports"), h("h1", {}, "Report acceptance (Gate 3)"),
+      h("p", {class: "muted"}, "Gate 3: a customer accepts its monthly energy and carbon report. A report is sent for acceptance from the report made (or every month, when its definition names who accepts it); each person answers from a link, and the answers are kept here."))),
+      h("section", {class: "panel"}, h("div", {class: "report-figs", id: "gate3-verdict"},
+        h("div", {class: `rfig ${g.passed ? "ok" : "bad"}`}, h("div", {class: "rfig-label"}, "Gate 3"), h("div", {class: "rfig-val", id: "gate3-status"}, g.passed ? "Passed" : "Not yet"),
+          g.first_accepted ? h("div", {class: "muted small"}, h("span", {translate: "no"}, `${pick(g.first_accepted, "name")} · ${pick(g.first_accepted, "period")}`)) : null),
+        h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, "Monthly energy and carbon reports sent"), h("div", {class: "rfig-val", translate: "no"}, String(g.requests))),
+        h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, "Corrections requested"), h("div", {class: "rfig-val", translate: "no"}, String(g.rejected))))),
+      h("section", {class: "panel"}, h("h2", {}, "Requests"), r.data.requests.length ? h("table", {class: "grid compact", id: "acceptance-table"},
+        h("thead", {}, h("tr", {}, ["Report", "Period", "Sent", "Person", "Answer", "Comment"].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, r.data.requests.map((q) => q.people.map((p, i) => h("tr", {"data-request": q.request_id, "data-person": p.person_id, class: p.status === "rejected" ? "bad" : ""},
+          i === 0 ? h("td", {rowspan: q.people.length}, h("a", {href: `#report-run-${enc(q.run_id)}`, translate: "no"}, pick(q, "name"))) : null,
+          i === 0 ? h("td", {rowspan: q.people.length, translate: "no"}, pick(q, "period")) : null,
+          i === 0 ? h("td", {rowspan: q.people.length, translate: "no"}, new Date(q.created).toLocaleString(L().locale, {dateStyle: "medium", timeStyle: "short"})) : null,
+          h("td", {translate: "no"}, p.name), h("td", {"data-status": p.status}, ACC_TEXT[p.status], p.at ? h("div", {class: "muted small", translate: "no"}, new Date(p.at).toLocaleString(L().locale, {dateStyle: "medium", timeStyle: "short"})) : null),
+          h("td", {translate: "no"}, p.comment || "")))))) : h("p", {class: "muted"}, "Nothing sent for acceptance yet.")));
   }
 
   window.OpcareReports = {route, render};

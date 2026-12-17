@@ -312,7 +312,8 @@ def reports() -> list[dict]:
          "sections": [security, alarms, work], "delivery": {"people": ["sec-sup"], "channels": ["whatsapp", "email"], "formats": ["pdf"]}},
         {"report_id": "monthly-esg", "name": "Monthly carbon and ESG report", "name_ar": "التقرير الشهري للكربون والاستدامة", "period": "month", "send_at": "08:30",
          "sections": [{"type": "carbon", "title": "Greenhouse gases", "title_ar": "انبعاثات غازات الاحتباس الحراري"}, utilities],
-         "delivery": {"people": ["fm", "gm"], "channels": ["email"], "formats": ["pdf", "xlsx"]}},
+         "delivery": {"people": ["fm", "gm"], "channels": ["email"], "formats": ["pdf", "xlsx"]},
+         "acceptance": {"people": ["gm"], "due_days": 10}},                  # Gate 3: the developer's general manager accepts it
         {"report_id": "monthly-utilities", "name": "Monthly utilities report", "name_ar": "التقرير الشهري للمرافق", "period": "month", "send_at": "08:00",
          "sections": [utilities, villas(None), pumps, alarms, work], "delivery": {"people": ["fm", "gm"], "channels": ["email"], "formats": ["pdf", "xlsx"]}},
     ]
@@ -512,9 +513,13 @@ class Pilot:
         for e in defs["enpis"]:
             if e["enpi_id"] not in perf.enpis:
                 await perf.save_enpi(e, "pilot-setup")
+        from daq_platform.services import ApiError
         for b in defs["baselines"]:
             if b["baseline_id"] not in perf.baselines:
-                await perf.save_baseline(b, "pilot-setup")
+                try:
+                    await perf.save_baseline(b, "pilot-setup")
+                except ApiError as exc:                 # e.g. dark hours the same every day of a short history
+                    print(f"baseline {b['baseline_id']} not fitted: {exc.message}", flush=True)
         # step 3.3: carbon — the factors, the sources, the settings, and the receipts over the history
         co2 = self.platform.carbon
         from daq_platform.carbon import PRESET_FACTORS
