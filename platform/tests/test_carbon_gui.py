@@ -40,6 +40,7 @@ def test_carbon_page_in_arabic_entry_factor_and_worksheet(tmp_path):
             await pg.click("#co2-period button[type=submit]")
             await pg.wait_for_selector("#co2-s1")
             before_text = await pg.inner_text("#co2-s1")
+            before_api = (await s.call("GET", f"/api/energy/carbon/inventory?from={f}&to={t}", token="t-view"))[1]["totals"]["scope1"]
             before = float(before_text.replace(",", ""))
             await pg.select_option("#co2-entry-source", "genset")
             await pg.fill("#co2-entry-date", str(f))
@@ -48,7 +49,9 @@ def test_carbon_page_in_arabic_entry_factor_and_worksheet(tmp_path):
             await pg.click("#co2-entry-save")
             await pg.wait_for_function(f"document.querySelector('#co2-s1') && document.querySelector('#co2-s1').textContent !== '{before_text}'")
             after = float((await pg.inner_text("#co2-s1")).replace(",", ""))
-            assert abs((after - before) - 40 * kg_diesel_stationary() / 1000) < 0.06, (before, after)
+            inv = (await s.call("GET", f"/api/energy/carbon/inventory?from={f}&to={t}", token="t-view"))[1]
+            assert abs(inv["totals"]["scope1"] - before_api - 40 * kg_diesel_stationary() / 1000) < 1e-6
+            assert abs(after - round(inv["totals"]["scope1"], 1)) < 1e-9, (after, inv["totals"]["scope1"])        # the page shows it
             # an engineer adds a version of the grid factor and downloads the worksheet
             await pg.goto(f"{s.base}/?token=t-eng&lang=en#energy-carbon")
             await pg.wait_for_selector("[data-factor='grid-eg@2025-01-01'] button")
