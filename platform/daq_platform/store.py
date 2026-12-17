@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 
 def iso_to_ms(ts: str) -> int:
@@ -1104,3 +1104,15 @@ class Store:
 
     def acceptances(self, limit: int = 500) -> list[dict]:
         return [self._json(d) for (d,) in self._q("SELECT doc FROM report_acceptance ORDER BY created_ms DESC LIMIT ?", (limit,))]
+
+    # ------------------------------------------------------------ maintenance (roadmap 4.1)
+    def maintenance_docs(self, kind: str) -> list[dict]:
+        return [{**(self._json(d) or {}), "_id": i} for i, d in self._q("SELECT doc_id, doc FROM maintenance_docs WHERE kind = ? ORDER BY doc_id", (kind,))]
+
+    def save_maintenance_doc(self, kind: str, doc_id: str, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO maintenance_docs (kind, doc_id, doc, updated_ms, updated_by) VALUES (?, ?, {J}, ?, ?)
+                   ON CONFLICT (kind, doc_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (kind, doc_id, json.dumps(doc), now_ms(), user))
+
+    def delete_maintenance_doc(self, kind: str, doc_id: str) -> int:
+        return self._x("DELETE FROM maintenance_docs WHERE kind = ? AND doc_id = ?", (kind, doc_id))

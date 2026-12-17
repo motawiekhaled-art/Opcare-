@@ -98,6 +98,12 @@ the rehearsal on the Gated Community twin on a cloud server (`deploy/pilot-twin/
 or asks for corrections with a comment; the platform keeps the answers and shows the Gate 3 verdict (Reports › Report
 acceptance).
 
+## Maintenance (Phase 4)
+
+`docs/maintenance/condition-based-maintenance.md`: maintenance plans triggered by run hours, starts, usage, the calendar
+and the equipment's condition (a limit, and its trend projected to the limit); work orders open by themselves and go to
+the technicians' app — the **Maintenance** tab.
+
 ## Energy (Phase 3)
 
 `docs/energy/energy-model.md`: meters on assets and virtual meters, tariffs (Egyptian presets with their source, time of

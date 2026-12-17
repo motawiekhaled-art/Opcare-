@@ -6694,6 +6694,9 @@
     if (p.startsWith("/api/screens") || p === "/api/values") { const r = await screensApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/reports") || p.startsWith("/api/report-runs")) { const r = await reportsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/energy")) { const r = await energyApi(method, p, body, who, url); if (r) return r; }
+    if (p === "/api/maintenance") return json({plans: [], kinds: ["run_hours", "starts", "usage", "calendar", "condition"]});
+    if (p === "/api/maintenance/due") return json({due: []});
+    if (p.startsWith("/api/maintenance")) return err(501, "NOT_AVAILABLE", "Maintenance plans are kept and checked by the platform, not in this browser demo");
     if (p === "/api/history" || p === "/api/history-settings" || p.startsWith("/api/calcs")) { const r = await calcsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/assets") || p.startsWith("/api/templates")) {
       if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); }

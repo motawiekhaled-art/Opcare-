@@ -125,6 +125,8 @@ def test_hosted_demo_energy(tmp_path):
             await pg.wait_for_selector("#perf-period")
             await pg.click("a.chip-tab[href='#energy-carbon']")
             await pg.wait_for_selector("#co2-period")
+            await pg.click("#tab-maintenance")
+            await pg.wait_for_selector("#mnt-counts")
             assert errors == [], errors
             await browser.close()
     asyncio.run(run())

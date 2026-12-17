@@ -319,6 +319,31 @@ def reports() -> list[dict]:
     ]
 
 
+def maintenance_plans() -> list[dict]:
+    """Step 4.1: the compound's maintenance plans."""
+    return [
+        {"plan_id": "pump-service", "name": "Booster pump service", "name_ar": "صيانة مضخة الرفع", "applies_to": {"template": "centrifugal-pump"},
+         "task": {"title": "Pump service: bearings, mechanical seal, coupling", "title_ar": "صيانة المضخة: رولمان البلي، الحشو الميكانيكي، الكوبلنج", "priority": "medium",
+                  "assignee": "maintenance", "checklist": ["Grease the bearings", "Check the mechanical seal for leaks", "Check the coupling alignment", "Measure insulation"]},
+         "triggers": [{"kind": "run_hours", "role": "running", "every": 400}, {"kind": "starts", "role": "running", "every": 120}]},
+        {"plan_id": "bearing-watch", "name": "Pump bearing condition", "name_ar": "حالة رولمان بلي المضخة", "applies_to": {"template": "centrifugal-pump"},
+         "task": {"title": "Bearing vibration rising: inspect and replace the bearing", "title_ar": "ارتفاع اهتزاز رولمان البلي: افحص واستبدل", "priority": "high", "assignee": "maintenance"},
+         "triggers": [{"kind": "condition", "role": "vibration", "op": ">", "limit": 7.1, "agg": "max", "window_hours": 72, "trend_days": 21, "lead_days": 14, "ignore_below": 0.5}]},
+        {"plan_id": "station-filters", "name": "Station strainers", "name_ar": "مصافي المحطة", "applies_to": {"assets": ["ps1-station"]},
+         "task": {"title": "Clean the suction strainers", "title_ar": "تنظيف مصافي السحب", "priority": "medium", "assignee": "maintenance"},
+         "triggers": [{"kind": "usage", "role": "outflow", "every": 250000, "unit": "m³", "rate": True}]},
+        {"plan_id": "chiller-service", "name": "Chiller service", "name_ar": "صيانة المبرد", "applies_to": {"template": "water-chiller"},
+         "task": {"title": "Chiller service: refrigerant check, condenser tubes, oil", "title_ar": "صيانة المبرد", "priority": "medium", "assignee": "maintenance"},
+         "triggers": [{"kind": "run_hours", "role": "running", "every": 2000}]},
+        {"plan_id": "fire-panel-monthly", "name": "Fire alarm panel monthly test", "name_ar": "الاختبار الشهري للوحة الحريق", "applies_to": {"template": "fire-alarm-panel"},
+         "task": {"title": "Monthly fire alarm test (NFPA 72)", "title_ar": "اختبار إنذار الحريق الشهري", "priority": "high", "assignee": "maintenance"},
+         "triggers": [{"kind": "calendar", "every_days": 30}]},
+        {"plan_id": "lift-half-yearly", "name": "Lift inspection", "name_ar": "فحص المصعد", "applies_to": {"template": "lift"},
+         "task": {"title": "Half-yearly lift inspection (contractor)", "title_ar": "الفحص النصف سنوي للمصعد (المقاول)", "priority": "medium"},
+         "triggers": [{"kind": "calendar", "every_days": 182}]},
+    ]
+
+
 def meter_round() -> dict:
     """What the technician reads by hand: no connection to the standby generator and the irrigation well yet."""
     return {"round_id": "weekly-plant", "name": "Weekly plant readings", "name_ar": "القراءات الأسبوعية للمعدات", "site": "gc", "points": [
@@ -331,13 +356,14 @@ def meter_round() -> dict:
 class Pilot:
     def __init__(self, db: str = "sqlite://:memory:", port: int | None = None, cameras: bool = True, chargers: bool = True,
                  admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True, alarms: bool = True, screens: bool = True, host: str = "127.0.0.1",
-                 state_path: str | None = None, ecm_days: float | None = None):
+                 state_path: str | None = None, ecm_days: float | None = None, wear: dict | None = None):
         """history_days: run the model through that many past days (hourly) before going live, so there is history (only when
         the database has none: a pilot that restarts on its database keeps its history).
         state_path: a file where the twin keeps its meters (energy, water and gas registers, pump hours…) across restarts, so
         counters never go back after a restart (Gate 2 rehearsal: 30 days on one database).
         ecm_days: the energy conservation measures (LED street lighting, a lower pump pressure set-point; step 3.2) took
-        effect that many days ago, at local midnight; the baselines are fitted on the days before."""
+        effect that many days ago, at local midnight; the baselines are fitted on the days before.
+        wear: {pump index: (days ago, mm/s per day)} — a pump bearing wearing since then (step 4.1)."""
         self.state_path = pathlib.Path(state_path) if state_path else None
         self._state_task = None
         self.db, self.port, self.host = db, port or free_port(), host
@@ -345,6 +371,7 @@ class Pilot:
         self.cameras, self.chargers = cameras, chargers
         self.ecm_days = ecm_days
         self.ecm_at: float | None = None
+        self.wear_cfg = wear or {}
         self.twin = T.Twin(cameras=cameras, chargers=chargers)
         self.admin_password = admin_password
         self.tokens = tokens or {}
@@ -370,6 +397,7 @@ class Pilot:
                 model = Model(now=time.time() - self.history_days * 86400)
                 self.history_start = model.t
                 self._set_ecm(model)
+                self._set_wear(model)
                 from energy_model import BillMaker
                 until = time.time()
                 self.bill_maker = BillMaker(model.t, until, self.store.tz)        # the twin's utility reads its meters (3.1)
@@ -378,6 +406,7 @@ class Pilot:
         self._restore_state()
         if not self.twin.model.ecm:
             self._set_ecm(self.twin.model)
+        self._set_wear(self.twin.model)
         await self.twin.start()
         self.secrets = pathlib.Path(tempfile.mkdtemp(prefix="gc-secrets-"))
         (self.secrets / "gc-camera-password").write_text("gc-view")
@@ -531,6 +560,19 @@ class Pilot:
                 await co2.save_source(src, "pilot-setup")
         if not co2.settings.get("intensity"):
             await co2.save_settings(EM.carbon_settings(), "pilot-setup")
+        # step 4.1: maintenance plans, each last done at the start of the history (the fire panels' inspection a month and
+        # more ago, the lifts' half-yearly one in the summer)
+        mnt = self.platform.maintenance
+        for p_ in maintenance_plans():
+            if p_["plan_id"] not in mnt.plans:
+                await mnt.save_plan(p_, "pilot-setup")
+        if start_ms and not mnt.state:
+            import time as _t
+            ago = {"fire-panel-monthly": 33, "lift-half-yearly": 150}
+            for p_ in maintenance_plans():
+                for a in await mnt.assets_of(p_):
+                    when = int((_t.time() - ago[p_["plan_id"]] * 86400) * 1000) if p_["plan_id"] in ago else start_ms + 86_400_000
+                    await mnt.set_done(p_["plan_id"], a["asset_id"], when, "pilot-setup")
         if start_ms and not co2.entries:
             from datetime import datetime as _dt
             first = _dt.fromtimestamp(start_ms / 1000, self.store.tz).date()
@@ -551,6 +593,11 @@ class Pilot:
             clean, _ = clean_screen(doc, doc["screen_id"], roles)
             await self.store.run(self.store.save_screen, clean, "pilot-setup")
 
+    def _set_wear(self, model) -> None:
+        import time
+        if self.wear_cfg and not model.wear:
+            model.wear = {int(i): (time.time() - float(d) * 86400, float(r)) for i, (d, r) in self.wear_cfg.items()}
+
     def _set_ecm(self, model) -> None:
         if self.ecm_days and not self.ecm_at:
             import time
@@ -566,6 +613,8 @@ class Pilot:
         if self.state_path and self.state_path.exists():
             saved = json.loads(self.state_path.read_text())
             reg = self.twin.model.reg
+            if saved.get("wear"):
+                self.twin.model.wear = {int(k): tuple(v) for k, v in saved["wear"].items()}
             if saved.get("ecm"):
                 self.twin.model.ecm = {k: float(v) for k, v in saved["ecm"].items()}
                 self.ecm_at = min(self.twin.model.ecm.values())
@@ -576,7 +625,7 @@ class Pilot:
     def save_state(self) -> None:
         if self.state_path:
             tmp = self.state_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"t": self.twin.model.t, "reg": self.twin.model.reg, "ecm": self.twin.model.ecm}))
+            tmp.write_text(json.dumps({"t": self.twin.model.t, "reg": self.twin.model.reg, "ecm": self.twin.model.ecm, "wear": self.twin.model.wear}))
             tmp.replace(self.state_path)
 
     async def _keep_state(self) -> None:

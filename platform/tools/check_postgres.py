@@ -185,6 +185,10 @@ def main(admin_dsn: str) -> None:
     st.save_minute(1762192860000, 12, 12, 480)
     st.add_usage([("2026-11-03", "omar", 5, 1, 1762192800000, 1762192900000)])
     st.add_usage([("2026-11-03", "omar", 2, 0, 1762190000000, 1762199999000)])
+    # maintenance (4.1)
+    st.save_maintenance_doc("plan", "pump-service", {"plan_id": "pump-service", "name": "Pump service"}, "eng")
+    st.save_maintenance_doc("state", "pump-service|pump-1", {"last_done": "2026-11-01T00:00:00Z"}, "eng")
+    st.save_maintenance_doc("state", "pump-service|pump-1", {"last_done": "2026-12-01T00:00:00Z"}, "eng")
     # report acceptance (Gate 3)
     st.save_acceptance({"request_id": "q1", "run_id": "r1", "report_id": "daily", "created_ms": 1762192800000, "status": "pending", "people": {}})
     st.save_acceptance({"request_id": "q1", "run_id": "r1", "report_id": "daily", "created_ms": 1762192800000, "status": "accepted", "people": {}})
@@ -221,7 +225,7 @@ def main(admin_dsn: str) -> None:
     st.list_reports(); st.report_runs(); st.report_runs("daily", 5); st.get_report_run("r1"); st.last_report_run("daily"); st.alarm_event_rows(0, 10 ** 14)
     st.bool_starts(["s1.c", "s1.a"], 0, 10 ** 14); st.get_work_order(1); st.work_orders(); st.work_orders("open"); st.work_orders("done", 0, 10 ** 14, "pump-trip|s1.c", 5)
     st.minutes(0, 10 ** 14); st.first_minute(); st.usage("2026-11-01", "2026-11-30")
-    st.energy_docs("tariff"); st.energy_docs("bill"); st.counter_tags("s1.%"); st.acceptances(10)
+    st.energy_docs("tariff"); st.energy_docs("bill"); st.counter_tags("s1.%"); st.acceptances(10); st.maintenance_docs("state")
     st.get_photo("ph1"); st.list_rounds(); st.manual_readings(0, 10 ** 14); st.push_subscriptions(); st.push_subscriptions("ahmed")
 
     statements = [render(s, p) for s, p in st._conn.log if s != "COMMIT"]
@@ -274,6 +278,8 @@ def main(admin_dsn: str) -> None:
         "a minute recorded twice adds its values": ("SELECT string_agg(sources_up || '/' || values_n, ',' ORDER BY minute_ms) FROM uptime_minutes", "11/520,12/480"),
         "use per person and day adds up, first and last kept": ("SELECT requests || ':' || actions || ':' || first_ms || ':' || last_ms FROM usage_daily",
                                                                "7:1:1762190000000:1762199999000"),
+        "maintenance state upserted": ("SELECT string_agg(kind || ':' || coalesce(doc->>'last_done', doc->>'name'), ',' ORDER BY kind) FROM maintenance_docs",
+                                       "plan:Pump service,state:2026-12-01T00:00:00Z"),
         "acceptance request upserted": ("SELECT request_id || ':' || (doc->>'status') FROM report_acceptance", "q1:accepted"),
         "energy documents upserted, deleted bill gone": ("SELECT string_agg(kind || ':' || doc_id || ':' || coalesce(doc->>'name_ar', doc->>'quantity', doc->>'tag'), ',' ORDER BY kind, doc_id) FROM energy_docs",
                                                         "bill:mv.2026-11-01:1200.5,meter:mv:s1.a,tariff:eg-mv:جهد متوسط 2026"),

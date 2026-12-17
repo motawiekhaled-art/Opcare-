@@ -94,6 +94,8 @@ class Platform:
         self.carbon = CarbonService(store, self)
         from .acceptance import AcceptanceService
         self.acceptance = AcceptanceService(store, self)
+        from .maintenance import MaintenanceService
+        self.maintenance = MaintenanceService(store, self)
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
@@ -116,6 +118,8 @@ class Platform:
         await self.performance.load()
         await self.carbon.load()
         await self.acceptance.load()
+        await self.maintenance.load()
+        self.maintenance.start()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())
         self._jobs = asyncio.create_task(self._housekeeping())
@@ -130,6 +134,7 @@ class Platform:
         await self.notify.stop()
         await self.reports.stop()
         await self.pilot.stop()
+        await self.maintenance.stop()
         try:
             await self.store.run(self.store.flush_rollups)
         except Exception as exc:                                       # pragma: no cover
