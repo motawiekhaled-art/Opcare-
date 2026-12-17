@@ -80,6 +80,17 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/energy` · `/usage` · `/monthly` · `/reconcile` · `POST /api/energy/cost` | viewer | Energy model (3.1): meters, tariffs, bills; consumption and cost; bills against the platform (`docs/energy/energy-model.md`) |
 | `PUT` · `DELETE /api/energy/meters/{id}` · `/tariffs/{id}` · `PUT /api/energy/settings` | engineer | Meters (counter tags, virtual meters), tariffs, the tolerance |
 | `POST /api/energy/bills` · `DELETE /api/energy/bills/{id}` | operator | Utility bills typed in from the paper bill |
+| `GET /api/energy/performance` · `/enpis/values` · `/baselines/{id}/savings` · `/data` · `/workbook` | viewer | Energy performance (3.2): EnPIs, baselines, savings, the engineer's workbook (`docs/energy/performance-and-savings.md`) |
+| `PUT` · `DELETE /api/energy/enpis/{id}` · `/baselines/{id}` | engineer | Indicators; baselines (fitted when saved) |
+| `GET /api/energy/carbon` · `/inventory` · `/audit/{source}` · `/worksheet` | viewer | Carbon (3.3): GHG inventory by scope, audit trail, the GHG worksheet (`docs/energy/carbon-and-esg.md`) |
+| `PUT /api/energy/carbon/factors` · `/sources/{id}` · `/settings`; `POST /api/energy/carbon/entries` | engineer; operator | Factor versions, sources, settings; receipts typed in |
+| `POST /api/report-runs/{run}/acceptance {people}` · `GET /api/acceptance` | engineer · viewer | Gate 3: send a report made for acceptance; the requests, answers and the verdict |
+| `GET` · `POST /r/{token}` · `GET /r/{token}/file` | — (the link) | The customer's page: read the report, accept it or request corrections (`docs/pilot/gate3-acceptance.md`) |
+| `GET /api/maintenance` · `/due` · `/assets/{id}` · `POST /api/maintenance/check` | viewer · engineer | Condition-based maintenance (4.1): the due list, an asset's history, check now (`docs/maintenance/condition-based-maintenance.md`) |
+| `PUT` · `DELETE /api/maintenance/plans/{id}` · `POST …/plans/{id}/assets/{asset}/done` | engineer · operator | Plans; a service recorded as done |
+| `GET /api/production` · `…/lines/{id}/oee` · `…/lines/{id}/stops` · `PUT …/stops/reason` | viewer · operator | OEE, downtime and reasons (4.2; `docs/production/oee-and-shift-logbook.md`) |
+| `PUT /api/production/settings` · `PUT` · `DELETE /api/production/lines/{id}` | engineer | Reason tree, logbook areas, lines |
+| `GET /api/logbook/{area}` · `POST /api/logbook-entries` · `…/{id}/close` · `POST /api/logbook/{area}/sign` | viewer · operator | Shift logbook: notes, open issues, summary, handover |
 | `GET /api/my/alarms?all=` | viewer | The alarms of the policies that call the signed-in person (directly or through a rota he is in) |
 | `GET /api/work-orders?state=open\|done\|…&mine=` · `POST` · `GET /api/work-orders/{n}` · `PATCH` | viewer · operator | Work orders: from an alarm (`{alarm_id}`) or by hand; `PATCH {state, note, assignee, result}` (closing needs `result`) |
 | `POST /api/work-orders/{n}/photos?caption=` (body: the image) · `GET /api/photos/{id}` | operator · viewer | JPEG, PNG or WebP up to 6 MB, 12 per work order |
@@ -295,6 +306,65 @@ use, demand charges, net metering or a feed-in price for solar, monthly and fixe
 for Egypt with their source and date. Utility bills are typed in from the paper bill; each is checked against the
 platform's consumption between the reading dates and against the tariff, within ±2 % (estimated readings not counted).
 Consumption comes from the hourly and daily rollups, so a year of months answers at once.
+
+## Energy performance and savings
+
+`daq_platform/performance.py` and `mv_workbook.py`, Energy › Performance and savings, guide
+`docs/energy/performance-and-savings.md`. EnPIs (numerator / denominator from meters, counters, rate × hours, hours on,
+averages, degree days, days, constants, asset counts) against a base period; baselines by least squares on up to six
+relevant variables (degree days with the balance point found by best fit), checked against ASHRAE Guideline 14;
+savings = adjusted baseline − metered with the 90 % uncertainty; the engineer's workbook with live formulas (LINEST,
+TINV) to recalculate and sign off.
+
+## Carbon and ESG
+
+`daq_platform/carbon.py` and `ghg_workbook.py`, Energy › Carbon and ESG, guide `docs/energy/carbon-and-esg.md`. A GHG
+Protocol inventory:
+- Scope 1: fuel, vehicles, refrigerant leaks (from receipts typed in);
+- Scope 2: location-based and market-based, from the energy model's meters;
+- Scope 3 apart (the residents' homes).
+
+Factors carry their source and keep their versions, so a month uses the version in force on its first day. GWPs are
+IPCC AR6 or AR5, and refrigerant blends get their GWP from their components. Every figure has an audit trail back to
+its receipts or meter days and its factor. The GHG worksheet recalculates the inventory with live formulas for an
+external review. The report section `carbon` puts it into the monthly ESG report.
+
+## Condition-based maintenance
+
+`daq_platform/maintenance.py`, the **Maintenance** tab (`web/maintenance.js`), guide
+`docs/maintenance/condition-based-maintenance.md`. Plans on templates or assets.
+
+Triggers:
+- run hours, counted hour by hour from the history;
+- starts;
+- usage (a counter, or a rate integrated over time);
+- the calendar;
+- condition: a limit, and a trend projected to the limit.
+
+The due list shows each trigger's progress. Work orders open by themselves, with their reasons and checklists, and go
+to the technicians' app; closing one starts the plan's next interval.
+
+## OEE, downtime and the shift logbook
+
+`daq_platform/production.py` drives the **Production** tab (`web/production.js`). The guide is
+`docs/production/oee-and-shift-logbook.md`.
+
+A line is defined by:
+- its running signal;
+- its counters (total, and rejects or good);
+- its nameplate rate;
+- its shifts.
+
+OEE is worked out shift by shift (Nakajima / ISO 22400-2). Stops shorter than the line's threshold count as a speed
+loss. Planned reasons give their time back to availability. The losses Pareto ranks the minutes lost by reason.
+
+The shift logbook covers lines, and areas such as security or a control room:
+- handover notes;
+- open issues carried over until closed;
+- the summary (alarms, work orders, and the stops and OEE for a line);
+- the handover signed once.
+
+Documents are kept in `production_docs` (schema 13).
 
 ## Technician app
 

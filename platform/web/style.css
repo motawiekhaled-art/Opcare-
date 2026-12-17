@@ -473,3 +473,37 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 #tariff-classes .panel { margin: 8px 0; }
 .energy-page a.chip-tab { text-decoration: none; color: #1D2939; }
 .energy-page a.chip-tab.on { color: #fff; }
+#enpi-table td.good { color: #1E8449; font-weight: 600; } #enpi-table td.bad { color: #C0392B; font-weight: 600; }
+#savings-table tr.warn td { background: #FEF5E7; }
+.energy-page #savings-chart { width: 100%; max-width: 760px; height: auto; }
+.energy-page details summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
+.energy-page .eq { font-family: ui-monospace, monospace; color: #1F5FA8; }
+
+/* maintenance (roadmap 4.1) */
+.maintenance-page .mtrig { margin: 2px 0; font-size: 13px; }
+.maintenance-page .mbar { height: 5px; background: #E3E8EE; border-radius: 3px; max-width: 220px; margin-top: 2px; }
+.maintenance-page .mbar span { display: block; height: 100%; border-radius: 3px; background: #1E8449; }
+.maintenance-page .mbar.soon span { background: #D4AC0D; } .maintenance-page .mbar.due span, .maintenance-page .mbar.overdue span { background: #C0392B; }
+.maintenance-page .chip { text-transform: none; letter-spacing: 0; }
+.maintenance-page .chip.m-overdue, .maintenance-page .chip.m-due { background: #FDEDEC; color: #C0392B; }
+.maintenance-page .chip.m-soon { background: #FEF5E7; color: #9A6700; } .maintenance-page .chip.m-ok { background: var(--good-bg); color: var(--good); }
+.maintenance-page .notify-tabs button.chip-tab { font: inherit; }
+
+/* production (roadmap 4.2) */
+.production-page .two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 900px) { .production-page .two-col { grid-template-columns: 1fr; } }
+.production-page .pareto .prow { display: grid; grid-template-columns: 11em 1fr 8em; gap: 8px; align-items: center; margin: 4px 0; font-size: 13px; }
+.production-page .pareto .pbar { height: 10px; background: #EEF1F5; border-radius: 3px; }
+.production-page .pareto .pbar span { display: block; height: 100%; background: #C0392B; border-radius: 3px; }
+.production-page .pareto .prow.planned { color: #5B6573; }
+.production-page .pareto .pval { text-align: end; font-variant-numeric: tabular-nums; }
+.production-page tr.uncoded td { background: #FFF8E1; }
+.production-page select.need { border-color: #D4AC0D; }
+.production-page td.warn { color: #B9770E; font-weight: 600; }
+.production-page .field.inline { display: inline-flex; gap: 6px; align-items: center; }
+.production-page .lentries { list-style: none; padding: 0; margin: 0; }
+.production-page .lentry { border-inline-start: 3px solid #AEB6BF; padding: 6px 10px; margin: 8px 0; background: #FAFBFC; }
+.production-page .lentry.issue { border-color: #C0392B; } .production-page .lentry.issue.closed { border-color: #1E8449; }
+.production-page .lmeta { font-size: 12px; color: #5B6573; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
+.production-page .ltext { white-space: pre-wrap; margin: 4px 0; }
+.production-page .chip { text-transform: none; letter-spacing: 0; }

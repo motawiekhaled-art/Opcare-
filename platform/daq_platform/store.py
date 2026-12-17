@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 13
 
 
 def iso_to_ms(ts: str) -> int:
@@ -1095,3 +1095,41 @@ class Store:
     def counter_tags(self, like: str) -> list[str]:
         """Tags with daily history whose id matches a LIKE pattern (the counters a virtual meter's pattern can sum)."""
         return [r[0] for r in self._q("SELECT DISTINCT tag_id FROM rollup_1d WHERE tag_id LIKE ? ORDER BY tag_id", (like,))]
+
+    # ------------------------------------------------------------ report acceptance (roadmap Gate 3)
+    def save_acceptance(self, doc: dict) -> None:
+        self._x("""INSERT INTO report_acceptance (request_id, run_id, report_id, created_ms, doc) VALUES (?, ?, ?, ?, {J})
+                   ON CONFLICT (request_id) DO UPDATE SET doc = excluded.doc""",
+                (doc["request_id"], doc["run_id"], doc["report_id"], doc["created_ms"], json.dumps(doc)))
+
+    def acceptances(self, limit: int = 500) -> list[dict]:
+        return [self._json(d) for (d,) in self._q("SELECT doc FROM report_acceptance ORDER BY created_ms DESC LIMIT ?", (limit,))]
+
+    # ------------------------------------------------------------ maintenance (roadmap 4.1)
+    def maintenance_docs(self, kind: str) -> list[dict]:
+        return [{**(self._json(d) or {}), "_id": i} for i, d in self._q("SELECT doc_id, doc FROM maintenance_docs WHERE kind = ? ORDER BY doc_id", (kind,))]
+
+    def save_maintenance_doc(self, kind: str, doc_id: str, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO maintenance_docs (kind, doc_id, doc, updated_ms, updated_by) VALUES (?, ?, {J}, ?, ?)
+                   ON CONFLICT (kind, doc_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (kind, doc_id, json.dumps(doc), now_ms(), user))
+
+    def delete_maintenance_doc(self, kind: str, doc_id: str) -> int:
+        return self._x("DELETE FROM maintenance_docs WHERE kind = ? AND doc_id = ?", (kind, doc_id))
+
+    # ------------------------------------------------------------ production (roadmap 4.2)
+    def production_docs(self, kind: str) -> list[dict]:
+        return [{**(self._json(d) or {}), "_id": i} for i, d in self._q("SELECT doc_id, doc FROM production_docs WHERE kind = ? ORDER BY doc_id", (kind,))]
+
+    def save_production_doc(self, kind: str, doc_id: str, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO production_docs (kind, doc_id, doc, updated_ms, updated_by) VALUES (?, ?, {J}, ?, ?)
+                   ON CONFLICT (kind, doc_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (kind, doc_id, json.dumps(doc), now_ms(), user))
+
+    def delete_production_doc(self, kind: str, doc_id: str) -> int:
+        return self._x("DELETE FROM production_docs WHERE kind = ? AND doc_id = ?", (kind, doc_id))
+
+    def last_before(self, tag_id: str, ms: int) -> tuple | None:
+        """(ts_ms, v_num) of the tag's last Good reading before ms."""
+        rows = self._q("SELECT ts_ms, v_num FROM readings WHERE tag_id = ? AND ts_ms < ? AND q >= 192 ORDER BY ts_ms DESC LIMIT 1", (tag_id, ms))
+        return (rows[0][0], rows[0][1]) if rows else None

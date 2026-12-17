@@ -92,11 +92,37 @@ production edge agent, other connectors, `video/`.
 `docs/pilot/gate2-pilot-kit.md`: how the 30-day pilot is measured (built into the platform: Reports › Pilot monitoring),
 the rehearsal on the Gated Community twin on a cloud server (`deploy/pilot-twin/`), and the checklist for a real site.
 
+## Report acceptance (Gate 3)
+
+`docs/pilot/gate3-acceptance.md`: the customer accepts its monthly energy and carbon report from a link (no account),
+or asks for corrections with a comment; the platform keeps the answers and shows the Gate 3 verdict (Reports › Report
+acceptance).
+
+## Maintenance (Phase 4)
+
+`docs/maintenance/condition-based-maintenance.md`: maintenance plans triggered by run hours, starts, usage, the calendar
+and the equipment's condition (a limit, and its trend projected to the limit); work orders open by themselves and go to
+the technicians' app — the **Maintenance** tab.
+
+## Production (Phase 4)
+
+`docs/production/oee-and-shift-logbook.md` covers the **Production** tab:
+- OEE per shift (availability × performance × quality, ISO 22400);
+- stops from the line's running signal, each given its reason by the operators;
+- the losses Pareto;
+- the shift logbook for lines and areas, with handover notes, open issues carried over, the shift's own summary and the
+  handover signed, in Arabic and English.
+
+The test bed is `pilots/packing-line`.
+
 ## Energy (Phase 3)
 
 `docs/energy/energy-model.md`: meters on assets and virtual meters, tariffs (Egyptian presets with their source, time of
 use, demand, net metering for solar, any customer tariff), utility bills typed in and checked against the platform
-within ±2 % — the **Energy** tab.
+within ±2 % — the **Energy** tab. `docs/energy/performance-and-savings.md`: EnPIs, regression baselines (ISO 50006) and
+savings with their uncertainty, and the energy engineer's workbook to recalculate and sign off. `docs/energy/carbon-and-esg.md`:
+the GHG Protocol inventory (Scopes 1, 2 and 3 apart) with versioned factors, an audit trail, the GHG worksheet for an
+external review, and the monthly carbon and ESG report.
 
 ## Install on a site
 

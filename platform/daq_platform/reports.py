@@ -11,8 +11,10 @@ A report definition says what to show and when to send it:
         {"type": "table", "title": ..., "template": "villa", "parent": "zone-c" (optional), "sort": 1, "desc": true, "top": 20,
          "columns": [{"label", "label_ar", "role", "agg", "unit", "decimals"}]},
         {"type": "alarms", "title": ...}, {"type": "workorders", "title": ...}, {"type": "readings", "title": ...},
-        {"type": "pilot", "title": ...} (uptime and daily use, Gate 2)],
+        {"type": "pilot", "title": ...} (uptime and daily use, Gate 2),
+        {"type": "carbon", "title": ...} (greenhouse-gas emissions by scope, step 3.3)],
      "delivery": {"people": [person_id], "rotas": [rota_id], "channels": ["email", "whatsapp"], "formats": ["pdf", "xlsx"]},
+     "acceptance": {"people": [person_id], "due_days": 10}   (optional, Gate 3: the customer accepts each report sent)
      "enabled": true}
 
 Aggregates (the same history the History page and /api/history read, so a report reconciles with them):
@@ -38,7 +40,7 @@ from .store import Store, ms_to_iso, now_ms
 log = logging.getLogger("daq_platform.reports")
 
 PERIODS = ("shift", "day", "month")
-SECTION_TYPES = ("figures", "table", "alarms", "workorders", "readings", "pilot")
+SECTION_TYPES = ("figures", "table", "alarms", "workorders", "readings", "pilot", "carbon")
 AGGS = ("avg", "min", "max", "first", "last", "delta", "energy", "hours", "starts")
 SUMMABLE = {"delta", "energy", "hours", "starts"}
 FORMATS = ("pdf", "xlsx")
@@ -135,6 +137,11 @@ def clean_report(doc: dict, rid: str) -> dict:
     out["delivery"] = {"people": [str(x) for x in d.get("people") or []][:50], "rotas": [str(x) for x in d.get("rotas") or []][:10],
                        "channels": [c for c in d.get("channels") or ["email"] if c in CHANNELS],
                        "formats": [f for f in d.get("formats") or ["pdf"] if f in FORMATS]}
+    a = doc.get("acceptance") or {}
+    if not isinstance(a, dict):
+        errs.append("acceptance: an object {people, due_days}")
+        a = {}
+    out["acceptance"] = {"people": [str(x) for x in a.get("people") or []][:10], "due_days": max(1, min(int(a.get("due_days") or 10), 60))} if a.get("people") else None
     if errs:
         raise _err(errs[0], errs)
     return out
@@ -351,6 +358,18 @@ class ReportService:
                 sec.update(await self.workorder_figures(f, t, names))
             elif s["type"] == "readings":
                 sec.update(await self.reading_figures(f, t, names))
+            elif s["type"] == "carbon":                                 # greenhouse gases by scope (step 3.3)
+                co2 = getattr(self.platform, "carbon", None) if self.platform else None
+                d0, d1 = self._date(f), self._date(t)
+                if d1 <= d0:
+                    d1 = d0 + timedelta(days=1)
+                inv = await co2.inventory(d0, d1, "month") if co2 and co2.sources else None
+                if inv:
+                    top = sorted((x for x in inv["sources"] if x["co2e_t"]), key=lambda x: -x["co2e_t"])
+                    sec.update(totals=inv["totals"], gwp=inv["gwp"], complete=inv["complete"], memo=inv["memo"], intensity=inv["intensity"],
+                               sources=[{k: x.get(k) for k in ("source_id", "name", "name_ar", "scope", "activity", "unit", "co2e_t", "quality", "kyoto")} for x in top])
+                else:
+                    sec.update(totals=None, sources=[], memo=[], intensity=None, gwp=None, complete=True)
             elif s["type"] == "pilot":                                  # uptime and use (Gate 2)
                 mon = getattr(self.platform, "pilot", None) if self.platform else None
                 sec.update(await mon.window(f, t) if mon else {"minutes": 0, "uptime": None, "platform_up": None, "downtime_minutes": 0,
@@ -433,6 +452,9 @@ class ReportService:
         if deliver:
             run["delivery"] = await self.deliver(r, run)
         await self.store.run(self.store.save_report_run, run)
+        acc = getattr(self.platform, "acceptance", None) if self.platform else None
+        if deliver and acc and r.get("acceptance"):
+            run["acceptance"] = await acc.request(run, r["acceptance"]["people"], "schedule" if trigger == "schedule" else "report", r["acceptance"]["due_days"])
         self.stats["made"] += 1
         return run
 

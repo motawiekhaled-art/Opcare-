@@ -88,6 +88,16 @@ class Platform:
         self.pilot = PilotMonitor(store, self)
         from .energy import EnergyService
         self.energy = EnergyService(store, self)
+        from .performance import PerformanceService
+        self.performance = PerformanceService(store, self)
+        from .carbon import CarbonService
+        self.carbon = CarbonService(store, self)
+        from .acceptance import AcceptanceService
+        self.acceptance = AcceptanceService(store, self)
+        from .maintenance import MaintenanceService
+        self.maintenance = MaintenanceService(store, self)
+        from .production import ProductionService
+        self.production = ProductionService(store, self)
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
@@ -107,6 +117,12 @@ class Platform:
         await self.pilot.load()
         self.pilot.start()
         await self.energy.load()
+        await self.performance.load()
+        await self.carbon.load()
+        await self.acceptance.load()
+        await self.maintenance.load()
+        await self.production.load()
+        self.maintenance.start()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())
         self._jobs = asyncio.create_task(self._housekeeping())
@@ -121,6 +137,7 @@ class Platform:
         await self.notify.stop()
         await self.reports.stop()
         await self.pilot.stop()
+        await self.maintenance.stop()
         try:
             await self.store.run(self.store.flush_rollups)
         except Exception as exc:                                       # pragma: no cover

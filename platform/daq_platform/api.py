@@ -445,7 +445,7 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         f, t, sh = reports.period_for(r, **args)
         run = await reports.run(r["report_id"], f, t, sh, "manual", deliver=True)
         await store.run(store.audit, who["user"], "report.send", r["report_id"], f"{run['run_id']} {len(run['delivery'])} message(s)")
-        return JSONResponse({k: run[k] for k in ("run_id", "report_id", "delivery")} | {"period": run["doc"]["period"]})
+        return JSONResponse({k: run[k] for k in ("run_id", "report_id", "delivery")} | {"period": run["doc"]["period"], "acceptance": run.get("acceptance")})
 
     async def list_runs(request):
         await auth(request, "viewer")
@@ -571,6 +571,407 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         who = await auth(request, "engineer")
         s = await energy.save_settings(await body(request), who["user"])
         await store.run(store.audit, who["user"], "energy.settings", "energy", json.dumps(s))
+        return JSONResponse(s)
+
+    # -------------------------------------------------------------- energy performance (roadmap 3.2)
+    perf = platform.performance
+
+    def dates_of(request, need=True) -> tuple:
+        q = request.query_params
+        try:
+            if q.get("month"):
+                f = date.fromisoformat(q["month"] + "-01")
+                return f, (f + timedelta(days=32)).replace(day=1)
+            if not q.get("from") and not need:
+                return None, None
+            f, t = date.fromisoformat(q["from"]), date.fromisoformat(q["to"])
+        except (KeyError, ValueError):
+            raise ApiError(400, "BAD_REQUEST", "give from and to (dates YYYY-MM-DD), or month=YYYY-MM") from None
+        if t <= f or (t - f).days > 1200:
+            raise ApiError(400, "BAD_REQUEST", "to must be after from, at most 1,200 days")
+        return f, t
+
+    async def perf_overview(request):
+        await auth(request, "viewer")
+        return JSONResponse(perf.overview())
+
+    async def perf_enpi_values(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        interval = request.query_params.get("interval", "month")
+        if interval not in ("day", "month"):
+            raise ApiError(400, "BAD_REQUEST", "interval: day or month")
+        ids = [x for x in (request.query_params.get("ids") or "").split(",") if x] or None
+        return JSONResponse(await perf.enpi_values(f, t, interval, ids))
+
+    async def perf_save_enpi(request):
+        who = await auth(request, "engineer")
+        e = await perf.save_enpi(await body(request), who["user"], request.path_params["eid"])
+        await store.run(store.audit, who["user"], "energy.enpi", e["enpi_id"], e["name"][:200])
+        return JSONResponse(e)
+
+    async def perf_delete_enpi(request):
+        who = await auth(request, "engineer")
+        await perf.delete_enpi(request.path_params["eid"])
+        await store.run(store.audit, who["user"], "energy.enpi.delete", request.path_params["eid"], "")
+        return JSONResponse({"deleted": request.path_params["eid"]})
+
+    async def perf_save_baseline(request):
+        who = await auth(request, "engineer")
+        b = await perf.save_baseline(await body(request), who["user"], request.path_params["bid"])
+        await store.run(store.audit, who["user"], "energy.baseline", b["baseline_id"], f"R2 {b['model']['r2']:.3f} CV {b['model']['cv_rmse']}")
+        return JSONResponse(b)
+
+    async def perf_delete_baseline(request):
+        who = await auth(request, "engineer")
+        await perf.delete_baseline(request.path_params["bid"])
+        await store.run(store.audit, who["user"], "energy.baseline.delete", request.path_params["bid"], "")
+        return JSONResponse({"deleted": request.path_params["bid"]})
+
+    async def perf_savings(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        return JSONResponse(await perf.savings(request.path_params["bid"], f, t))
+
+    async def perf_data(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request, need=False)
+        d = await perf.data(request.path_params["bid"], f, t)
+        return JSONResponse({k: v for k, v in d.items() if k != "baseline"})
+
+    async def perf_workbook(request):
+        await auth(request, "viewer")
+        from . import mv_workbook
+        f, t = dates_of(request)
+        bid = request.path_params["bid"]
+        d = await perf.data(bid, f, t)
+        sv = await perf.savings(bid, f, t)
+        names = await store.run(store.asset_names)
+        site = next((n for a, (n, p, ar) in names.items() if p is None), "")
+        data = mv_workbook.build(d, sv, site)
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="savings-{bid}-{f}-{t}.xlsx"'})
+
+    # -------------------------------------------------------------- carbon (roadmap 3.3)
+    carbon = platform.carbon
+
+    async def co2_overview(request):
+        await auth(request, "viewer")
+        return JSONResponse(carbon.overview())
+
+    async def co2_inventory(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        interval = request.query_params.get("interval", "month")
+        if interval not in ("day", "month"):
+            raise ApiError(400, "BAD_REQUEST", "interval: day or month")
+        return JSONResponse(await carbon.inventory(f, t, interval))
+
+    async def co2_audit(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        return JSONResponse(await carbon.audit(request.path_params["sid"], f, t))
+
+    async def co2_worksheet(request):
+        await auth(request, "viewer")
+        from . import ghg_workbook
+        f, t = dates_of(request)
+        inv = await carbon.inventory(f, t, "month")
+        used = {(v["factor"]["factor_id"], v["factor"]["valid_from"]) for s in inv["sources"] for v in s["values"]}
+        used |= {(v["market"]["factor_id"], v["market"]["valid_from"]) for s in inv["sources"] for v in s["values"] if v.get("market")}
+        factors = sorted((x for x in carbon.factors.values() if (x["factor_id"], x["valid_from"]) in used), key=lambda x: (x["factor_id"], x["valid_from"]))
+        names = await store.run(store.asset_names)
+        site = next((n for a, (n, p, ar) in names.items() if p is None), "")
+        data = ghg_workbook.build(inv, factors, carbon.sources, site)
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="ghg-inventory-{f}-{t}.xlsx"'})
+
+    async def co2_save_factor(request):
+        who = await auth(request, "engineer")
+        f = await carbon.save_factor(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "carbon.factor", f"{f['factor_id']}@{f['valid_from']}", json.dumps({k: f.get(k) for k in ("co2", "ch4", "n2o", "co2e", "refrigerant", "source")})[:1500])
+        return JSONResponse(f)
+
+    async def co2_delete_factor(request):
+        who = await auth(request, "engineer")
+        await carbon.delete_factor(request.path_params["fid"], request.path_params["vf"])
+        await store.run(store.audit, who["user"], "carbon.factor.delete", f"{request.path_params['fid']}@{request.path_params['vf']}", "")
+        return JSONResponse({"deleted": f"{request.path_params['fid']}@{request.path_params['vf']}"})
+
+    async def co2_save_source(request):
+        who = await auth(request, "engineer")
+        s = await carbon.save_source(await body(request), who["user"], request.path_params["sid"])
+        await store.run(store.audit, who["user"], "carbon.source", s["source_id"], f"scope {s['scope']} factor {s['factor_id']}")
+        return JSONResponse(s)
+
+    async def co2_delete_source(request):
+        who = await auth(request, "engineer")
+        await carbon.delete_source(request.path_params["sid"])
+        await store.run(store.audit, who["user"], "carbon.source.delete", request.path_params["sid"], "")
+        return JSONResponse({"deleted": request.path_params["sid"]})
+
+    async def co2_add_entry(request):
+        who = await auth(request, "operator")
+        e = await carbon.add_entry(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "carbon.entry", e["source_id"], f"{e['entry_id']} {e['date']} {e['quantity']} {e.get('document') or ''}")
+        return JSONResponse(e, status_code=201)
+
+    async def co2_delete_entry(request):
+        who = await auth(request, "operator")
+        e = carbon.entries.get(request.path_params["eid"])
+        await carbon.delete_entry(request.path_params["eid"])
+        await store.run(store.audit, who["user"], "carbon.entry.delete", e["source_id"] if e else "", request.path_params["eid"])
+        return JSONResponse({"deleted": request.path_params["eid"]})
+
+    async def co2_settings(request):
+        who = await auth(request, "engineer")
+        s = await carbon.save_settings(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "carbon.settings", "carbon", json.dumps(s)[:1500])
+        return JSONResponse(s)
+
+    # -------------------------------------------------------------- report acceptance (roadmap Gate 3)
+    acceptance = platform.acceptance
+
+    async def acc_request(request):
+        who = await auth(request, "engineer")
+        run = await store.run(store.get_report_run, request.path_params["run"])
+        if not run:
+            raise ApiError(404, "NOT_FOUND", "no such report run")
+        d = await body(request)
+        if not isinstance(d, dict) or not isinstance(d.get("people"), list):
+            raise ApiError(400, "BAD_REQUEST", "people: a list of person ids")
+        out = await acceptance.request(run, [str(x) for x in d["people"]], "manual", int(d.get("due_days") or 10))
+        await store.run(store.audit, who["user"], "report.acceptance.send", run["run_id"], ",".join(x["person_id"] for x in out["links"]))
+        return JSONResponse(out, status_code=201)
+
+    async def acc_list(request):
+        await auth(request, "viewer")
+        return JSONResponse({"requests": acceptance.list(), "gate": acceptance.gate()})
+
+    def acc_words(lang):
+        ar = lang == "ar"
+        return {"title": "اعتماد التقرير" if ar else "Report for your acceptance", "period": "الفترة" if ar else "Period",
+                "accept": "اعتماد التقرير" if ar else "Accept the report", "reject": "طلب تصحيحات" if ar else "Request corrections",
+                "comment": "ملاحظاتك (مطلوبة عند طلب التصحيحات)" if ar else "Your comments (needed to request corrections)",
+                "files": "الملفات" if ar else "Files", "done_a": "شكرًا، تم اعتماد التقرير." if ar else "Thank you: the report is accepted.",
+                "done_r": "شكرًا، أُرسلت ملاحظاتك وسيُرسل تقرير مصحح." if ar else "Thank you: your comments were sent; a corrected report will follow.",
+                "already": "تم الرد على هذا الطلب" if ar else "Already answered", "invalid": "رابط غير صالح" if ar else "Link not valid",
+                "invalid_t": "هذا الرابط غير صالح." if ar else "This link is not valid.", "as": "باسم" if ar else "As",
+                "need": "اكتب ما يجب تصحيحه." if ar else "Say what should be corrected.", "total": "الإجمالي" if ar else "Total",
+                "s1": "النطاق 1" if ar else "Scope 1", "s2": "النطاق 2 (حسب الموقع)" if ar else "Scope 2 (location-based)",
+                "s3": "النطاق 3 (السكان)" if ar else "Scope 3 (residents)", "t": "طن مكافئ" if ar else "t CO2e",
+                "intensity": "الكثافة" if ar else "Intensity", "pdf": "PDF", "xlsx": "Excel"}
+
+    def acc_report_html(doc: dict, lang: str) -> str:
+        import html as _h
+        from .report_files import fmt as _fmt, pick as _pick
+        W = acc_words(lang)
+        parts = []
+        for sec in doc["sections"]:
+            title = _h.escape(_pick(sec, "title", lang) or sec["type"])
+            rows = []
+            if sec["type"] == "figures":
+                rows = [(_pick(it, "label", lang), f"{_fmt(it['value'], it.get('decimals'))} {it.get('unit') or ''}".strip()) for it in sec["items"]]
+            elif sec["type"] == "carbon" and sec.get("totals"):
+                tt = sec["totals"]
+                rows = [(W["s1"], f"{_fmt(tt['scope1'], 2)} {W['t']}"), (W["s2"], f"{_fmt(tt['scope2_location'], 2)} {W['t']}"),
+                        (W["s3"], f"{_fmt(tt['scope3'], 2)} {W['t']}")]
+                if tt.get("intensity") is not None and sec.get("intensity"):
+                    rows.append((f"{W['intensity']}: {_pick(sec['intensity'], 'label', lang)}", _fmt(tt["intensity"], 3)))
+            elif sec["type"] == "table":
+                rows = [(_pick(x, "name", lang), " · ".join(_fmt(v) for v in x["values"])) for x in sec.get("rows", [])[:10]]
+            elif sec["type"] == "alarms":
+                rows = [(W["total"], str(sec.get("total", 0)))]
+            if rows:
+                parts.append(f"<h2>{title}</h2><table>" + "".join(f"<tr><td>{_h.escape(str(a))}</td><td class=n>{_h.escape(str(b))}</td></tr>" for a, b in rows) + "</table>")
+        return "".join(parts)
+
+    def acc_page(title: str, body_html: str, lang: str, status: int = 200) -> HTMLResponse:
+        rtl = ' dir="rtl"' if lang == "ar" else ""
+        doc = f"""<!DOCTYPE html><html lang="{lang}"{rtl}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>{title}</title><style>body{{font-family:Segoe UI,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#1D2939}}
+h1{{font-size:21px}}h2{{font-size:16px;margin:18px 0 6px}}table{{border-collapse:collapse;width:100%}}td{{border-bottom:1px solid #E3E8EE;padding:5px 4px}}td.n{{text-align:end;white-space:nowrap}}
+textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{display:flex;gap:10px;margin-top:10px}}button{{font-size:17px;padding:12px 18px;border:0;border-radius:8px;color:#fff;flex:1}}
+.ok{{background:#0B6E4F}}.no{{background:#B42318}}.muted{{color:#5B6B7B;font-size:13px}}.box{{background:#F2F6FA;border-radius:8px;padding:10px 12px;margin:12px 0}}a{{color:#1F5FA8}}</style></head>
+<body><h1>{title}</h1>{body_html}<p class="muted">Opcare DAQ</p></body></html>"""
+        return HTMLResponse(doc, status_code=status, headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+
+    async def acc_link(request):
+        import html as _h
+        token = request.path_params["token"]
+        found = acceptance.by_token(token)
+        if not found:
+            W = acc_words("en")
+            return acc_page(W["invalid"], f"<p>{W['invalid_t']}</p>", "en", 404)
+        req, pid, p = found
+        lang = p["language"] if p["language"] in ("en", "ar") else "en"
+        W = acc_words(lang)
+        run = await store.run(store.get_report_run, req["run_id"])
+        doc = run["doc"]
+        name = _h.escape((req.get("name_ar") if lang == "ar" else None) or req.get("name") or "")
+        period = _h.escape((req.get("period_ar") if lang == "ar" else None) or req.get("period") or "")
+        head = f"<p><b>{name}</b><br>{W['period']}: {period}</p>"
+        files = (f'<p>{W["files"]}: <a href="/r/{_h.escape(token)}/file?format=pdf&lang={lang}">{W["pdf"]}</a> · '
+                 f'<a href="/r/{_h.escape(token)}/file?format=xlsx&lang={lang}">{W["xlsx"]}</a></p>')
+        if request.method == "POST":
+            import urllib.parse as _up
+            form = dict(_up.parse_qsl((await request.body()).decode("utf-8", "replace"), keep_blank_values=True))
+            try:
+                await acceptance.decide(token, form.get("decision", ""), form.get("comment"), request.client.host if request.client else None)
+            except ApiError as exc:
+                msg_ = W["need"] if exc.code == "BAD_REQUEST" and form.get("decision") == "reject" else W["already"] if exc.code == "DECIDED" else exc.message
+                return acc_page(W["title"], head + f'<p class="box">{_h.escape(msg_)}</p>', lang, exc.status)
+            return acc_page(W["title"], head + f'<p class="box">{W["done_a"] if form.get("decision") == "accept" else W["done_r"]}</p>' + files, lang)
+        if p["status"] != "pending":
+            return acc_page(W["already"], head + f'<p class="box">{_h.escape(p["status"])} · {_h.escape(p["at"] or "")}<br>{_h.escape(p["comment"] or "")}</p>' + files, lang)
+        form = (f'<form method="post"><p>{W["as"]}: <b>{_h.escape(p["name"])}</b></p><label>{W["comment"]}<textarea name="comment" id="comment"></textarea></label>'
+                f'<div class="b"><button class="ok" name="decision" value="accept" id="accept">{W["accept"]}</button>'
+                f'<button class="no" name="decision" value="reject" id="reject">{W["reject"]}</button></div></form>')
+        return acc_page(W["title"], head + files + acc_report_html(doc, lang) + form, lang)
+
+    async def acc_file(request):
+        token = request.path_params["token"]
+        found = acceptance.by_token(token)
+        if not found:
+            raise ApiError(404, "NOT_FOUND", "this link is not valid")
+        req, pid, p = found
+        run = await store.run(store.get_report_run, req["run_id"])
+        fmt, lang = request.query_params.get("format", "pdf"), request.query_params.get("lang", "en")
+        return file_response(await reports.file(run["doc"], fmt, lang), fmt, f"{req['report_id']}-{(req.get('from') or '')[:10]}")
+
+    # -------------------------------------------------------------- maintenance (roadmap 4.1)
+    mnt = platform.maintenance
+
+    async def mnt_overview(request):
+        await auth(request, "viewer")
+        return JSONResponse({"plans": sorted(mnt.plans.values(), key=lambda p: p["name"].lower()), "kinds": ["run_hours", "starts", "usage", "calendar", "condition"]})
+
+    async def mnt_due(request):
+        await auth(request, "viewer")
+        q = request.query_params
+        return JSONResponse({"due": await mnt.due_list(q.get("plan") or None, q.get("asset") or None)})
+
+    async def mnt_save_plan(request):
+        who = await auth(request, "engineer")
+        p = await mnt.save_plan(await body(request), who["user"], request.path_params["pid"])
+        await store.run(store.audit, who["user"], "maintenance.plan", p["plan_id"], p["name"][:200])
+        return JSONResponse(p)
+
+    async def mnt_delete_plan(request):
+        who = await auth(request, "engineer")
+        await mnt.delete_plan(request.path_params["pid"])
+        await store.run(store.audit, who["user"], "maintenance.plan.delete", request.path_params["pid"], "")
+        return JSONResponse({"deleted": request.path_params["pid"]})
+
+    async def mnt_done(request):
+        """Record that a plan was done on an asset (a service done outside the platform, or the starting point)."""
+        who = await auth(request, "operator")
+        d = await body(request)
+        if not isinstance(d, dict):
+            raise ApiError(400, "BAD_REQUEST", "body must be an object")
+        when = None
+        if d.get("when"):
+            try:
+                when = iso_to_ms(str(d["when"])) if "T" in str(d["when"]) else iso_to_ms(str(d["when"]) + "T00:00:00+00:00")
+            except ValueError:
+                raise ApiError(400, "BAD_REQUEST", "when: a date or time") from None
+            if when > now_ms():
+                raise ApiError(400, "BAD_REQUEST", "when: not in the future")
+        names = await store.run(store.asset_names)
+        if request.path_params["aid"] not in names:
+            raise ApiError(404, "NOT_FOUND", f"no asset {request.path_params['aid']}")
+        s = await mnt.set_done(request.path_params["pid"], request.path_params["aid"], when, who["user"], None, d.get("note"))
+        await store.run(store.audit, who["user"], "maintenance.done", f"{request.path_params['pid']}|{request.path_params['aid']}", s["last_done"])
+        return JSONResponse(s)
+
+    async def mnt_check(request):
+        who = await auth(request, "engineer")
+        r = await mnt.check()
+        return JSONResponse(r)
+
+    async def mnt_history(request):
+        await auth(request, "viewer")
+        return JSONResponse(await mnt.history(request.path_params["aid"]))
+
+    # -------------------------------------------------------------- production: OEE, downtime, shift logbook (roadmap 4.2)
+    prod = platform.production
+
+    async def prod_overview(request):
+        await auth(request, "viewer")
+        return JSONResponse({**prod.overview(), "areas_all": prod.areas()})
+
+    async def prod_oee(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        return JSONResponse(await prod.oee(request.path_params["lid"], f, t))
+
+    async def prod_stops(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        ln = prod.lines.get(request.path_params["lid"])
+        if not ln:
+            raise ApiError(404, "NOT_FOUND", "no such line")
+        stops = await prod.stops(ln, prod.local(f), min(prod.local(t), now_ms()))
+        if request.query_params.get("all") != "1":
+            stops = [x for x in stops if not x["micro"]]
+        return JSONResponse({"stops": stops})
+
+    async def prod_code(request):
+        who = await auth(request, "operator")
+        d = await body(request)
+        if not isinstance(d, dict):
+            raise ApiError(400, "BAD_REQUEST", "body must be an object")
+        try:
+            start = int(d.get("start_ms"))
+        except (TypeError, ValueError):
+            raise ApiError(400, "BAD_REQUEST", "start_ms: the stop's start") from None
+        c = await prod.set_reason(request.path_params["lid"], start, str(d.get("code") or ""), d.get("note"), who["user"])
+        await store.run(store.audit, who["user"], "production.stop.reason", f"{request.path_params['lid']}|{start}", c["code"])
+        return JSONResponse(c)
+
+    async def prod_save_line(request):
+        who = await auth(request, "engineer")
+        ln = await prod.save_line(await body(request), who["user"], request.path_params["lid"])
+        await store.run(store.audit, who["user"], "production.line", ln["line_id"], ln["name"][:200])
+        return JSONResponse(ln)
+
+    async def prod_delete_line(request):
+        who = await auth(request, "engineer")
+        await prod.delete_line(request.path_params["lid"])
+        await store.run(store.audit, who["user"], "production.line.delete", request.path_params["lid"], "")
+        return JSONResponse({"deleted": request.path_params["lid"]})
+
+    async def prod_settings(request):
+        who = await auth(request, "engineer")
+        s = await prod.save_settings(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "production.settings", "production", f"{len(s['reasons'])} reasons, {len(s['areas'])} areas")
+        return JSONResponse(s)
+
+    async def log_shift(request):
+        await auth(request, "viewer")
+        q = request.query_params
+        return JSONResponse(await prod.shift_view(request.path_params["area"], q.get("date") or None, q.get("shift") or None))
+
+    async def log_add(request):
+        who = await auth(request, "operator")
+        e = await prod.add_entry(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "logbook.entry", e["area"], f"{e['date']} {e['shift']}: {e['text'][:200]}")
+        return JSONResponse(e, status_code=201)
+
+    async def log_close(request):
+        who = await auth(request, "operator")
+        d = await body(request) if (request.headers.get("content-length") or "0") != "0" else {}
+        e = await prod.close_issue(request.path_params["eid"], (d or {}).get("note"), who["user"])
+        await store.run(store.audit, who["user"], "logbook.issue.close", e["area"], e["entry_id"])
+        return JSONResponse(e)
+
+    async def log_sign(request):
+        who = await auth(request, "operator")
+        d = await body(request)
+        if not isinstance(d, dict):
+            raise ApiError(400, "BAD_REQUEST", "body must be an object")
+        s = await prod.sign(request.path_params["area"], str(d.get("date") or ""), str(d.get("shift") or ""), who["user"])
+        await store.run(store.audit, who["user"], "logbook.handover.sign", request.path_params["area"], f"{s['date']} {s['shift']}")
         return JSONResponse(s)
 
     # -------------------------------------------------------------- field work, technician app (roadmap 2.4)
@@ -1264,6 +1665,48 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/energy/tariffs/{tid}", energy_delete_tariff, methods=["DELETE"]),
         Route("/api/energy/bills", energy_add_bill, methods=["POST"]),
         Route("/api/energy/bills/{bid}", energy_delete_bill, methods=["DELETE"]),
+        Route("/api/energy/performance", perf_overview, methods=["GET"]),
+        Route("/api/energy/enpis/values", perf_enpi_values, methods=["GET"]),
+        Route("/api/energy/enpis/{eid}", perf_save_enpi, methods=["PUT"]),
+        Route("/api/energy/enpis/{eid}", perf_delete_enpi, methods=["DELETE"]),
+        Route("/api/energy/baselines/{bid}", perf_save_baseline, methods=["PUT"]),
+        Route("/api/energy/baselines/{bid}", perf_delete_baseline, methods=["DELETE"]),
+        Route("/api/energy/baselines/{bid}/savings", perf_savings, methods=["GET"]),
+        Route("/api/energy/baselines/{bid}/data", perf_data, methods=["GET"]),
+        Route("/api/energy/baselines/{bid}/workbook", perf_workbook, methods=["GET"]),
+        Route("/api/energy/carbon", co2_overview, methods=["GET"]),
+        Route("/api/energy/carbon/inventory", co2_inventory, methods=["GET"]),
+        Route("/api/energy/carbon/worksheet", co2_worksheet, methods=["GET"]),
+        Route("/api/energy/carbon/audit/{sid}", co2_audit, methods=["GET"]),
+        Route("/api/energy/carbon/factors", co2_save_factor, methods=["PUT"]),
+        Route("/api/energy/carbon/factors/{fid}/{vf}", co2_delete_factor, methods=["DELETE"]),
+        Route("/api/energy/carbon/sources/{sid}", co2_save_source, methods=["PUT"]),
+        Route("/api/energy/carbon/sources/{sid}", co2_delete_source, methods=["DELETE"]),
+        Route("/api/energy/carbon/entries", co2_add_entry, methods=["POST"]),
+        Route("/api/energy/carbon/entries/{eid}", co2_delete_entry, methods=["DELETE"]),
+        Route("/api/energy/carbon/settings", co2_settings, methods=["PUT"]),
+        Route("/api/report-runs/{run}/acceptance", acc_request, methods=["POST"]),
+        Route("/api/acceptance", acc_list, methods=["GET"]),
+        Route("/r/{token}", acc_link, methods=["GET", "POST"]),
+        Route("/r/{token}/file", acc_file, methods=["GET"]),
+        Route("/api/maintenance", mnt_overview, methods=["GET"]),
+        Route("/api/maintenance/due", mnt_due, methods=["GET"]),
+        Route("/api/maintenance/check", mnt_check, methods=["POST"]),
+        Route("/api/maintenance/plans/{pid}", mnt_save_plan, methods=["PUT"]),
+        Route("/api/maintenance/plans/{pid}", mnt_delete_plan, methods=["DELETE"]),
+        Route("/api/maintenance/plans/{pid}/assets/{aid}/done", mnt_done, methods=["POST"]),
+        Route("/api/maintenance/assets/{aid}", mnt_history, methods=["GET"]),
+        Route("/api/production", prod_overview, methods=["GET"]),
+        Route("/api/production/settings", prod_settings, methods=["PUT"]),
+        Route("/api/production/lines/{lid}", prod_save_line, methods=["PUT"]),
+        Route("/api/production/lines/{lid}", prod_delete_line, methods=["DELETE"]),
+        Route("/api/production/lines/{lid}/oee", prod_oee, methods=["GET"]),
+        Route("/api/production/lines/{lid}/stops", prod_stops, methods=["GET"]),
+        Route("/api/production/lines/{lid}/stops/reason", prod_code, methods=["PUT"]),
+        Route("/api/logbook/{area}", log_shift, methods=["GET"]),
+        Route("/api/logbook/{area}/sign", log_sign, methods=["POST"]),
+        Route("/api/logbook-entries", log_add, methods=["POST"]),
+        Route("/api/logbook-entries/{eid}/close", log_close, methods=["POST"]),
         Route("/api/my/alarms", my_alarms, methods=["GET"]),
         Route("/api/work-orders", list_work_orders, methods=["GET"]),
         Route("/api/work-orders", create_work_order, methods=["POST"]),
