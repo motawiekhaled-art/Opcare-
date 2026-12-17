@@ -88,6 +88,9 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET` · `POST /r/{token}` · `GET /r/{token}/file` | — (the link) | The customer's page: read the report, accept it or request corrections (`docs/pilot/gate3-acceptance.md`) |
 | `GET /api/maintenance` · `/due` · `/assets/{id}` · `POST /api/maintenance/check` | viewer · engineer | Condition-based maintenance (4.1): the due list, an asset's history, check now (`docs/maintenance/condition-based-maintenance.md`) |
 | `PUT` · `DELETE /api/maintenance/plans/{id}` · `POST …/plans/{id}/assets/{asset}/done` | engineer · operator | Plans; a service recorded as done |
+| `GET /api/production` · `…/lines/{id}/oee` · `…/lines/{id}/stops` · `PUT …/stops/reason` | viewer · operator | OEE, downtime and reasons (4.2; `docs/production/oee-and-shift-logbook.md`) |
+| `PUT /api/production/settings` · `PUT` · `DELETE /api/production/lines/{id}` | engineer | Reason tree, logbook areas, lines |
+| `GET /api/logbook/{area}` · `POST /api/logbook-entries` · `…/{id}/close` · `POST /api/logbook/{area}/sign` | viewer · operator | Shift logbook: notes, open issues, summary, handover |
 | `GET /api/my/alarms?all=` | viewer | The alarms of the policies that call the signed-in person (directly or through a rota he is in) |
 | `GET /api/work-orders?state=open\|done\|…&mine=` · `POST` · `GET /api/work-orders/{n}` · `PATCH` | viewer · operator | Work orders: from an alarm (`{alarm_id}`) or by hand; `PATCH {state, note, assignee, result}` (closing needs `result`) |
 | `POST /api/work-orders/{n}/photos?caption=` (body: the image) · `GET /api/photos/{id}` | operator · viewer | JPEG, PNG or WebP up to 6 MB, 12 per work order |
@@ -340,6 +343,28 @@ Triggers:
 
 The due list shows each trigger's progress. Work orders open by themselves, with their reasons and checklists, and go
 to the technicians' app; closing one starts the plan's next interval.
+
+## OEE, downtime and the shift logbook
+
+`daq_platform/production.py` drives the **Production** tab (`web/production.js`). The guide is
+`docs/production/oee-and-shift-logbook.md`.
+
+A line is defined by:
+- its running signal;
+- its counters (total, and rejects or good);
+- its nameplate rate;
+- its shifts.
+
+OEE is worked out shift by shift (Nakajima / ISO 22400-2). Stops shorter than the line's threshold count as a speed
+loss. Planned reasons give their time back to availability. The losses Pareto ranks the minutes lost by reason.
+
+The shift logbook covers lines, and areas such as security or a control room:
+- handover notes;
+- open issues carried over until closed;
+- the summary (alarms, work orders, and the stops and OEE for a line);
+- the handover signed once.
+
+Documents are kept in `production_docs` (schema 13).
 
 ## Technician app
 

@@ -76,23 +76,24 @@
   // ------------------------------------------------------------------ router
   function route() {
     const hash = location.hash || "#live";
-    const view = (hash === "#screens" || hash.startsWith("#screen-") || hash.startsWith("#wall")) ? "screens" : (hash === "#reports" || hash.startsWith("#report-") || hash === "#pilot-gate" || hash === "#acceptance-gate") ? "reports" : hash.startsWith("#energy") ? "energy" : hash.startsWith("#maintenance") ? "maintenance" : (hash === "#alarms" || hash.startsWith("#alarms-")) ? "alarms" : hash === "#sources" ? "sources" : (hash === "#new-source" || hash.startsWith("#edit-")) ? "editor" : hash === "#admin" ? "admin"
+    const view = (hash === "#screens" || hash.startsWith("#screen-") || hash.startsWith("#wall")) ? "screens" : (hash === "#reports" || hash.startsWith("#report-") || hash === "#pilot-gate" || hash === "#acceptance-gate") ? "reports" : hash.startsWith("#energy") ? "energy" : hash.startsWith("#maintenance") ? "maintenance" : hash.startsWith("#production") ? "production" : (hash === "#alarms" || hash.startsWith("#alarms-")) ? "alarms" : hash === "#sources" ? "sources" : (hash === "#new-source" || hash.startsWith("#edit-")) ? "editor" : hash === "#admin" ? "admin"
       : (hash === "#assets" || hash.startsWith("#asset-") || hash === "#templates" || hash.startsWith("#template-") || hash === "#calcs" || hash.startsWith("#calc-")) ? "assets" : "live";
     $("view-live").hidden = view !== "live"; $("view-sources").hidden = view !== "sources"; $("view-editor").hidden = view !== "editor";
     $("view-admin").hidden = view !== "admin"; $("view-assets").hidden = view !== "assets"; $("view-alarms").hidden = view !== "alarms"; $("view-screens").hidden = view !== "screens";
-    $("view-reports").hidden = view !== "reports"; $("view-energy").hidden = view !== "energy"; $("view-maintenance").hidden = view !== "maintenance";
+    $("view-reports").hidden = view !== "reports"; $("view-energy").hidden = view !== "energy"; $("view-maintenance").hidden = view !== "maintenance"; $("view-production").hidden = view !== "production";
     document.body.classList.toggle("kiosk", hash.startsWith("#wall"));
     const tab = view === "editor" ? "sources" : view;
-    [["tab-screens", "screens"], ["tab-live", "live"], ["tab-alarms", "alarms"], ["tab-reports", "reports"], ["tab-energy", "energy"], ["tab-maintenance", "maintenance"], ["tab-assets", "assets"], ["tab-sources", "sources"], ["tab-admin", "admin"]].forEach(([id, v]) => {
+    [["tab-screens", "screens"], ["tab-live", "live"], ["tab-alarms", "alarms"], ["tab-reports", "reports"], ["tab-energy", "energy"], ["tab-maintenance", "maintenance"], ["tab-production", "production"], ["tab-assets", "assets"], ["tab-sources", "sources"], ["tab-admin", "admin"]].forEach(([id, v]) => {
       $(id).classList.toggle("active", tab === v); $(id).setAttribute("aria-current", tab === v ? "page" : "false");
     });
-    $("app-sub").textContent = {screens: "Screens", live: "Live values", alarms: "Alarms", reports: "Reports", energy: "Energy", maintenance: "Maintenance", assets: "Asset model", sources: "Source configuration", editor: "Source configuration", admin: "Administration"}[view];
+    $("app-sub").textContent = {screens: "Screens", live: "Live values", alarms: "Alarms", reports: "Reports", energy: "Energy", maintenance: "Maintenance", production: "Production", assets: "Asset model", sources: "Source configuration", editor: "Source configuration", admin: "Administration"}[view];
     if (view !== "screens") window.scrollTo(0, 0);        // a new page starts at its top (screens keep their place on a refresh)
     if (!token()) return;
     if (view === "screens") { window.OpcareHMI?.route(hash).catch((e) => toast(e.message, "error")); return; }
     if (view === "reports") { window.OpcareReports?.route(hash).catch((e) => toast(e.message, "error")); return; }
     if (view === "energy") { window.OpcareEnergy?.route(hash).catch((e) => toast(e.message, "error")); return; }
     if (view === "maintenance") { window.OpcareMaintenance?.route(hash).catch((e) => toast(e.message, "error")); return; }
+    if (view === "production") { window.OpcareProduction?.route(hash).catch((e) => toast(e.message, "error")); return; }
     if (view === "alarms") { window.OpcareAlarms?.open(hash.startsWith("#alarms-") ? hash.slice(8) : "active").catch((e) => toast(e.message, "error")); return; }
     if (view === "admin") { window.OpcareAdmin?.open().catch((e) => toast(e.message, "error")); return; }
     if (view === "assets" && (hash === "#calcs" || hash.startsWith("#calc-"))) { window.OpcareAssets?.openCalcs(hash.startsWith("#calc-") ? decodeURIComponent(hash.slice(6)) : null).catch((e) => toast(e.message, "error")); return; }

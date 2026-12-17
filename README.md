@@ -104,6 +104,17 @@ acceptance).
 and the equipment's condition (a limit, and its trend projected to the limit); work orders open by themselves and go to
 the technicians' app — the **Maintenance** tab.
 
+## Production (Phase 4)
+
+`docs/production/oee-and-shift-logbook.md` covers the **Production** tab:
+- OEE per shift (availability × performance × quality, ISO 22400);
+- stops from the line's running signal, each given its reason by the operators;
+- the losses Pareto;
+- the shift logbook for lines and areas, with handover notes, open issues carried over, the shift's own summary and the
+  handover signed, in Arabic and English.
+
+The test bed is `pilots/packing-line`.
+
 ## Energy (Phase 3)
 
 `docs/energy/energy-model.md`: meters on assets and virtual meters, tariffs (Egyptian presets with their source, time of

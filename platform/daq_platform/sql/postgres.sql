@@ -271,3 +271,7 @@ CREATE TABLE IF NOT EXISTS report_acceptance (request_id TEXT PRIMARY KEY, run_i
 -- maintenance (roadmap 4.1): plans and, per plan and asset, when it was last done
 CREATE TABLE IF NOT EXISTS maintenance_docs (kind TEXT NOT NULL, doc_id TEXT NOT NULL, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL,
     updated_by TEXT NOT NULL, PRIMARY KEY (kind, doc_id));
+
+-- production (roadmap 4.2): lines, stop reasons coded, logbook entries and sign-offs
+CREATE TABLE IF NOT EXISTS production_docs (kind TEXT NOT NULL, doc_id TEXT NOT NULL, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL,
+    updated_by TEXT NOT NULL, PRIMARY KEY (kind, doc_id));
