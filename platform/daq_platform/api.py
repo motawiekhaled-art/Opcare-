@@ -652,6 +652,83 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="savings-{bid}-{f}-{t}.xlsx"'})
 
+    # -------------------------------------------------------------- carbon (roadmap 3.3)
+    carbon = platform.carbon
+
+    async def co2_overview(request):
+        await auth(request, "viewer")
+        return JSONResponse(carbon.overview())
+
+    async def co2_inventory(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        interval = request.query_params.get("interval", "month")
+        if interval not in ("day", "month"):
+            raise ApiError(400, "BAD_REQUEST", "interval: day or month")
+        return JSONResponse(await carbon.inventory(f, t, interval))
+
+    async def co2_audit(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        return JSONResponse(await carbon.audit(request.path_params["sid"], f, t))
+
+    async def co2_worksheet(request):
+        await auth(request, "viewer")
+        from . import ghg_workbook
+        f, t = dates_of(request)
+        inv = await carbon.inventory(f, t, "month")
+        used = {(v["factor"]["factor_id"], v["factor"]["valid_from"]) for s in inv["sources"] for v in s["values"]}
+        used |= {(v["market"]["factor_id"], v["market"]["valid_from"]) for s in inv["sources"] for v in s["values"] if v.get("market")}
+        factors = sorted((x for x in carbon.factors.values() if (x["factor_id"], x["valid_from"]) in used), key=lambda x: (x["factor_id"], x["valid_from"]))
+        names = await store.run(store.asset_names)
+        site = next((n for a, (n, p, ar) in names.items() if p is None), "")
+        data = ghg_workbook.build(inv, factors, carbon.sources, site)
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="ghg-inventory-{f}-{t}.xlsx"'})
+
+    async def co2_save_factor(request):
+        who = await auth(request, "engineer")
+        f = await carbon.save_factor(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "carbon.factor", f"{f['factor_id']}@{f['valid_from']}", json.dumps({k: f.get(k) for k in ("co2", "ch4", "n2o", "co2e", "refrigerant", "source")})[:1500])
+        return JSONResponse(f)
+
+    async def co2_delete_factor(request):
+        who = await auth(request, "engineer")
+        await carbon.delete_factor(request.path_params["fid"], request.path_params["vf"])
+        await store.run(store.audit, who["user"], "carbon.factor.delete", f"{request.path_params['fid']}@{request.path_params['vf']}", "")
+        return JSONResponse({"deleted": f"{request.path_params['fid']}@{request.path_params['vf']}"})
+
+    async def co2_save_source(request):
+        who = await auth(request, "engineer")
+        s = await carbon.save_source(await body(request), who["user"], request.path_params["sid"])
+        await store.run(store.audit, who["user"], "carbon.source", s["source_id"], f"scope {s['scope']} factor {s['factor_id']}")
+        return JSONResponse(s)
+
+    async def co2_delete_source(request):
+        who = await auth(request, "engineer")
+        await carbon.delete_source(request.path_params["sid"])
+        await store.run(store.audit, who["user"], "carbon.source.delete", request.path_params["sid"], "")
+        return JSONResponse({"deleted": request.path_params["sid"]})
+
+    async def co2_add_entry(request):
+        who = await auth(request, "operator")
+        e = await carbon.add_entry(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "carbon.entry", e["source_id"], f"{e['entry_id']} {e['date']} {e['quantity']} {e.get('document') or ''}")
+        return JSONResponse(e, status_code=201)
+
+    async def co2_delete_entry(request):
+        who = await auth(request, "operator")
+        e = carbon.entries.get(request.path_params["eid"])
+        await carbon.delete_entry(request.path_params["eid"])
+        await store.run(store.audit, who["user"], "carbon.entry.delete", e["source_id"] if e else "", request.path_params["eid"])
+        return JSONResponse({"deleted": request.path_params["eid"]})
+
+    async def co2_settings(request):
+        who = await auth(request, "engineer")
+        s = await carbon.save_settings(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "carbon.settings", "carbon", json.dumps(s)[:1500])
+        return JSONResponse(s)
+
     # -------------------------------------------------------------- field work, technician app (roadmap 2.4)
     field = platform.field
 
@@ -1352,6 +1429,17 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/energy/baselines/{bid}/savings", perf_savings, methods=["GET"]),
         Route("/api/energy/baselines/{bid}/data", perf_data, methods=["GET"]),
         Route("/api/energy/baselines/{bid}/workbook", perf_workbook, methods=["GET"]),
+        Route("/api/energy/carbon", co2_overview, methods=["GET"]),
+        Route("/api/energy/carbon/inventory", co2_inventory, methods=["GET"]),
+        Route("/api/energy/carbon/worksheet", co2_worksheet, methods=["GET"]),
+        Route("/api/energy/carbon/audit/{sid}", co2_audit, methods=["GET"]),
+        Route("/api/energy/carbon/factors", co2_save_factor, methods=["PUT"]),
+        Route("/api/energy/carbon/factors/{fid}/{vf}", co2_delete_factor, methods=["DELETE"]),
+        Route("/api/energy/carbon/sources/{sid}", co2_save_source, methods=["PUT"]),
+        Route("/api/energy/carbon/sources/{sid}", co2_delete_source, methods=["DELETE"]),
+        Route("/api/energy/carbon/entries", co2_add_entry, methods=["POST"]),
+        Route("/api/energy/carbon/entries/{eid}", co2_delete_entry, methods=["DELETE"]),
+        Route("/api/energy/carbon/settings", co2_settings, methods=["PUT"]),
         Route("/api/my/alarms", my_alarms, methods=["GET"]),
         Route("/api/work-orders", list_work_orders, methods=["GET"]),
         Route("/api/work-orders", create_work_order, methods=["POST"]),

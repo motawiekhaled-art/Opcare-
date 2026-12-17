@@ -90,6 +90,8 @@ class Platform:
         self.energy = EnergyService(store, self)
         from .performance import PerformanceService
         self.performance = PerformanceService(store, self)
+        from .carbon import CarbonService
+        self.carbon = CarbonService(store, self)
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
@@ -110,6 +112,7 @@ class Platform:
         self.pilot.start()
         await self.energy.load()
         await self.performance.load()
+        await self.carbon.load()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())
         self._jobs = asyncio.create_task(self._housekeeping())

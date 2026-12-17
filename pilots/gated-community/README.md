@@ -111,7 +111,8 @@ clears when the power returns.
 | GC.6b Reports and technician app | Arabic names for all 474 assets, 12 people, rotas and policies; daily facility, security shift and monthly utilities reports (PDF, Excel, e-mail, WhatsApp); technician accounts, a weekly meter round, QR stickers | daily report equals history figure by figure, and the 300 villa meters added up (pass); a technician's alarm → work order → readings, in today's report and on his phone (pass) | done (twin) |
 | GC.7 Energy model | 18 meters (6 utility accounts, sub-meters, PV, EV, 5 virtual: losses, common services, villas, water not billed); 7 tariffs (Egyptian MV, commercial with net metering, residential, water, gas; EV time of use; a bulk-water contract); monthly bills made by the twin's utility | every bill on a real reading within ±2 % of the platform, quantity and amount; the estimated one flagged and not counted; a wrong paper bill caught (pass) | done (twin) |
 | GC.7b Energy performance | 6 EnPIs (kWh per occupied villa per day, pumping kWh/m³, chillers kW/TR, street lighting kWh/km/night, solar share, network losses); 3 baselines (pump station on water pumped, street lighting on dark hours, villas on cooling degree days); two measures in the twin (LED street lighting, lower pump pressure) | savings equal the engineer's workbook recalculated in LibreOffice, and the true savings (the model run again without the measures) within the 90 % uncertainty; villas with no measure: savings near zero (pass) | done (twin) |
-| GC.8 | carbon (3.3), maintenance / control / AI | each phase gate run on the community | |
+| GC.7c Carbon and ESG | GHG inventory: Scope 1 (generator, vehicles, refrigerant top-ups from receipts), Scope 2 (services' electricity), Scope 3 apart (residents' electricity and gas); AR6 factors with sources; monthly carbon and ESG report | the last month equals the hand calculation and the worksheet recalculated in LibreOffice; audit trail to receipts and meter days (pass); external review (on site) | done (twin) |
+| GC.8 | Phase 3 gate, maintenance / control / AI | each phase gate run on the community | |
 
 ## Notifications
 
@@ -219,6 +220,26 @@ set-point lowered (45 → 41 m of head). The baselines are fitted on the history
 - the engineer's workbook, recalculated by LibreOffice, gives the same coefficients and savings;
 - the EnPIs are plausible: chillers at 0.765 kW/TR (COP 4.6), losses 1–2 %, the occupied villas counted from their
   assets.
+
+**GC.7c – carbon** (`energy_model.carbon_sources()`, Energy › Carbon and ESG). The twin's operator types in what a real
+one would, over the whole history:
+- the generator's monthly test-run fuel;
+- the patrol cars' weekly fuel;
+- the truck's fortnightly fuel;
+- refrigerant top-ups now and then: R-134a in the chillers, R-410A in the split units, R-22 in the old guard-house units.
+
+The intensity is per occupied villa. Rooftop solar shows as avoided emissions, never subtracted. A new report, *Monthly
+carbon and ESG report*, sends the inventory with the utilities figures.
+
+**GC.7c tests:** for the last whole month:
+- Scope 2 equals the services' electricity (intake less villas, from the energy model's own monthly figures) × the
+  grid factor;
+- Scope 1 equals the month's receipts × the IPCC factors worked out by hand;
+- Scope 3 equals the residents' electricity and gas;
+- R-22 stays outside the scopes;
+- the GHG worksheet recalculated by LibreOffice gives the same totals;
+- the audit trail leads to the receipts and the meter days;
+- the ESG report carries the same totals, as PDF in both languages.
 
 ## Gate 2 rehearsal
 
