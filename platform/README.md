@@ -80,6 +80,8 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/energy` · `/usage` · `/monthly` · `/reconcile` · `POST /api/energy/cost` | viewer | Energy model (3.1): meters, tariffs, bills; consumption and cost; bills against the platform (`docs/energy/energy-model.md`) |
 | `PUT` · `DELETE /api/energy/meters/{id}` · `/tariffs/{id}` · `PUT /api/energy/settings` | engineer | Meters (counter tags, virtual meters), tariffs, the tolerance |
 | `POST /api/energy/bills` · `DELETE /api/energy/bills/{id}` | operator | Utility bills typed in from the paper bill |
+| `GET /api/energy/performance` · `/enpis/values` · `/baselines/{id}/savings` · `/data` · `/workbook` | viewer | Energy performance (3.2): EnPIs, baselines, savings, the engineer's workbook (`docs/energy/performance-and-savings.md`) |
+| `PUT` · `DELETE /api/energy/enpis/{id}` · `/baselines/{id}` | engineer | Indicators; baselines (fitted when saved) |
 | `GET /api/my/alarms?all=` | viewer | The alarms of the policies that call the signed-in person (directly or through a rota he is in) |
 | `GET /api/work-orders?state=open\|done\|…&mine=` · `POST` · `GET /api/work-orders/{n}` · `PATCH` | viewer · operator | Work orders: from an alarm (`{alarm_id}`) or by hand; `PATCH {state, note, assignee, result}` (closing needs `result`) |
 | `POST /api/work-orders/{n}/photos?caption=` (body: the image) · `GET /api/photos/{id}` | operator · viewer | JPEG, PNG or WebP up to 6 MB, 12 per work order |
@@ -295,6 +297,15 @@ use, demand charges, net metering or a feed-in price for solar, monthly and fixe
 for Egypt with their source and date. Utility bills are typed in from the paper bill; each is checked against the
 platform's consumption between the reading dates and against the tariff, within ±2 % (estimated readings not counted).
 Consumption comes from the hourly and daily rollups, so a year of months answers at once.
+
+## Energy performance and savings
+
+`daq_platform/performance.py` and `mv_workbook.py`, Energy › Performance and savings, guide
+`docs/energy/performance-and-savings.md`. EnPIs (numerator / denominator from meters, counters, rate × hours, hours on,
+averages, degree days, days, constants, asset counts) against a base period; baselines by least squares on up to six
+relevant variables (degree days with the balance point found by best fit), checked against ASHRAE Guideline 14;
+savings = adjusted baseline − metered with the 90 % uncertainty; the engineer's workbook with live formulas (LINEST,
+TINV) to recalculate and sign off.
 
 ## Technician app
 

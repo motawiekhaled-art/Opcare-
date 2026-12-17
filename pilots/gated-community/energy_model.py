@@ -60,6 +60,7 @@ def meters() -> list[dict]:
          "tag": "gc.school.pv-school.energy", "factor": 0.001},
         {"meter_id": "ev", "name": "EV chargers (residents' recharge)", "name_ar": "شواحن السيارات الكهربائية", "utility": e, "asset_id": "ev-meter",
          "tag": "gc.ev.meter.energy-import", "tariff_id": "ev-tou"},
+        {"meter_id": "ps1", "name": "Pump station PS-1", "name_ar": "محطة الضخ PS-1", "utility": e, "asset_id": "ps1-meter", "tag": "gc.ps1.meter.energy-import"},
         {"meter_id": "street-lighting", "name": "Street lighting", "name_ar": "إنارة الشوارع", "utility": e, "tag": "gc.lighting.meter.energy-import", "tariff_id": "eg-mv-2026-04"},
         # water: the utility account, what the villas and the buildings use, and what is not billed to anyone (NRW)
         {"meter_id": "water-inlet", "name": "Bulk water inlet (utility account)", "name_ar": "عداد المياه الرئيسي (حساب شركة المياه)", "utility": w,
@@ -111,10 +112,14 @@ class BillMaker:
         self.meters = {m["meter_id"]: m for m in meters()}
         self.watch = {self.meters[a][k] for a in ACCOUNTS for k in ("tag", "export_tag") if self.meters[a].get(k)}
         self.readings: list[dict] = []                     # one {tag: value} per reading day reached
+        self._last: dict | None = None
 
     def on_step(self, t: float, values: dict) -> None:
-        while len(self.readings) < len(self.marks) and t >= self.marks[len(self.readings)]:
-            self.readings.append(dict(values))
+        # the reading at midnight is the meter as it stood then: the last step before it (an hourly step can
+        # straddle midnight, and a tank filling in that hour would put an hour's water on the wrong side)
+        while len(self.readings) < len(self.marks) and t >= self.marks[len(self.readings)] and self._last is not None:
+            self.readings.append(dict(self._last))
+        self._last = dict(values)
 
     def bills(self) -> list[dict]:
         tariffs_ = {t["tariff_id"]: check_tariff(t) for t in tariffs()}
@@ -136,3 +141,53 @@ class BillMaker:
                             "number": f"{m['account'].split()[0]}-{t:%Y%m}-{zlib.crc32(acct.encode()) % 9000 + 1000}", "source": "twin",
                             "notes": "Made by the twin's utility from its own meter" + (" (estimated reading)" if (acct, i) in ESTIMATED else "")})
         return out
+
+
+# ---------------------------------------------------------------------------------------------- step 3.2: performance
+TEMP = "gc.clubhouse.weather.outdoor-temp"
+ROAD_KM = 14.2                                    # the compound's lit roads
+CHILLER_TR = 350 / 3.517                          # each chiller: 350 kW of cooling = 99.5 TR
+
+
+def performance(history_start_ms: int | None, ecm_at: float | None, tz) -> dict:
+    """The compound's EnPIs and baselines. The base period: the days of history before the measures (or all the history
+    when there are none), from the first whole day; baselines need 14 days at least."""
+    base = None
+    if history_start_ms:
+        f = datetime.fromtimestamp(history_start_ms / 1000, tz).date() + timedelta(days=1)
+        t = datetime.fromtimestamp(ecm_at, tz).date() if ecm_at else datetime.now(tz).date()
+        if (t - f).days >= 14:
+            base = {"from": str(f), "to": str(t)}
+    meter = lambda m: {"kind": "meter", "meter": m}                                         # noqa: E731
+    enpis = [
+        {"enpi_id": "villa-kwh", "name": "Electricity per occupied villa", "name_ar": "كهرباء لكل فيلا مأهولة", "unit": "kWh/villa/day", "decimals": 1,
+         "numerator": [meter("villas-elec")], "denominator": [{"kind": "asset_count", "template": "villa", "attr": "Occupied", "equals": True}],
+         "per": [{"kind": "days"}], "base": base, "target_pct": 5},
+        {"enpi_id": "pump-kwh-m3", "name": "Pumping energy per m³", "name_ar": "طاقة الضخ لكل م³", "unit": "kWh/m³", "decimals": 3,
+         "numerator": [meter("ps1")], "denominator": [{"kind": "integral", "tag": "gc.ps1.outflow"}], "base": base, "target_pct": 5},
+        {"enpi_id": "chiller-kw-tr", "name": "Clubhouse chillers kW/TR", "name_ar": "كفاءة مبردات النادي ك.و/طن تبريد", "unit": "kW/TR", "decimals": 3,
+         "numerator": [{"kind": "integral", "tag": f"gc.clubhouse.chiller-{i}.power"} for i in (1, 2)],
+         "denominator": [{"kind": "integral", "tag": f"gc.clubhouse.chiller-{i}.load-pct", "factor": CHILLER_TR / 100} for i in (1, 2)], "base": base},
+        {"enpi_id": "lighting-kwh-km", "name": "Street lighting per km per night", "name_ar": "إنارة الشوارع لكل كم في الليلة", "unit": "kWh/km/night", "decimals": 2,
+         "numerator": [meter("street-lighting")], "denominator": [{"kind": "constant", "value": ROAD_KM}], "per": [{"kind": "days"}], "base": base, "target_pct": 30},
+        {"enpi_id": "solar-share", "name": "Solar share of electricity", "name_ar": "نسبة الطاقة الشمسية من الكهرباء", "unit": "%", "decimals": 2, "scale": 100,
+         "lower_is_better": False, "numerator": [meter("club-pv"), meter("school-pv")], "denominator": [meter("mv-intake"), meter("club-pv"), meter("school-pv")], "base": base},
+        {"enpi_id": "network-losses", "name": "11 kV network losses", "name_ar": "فقد شبكة 11 ك.ف", "unit": "%", "decimals": 2, "scale": 100,
+         "numerator": [meter("losses")], "denominator": [meter("mv-intake")], "base": base},
+    ]
+    baselines = []
+    if base:
+        common = {"interval": "day", **base}
+        baselines = [
+            {"baseline_id": "pump-station", "name": "Pump station energy on water pumped", "name_ar": "طاقة محطة الضخ مقابل المياه المضخوخة", **common,
+             "energy": [meter("ps1")], "variables": [{"name": "Water pumped", "name_ar": "المياه المضخوخة", "unit": "m³", "source": {"kind": "integral", "tag": "gc.ps1.outflow"}}],
+             "notes": "Measure: the pressure set-point lowered (45 → 41 m of head)."},
+            {"baseline_id": "street-lighting", "name": "Street lighting energy on dark hours", "name_ar": "طاقة إنارة الشوارع مقابل ساعات الظلام", **common,
+             "energy": [meter("street-lighting")], "variables": [{"name": "Dark hours", "name_ar": "ساعات الظلام", "unit": "h", "source": {"kind": "hours", "tag": "gc.lighting.fp01.photocell"}}],
+             "notes": "Measure: LED retrofit of the 12 pillars' lanterns."},
+            {"baseline_id": "villas", "name": "Villas' electricity on the weather", "name_ar": "كهرباء الفيلات مقابل الطقس", **common,
+             "energy": [meter("villas-elec")], "variables": [{"name": "Cooling degree days", "name_ar": "درجات أيام التبريد", "unit": "°C·d",
+                                                                 "source": {"kind": "cdd", "tag": TEMP, "base": "auto"}}],
+             "notes": "No measure: the savings should stay near zero (a check of the weather normalisation)."},
+        ]
+    return {"enpis": enpis, "baselines": baselines}

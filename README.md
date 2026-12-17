@@ -96,7 +96,8 @@ the rehearsal on the Gated Community twin on a cloud server (`deploy/pilot-twin/
 
 `docs/energy/energy-model.md`: meters on assets and virtual meters, tariffs (Egyptian presets with their source, time of
 use, demand, net metering for solar, any customer tariff), utility bills typed in and checked against the platform
-within ±2 % — the **Energy** tab.
+within ±2 % — the **Energy** tab. `docs/energy/performance-and-savings.md`: EnPIs, regression baselines (ISO 50006) and
+savings with their uncertainty, and the energy engineer's workbook to recalculate and sign off.
 
 ## Install on a site
 
