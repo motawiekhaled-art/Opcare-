@@ -86,6 +86,8 @@ class Platform:
         self.field = FieldWork(store, self)
         from .pilot_monitor import PilotMonitor
         self.pilot = PilotMonitor(store, self)
+        from .energy import EnergyService
+        self.energy = EnergyService(store, self)
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
@@ -104,6 +106,7 @@ class Platform:
         await self.field.load()
         await self.pilot.load()
         self.pilot.start()
+        await self.energy.load()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())
         self._jobs = asyncio.create_task(self._housekeeping())

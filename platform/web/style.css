@@ -459,3 +459,17 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .rfig.ok { border-inline-start-color: #1E8449; } .rfig.bad { border-inline-start-color: #C0392B; }
 #gate-days tr.bad td { background: #FDEDEC; }
 .gate-card { text-decoration: none; color: inherit; border-inline-start: 4px solid #0B3D91; }
+
+/* energy (roadmap 3.1) */
+.energy-page .chip.ok { background: var(--good-bg); color: var(--good); }
+.energy-page .chip.bad { background: #FDEDEC; color: #C0392B; }
+.energy-page .chip { text-transform: none; letter-spacing: 0; }
+#bill-table tr.bad td, #bill-table tr.bad th { background: #FDEDEC; }
+#energy-months tbody tr.on th, #energy-months tbody tr.on td { background: #EEF4FB; }
+#energy-months tbody tr:hover td, #energy-months tbody tr:hover th { background: #F5F8FC; }
+.energy-page .cost-lines { max-width: 640px; }
+.energy-page .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.energy-page #energy-chart { width: 100%; max-width: 760px; height: auto; }
+#tariff-classes .panel { margin: 8px 0; }
+.energy-page a.chip-tab { text-decoration: none; color: #1D2939; }
+.energy-page a.chip-tab.on { color: #fff; }

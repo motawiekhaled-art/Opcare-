@@ -115,3 +115,7 @@ CREATE TABLE IF NOT EXISTS uptime_minutes (minute_ms INTEGER PRIMARY KEY, source
     values_n INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS usage_daily (day TEXT NOT NULL, username TEXT NOT NULL, requests INTEGER NOT NULL, actions INTEGER NOT NULL,
     first_ms INTEGER NOT NULL, last_ms INTEGER NOT NULL, PRIMARY KEY (day, username));
+
+-- energy model (roadmap 3.1): meters, tariffs and utility bills, one document each
+CREATE TABLE IF NOT EXISTS energy_docs (kind TEXT NOT NULL, doc_id TEXT NOT NULL, doc TEXT NOT NULL, updated_ms INTEGER NOT NULL,
+    updated_by TEXT NOT NULL, PRIMARY KEY (kind, doc_id));

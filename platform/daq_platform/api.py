@@ -13,6 +13,7 @@ import json
 import re
 import pathlib
 import time
+from datetime import date, timedelta
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -475,6 +476,102 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         s = await platform.pilot.save_settings(await body(request), who["user"])
         await store.run(store.audit, who["user"], "pilot.settings", "gate", json.dumps(s))
         return JSONResponse(await platform.pilot.report())
+
+    # -------------------------------------------------------------- energy model (roadmap 3.1)
+    energy = platform.energy
+
+    def period_of(request) -> tuple[int, int]:
+        q = request.query_params
+        try:
+            if q.get("month"):
+                d = date.fromisoformat(q["month"] + "-01")
+                nxt = (d + timedelta(days=32)).replace(day=1)
+                return energy.local(d), min(energy.local(nxt), now_ms()) if q.get("to_now", "1") != "0" else energy.local(nxt)
+            f = energy.local(date.fromisoformat(q["from"])) if len(q.get("from", "")) == 10 else iso_to_ms(q["from"])
+            t = energy.local(date.fromisoformat(q["to"])) if len(q.get("to", "")) == 10 else iso_to_ms(q["to"])
+        except (KeyError, ValueError):
+            raise ApiError(400, "BAD_REQUEST", "give month=YYYY-MM, or from and to (dates or times)") from None
+        if t <= f or t - f > 400 * 86_400_000:
+            raise ApiError(400, "BAD_REQUEST", "to must be after from, at most 400 days")
+        return f, t
+
+    async def energy_overview(request):
+        await auth(request, "viewer")
+        return JSONResponse(energy.overview())
+
+    async def energy_usage(request):
+        await auth(request, "viewer")
+        f, t = period_of(request)
+        ids = [x for x in (request.query_params.get("meters") or "").split(",") if x] or None
+        return JSONResponse(await energy.usage(f, t, ids))
+
+    async def energy_monthly(request):
+        await auth(request, "viewer")
+        try:
+            n = int(request.query_params.get("months", "12"))
+        except ValueError:
+            raise ApiError(400, "BAD_REQUEST", "months: a number") from None
+        ids = [x for x in (request.query_params.get("meters") or "").split(",") if x] or None
+        return JSONResponse(await energy.monthly(n, ids))
+
+    async def energy_reconcile(request):
+        await auth(request, "viewer")
+        return JSONResponse(await energy.reconcile())
+
+    async def energy_cost(request):
+        await auth(request, "viewer")
+        from .energy import check_tariff, cost
+        d = await body(request)
+        if not isinstance(d, dict):
+            raise ApiError(400, "BAD_REQUEST", "body must be an object")
+        t = check_tariff(d.get("tariff") or {}) if d.get("tariff") else energy.tariffs.get(d.get("tariff_id") or "")
+        if not t:
+            raise ApiError(400, "BAD_REQUEST", "give tariff (a tariff document) or tariff_id")
+        from .energy import _num
+        return JSONResponse(cost(t, _num(d.get("quantity"), "quantity", 0), export=_num(d.get("export", 0), "export", 0),
+                                 max_kw=_num(d.get("max_kw"), "max_kw", 0, allow_none=True), days=_num(d.get("days"), "days", 1, allow_none=True)))
+
+    async def energy_save_meter(request):
+        who = await auth(request, "engineer")
+        m = await energy.save_meter(await body(request), who["user"], request.path_params["mid"])
+        await store.run(store.audit, who["user"], "energy.meter", m["meter_id"], m["name"][:200])
+        return JSONResponse(m)
+
+    async def energy_delete_meter(request):
+        who = await auth(request, "engineer")
+        await energy.delete_meter(request.path_params["mid"])
+        await store.run(store.audit, who["user"], "energy.meter.delete", request.path_params["mid"], "")
+        return JSONResponse({"deleted": request.path_params["mid"]})
+
+    async def energy_save_tariff(request):
+        who = await auth(request, "engineer")
+        t = await energy.save_tariff(await body(request), who["user"], request.path_params["tid"])
+        await store.run(store.audit, who["user"], "energy.tariff", t["tariff_id"], t["name"][:200])
+        return JSONResponse(t)
+
+    async def energy_delete_tariff(request):
+        who = await auth(request, "engineer")
+        await energy.delete_tariff(request.path_params["tid"])
+        await store.run(store.audit, who["user"], "energy.tariff.delete", request.path_params["tid"], "")
+        return JSONResponse({"deleted": request.path_params["tid"]})
+
+    async def energy_add_bill(request):
+        who = await auth(request, "operator")
+        b = await energy.add_bill(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "energy.bill", b["bill_id"], f"{b['quantity']} {b.get('amount')}")
+        return JSONResponse(b, status_code=201)
+
+    async def energy_delete_bill(request):
+        who = await auth(request, "operator")
+        await energy.delete_bill(request.path_params["bid"])
+        await store.run(store.audit, who["user"], "energy.bill.delete", request.path_params["bid"], "")
+        return JSONResponse({"deleted": request.path_params["bid"]})
+
+    async def energy_settings(request):
+        who = await auth(request, "engineer")
+        s = await energy.save_settings(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "energy.settings", "energy", json.dumps(s))
+        return JSONResponse(s)
 
     # -------------------------------------------------------------- field work, technician app (roadmap 2.4)
     field = platform.field
@@ -1155,6 +1252,18 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/values", values, methods=["GET"]),
         Route("/api/pilot", pilot_report, methods=["GET"]),
         Route("/api/pilot", pilot_settings, methods=["PUT"]),
+        Route("/api/energy", energy_overview, methods=["GET"]),
+        Route("/api/energy/usage", energy_usage, methods=["GET"]),
+        Route("/api/energy/monthly", energy_monthly, methods=["GET"]),
+        Route("/api/energy/reconcile", energy_reconcile, methods=["GET"]),
+        Route("/api/energy/cost", energy_cost, methods=["POST"]),
+        Route("/api/energy/settings", energy_settings, methods=["PUT"]),
+        Route("/api/energy/meters/{mid}", energy_save_meter, methods=["PUT"]),
+        Route("/api/energy/meters/{mid}", energy_delete_meter, methods=["DELETE"]),
+        Route("/api/energy/tariffs/{tid}", energy_save_tariff, methods=["PUT"]),
+        Route("/api/energy/tariffs/{tid}", energy_delete_tariff, methods=["DELETE"]),
+        Route("/api/energy/bills", energy_add_bill, methods=["POST"]),
+        Route("/api/energy/bills/{bid}", energy_delete_bill, methods=["DELETE"]),
         Route("/api/my/alarms", my_alarms, methods=["GET"]),
         Route("/api/work-orders", list_work_orders, methods=["GET"]),
         Route("/api/work-orders", create_work_order, methods=["POST"]),

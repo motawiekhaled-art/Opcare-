@@ -1,0 +1,138 @@
+"""The compound's energy model (roadmap step 3.1): tariffs, meters on assets, virtual meters, and the utility bills the
+twin makes for itself.
+
+Utility accounts (each gets a monthly bill from the twin; the other meters are the compound's own sub-meters):
+
+    mv-intake      11 kV intake, the compound's electricity account          EgyptERA medium voltage
+    water-inlet    bulk water inlet, the compound's water account            a contract price (customer-defined)
+    club-meter     clubhouse, two-way: the roof PV exports at times          commercial, net metering
+    c012-*         one resident's own accounts (villa C-012): electricity, water and gas, on the household tariffs
+
+The twin's "utility" reads its own meters on a reading day each month. Its meters are not ours: each account's meter
+reads a little differently (well inside ±2 %), and one water bill is on an estimated reading (+6 %) — the platform
+shows it but does not count it.
+"""
+from __future__ import annotations
+
+import zlib
+from datetime import date, datetime, timedelta
+
+from daq_platform.energy import PRESETS, check_tariff, cost
+
+PRESET = {t["tariff_id"]: t for t in PRESETS}
+
+
+def tariffs() -> list[dict]:
+    out = [dict(PRESET[i]) for i in ("eg-mv-2026-04", "eg-res-2026-08", "eg-water-res-2026", "eg-gas-res")]
+    out.append({**PRESET["eg-com-2026-04"], "tariff_id": "eg-com-net", "name": "Commercial electricity with net metering (roof PV)",
+                "name_ar": "كهرباء تجاري بصافي القياس (طاقة شمسية)", "export": {"mode": "net"},
+                "notes": "The commercial preset with net metering: what the roof PV exports first offsets what is imported in the month."})
+    out.append({**PRESET["tou-template"], "tariff_id": "ev-tou", "name": "EV charging recharge (time of use)", "name_ar": "إعادة تحميل شحن السيارات (تعريفة زمنية)",
+                "source": "Compound's own price list for residents' EV charging (example)",
+                "notes": "Internal recharge: what residents pay the compound for charging; dearer in the evening peak."})
+    out.append({"tariff_id": "bulk-water", "name": "Bulk water supply contract (example)", "name_ar": "عقد توريد مياه بالجملة (مثال)",
+                "utility": "water", "currency": "EGP", "effective": "2026-01-01",
+                "source": "Example contract price, to be replaced by the compound's supply contract",
+                "classes": [{"up_to": None, "blocks": [{"up_to": None, "price": 6.5}], "fixed": 250}],
+                "surcharges": [{"name": "Sewage", "name_ar": "الصرف الصحي", "percent": 80, "of": "energy"}]})
+    return out
+
+
+def meters() -> list[dict]:
+    e, w = "electricity", "water"
+    return [
+        # electricity: the utility account, the transformers, the villas (every LV feeder), and what the numbers leave
+        {"meter_id": "mv-intake", "name": "11 kV intake (utility account)", "name_ar": "مغذي 11 ك.ف (حساب شركة الكهرباء)", "utility": e,
+         "asset_id": "mv-intake", "tag": "gc.mv.intake.energy-import", "tariff_id": "eg-mv-2026-04", "account": "NCEDC 7731-0042"},
+        {"meter_id": "t1", "name": "Transformer T1 LV", "name_ar": "المحول T1 جهد منخفض", "utility": e, "asset_id": "ss1-t1-meter", "tag": "gc.ss1.t1-meter.energy-import"},
+        {"meter_id": "t2", "name": "Transformer T2 LV", "name_ar": "المحول T2 جهد منخفض", "utility": e, "asset_id": "ss2-t2-meter", "tag": "gc.ss2.t2-meter.energy-import"},
+        {"meter_id": "villas-elec", "name": "All villas (LV feeders)", "name_ar": "كل الفيلات (مغذيات الجهد المنخفض)", "utility": e, "kind": "virtual",
+         "terms": [{"tags": "gc.ss*.feeder-*.energy-import"}]},
+        {"meter_id": "losses", "name": "11 kV and transformer losses", "name_ar": "فقد شبكة 11 ك.ف والمحولات", "utility": e, "kind": "virtual",
+         "terms": [{"meter": "mv-intake"}, {"meter": "t1", "factor": -1}, {"meter": "t2", "factor": -1}]},
+        {"meter_id": "common-elec", "name": "Common services (not villas)", "name_ar": "الخدمات المشتركة (غير الفيلات)", "utility": e, "kind": "virtual",
+         "terms": [{"meter": "t1"}, {"meter": "t2"}, {"meter": "villas-elec", "factor": -1}]},
+        {"meter_id": "club-meter", "name": "Clubhouse (two-way, utility account)", "name_ar": "النادي (عداد ثنائي الاتجاه)", "utility": e, "asset_id": "club-meter",
+         "tag": "gc.clubhouse.meter.energy-import", "export_tag": "gc.clubhouse.meter.energy-export", "tariff_id": "eg-com-net", "account": "NCEDC 7731-0107"},
+        {"meter_id": "club-pv", "name": "Clubhouse roof PV generation", "name_ar": "إنتاج الطاقة الشمسية – سطح النادي", "utility": e, "asset_id": "club-pv",
+         "tag": "gc.clubhouse.pv-club.energy", "factor": 0.001},
+        {"meter_id": "school-pv", "name": "School roof PV generation", "name_ar": "إنتاج الطاقة الشمسية – سطح المدرسة", "utility": e, "asset_id": "school-pv",
+         "tag": "gc.school.pv-school.energy", "factor": 0.001},
+        {"meter_id": "ev", "name": "EV chargers (residents' recharge)", "name_ar": "شواحن السيارات الكهربائية", "utility": e, "asset_id": "ev-meter",
+         "tag": "gc.ev.meter.energy-import", "tariff_id": "ev-tou"},
+        {"meter_id": "street-lighting", "name": "Street lighting", "name_ar": "إنارة الشوارع", "utility": e, "tag": "gc.lighting.meter.energy-import", "tariff_id": "eg-mv-2026-04"},
+        # water: the utility account, what the villas and the buildings use, and what is not billed to anyone (NRW)
+        {"meter_id": "water-inlet", "name": "Bulk water inlet (utility account)", "name_ar": "عداد المياه الرئيسي (حساب شركة المياه)", "utility": w,
+         "asset_id": "water-inlet", "tag": "gc.water.inlet.total", "tariff_id": "bulk-water", "account": "CWWC 55-21980"},
+        {"meter_id": "villas-water", "name": "All villas' water meters", "name_ar": "عدادات مياه كل الفيلات", "utility": w, "kind": "virtual",
+         "terms": [{"tags": "gc.zone-*.*.water-m3"}]},
+        {"meter_id": "buildings-water", "name": "Clubhouse, mosque, school and irrigation", "name_ar": "النادي والمسجد والمدرسة والري", "utility": w, "kind": "virtual",
+         "terms": [{"tags": "gc.clubhouse.water-meter.total"}, {"tags": "gc.mosque.water-meter.total"}, {"tags": "gc.school.water-meter.total"},
+                   {"tags": "gc.irrigation.main-meter.total"}]},
+        {"meter_id": "nrw", "name": "Water not billed (losses and leaks)", "name_ar": "مياه غير محاسب عليها (فواقد وتسربات)", "utility": w, "kind": "virtual",
+         "terms": [{"meter": "water-inlet"}, {"meter": "villas-water", "factor": -1}, {"meter": "buildings-water", "factor": -1}]},
+        # one resident's own accounts, on the household tariffs
+        {"meter_id": "c012-elec", "name": "Villa C-012 electricity", "name_ar": "فيلا C-012 كهرباء", "utility": e, "asset_id": "villa-c012",
+         "tag": "gc.zone-c.c012.elec-kwh", "tariff_id": "eg-res-2026-08", "account": "NCEDC 7731-5512"},
+        {"meter_id": "c012-water", "name": "Villa C-012 water", "name_ar": "فيلا C-012 مياه", "utility": w, "asset_id": "villa-c012",
+         "tag": "gc.zone-c.c012.water-m3", "tariff_id": "eg-water-res-2026", "account": "CWWC 55-30412"},
+        {"meter_id": "c012-gas", "name": "Villa C-012 gas", "name_ar": "فيلا C-012 غاز", "utility": "gas", "asset_id": "villa-c012",
+         "tag": "gc.zone-c.c012.gas-m3", "tariff_id": "eg-gas-res", "account": "TG 1029-884"},
+    ]
+
+
+# the utility's own meters: how far each reads from ours, and which bill is on an estimated reading
+ACCOUNTS = {"mv-intake": 0.006, "water-inlet": -0.008, "club-meter": 0.003, "c012-elec": -0.004, "c012-water": 0.011, "c012-gas": 0.009}
+ESTIMATED = {("water-inlet", 0): 0.06}            # the first water bill: the reader did not get in, +6 %
+
+
+def reading_dates(start_s: float, end_s: float, tz) -> list[date]:
+    """The utility's reading days inside the history: the day after it starts, then the same day each month (at most
+    the 28th), up to today."""
+    first = datetime.fromtimestamp(start_s, tz).date() + timedelta(days=1)
+    if first.day > 28:
+        first = (first.replace(day=1) + timedelta(days=32)).replace(day=1)
+    day, d, out = first.day, first, []
+    today = datetime.fromtimestamp(end_s, tz).date()
+    while d <= today:
+        out.append(d)
+        d = (d.replace(day=1) + timedelta(days=32)).replace(day=day)
+    return out
+
+
+class BillMaker:
+    """Collects the registers of the utility accounts at each reading day (local midnight) while history is generated,
+    then writes the bills the utility would send."""
+
+    def __init__(self, start_s: float, end_s: float, tz):
+        self.tz = tz
+        self.dates = reading_dates(start_s, end_s, tz)
+        self.marks = [datetime(d.year, d.month, d.day, tzinfo=tz).timestamp() for d in self.dates]
+        self.meters = {m["meter_id"]: m for m in meters()}
+        self.watch = {self.meters[a][k] for a in ACCOUNTS for k in ("tag", "export_tag") if self.meters[a].get(k)}
+        self.readings: list[dict] = []                     # one {tag: value} per reading day reached
+
+    def on_step(self, t: float, values: dict) -> None:
+        while len(self.readings) < len(self.marks) and t >= self.marks[len(self.readings)]:
+            self.readings.append(dict(values))
+
+    def bills(self) -> list[dict]:
+        tariffs_ = {t["tariff_id"]: check_tariff(t) for t in tariffs()}
+        out = []
+        for acct, err in ACCOUNTS.items():
+            m = self.meters[acct]
+            for i in range(len(self.readings) - 1):
+                a, b = self.readings[i], self.readings[i + 1]
+                if m["tag"] not in a or m["tag"] not in b:
+                    continue
+                k = 1 + err + ESTIMATED.get((acct, i), 0.0)
+                q = round((b[m["tag"]] - a[m["tag"]]) * m.get("factor", 1) * k, 1)
+                ex = round((b[m["export_tag"]] - a[m["export_tag"]]) * k, 1) if m.get("export_tag") else None
+                f, t = self.dates[i], self.dates[i + 1]
+                amount = cost(tariffs_[m["tariff_id"]], q, export=ex or 0.0, days=(t - f).days)["total"]
+                r0 = round(a[m["tag"]] * m.get("factor", 1))
+                out.append({"meter_id": acct, "from": str(f), "to": str(t), "quantity": q, "export": ex, "amount": amount,
+                            "estimated": (acct, i) in ESTIMATED, "reading_from": r0, "reading_to": round(r0 + q, 1),
+                            "number": f"{m['account'].split()[0]}-{t:%Y%m}-{zlib.crc32(acct.encode()) % 9000 + 1000}", "source": "twin",
+                            "notes": "Made by the twin's utility from its own meter" + (" (estimated reading)" if (acct, i) in ESTIMATED else "")})
+        return out

@@ -14,7 +14,7 @@ import twin as T
 from model import Model
 
 # what is kept: the plant at full detail, and each villa's meter registers (the basis of consumption reports)
-VILLA_SIGNALS = (".elec-kwh", ".water-m3")
+VILLA_SIGNALS = (".elec-kwh", ".water-m3", ".gas-m3")
 
 
 def history_points(model: Model) -> list:
@@ -34,7 +34,10 @@ def _iso(sec: float) -> str:
     return datetime.fromtimestamp(sec, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-async def backfill(store, model: Model, until: float | None = None, step_s: float = 3600.0, batch: int = 20000) -> dict:
+async def backfill(store, model: Model, until: float | None = None, step_s: float = 3600.0, batch: int = 20000,
+                   watch: set | None = None, on_step=None) -> dict:
+    """watch / on_step: on_step(t, {tag: value}) after each step with the values of the watched tags (the twin's utility
+    reads its meters this way, step 3.1)."""
     until = until or time.time()
     points = history_points(model)
     t, n, rows = model.t, 0, []
@@ -43,6 +46,7 @@ async def backfill(store, model: Model, until: float | None = None, step_s: floa
         t += step_s
         v = model.step(t, max_dt=step_s)
         ts = _iso(t)
+        seen = {} if on_step else None
         for p in points:
             val = p.get(v)
             if p.dtype == "bool":
@@ -50,6 +54,10 @@ async def backfill(store, model: Model, until: float | None = None, step_s: floa
             elif p.dtype == "enum" or p.dtype == "int":
                 val = int(val)
             rows.append({"t": f"{T.SITE}.{p.tag}", "v": val, "q": 192, "ts": ts, "rx": ts})
+            if seen is not None and rows[-1]["t"] in watch:
+                seen[rows[-1]["t"]] = val
+        if on_step:
+            on_step(t, seen)
         if len(rows) >= batch:
             await store.run(store.write_values, rows)
             n += len(rows)

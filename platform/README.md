@@ -77,6 +77,9 @@ quality, source state and events react. `--no-faults` turns that off.
 | `POST /api/reports/{id}/send {day, shift, month}` | engineer | Make it and send it to its people now (e-mail with files, WhatsApp summary) |
 | `GET /api/report-runs?report=` · `GET /api/report-runs/{run}` · `…/file` | viewer | Reports made (on schedule or by hand), shown again with the figures as sent |
 | `GET /api/pilot` · `PUT /api/pilot {start, days, target, source_share}` | viewer · admin | Pilot monitoring (Gate 2): uptime minute by minute, daily use, outages, the verdict |
+| `GET /api/energy` · `/usage` · `/monthly` · `/reconcile` · `POST /api/energy/cost` | viewer | Energy model (3.1): meters, tariffs, bills; consumption and cost; bills against the platform (`docs/energy/energy-model.md`) |
+| `PUT` · `DELETE /api/energy/meters/{id}` · `/tariffs/{id}` · `PUT /api/energy/settings` | engineer | Meters (counter tags, virtual meters), tariffs, the tolerance |
+| `POST /api/energy/bills` · `DELETE /api/energy/bills/{id}` | operator | Utility bills typed in from the paper bill |
 | `GET /api/my/alarms?all=` | viewer | The alarms of the policies that call the signed-in person (directly or through a rota he is in) |
 | `GET /api/work-orders?state=open\|done\|…&mine=` · `POST` · `GET /api/work-orders/{n}` · `PATCH` | viewer · operator | Work orders: from an alarm (`{alarm_id}`) or by hand; `PATCH {state, note, assignee, result}` (closing needs `result`) |
 | `POST /api/work-orders/{n}/photos?caption=` (body: the image) · `GET /api/photos/{id}` | operator · viewer | JPEG, PNG or WebP up to 6 MB, 12 per work order |
@@ -281,6 +284,17 @@ machine tokens) count as use, per person and day, and changes as actions. The ve
 fits the allowance, 216 minutes for 99.5 % of 30 days, and every day used) or passed (30 days over, uptime and daily use
 met). Outages of 2 minutes or more are listed with their kind. A report section `pilot` puts any period's uptime, outages
 and users into a report. The pilot kit: `docs/pilot/gate2-pilot-kit.md`; the twin rehearsal: `deploy/pilot-twin/`.
+
+## Energy model
+
+`daq_platform/energy.py`, the **Energy** tab (`web/energy.js`), guide `docs/energy/energy-model.md`. Meters are counter
+tags on assets (with a factor, an export counter for two-way meters, a demand tag) or virtual meters (sums and
+differences of meters and tag patterns: losses, common services, water not billed). Tariffs: classes picked by the
+month's total with progressive blocks inside (the Egyptian residential structure; a flat price is one block), time of
+use, demand charges, net metering or a feed-in price for solar, monthly and fixed fees, surcharges (sewage, VAT); presets
+for Egypt with their source and date. Utility bills are typed in from the paper bill; each is checked against the
+platform's consumption between the reading dates and against the tariff, within ±2 % (estimated readings not counted).
+Consumption comes from the hourly and daily rollups, so a year of months answers at once.
 
 ## Technician app
 

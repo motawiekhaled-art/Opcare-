@@ -359,7 +359,10 @@ class Pilot:
                 self.history_days = 0                                  # restarted on its own database: its history is there
             else:
                 model = Model(now=time.time() - self.history_days * 86400)
-                self.history = await backfill(self.store, model, until=time.time())
+                from energy_model import BillMaker
+                until = time.time()
+                self.bill_maker = BillMaker(model.t, until, self.store.tz)        # the twin's utility reads its meters (3.1)
+                self.history = await backfill(self.store, model, until=until, watch=self.bill_maker.watch, on_step=self.bill_maker.on_step)
                 self.twin = T.Twin(cameras=self.cameras, chargers=self.chargers, model=model)
         self._restore_state()
         await self.twin.start()
@@ -398,6 +401,7 @@ class Pilot:
             await self.load_field()
         if self.with_screens:
             await self.load_screens()
+        await self.load_energy()
         return self
 
     async def load_assets(self) -> None:
@@ -473,6 +477,21 @@ class Pilot:
             await rp.save(r["report_id"], r, "pilot-setup", create=r["report_id"] not in rp.reports)
         rnd = meter_round()
         await self.platform.field.save_round(rnd["round_id"], rnd, "pilot-setup", create=rnd["round_id"] not in self.platform.field.rounds)
+
+    async def load_energy(self) -> None:
+        """Step 3.1: the tariffs, the meters on their assets, the virtual meters, and the bills the twin's utility made
+        while the history was generated (none on a restart: they are in the database already)."""
+        import energy_model as EM
+        en = self.platform.energy
+        for t in EM.tariffs():                          # what the site changed since stays as it is
+            if t["tariff_id"] not in en.tariffs:
+                await en.save_tariff(t, "pilot-setup")
+        for m in EM.meters():                           # in order: a virtual meter after the meters it uses
+            if m["meter_id"] not in en.meters:
+                await en.save_meter(m, "pilot-setup")
+        maker = getattr(self, "bill_maker", None)
+        for b in (maker.bills() if maker else []):
+            await en.add_bill(b, "pilot-twin")
 
     async def load_screens(self) -> None:
         """The compound's operator screens (screens.py), built from the asset bindings the platform has."""

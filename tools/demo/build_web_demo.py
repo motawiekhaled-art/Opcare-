@@ -18,6 +18,7 @@ WEB = ROOT / "platform" / "web"
 sys.path.insert(0, str(ROOT / "platform"))
 from daq_platform.catalog import CATALOG, TEMPLATES  # noqa: E402
 from daq_platform import templates as asset_templates  # noqa: E402
+from daq_platform.energy import PRESETS as ENERGY_PRESETS, UTILITIES as ENERGY_UTILITIES  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tools" / "simulators"))
 from vehicle_bus import DBC_TEXT  # noqa: E402
@@ -89,6 +90,7 @@ def build() -> str:
             + script((WEB / "i18n.js").read_text(encoding="utf-8")) + script((WEB / "i18n-ar.js").read_text(encoding="utf-8"))
             + body.strip() + "\n"
             + script(catalog)
+            + script("window.OPCARE_ENERGY = " + json.dumps({"presets": ENERGY_PRESETS, "utilities": ENERGY_UTILITIES}, ensure_ascii=False) + ";")
             + script((ROOT / "tools" / "demo" / "web" / "mock-backend.js").read_text(encoding="utf-8"))
             + script((WEB / "app.js").read_text(encoding="utf-8"))
             + script((WEB / "config.js").read_text(encoding="utf-8"))
@@ -99,7 +101,8 @@ def build() -> str:
             + script((WEB / "hmi-symbols.js").read_text(encoding="utf-8"))
             + script((WEB / "hmi.js").read_text(encoding="utf-8"))
             + script((WEB / "hmi-editor.js").read_text(encoding="utf-8"))
-            + script((WEB / "reports.js").read_text(encoding="utf-8")))
+            + script((WEB / "reports.js").read_text(encoding="utf-8"))
+            + script((WEB / "energy.js").read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":
