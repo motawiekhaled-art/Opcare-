@@ -192,10 +192,15 @@ class Model:
             self.reg[f"{sid}.wh"] += w * hr
             pv[sid] = {"w": round(w), "wh": round(self.reg[f"{sid}.wh"]), "state": "MPPT" if w > 50 else "SLEEPING", "tcab": round(temp + 12 * sun, 1)}
         v["solar"] = pv
-        self.reg["club.kwh"] += club_kw * hr
+        # the clubhouse's main meter is two-way (step 3.1): it sees the load less the roof PV, and on a mild noon with the
+        # clubhouse quiet the PV sends power back to the compound's network (export register)
+        club_net = club_kw - pv["pv-club"]["w"] / 1000
+        self.reg["club.kwh"] += max(club_net, 0.0) * hr
+        self.reg["club.kwh_exp"] = self.reg.get("club.kwh_exp", 1_850.0) + max(-club_net, 0.0) * hr
         v["club"] = {"chillers": chillers, "ahus": ahus, "pool": pool, "lifts": lifts,
                      "fire": {"alarm": fire, "fault": False, "zones_in_alarm": 1 if fire else 0}, "lighting": club_light,
-                     "meter": {"kw": round(club_kw, 2), "kwh": round(self.reg["club.kwh"], 1)}}
+                     "meter": {"kw": round(club_net, 2), "kwh": round(self.reg["club.kwh"], 1), "kwh_export": round(self.reg["club.kwh_exp"], 1),
+                               "load_kw": round(club_kw, 2)}}
         prayer = max(bump(h, a + b / 60 + 0.2, 0.45) for a, b in PRAYERS) * (1.6 if weekday == 4 and abs(h - 12.1) < 1 else 1)
         mosque_kw = 2.5 + 38 * prayer * (0.4 + cool)
         school_open = weekday not in (4, 5) and 7.0 <= h < 14.5

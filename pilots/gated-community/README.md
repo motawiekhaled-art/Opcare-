@@ -109,7 +109,8 @@ clears when the power returns.
 | GC.5b Notifications | 12 people, guard shifts and a maintenance rotation, 4 escalation policies | the right person within a minute (1–5 s); escalation when not acknowledged; flood as one message; acknowledge by link and by reply (pass) | done (twin) |
 | GC.6 Screens | 12 screens (673 elements, 775 bindings) for overview, water, power, security, clubhouse, neighbourhoods, pumps; English and Arabic | incidents shown on the right equipment and rolled up; ten operator tasks done by script; three staff unaided (to do on site) | twin done; staff test to do |
 | GC.6b Reports and technician app | Arabic names for all 473 assets, 12 people, rotas and policies; daily facility, security shift and monthly utilities reports (PDF, Excel, e-mail, WhatsApp); technician accounts, a weekly meter round, QR stickers | daily report equals history figure by figure, and the 300 villa meters added up (pass); a technician's alarm → work order → readings, in today's report and on his phone (pass) | done (twin) |
-| GC.7–GC.8 | energy and carbon, maintenance / control / AI | each phase gate run on the community | |
+| GC.7 Energy model | 18 meters (6 utility accounts, sub-meters, PV, EV, 5 virtual: losses, common services, villas, water not billed); 7 tariffs (Egyptian MV, commercial with net metering, residential, water, gas; EV time of use; a bulk-water contract); monthly bills made by the twin's utility | every bill on a real reading within ±2 % of the platform, quantity and amount; the estimated one flagged and not counted; a wrong paper bill caught (pass) | done (twin) |
+| GC.8 | carbon (3.3), maintenance / control / AI | each phase gate run on the community | |
 
 ## Notifications
 
@@ -190,6 +191,18 @@ connection to them yet). The Assets tab prints QR stickers for any part of the c
 - the shift and monthly reports are made; the daily report as PDF and Excel in both languages;
 - Ahmed (maintenance on call) gets the pump trip in his alarms, opens a work order from it, reads the pump's card and
   types the generator readings; today's report shows the work order and the readings; his phone shows the same.
+
+**GC.7 – energy model** (`energy_model.py`, Energy tab). The twin's utility reads its own meters on a reading day each
+month (the day after the history starts) and sends bills for the compound's accounts — the 11 kV intake (EgyptERA
+medium voltage), the bulk water inlet (a contract price), the clubhouse's two-way meter (commercial, net metering: the
+100 kWp roof PV exports at quiet noons) — and for villa C-012's own electricity, water and gas (household tariffs).
+Its meters read a little differently from ours (−0.8 % to +1.1 %); the first water bill is on an estimated reading
+(+6 %). The villas' gas meters are now kept in the history too.
+
+**GC.7 tests:** every bill on a real reading agrees within ±2 % (quantity, export, and the amount by the tariff), the
+difference matching the utility meter's error; the estimated bill is outside and not counted; losses are 1–2 % of the
+intake; villas plus common services make up the transformers; water not billed is positive; costs follow the tariffs;
+a paper gas bill with a 10 % wrong amount is caught.
 
 ## Gate 2 rehearsal
 

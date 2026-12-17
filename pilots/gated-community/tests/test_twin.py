@@ -21,7 +21,7 @@ from model import Model  # noqa: E402
 DESIGNED_TAGS = (300 * 10                      # villas: 5 electricity (MQTT JSON) + 5 water / gas (Sparkplug B)
                  + 10 + 12 * C.PUMPS           # pump station (OPC UA)
                  + 12 + 5 * C.PILLARS          # inlet meter, sewage lift, irrigation main (Modbus); lighting pillars (Modbus)
-                 + 2 * 7 + 6 * 2               # LV meters (Modbus)
+                 + 2 * 7 + 6 * 2 + 1           # LV meters (Modbus), the clubhouse's two-way (export, 3.1)
                  + 6 + 2 * 4 + 6 * 2           # MV intake and substations (IEC 104)
                  + 56                          # BMS (BACnet), incl. building water meters
                  + 4 * len(C.SOLAR)            # PV inverters (SunSpec)
@@ -37,7 +37,7 @@ def test_the_community_is_as_designed_and_repeatable():
     assert [v.__dict__ for v in a.villas] == [v.__dict__ for v in b.villas]
     assert len(a.villas) == 300 and {v.zone for v in a.villas} == set(C.ZONES)
     assert 250 < sum(v.occupied for v in a.villas) < 300 and sum(v.leak_lpm > 0 for v in a.villas) >= 3
-    assert DESIGNED_TAGS == 3477
+    assert DESIGNED_TAGS == 3478
 
 
 def test_balances_hold_over_a_day():

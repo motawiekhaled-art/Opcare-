@@ -92,6 +92,12 @@ production edge agent, other connectors, `video/`.
 `docs/pilot/gate2-pilot-kit.md`: how the 30-day pilot is measured (built into the platform: Reports › Pilot monitoring),
 the rehearsal on the Gated Community twin on a cloud server (`deploy/pilot-twin/`), and the checklist for a real site.
 
+## Energy (Phase 3)
+
+`docs/energy/energy-model.md`: meters on assets and virtual meters, tariffs (Egyptian presets with their source, time of
+use, demand, net metering for solar, any customer tariff), utility bills typed in and checked against the platform
+within ±2 % — the **Energy** tab.
+
 ## Install on a site
 
 `docs/INSTALL.md`: one computer with Docker runs the database, the MQTT broker, the platform and the site's edge agent

@@ -335,6 +335,8 @@ class Twin:
             area = {"pump_station": "ps1", "clubhouse": "clubhouse", "mosque": "mosque", "school": "school", "lighting": "lighting", "ev": "ev"}[key]
             mb(lv, f"{area}.meter.p-total", mid, "holding_register", 0, "float32", "float", (lambda v, key=key: v["loads"][key]["kw"]), "kW")
             mb(lv, f"{area}.meter.energy-import", mid, "holding_register", 12, "uint32", "float", (lambda v, key=key: v["loads"][key]["kwh"]), "kWh", 0.1)
+            if key == "clubhouse":                                     # two-way: the roof PV exports at times (step 3.1)
+                mb(lv, f"{area}.meter.energy-export", mid, "holding_register", 14, "uint32", "float", (lambda v, key=key: v["loads"][key]["kwh_export"]), "kWh", 0.1)
 
         # MV intake and substations (IEC 104)
         rtu = S["gc-mv-rtu"] = System("gc-mv-rtu", "11 kV intake and substation RTU (IEC 104)", "iec104",

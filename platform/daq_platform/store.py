@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 def iso_to_ms(ts: str) -> int:
@@ -1079,3 +1079,19 @@ class Store:
         return [{"day": d, "username": u, "requests": r, "actions": a, "first_ms": f, "last_ms": l}
                 for d, u, r, a, f, l in self._q("""SELECT day, username, requests, actions, first_ms, last_ms FROM usage_daily
                                                    WHERE day >= ? AND day <= ? ORDER BY day, username""", (from_day, to_day))]
+
+    # ------------------------------------------------------------ energy model (roadmap 3.1)
+    def energy_docs(self, kind: str) -> list[dict]:
+        return [{**(self._json(d) or {}), "_id": i} for i, d in self._q("SELECT doc_id, doc FROM energy_docs WHERE kind = ? ORDER BY doc_id", (kind,))]
+
+    def save_energy_doc(self, kind: str, doc_id: str, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO energy_docs (kind, doc_id, doc, updated_ms, updated_by) VALUES (?, ?, {J}, ?, ?)
+                   ON CONFLICT (kind, doc_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (kind, doc_id, json.dumps(doc), now_ms(), user))
+
+    def delete_energy_doc(self, kind: str, doc_id: str) -> int:
+        return self._x("DELETE FROM energy_docs WHERE kind = ? AND doc_id = ?", (kind, doc_id))
+
+    def counter_tags(self, like: str) -> list[str]:
+        """Tags with daily history whose id matches a LIKE pattern (the counters a virtual meter's pattern can sum)."""
+        return [r[0] for r in self._q("SELECT DISTINCT tag_id FROM rollup_1d WHERE tag_id LIKE ? ORDER BY tag_id", (like,))]

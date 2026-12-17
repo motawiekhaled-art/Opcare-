@@ -5703,6 +5703,8 @@
     if (path.startsWith("/api/alarm-rules") && method !== "GET") return "engineer";
     if (path.startsWith("/api/screens") && method !== "GET") return "engineer";
     if (path.startsWith("/api/reports") && method !== "GET") return "engineer";
+    if (path.startsWith("/api/energy/bills")) return "operator";
+    if (path.startsWith("/api/energy") && method !== "GET" && path !== "/api/energy/cost") return "engineer";
     if ((path.startsWith("/api/notify/channels") || path === "/api/notify/settings") && method !== "GET") return "admin";
     if (path.startsWith("/api/notify/") && !["/api/notify/log", "/api/notify/pages"].includes(path)) return "engineer";
     if (path.startsWith("/api/notify")) return "operator";
@@ -6608,6 +6610,33 @@
       return err(501, "NOT_AVAILABLE", "PDF and Excel files, and sending by e-mail and WhatsApp, are made by the platform, not in this browser demo");
     return null;
   }
+  // ------------------------------------------------------------------ energy (roadmap 3.1): illustrative figures for the
+  // demo's substation; consumption from history, costs and the check against bills are worked out by the platform
+  const EN = window.OPCARE_ENERGY || {presets: [], utilities: {electricity: "kWh", water: "m³", gas: "m³"}};
+  const enTariffs = new Map(EN.presets.filter((t) => t.tariff_id === "eg-mv-2026-04").map((t) => [t.tariff_id, {...t, source: t.source}]));
+  const enMeters = new Map([
+    ["incomer", {meter_id: "incomer", name: "MCC-01 incomer", name_ar: "دخل لوحة MCC-01", utility: "electricity", kind: "register", tag: "ss-giza.mcc01.incomer.energy-import", factor: 1, tariff_id: "eg-mv-2026-04", account: "NCEDC 1100-0001"}],
+    ["feeders", {meter_id: "feeders", name: "Outgoing feeders", name_ar: "المغذيات الخارجة", utility: "electricity", kind: "virtual", terms: [{tags: "ss-giza.mcc01.feeder-*.energy-import", factor: 1}]}],
+    ["losses", {meter_id: "losses", name: "Panel losses", name_ar: "فقد اللوحة", utility: "electricity", kind: "virtual", terms: [{meter: "incomer", factor: 1}, {meter: "feeders", factor: -1}]}]]);
+  function enMonths(n) {
+    const out = [], d = new Date(); d.setDate(1);
+    for (let i = n - 1; i >= 0; i--) { const x = new Date(d.getFullYear(), d.getMonth() - i, 1); out.push({month: `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`, partial: i === 0}); }
+    return out;
+  }
+  async function energyApi(method, p, body, who, url) {
+    if (p === "/api/energy" && method === "GET") return json({meters: [...enMeters.values()], tariffs: [...enTariffs.values()], bills: [], presets: EN.presets, utilities: EN.utilities,
+      settings: {tolerance: 2}, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"});
+    if (p === "/api/energy/monthly") {
+      const months = enMonths(Math.min(36, Number(url.searchParams.get("months") || 12)));
+      const base = months.map((m, i) => Math.round((520000 + 90000 * Math.sin((Number(m.month.slice(5)) - 2) / 12 * 2 * Math.PI)) * (m.partial ? new Date().getDate() / 30 : 1)));
+      const q = {incomer: base, feeders: base.map((v) => Math.round(v * 0.987)), losses: base.map((v) => Math.round(v * 0.013))};
+      return json({months, currency: "EGP", meters: [...enMeters.values()].map((m) => ({...m, unit: "kWh",
+        values: q[m.meter_id].map((v) => ({quantity: v, export: null, cost: m.tariff_id ? Math.round(v * 2.55 * 100) / 100 : null}))}))});
+    }
+    if (p === "/api/energy/reconcile") return json({tolerance: 2, bills: [], counted: 0, passed: 0, verdict: false});
+    if (p.startsWith("/api/energy")) return err(501, "NOT_AVAILABLE", "Meters, tariffs and bills are saved and worked out by the platform, not in this browser demo");
+    return null;
+  }
   async function screensApi(method, p, body, who, url) {
     let m;
     if (p === "/api/values") return json(tagValues((url.searchParams.get("tags") || "").split(",").filter(Boolean)));
@@ -6661,6 +6690,7 @@
     if (p.startsWith("/api/notify")) { const r = await notifyApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/screens") || p === "/api/values") { const r = await screensApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/reports") || p.startsWith("/api/report-runs")) { const r = await reportsApi(method, p, body, who, url); if (r) return r; }
+    if (p.startsWith("/api/energy")) { const r = await energyApi(method, p, body, who, url); if (r) return r; }
     if (p === "/api/history" || p === "/api/history-settings" || p.startsWith("/api/calcs")) { const r = await calcsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/assets") || p.startsWith("/api/templates")) {
       if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); }
