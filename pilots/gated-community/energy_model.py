@@ -48,6 +48,8 @@ def meters() -> list[dict]:
         {"meter_id": "t2", "name": "Transformer T2 LV", "name_ar": "المحول T2 جهد منخفض", "utility": e, "asset_id": "ss2-t2-meter", "tag": "gc.ss2.t2-meter.energy-import"},
         {"meter_id": "villas-elec", "name": "All villas (LV feeders)", "name_ar": "كل الفيلات (مغذيات الجهد المنخفض)", "utility": e, "kind": "virtual",
          "terms": [{"tags": "gc.ss*.feeder-*.energy-import"}]},
+        {"meter_id": "operator-elec", "name": "Operator's electricity (all but the villas)", "name_ar": "كهرباء المشغل (كل شيء عدا الفيلات)", "utility": e, "kind": "virtual",
+         "terms": [{"meter": "mv-intake"}, {"meter": "villas-elec", "factor": -1}]},
         {"meter_id": "losses", "name": "11 kV and transformer losses", "name_ar": "فقد شبكة 11 ك.ف والمحولات", "utility": e, "kind": "virtual",
          "terms": [{"meter": "mv-intake"}, {"meter": "t1", "factor": -1}, {"meter": "t2", "factor": -1}]},
         {"meter_id": "common-elec", "name": "Common services (not villas)", "name_ar": "الخدمات المشتركة (غير الفيلات)", "utility": e, "kind": "virtual",
@@ -60,6 +62,7 @@ def meters() -> list[dict]:
          "tag": "gc.school.pv-school.energy", "factor": 0.001},
         {"meter_id": "ev", "name": "EV chargers (residents' recharge)", "name_ar": "شواحن السيارات الكهربائية", "utility": e, "asset_id": "ev-meter",
          "tag": "gc.ev.meter.energy-import", "tariff_id": "ev-tou"},
+        {"meter_id": "ps1", "name": "Pump station PS-1", "name_ar": "محطة الضخ PS-1", "utility": e, "asset_id": "ps1-meter", "tag": "gc.ps1.meter.energy-import"},
         {"meter_id": "street-lighting", "name": "Street lighting", "name_ar": "إنارة الشوارع", "utility": e, "tag": "gc.lighting.meter.energy-import", "tariff_id": "eg-mv-2026-04"},
         # water: the utility account, what the villas and the buildings use, and what is not billed to anyone (NRW)
         {"meter_id": "water-inlet", "name": "Bulk water inlet (utility account)", "name_ar": "عداد المياه الرئيسي (حساب شركة المياه)", "utility": w,
@@ -71,6 +74,8 @@ def meters() -> list[dict]:
                    {"tags": "gc.irrigation.main-meter.total"}]},
         {"meter_id": "nrw", "name": "Water not billed (losses and leaks)", "name_ar": "مياه غير محاسب عليها (فواقد وتسربات)", "utility": w, "kind": "virtual",
          "terms": [{"meter": "water-inlet"}, {"meter": "villas-water", "factor": -1}, {"meter": "buildings-water", "factor": -1}]},
+        {"meter_id": "villas-gas", "name": "All villas' gas meters", "name_ar": "عدادات غاز كل الفيلات", "utility": "gas", "kind": "virtual",
+         "terms": [{"tags": "gc.zone-*.*.gas-m3"}]},
         # one resident's own accounts, on the household tariffs
         {"meter_id": "c012-elec", "name": "Villa C-012 electricity", "name_ar": "فيلا C-012 كهرباء", "utility": e, "asset_id": "villa-c012",
          "tag": "gc.zone-c.c012.elec-kwh", "tariff_id": "eg-res-2026-08", "account": "NCEDC 7731-5512"},
@@ -111,10 +116,14 @@ class BillMaker:
         self.meters = {m["meter_id"]: m for m in meters()}
         self.watch = {self.meters[a][k] for a in ACCOUNTS for k in ("tag", "export_tag") if self.meters[a].get(k)}
         self.readings: list[dict] = []                     # one {tag: value} per reading day reached
+        self._last: dict | None = None
 
     def on_step(self, t: float, values: dict) -> None:
-        while len(self.readings) < len(self.marks) and t >= self.marks[len(self.readings)]:
-            self.readings.append(dict(values))
+        # the reading at midnight is the meter as it stood then: the last step before it (an hourly step can
+        # straddle midnight, and a tank filling in that hour would put an hour's water on the wrong side)
+        while len(self.readings) < len(self.marks) and t >= self.marks[len(self.readings)] and self._last is not None:
+            self.readings.append(dict(self._last))
+        self._last = dict(values)
 
     def bills(self) -> list[dict]:
         tariffs_ = {t["tariff_id"]: check_tariff(t) for t in tariffs()}
@@ -136,3 +145,118 @@ class BillMaker:
                             "number": f"{m['account'].split()[0]}-{t:%Y%m}-{zlib.crc32(acct.encode()) % 9000 + 1000}", "source": "twin",
                             "notes": "Made by the twin's utility from its own meter" + (" (estimated reading)" if (acct, i) in ESTIMATED else "")})
         return out
+
+
+# ---------------------------------------------------------------------------------------------- step 3.2: performance
+TEMP = "gc.clubhouse.weather.outdoor-temp"
+ROAD_KM = 14.2                                    # the compound's lit roads
+CHILLER_TR = 350 / 3.517                          # each chiller: 350 kW of cooling = 99.5 TR
+
+
+def performance(history_start_ms: int | None, ecm_at: float | None, tz) -> dict:
+    """The compound's EnPIs and baselines. The base period: the days of history before the measures (or all the history
+    when there are none), from the first whole day; baselines need 14 days at least."""
+    base = None
+    if history_start_ms:
+        f = datetime.fromtimestamp(history_start_ms / 1000, tz).date() + timedelta(days=1)
+        t = datetime.fromtimestamp(ecm_at, tz).date() if ecm_at else datetime.now(tz).date()
+        if (t - f).days >= 14:
+            base = {"from": str(f), "to": str(t)}
+    meter = lambda m: {"kind": "meter", "meter": m}                                         # noqa: E731
+    enpis = [
+        {"enpi_id": "villa-kwh", "name": "Electricity per occupied villa", "name_ar": "كهرباء لكل فيلا مأهولة", "unit": "kWh/villa/day", "decimals": 1,
+         "numerator": [meter("villas-elec")], "denominator": [{"kind": "asset_count", "template": "villa", "attr": "Occupied", "equals": True}],
+         "per": [{"kind": "days"}], "base": base, "target_pct": 5},
+        {"enpi_id": "pump-kwh-m3", "name": "Pumping energy per m³", "name_ar": "طاقة الضخ لكل م³", "unit": "kWh/m³", "decimals": 3,
+         "numerator": [meter("ps1")], "denominator": [{"kind": "integral", "tag": "gc.ps1.outflow"}], "base": base, "target_pct": 5},
+        {"enpi_id": "chiller-kw-tr", "name": "Clubhouse chillers kW/TR", "name_ar": "كفاءة مبردات النادي ك.و/طن تبريد", "unit": "kW/TR", "decimals": 3,
+         "numerator": [{"kind": "integral", "tag": f"gc.clubhouse.chiller-{i}.power"} for i in (1, 2)],
+         "denominator": [{"kind": "integral", "tag": f"gc.clubhouse.chiller-{i}.load-pct", "factor": CHILLER_TR / 100} for i in (1, 2)], "base": base},
+        {"enpi_id": "lighting-kwh-km", "name": "Street lighting per km per night", "name_ar": "إنارة الشوارع لكل كم في الليلة", "unit": "kWh/km/night", "decimals": 2,
+         "numerator": [meter("street-lighting")], "denominator": [{"kind": "constant", "value": ROAD_KM}], "per": [{"kind": "days"}], "base": base, "target_pct": 30},
+        {"enpi_id": "solar-share", "name": "Solar share of electricity", "name_ar": "نسبة الطاقة الشمسية من الكهرباء", "unit": "%", "decimals": 2, "scale": 100,
+         "lower_is_better": False, "numerator": [meter("club-pv"), meter("school-pv")], "denominator": [meter("mv-intake"), meter("club-pv"), meter("school-pv")], "base": base},
+        {"enpi_id": "network-losses", "name": "11 kV network losses", "name_ar": "فقد شبكة 11 ك.ف", "unit": "%", "decimals": 2, "scale": 100,
+         "numerator": [meter("losses")], "denominator": [meter("mv-intake")], "base": base},
+    ]
+    baselines = []
+    if base:
+        common = {"interval": "day", **base}
+        baselines = [
+            {"baseline_id": "pump-station", "name": "Pump station energy on water pumped", "name_ar": "طاقة محطة الضخ مقابل المياه المضخوخة", **common,
+             "energy": [meter("ps1")], "variables": [{"name": "Water pumped", "name_ar": "المياه المضخوخة", "unit": "m³", "source": {"kind": "integral", "tag": "gc.ps1.outflow"}}],
+             "notes": "Measure: the pressure set-point lowered (45 → 41 m of head)."},
+            {"baseline_id": "street-lighting", "name": "Street lighting energy on dark hours", "name_ar": "طاقة إنارة الشوارع مقابل ساعات الظلام", **common,
+             "energy": [meter("street-lighting")], "variables": [{"name": "Dark hours", "name_ar": "ساعات الظلام", "unit": "h", "source": {"kind": "hours", "tag": "gc.lighting.fp01.photocell"}}],
+             "notes": "Measure: LED retrofit of the 12 pillars' lanterns."},
+            {"baseline_id": "villas", "name": "Villas' electricity on the weather", "name_ar": "كهرباء الفيلات مقابل الطقس", **common,
+             "energy": [meter("villas-elec")], "variables": [{"name": "Cooling degree days", "name_ar": "درجات أيام التبريد", "unit": "°C·d",
+                                                                 "source": {"kind": "cdd", "tag": TEMP, "base": "auto"}}],
+             "notes": "No measure: the savings should stay near zero (a check of the weather normalisation)."},
+        ]
+    return {"enpis": enpis, "baselines": baselines}
+
+
+# ---------------------------------------------------------------------------------------------- step 3.3: carbon
+CARBON_FACTORS = ("grid-eg", "grid-eg-2021", "grid-eg-ifi-cm", "diesel-stationary", "diesel-mobile", "petrol-mobile", "natural-gas-residential",
+                  "refrigerant-r-134a", "refrigerant-r-410a", "refrigerant-r-22")
+
+
+def carbon_sources() -> list[dict]:
+    ent = {"kind": "entries"}
+    return [
+        {"source_id": "genset", "name": "Standby generator (diesel)", "name_ar": "المولد الاحتياطي (سولار)", "scope": 1, "category": "stationary", "activity": ent,
+         "factor_id": "diesel-stationary", "quality": "receipts", "asset_id": None, "notes": "Fuel receipts; the weekly round reads the hour meter."},
+        {"source_id": "patrol-cars", "name": "Security patrol cars (petrol)", "name_ar": "سيارات دوريات الأمن (بنزين)", "scope": 1, "category": "mobile", "activity": ent,
+         "factor_id": "petrol-mobile", "quality": "receipts"},
+        {"source_id": "service-truck", "name": "Maintenance truck (diesel)", "name_ar": "سيارة الصيانة (سولار)", "scope": 1, "category": "mobile", "activity": ent,
+         "factor_id": "diesel-mobile", "quality": "receipts"},
+        {"source_id": "chillers-refrigerant", "name": "Clubhouse chillers (R-134a top-ups)", "name_ar": "مبردات النادي (إضافة R-134a)", "scope": 1, "category": "fugitive", "activity": ent,
+         "factor_id": "refrigerant-r-134a", "quality": "receipts", "asset_id": "club-ch1"},
+        {"source_id": "split-units", "name": "Mosque and school split units (R-410A top-ups)", "name_ar": "وحدات تكييف المسجد والمدرسة (إضافة R-410A)", "scope": 1,
+         "category": "fugitive", "activity": ent, "factor_id": "refrigerant-r-410a", "quality": "receipts"},
+        {"source_id": "old-units", "name": "Old guard-house units (R-22)", "name_ar": "وحدات غرف الأمن القديمة (R-22)", "scope": 1, "category": "fugitive", "activity": ent,
+         "factor_id": "refrigerant-r-22", "quality": "receipts"},
+        {"source_id": "electricity", "name": "Electricity for the compound's services", "name_ar": "كهرباء خدمات الكمبوند", "scope": 2, "category": "electricity",
+         "activity": {"kind": "meter", "meter": "operator-elec"}, "factor_id": "grid-eg", "market_factor_id": None, "quality": "metered",
+         "notes": "The 11 kV intake less the villas' feeders: common areas, pumps, lighting, clubhouse, mosque, school, losses."},
+        {"source_id": "residents-electricity", "name": "Residents' electricity", "name_ar": "كهرباء السكان", "scope": 3, "category": "electricity",
+         "activity": {"kind": "meter", "meter": "villas-elec"}, "factor_id": "grid-eg", "quality": "metered"},
+        {"source_id": "residents-gas", "name": "Residents' natural gas", "name_ar": "غاز السكان الطبيعي", "scope": 3, "category": "gas",
+         "activity": {"kind": "meter", "meter": "villas-gas"}, "factor_id": "natural-gas-residential", "quality": "metered"},
+    ]
+
+
+def carbon_settings() -> dict:
+    return {"gwp": "AR6",
+            "intensity": {"label": "t CO2e per occupied villa", "label_ar": "طن مكافئ لكل فيلا مأهولة",
+                          "source": {"kind": "asset_count", "template": "villa", "attr": "Occupied", "equals": True}},
+            "memo": [{"label": "Rooftop solar generation, emissions avoided", "label_ar": "إنتاج الطاقة الشمسية على الأسطح، انبعاثات متجنبة",
+                      "source": {"kind": "meter", "meter": "club-pv"}, "factor_id": "grid-eg"},
+                     {"label": "School rooftop solar, emissions avoided", "label_ar": "الطاقة الشمسية على سطح المدرسة، انبعاثات متجنبة",
+                      "source": {"kind": "meter", "meter": "school-pv"}, "factor_id": "grid-eg"}],
+            "target": {"base_year": 2026, "year": 2030, "reduction_pct": 30}}
+
+
+def carbon_entries(start_day, end_day) -> list[dict]:
+    """The receipts and job sheets the operator would type in, between two dates: the generator's monthly test run and a
+    refill now and then, the patrol cars' weekly fuel, the truck's fortnightly fuel, refrigerant top-ups."""
+    out = []
+    d = start_day
+    while d < end_day:
+        k = d.toordinal()
+        if d.day == 5:
+            out.append(("genset", d, 120.0, f"GEN-{d:%y%m}"))                               # monthly test run under load
+        if d.weekday() == 6:
+            out.append(("patrol-cars", d, 140.0 + (k % 5) * 6, f"FUEL-{d:%y%m%d}"))
+        if d.day in (1, 15):
+            out.append(("service-truck", d, 90.0 + (k % 3) * 5, f"FUEL-T-{d:%y%m%d}"))
+        if d.day == 20 and d.month % 2 == 0:
+            out.append(("split-units", d, 2.5, f"WO-AC-{d:%y%m}"))
+        if d.day == 12 and d.month in (5, 8, 11):
+            out.append(("chillers-refrigerant", d, 8.0, f"WO-CH-{d:%y%m}"))
+        if d.day == 25 and d.month in (6, 12):
+            out.append(("old-units", d, 1.2, f"WO-R22-{d:%y%m}"))
+        d += timedelta(days=1)
+    return [{"entry_id": f"gc-{sid}-{day}", "source_id": sid, "date": str(day), "quantity": q, "document": doc, "notes": "typed in from the receipt (twin)"}
+            for sid, day, q, doc in out]

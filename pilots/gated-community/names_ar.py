@@ -42,6 +42,7 @@ RULES: list[tuple[str, str]] = [
     (r"Fire alarm panel", "لوحة إنذار الحريق"),
     (r"Roof PV (\d+) kWp", r"الطاقة الشمسية على السطح \1 ك.و.ذ"),
     (r"Clubhouse main meter", "العداد الرئيسي للنادي"),
+    (r"Roof weather station", "محطة الأرصاد على السطح"),
     (r"Clubhouse water meter", "عداد مياه النادي"),
     (r"Lighting zone (\d+)", r"منطقة الإنارة \1"),
     (r"Mosque", "المسجد"),

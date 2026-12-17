@@ -35,6 +35,7 @@ async def main() -> None:
     ap.add_argument("--no-cameras", action="store_true", help="leave out the four ONVIF cameras (their streams use some CPU)")
     ap.add_argument("--no-chargers", action="store_true", help="leave out the eight OCPP chargers")
     ap.add_argument("--incident", action="append", default=[], help="name[:key=value,…], e.g. pump_trip:pump=1, fire_alarm, intruder:zone=3")
+    ap.add_argument("--ecm-days", type=float, help="the energy measures (LED street lighting, lower pump pressure) took effect that many days ago (step 3.2)")
     ap.add_argument("--state", help="file where the twin keeps its meters across restarts (default: next to a --db file)")
     ap.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 lets phones on the same network connect (--usability does this)")
     ap.add_argument("--usability", action="store_true",
@@ -49,7 +50,7 @@ async def main() -> None:
         print(f"  generating {a.history_days:g} days of history first …", flush=True)
     state = a.state or (db.split("sqlite:///", 1)[1] + ".twin.json" if db.startswith("sqlite:///") and ":memory:" not in db else None)
     async with Pilot(db=db, port=a.port, cameras=not a.no_cameras, chargers=not a.no_chargers, admin_password=a.admin_password,
-                     history_days=a.history_days, host=a.host, state_path=state) as p:
+                     history_days=a.history_days, host=a.host, state_path=state, ecm_days=a.ecm_days) as p:
         for inc in a.incident:
             name, kw = parse_incident(inc)
             p.twin.model.incident(name, **kw)
