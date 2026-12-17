@@ -102,7 +102,8 @@ def build() -> str:
             + script((WEB / "hmi.js").read_text(encoding="utf-8"))
             + script((WEB / "hmi-editor.js").read_text(encoding="utf-8"))
             + script((WEB / "reports.js").read_text(encoding="utf-8"))
-            + script((WEB / "energy.js").read_text(encoding="utf-8")))
+            + script((WEB / "energy.js").read_text(encoding="utf-8"))
+            + script((WEB / "maintenance.js").read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

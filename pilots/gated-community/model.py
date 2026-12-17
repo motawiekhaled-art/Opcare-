@@ -45,6 +45,12 @@ class Model:
         self.c = community or C.build()
         self.t = now or time.time()
         self.incidents: dict[str, dict] = {}
+        # energy conservation measures (step 3.2): name -> the time (epoch s) they take effect
+        #   lighting-led   street lighting retrofitted to LED: 38 % less power
+        #   pump-pressure  the pump station's pressure set-point lowered: 41 m of head instead of 45
+        self.ecm: dict[str, float] = {}
+        # wear (step 4.1): pump index -> (since, mm/s per day): the bearing's vibration (and temperature) grow while it runs
+        self.wear: dict[int, tuple[float, float]] = {}
         rnd = lambda key, lo, hi: lo + (zlib.crc32(key.encode()) % 10000) / 10000 * (hi - lo)   # noqa: E731
         self.reg = {}                                        # registers that grow: energy, volume, hours
         for vl in self.c.villas:
@@ -119,6 +125,7 @@ class Model:
                 g.update(entries=0, exits=0)
         inc = self.incidents
         v: dict = {"temp": round(temp, 2), "sun": round(sun, 3), "local_hour": round(h, 3)}
+        ecm = {k for k, at in self.ecm.items() if now >= at}
         hr = dt / 3600
 
         # --- villas: electricity, water, gas
@@ -270,7 +277,7 @@ class Model:
             run = i in running
             if run:
                 q = q_each
-                head = 45.0 + 0.0004 * q * q
+                head = (41.0 if "pump-pressure" in ecm else 45.0) + 0.0004 * q * q
                 eta = max(0.35, 0.78 - 0.9 * (q / 150 - 1) ** 2)
                 hyd = RHO_G * (q / 3600) * head / 1000
                 kw = hyd / eta / 0.94
@@ -280,9 +287,11 @@ class Model:
             else:
                 q = head = kw = hz = 0.0
             station_kw += kw
+            w0, rate = self.wear.get(i, (now, 0.0))
+            worn = rate * max(0.0, now - w0) / 86400 if run else 0.0
             pumps.append({"running": run, "fault": trip == i, "flow": round(q, 2), "discharge_p": round(suction + head * 0.0981 + wobble(f"pd{i}", now, 120, 0.03), 3) if run else round(suction, 3),
                           "suction_p": round(suction, 3), "current": round(kw * 1000 / (1.732 * 400 * 0.88), 1), "power": round(kw, 2), "speed_hz": round(hz, 2),
-                          "bearing_t": round(temp + 8 + 25 * (kw / 75) + wobble(f"bt{i}", now, 1800, 0.6), 1), "vibration": round((1.6 + 1.2 * (kw / 75) + wobble(f"vb{i}", now, 300, 0.15)) if run else 0.05, 2),
+                          "bearing_t": round(temp + 8 + 25 * (kw / 75) + 2.5 * worn + wobble(f"bt{i}", now, 1800, 0.6), 1), "vibration": round((1.6 + 1.2 * (kw / 75) + worn + wobble(f"vb{i}", now, 300, 0.15)) if run else 0.05, 2),
                           "hours": round(self.reg[f"p{i}.hours"], 2), "kwh": round(self.reg[f"p{i}.kwh"], 1)})
         self.reg["ps.kwh"] += station_kw * hr
         v["ps"] = {"tank1": round(self.tank[0] * 100, 2), "tank2": round(self.tank[1] * 100, 2), "inflow": round(in_m3h, 2), "outflow": round(out_m3h, 2),
@@ -313,7 +322,7 @@ class Model:
         lights, light_kw = [], 0.0
         for i in range(C.PILLARS):
             on = dark and cut != C.ZONES[i // 2]
-            kw = (7.5 + 0.2 * (i % 4)) * (0.5 if 0 <= h < 5 else 1.0) if on else 0.0
+            kw = (7.5 + 0.2 * (i % 4)) * (0.5 if 0 <= h < 5 else 1.0) * (0.62 if "lighting-led" in ecm else 1.0) if on else 0.0
             self.reg[f"pl{i}.kwh"] += kw * hr
             light_kw += kw
             lights.append({"on": on, "kw": round(kw, 2), "kwh": round(self.reg[f"pl{i}.kwh"], 1), "photocell": dark, "door": False})

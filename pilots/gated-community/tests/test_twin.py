@@ -23,7 +23,7 @@ DESIGNED_TAGS = (300 * 10                      # villas: 5 electricity (MQTT JSO
                  + 12 + 5 * C.PILLARS          # inlet meter, sewage lift, irrigation main (Modbus); lighting pillars (Modbus)
                  + 2 * 7 + 6 * 2 + 1           # LV meters (Modbus), the clubhouse's two-way (export, 3.1)
                  + 6 + 2 * 4 + 6 * 2           # MV intake and substations (IEC 104)
-                 + 56                          # BMS (BACnet), incl. building water meters
+                 + 57                          # BMS (BACnet), incl. building water meters and the roof weather station
                  + 4 * len(C.SOLAR)            # PV inverters (SunSpec)
                  + 3 * C.SOIL_SENSORS + 2 * C.IRRIGATION_ZONES + 3 * C.BINS   # LoRaWAN
                  + 7 * 2                       # gates (REST)
@@ -37,7 +37,7 @@ def test_the_community_is_as_designed_and_repeatable():
     assert [v.__dict__ for v in a.villas] == [v.__dict__ for v in b.villas]
     assert len(a.villas) == 300 and {v.zone for v in a.villas} == set(C.ZONES)
     assert 250 < sum(v.occupied for v in a.villas) < 300 and sum(v.leak_lpm > 0 for v in a.villas) >= 3
-    assert DESIGNED_TAGS == 3478
+    assert DESIGNED_TAGS == 3479
 
 
 def test_balances_hold_over_a_day():
@@ -210,7 +210,7 @@ def test_gc3_every_equipment_from_a_template_and_conformant(pilot_run):
         assets = await p.store.run(p.store.list_assets)
         equipment = [a for a in assets if a["kind"] == "equipment"]
         from pilot import asset_model
-        assert len(equipment) == len(asset_model(p.twin)[1]) == 446
+        assert len(equipment) == len(asset_model(p.twin)[1]) == 447
         assert all(a["template"] for a in equipment), [a["asset_id"] for a in equipment if not a["template"]][:10]
         problems, used = {}, {}
         for a in equipment:

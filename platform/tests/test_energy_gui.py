@@ -121,6 +121,12 @@ def test_hosted_demo_energy(tmp_path):
             await pg.click("a.chip-tab[href='#energy-tariffs']")
             await pg.wait_for_selector("#preset-list [data-tariff='eg-res-2026-08']")
             assert await pg.locator("#preset-list [data-tariff]").count() >= 6
+            await pg.click("a.chip-tab[href='#energy-performance']")
+            await pg.wait_for_selector("#perf-period")
+            await pg.click("a.chip-tab[href='#energy-carbon']")
+            await pg.wait_for_selector("#co2-period")
+            await pg.click("#tab-maintenance")
+            await pg.wait_for_selector("#mnt-counts")
             assert errors == [], errors
             await browser.close()
     asyncio.run(run())

@@ -6634,6 +6634,9 @@
         values: q[m.meter_id].map((v) => ({quantity: v, export: null, cost: m.tariff_id ? Math.round(v * 2.55 * 100) / 100 : null}))}))});
     }
     if (p === "/api/energy/reconcile") return json({tolerance: 2, bills: [], counted: 0, passed: 0, verdict: false});
+    if (p === "/api/energy/carbon") return json({factors: [], sources: [], entries: [], presets: [], settings: {gwp: "AR6", intensity: null, memo: [], target: null},
+      gwp_sets: ["AR6", "AR5"], refrigerants: [], scopes: [1, 2, 3], categories: []});
+    if (p === "/api/energy/performance") return json({enpis: [], baselines: [], kinds: ["meter", "counter", "integral", "hours", "avg", "cdd", "hdd", "days", "constant", "asset_count"]});
     if (p.startsWith("/api/energy")) return err(501, "NOT_AVAILABLE", "Meters, tariffs and bills are saved and worked out by the platform, not in this browser demo");
     return null;
   }
@@ -6691,6 +6694,9 @@
     if (p.startsWith("/api/screens") || p === "/api/values") { const r = await screensApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/reports") || p.startsWith("/api/report-runs")) { const r = await reportsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/energy")) { const r = await energyApi(method, p, body, who, url); if (r) return r; }
+    if (p === "/api/maintenance") return json({plans: [], kinds: ["run_hours", "starts", "usage", "calendar", "condition"]});
+    if (p === "/api/maintenance/due") return json({due: []});
+    if (p.startsWith("/api/maintenance")) return err(501, "NOT_AVAILABLE", "Maintenance plans are kept and checked by the platform, not in this browser demo");
     if (p === "/api/history" || p === "/api/history-settings" || p.startsWith("/api/calcs")) { const r = await calcsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/assets") || p.startsWith("/api/templates")) {
       if (!assetsDb.size && !aSeeded) { aSeeded = true; aSeed(); }

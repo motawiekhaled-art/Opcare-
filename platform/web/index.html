@@ -25,6 +25,7 @@
       <a href="#alarms" id="tab-alarms" class="tab">Alarms <span id="alarm-badge" class="alarm-badge" hidden aria-live="polite"></span></a>
       <a href="#reports" id="tab-reports" class="tab">Reports</a>
       <a href="#energy" id="tab-energy" class="tab">Energy</a>
+      <a href="#maintenance" id="tab-maintenance" class="tab">Maintenance</a>
       <a href="#assets" id="tab-assets" class="tab">Assets</a>
       <a href="#sources" id="tab-sources" class="tab">Sources</a>
       <a href="#admin" id="tab-admin" class="tab" hidden>Admin</a>
@@ -108,6 +109,7 @@
 <main id="view-screens" class="page screens-page" hidden></main>
 <main id="view-reports" class="page reports-page" hidden></main>
 <main id="view-energy" class="page reports-page energy-page" hidden></main>
+<main id="view-maintenance" class="page reports-page maintenance-page" hidden></main>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
@@ -165,6 +167,7 @@
 <script src="/static/hmi-editor.js"></script>
 <script src="/static/reports.js"></script>
 <script src="/static/energy.js"></script>
+<script src="/static/maintenance.js"></script>
 <script>
   (() => {
     const b = document.getElementById("lang-btn"), ar = window.OpcareI18n.rtl;
