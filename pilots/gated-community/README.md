@@ -19,7 +19,7 @@ python pilots/gated-community/run.py --history-days 365 --db /tmp/gc.db     # a 
 ```
 
 One command starts the twin, the platform, an edge agent with the connectors, the 17 sources, the asset model and
-the calculated tags. The asset model has 473 assets: 446 pieces of equipment, every one from a template. Every tag is
+the calculated tags. The asset model has 474 assets: 447 pieces of equipment, every one from a template. Every tag is
 Good within seconds.
 
 ## The community
@@ -37,16 +37,16 @@ zones.
 | gc-pump-station | OPC UA | 46 | Pump-station PLC: tanks, header, analysers, 3 pumps × 12 |
 | gc-utility-plc | Modbus TCP | 12 | Inlet bulk meter, sewage lift station, irrigation main meter |
 | gc-lighting | Modbus TCP | 60 | Street-lighting gateway: 12 pillars |
-| gc-lv-meters | Modbus TCP | 26 | LV meters: T1, T2 and the large loads |
+| gc-lv-meters | Modbus TCP | 27 | LV meters: T1, T2 and the large loads (the clubhouse's two-way) |
 | gc-mv-rtu | IEC 60870-5-104 | 26 | 11 kV intake and substation RTU, incl. energy counters |
-| gc-bms | BACnet/IP | 56 | Clubhouse controller (chillers, AHUs, pool, lifts, fire panel, water meter), mosque and school behind it |
+| gc-bms | BACnet/IP | 57 | Clubhouse controller (chillers, AHUs, pool, lifts, fire panel, water meter, roof weather station), mosque and school behind it |
 | gc-solar | SunSpec | 8 | Two PV inverters |
 | gc-lorawan | LoRaWAN (ChirpStack) | 174 | Soil-moisture sensors, irrigation valves, waste bins |
 | gc-access-control | REST | 14 | Gates: barrier, entries, visitors, last plate |
 | gc-perimeter | MQTT JSON | 19 | Fence intrusion panel |
 | gc-cam-* (4) | ONVIF / RTSP | 12 | Cameras: online, frame rate, motion |
 | gc-ev-chargers | OCPP 1.6J / 2.0.1 | 24 | EV chargers through the OCPP proxy |
-| **17 sources** | **11 protocols** | **3,477** | |
+| **17 sources** | **11 protocols** | **3,479** | |
 
 One model (`model.py`) drives every device, in Cairo time. It covers sunrise and sunset, the temperature, prayer times,
 school days, and people's routines. Its balances close, so calculations have real answers:
@@ -101,15 +101,16 @@ clears when the power returns.
 
 | Step | Output | Test | Status |
 |---|---|---|---|
-| GC.1 Digital twin | this folder | one command; every source Good within 2 min; 3,477 tags as designed | done |
+| GC.1 Digital twin | this folder | one command; every source Good within 2 min; 3,479 tags as designed | done |
 | GC.2 Real site survey | questionnaire → visit → DAQ report → offer | report approved by the compound's engineer | questionnaire ready |
-| GC.3 Model and templates | 22 new built-in templates (villa, gate, tank, pillar, lift, EV charger, AHU, pool, bin …); 446 pieces of equipment from templates | every role bound, every asset conformant (pass); real site signed off (Gate 1) | done (twin) |
+| GC.3 Model and templates | 22 new built-in templates (villa, gate, tank, pillar, lift, EV charger, AHU, pool, bin …), a weather station (3.2); 447 pieces of equipment from templates | every role bound, every asset conformant (pass); real site signed off (Gate 1) | done (twin) |
 | GC.4 Calculations and history | 33 calculated tags; a year of history (9.1 M values) | equals hand calculation (pass); year-long queries < 2 s (pass, slowest 0.37 s) | done |
 | GC.5 Alarms | 20 alarm rules watching 703 tags; 8 incident scenarios and a zone power cut | right alarm, right priority, every protocol (pass); flood handled; journal and figures complete (pass) | done (twin) |
 | GC.5b Notifications | 12 people, guard shifts and a maintenance rotation, 4 escalation policies | the right person within a minute (1–5 s); escalation when not acknowledged; flood as one message; acknowledge by link and by reply (pass) | done (twin) |
 | GC.6 Screens | 12 screens (673 elements, 775 bindings) for overview, water, power, security, clubhouse, neighbourhoods, pumps; English and Arabic | incidents shown on the right equipment and rolled up; ten operator tasks done by script; three staff unaided (to do on site) | twin done; staff test to do |
-| GC.6b Reports and technician app | Arabic names for all 473 assets, 12 people, rotas and policies; daily facility, security shift and monthly utilities reports (PDF, Excel, e-mail, WhatsApp); technician accounts, a weekly meter round, QR stickers | daily report equals history figure by figure, and the 300 villa meters added up (pass); a technician's alarm → work order → readings, in today's report and on his phone (pass) | done (twin) |
+| GC.6b Reports and technician app | Arabic names for all 474 assets, 12 people, rotas and policies; daily facility, security shift and monthly utilities reports (PDF, Excel, e-mail, WhatsApp); technician accounts, a weekly meter round, QR stickers | daily report equals history figure by figure, and the 300 villa meters added up (pass); a technician's alarm → work order → readings, in today's report and on his phone (pass) | done (twin) |
 | GC.7 Energy model | 18 meters (6 utility accounts, sub-meters, PV, EV, 5 virtual: losses, common services, villas, water not billed); 7 tariffs (Egyptian MV, commercial with net metering, residential, water, gas; EV time of use; a bulk-water contract); monthly bills made by the twin's utility | every bill on a real reading within ±2 % of the platform, quantity and amount; the estimated one flagged and not counted; a wrong paper bill caught (pass) | done (twin) |
+| GC.7b Energy performance | 6 EnPIs (kWh per occupied villa per day, pumping kWh/m³, chillers kW/TR, street lighting kWh/km/night, solar share, network losses); 3 baselines (pump station on water pumped, street lighting on dark hours, villas on cooling degree days); two measures in the twin (LED street lighting, lower pump pressure) | savings equal the engineer's workbook recalculated in LibreOffice, and the true savings (the model run again without the measures) within the 90 % uncertainty; villas with no measure: savings near zero (pass) | done (twin) |
 | GC.8 | carbon (3.3), maintenance / control / AI | each phase gate run on the community | |
 
 ## Notifications
@@ -203,6 +204,21 @@ Its meters read a little differently from ours (−0.8 % to +1.1 %); the first w
 difference matching the utility meter's error; the estimated bill is outside and not counted; losses are 1–2 % of the
 intake; villas plus common services make up the transformers; water not billed is positive; costs follow the tariffs;
 a paper gas bill with a 10 % wrong amount is caught.
+
+**GC.7b – energy performance** (`energy_model.performance()`, Energy › Performance and savings). A roof weather station
+on the clubhouse BMS gives the outdoor temperature. `run.py --ecm-days N` (or `Pilot(ecm_days=N)`) puts two measures in
+the twin N days ago: the street-lighting lanterns retrofitted to LED (38 % less power) and the pump station's pressure
+set-point lowered (45 → 41 m of head). The baselines are fitted on the history before them.
+
+**GC.7b tests:** with 66 days of history and the measures 21 days ago:
+- every baseline is valid;
+- the pump station's savings agree with the true savings within the 90 % uncertainty (about 7 %); the true savings are
+  worked out by running the twin's model again without the measures;
+- the street lighting's savings agree within 1 % (38 %);
+- the villas, with no measure, save nothing within the uncertainty, although their simple EnPI falls;
+- the engineer's workbook, recalculated by LibreOffice, gives the same coefficients and savings;
+- the EnPIs are plausible: chillers at 0.765 kW/TR (COP 4.6), losses 1–2 %, the occupied villas counted from their
+  assets.
 
 ## Gate 2 rehearsal
 

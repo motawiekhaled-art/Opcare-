@@ -57,7 +57,7 @@
     return st.data;
   }
   function nav(cur) {
-    return h("div", {class: "notify-tabs", role: "tablist"}, [["#energy", "Use and cost"], ["#energy-bills", "Utility bills"], ["#energy-meters", "Meters"], ["#energy-tariffs", "Tariffs"]].map(([href, text]) =>
+    return h("div", {class: "notify-tabs", role: "tablist"}, [["#energy", "Use and cost"], ["#energy-performance", "Performance and savings"], ["#energy-bills", "Utility bills"], ["#energy-meters", "Meters"], ["#energy-tariffs", "Tariffs"]].map(([href, text]) =>
       h("a", {href, class: `chip-tab${cur === href ? " on" : ""}`, role: "tab", "aria-selected": cur === href ? "true" : "false"}, text)));
   }
   function head(cur, intro) {
@@ -68,6 +68,9 @@
     const root = $("view-energy");
     if (!window.opcareMe) { const r = await api("/api/me"); if (r.ok) window.opcareMe = r.data; }    // the role decides what is offered
     if (hash === "#energy-bills") return bills(root);
+    if (hash === "#energy-performance") return performance(root);
+    if (hash.startsWith("#energy-baseline-")) return baselineForm(root, decodeURIComponent(hash.slice(17)));
+    if (hash.startsWith("#energy-enpi-")) return enpiForm(root, decodeURIComponent(hash.slice(13)));
     if (hash === "#energy-meters") return metersPage(root);
     if (hash.startsWith("#energy-meter-")) return meterForm(root, decodeURIComponent(hash.slice(14)));
     if (hash === "#energy-tariffs") return tariffsPage(root);
@@ -360,6 +363,192 @@
             if (!x.ok) { toast(msg(x), "error"); return; } st.form = null; location.hash = "#energy-tariffs";
           }}, "Delete") : null)),
       trial);
+  }
+
+
+  // ------------------------------------------------------------------ performance: EnPIs, baselines, savings (roadmap 3.2)
+  const KIND_TEXT = {meter: "Meter", counter: "Counter increase", integral: "Rate × hours", hours: "Hours on", avg: "Average", cdd: "Cooling degree days",
+    hdd: "Heating degree days", days: "Days", constant: "Constant", asset_count: "Number of assets"};
+  const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  async function performance(root) {
+    await load(true);
+    const ov = await api("/api/energy/performance");
+    if (!ov.ok) throw new Error(msg(ov));
+    const P = ov.data;
+    if (!st.perf) {
+      const b0 = P.baselines[0];
+      st.perf = {from: b0 ? b0.to : localToday(), to: localToday(), interval: "day", baseline: b0?.baseline_id || null};
+    }
+    const q = st.perf;
+    const ev = P.enpis.length && q.to > q.from ? await api(`/api/energy/enpis/values?from=${q.from}&to=${q.to}&interval=${q.interval === "day" && daysBetween(q.from, q.to) > 62 ? "month" : q.interval}`) : null;
+    const period = h("form", {class: "panel report-period", id: "perf-period", onsubmit: (e) => { e.preventDefault(); performance(root); }},
+      h("label", {class: "field"}, h("span", {}, "Reporting period from"), h("input", {type: "date", id: "perf-from", value: q.from, onchange: (e) => { q.from = e.target.value; }})),
+      h("label", {class: "field"}, h("span", {}, "to (not included)"), h("input", {type: "date", id: "perf-to", value: q.to, onchange: (e) => { q.to = e.target.value; }})),
+      h("label", {class: "field"}, h("span", {}, "Interval"), h("select", {onchange: (e) => { q.interval = e.target.value; }},
+        h("option", {value: "day", selected: q.interval === "day" ? "selected" : null}, L().t("day")), h("option", {value: "month", selected: q.interval === "month" ? "selected" : null}, L().t("month")))),
+      h("button", {type: "submit", class: "btn primary", id: "perf-show"}, "Show"));
+    const enpiTable = ev && ev.ok ? h("div", {class: "table-wrap"}, h("table", {class: "grid compact", id: "enpi-table"},
+      h("thead", {}, h("tr", {}, ["Indicator", "Unit", "Base period", "Reporting period", "Change", ""].map((x) => h("th", {scope: "col"}, x)))),
+      h("tbody", {}, ev.data.enpis.map((e) => {
+        const good = e.change_pct === null ? null : (e.lower_is_better ? e.change_pct < 0 : e.change_pct > 0);
+        return h("tr", {"data-enpi": e.enpi_id}, h("th", {scope: "row"}, pick(e, "name"), e.target_pct ? h("div", {class: "muted small"}, h("span", {}, "target"), " ", h("span", {translate: "no"}, `${e.lower_is_better ? "−" : "+"}${e.target_pct} %`)) : ""),
+          h("td", {translate: "no"}, e.unit), h("td", {class: "num", translate: "no"}, num(e.base_value, e.decimals)), h("td", {class: "num", translate: "no"}, num(e.value, e.decimals)),
+          h("td", {class: `num ${good === null ? "" : good ? "good" : "bad"}`, translate: "no"}, pct(e.change_pct)),
+          h("td", {class: "actions-cell"}, can("engineer") ? h("a", {class: "btn small", href: `#energy-enpi-${enc(e.enpi_id)}`}, "Edit") : null));
+      })))) : h("p", {class: "muted"}, P.enpis.length ? "Pick a reporting period." : "No indicators yet.");
+    const sel = P.baselines.find((b) => b.baseline_id === q.baseline) || P.baselines[0];
+    let savingsPanel = null;
+    if (sel && q.to > q.from) {
+      const r = await api(`/api/energy/baselines/${enc(sel.baseline_id)}/savings?from=${q.from}&to=${q.to}`);
+      savingsPanel = r.ok ? savingsView(sel, r.data) : h("p", {class: "err-line"}, msg(r));
+    }
+    put(root, head("#energy-performance", "Energy performance indicators (ISO 50001) against their base period, and the savings of energy measures: a baseline model of the energy on what drives it (weather, water pumped, dark hours…), fitted on the days before the measure, gives what would have been used; less what was metered is the saving."),
+      period,
+      h("section", {class: "panel"}, h("div", {class: "toolbar"}, h("h2", {}, "Indicators (EnPIs)"), can("engineer") ? h("a", {class: "btn", href: "#energy-enpi-", id: "enpi-new", onclick: () => { st.form = null; }}, "New indicator") : null), enpiTable,
+        h("p", {class: "muted small"}, "The change compares the reporting period with the base period as they are, without correcting for the weather; the savings below are corrected.")),
+      h("section", {class: "panel"}, h("div", {class: "toolbar"}, h("h2", {}, "Baselines and savings"), can("engineer") ? h("a", {class: "btn", href: "#energy-baseline-", id: "baseline-new", onclick: () => { st.form = null; }}, "New baseline") : null),
+        P.baselines.length ? h("div", {class: "notify-tabs", id: "baseline-pick"}, P.baselines.map((b) => h("button", {type: "button", class: `chip-tab${sel && b.baseline_id === sel.baseline_id ? " on" : ""}`, "data-baseline": b.baseline_id,
+          onclick: () => { q.baseline = b.baseline_id; performance(root); }}, pick(b, "name")))) : h("p", {class: "muted"}, "No baselines yet."),
+        savingsPanel));
+  }
+  function daysBetween(a, b) { return Math.round((new Date(b) - new Date(a)) / 86400000); }
+  function savingsView(b, sv) {
+    const m = b.model, names = b.variables.map((v) => pick(v, "name"));
+    const eq = h("p", {class: "small eq", dir: "ltr", id: "model-eq"}, h("span", {translate: "no"}, `E = ${num(m.beta[0], 2)}`),
+      b.variables.map((v, i) => [h("span", {translate: "no"}, ` ${m.beta[i + 1] < 0 ? "−" : "+"} ${num(Math.abs(m.beta[i + 1]), 4)} × `), h("bdi", {translate: "no"}, pick(v, "name"))]));
+    const unc = sv.uncertainty;
+    const figs = h("div", {class: "report-figs", id: "savings-figs"},
+      h("div", {class: `rfig ${m.valid ? "ok" : "bad"}`}, h("div", {class: "rfig-label"}, "Model"), h("div", {class: "rfig-val", id: "model-valid"}, m.valid ? "Valid" : "Not valid"),
+        h("div", {class: "muted small", translate: "no"}, `\u2066R² ${num(m.r2, 3)} · CV(RMSE) ${num(m.cv_rmse, 1)} % · n ${m.n}\u2069`)),
+      h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, "Adjusted baseline"), h("div", {class: "rfig-val", translate: "no"}, num(sv.predicted, 0)), h("div", {class: "muted small"}, h("span", {}, "metered"), " ", h("span", {translate: "no"}, num(sv.actual, 0)))),
+      h("div", {class: `rfig ${sv.savings > 0 ? "ok" : ""}`}, h("div", {class: "rfig-label"}, "Savings"), h("div", {class: "rfig-val", id: "savings-total", translate: "no"}, num(sv.savings, 0)),
+        h("div", {class: "muted small", translate: "no"}, `\u2066${pct(sv.savings_pct)}${unc ? ` ± ${num(unc.absolute, 0)} (90 %)` : ""}\u2069`)));
+    const notes = [...m.reasons.map((x) => h("li", {class: "err-line"}, x)), ...(m.warnings || []).map((x) => h("li", {class: "muted"}, x)),
+      sv.outside ? h("li", {class: "warn-text"}, h("span", {translate: "no"}, String(sv.outside)), " ", h("span", {}, "interval(s) with a variable outside the baseline's range: the model is used beyond what it was fitted on.")) : null].filter(Boolean);
+    return h("div", {id: "savings", "data-baseline": b.baseline_id},
+      eq,
+      h("p", {class: "muted small"}, h("span", {}, "Baseline period"), " ", h("span", {translate: "no"}, `${day(b.from)} → ${day(b.to)}`), " · ", h("span", {}, "balance point"), " ",
+        h("span", {translate: "no"}, m.cdd_base !== null && m.cdd_base !== undefined ? `${m.cdd_base} °C` : "—"), b.notes ? [" · ", h("span", {translate: "no"}, b.notes)] : ""),
+      figs, notes.length ? h("ul", {class: "small"}, notes) : null,
+      cumChart(sv),
+      h("div", {class: "toolbar"},
+        h("button", {type: "button", class: "btn", id: "workbook", onclick: async () => {
+          const res = await fetch(`/api/energy/baselines/${enc(b.baseline_id)}/workbook?from=${sv.from}&to=${sv.to}`, {headers: {"Authorization": `Bearer ${token()}`}});
+          if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
+          const a = h("a", {href: URL.createObjectURL(await res.blob()), download: `savings-${b.baseline_id}-${sv.from}-${sv.to}.xlsx`}); document.body.append(a); a.click(); a.remove();
+        }}, "Engineer's workbook (Excel)"),
+        can("engineer") ? h("a", {class: "btn", href: `#energy-baseline-${enc(b.baseline_id)}`}, "Edit the baseline") : null),
+      h("details", {}, h("summary", {}, "Interval by interval"), h("div", {class: "table-wrap"}, h("table", {class: "grid compact", id: "savings-table"},
+        h("thead", {}, h("tr", {}, [L().t("From"), ...names, L().t("Adjusted baseline"), L().t("Metered"), L().t("Savings"), L().t("Cumulative")].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, sv.intervals.map((r) => h("tr", {class: r.outside && r.outside.length ? "warn" : ""}, h("td", {translate: "no"}, day(r.from)),
+          (r.x || []).map((x) => h("td", {class: "num", translate: "no"}, num(x))), h("td", {class: "num", translate: "no"}, num(r.predicted)),
+          h("td", {class: "num", translate: "no"}, num(r.energy)), h("td", {class: "num", translate: "no"}, num(r.savings)), h("td", {class: "num", translate: "no"}, num(r.cumulative)))))))));
+  }
+  function cumChart(sv) {
+    const pts = sv.intervals.filter((r) => r.predicted !== null && r.predicted !== undefined);
+    const W = 720, H = 200, P = 40, ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "chart"); svg.setAttribute("id", "savings-chart"); svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", `${L().t("Cumulative savings")}: ${num(sv.savings, 0)}`);
+    if (!pts.length) return svg;
+    const vals = pts.map((r) => r.cumulative), lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), span = hi - lo || 1;
+    const x = (i) => P + (W - 2 * P) * (pts.length === 1 ? 0.5 : i / (pts.length - 1)), y = (v) => H - P - (H - 2 * P) * (v - lo) / span;
+    const el = (t, a) => { const e = document.createElementNS(ns, t); Object.entries(a).forEach(([k, v]) => e.setAttribute(k, v)); svg.append(e); return e; };
+    el("line", {x1: P, x2: W - P, y1: y(0), y2: y(0), stroke: "#C5CED8"});
+    el("polyline", {points: vals.map((v, i) => `${x(i)},${y(v)}`).join(" "), fill: "none", stroke: "#1E8449", "stroke-width": 2.5});
+    const lab = el("text", {x: W - P, y: y(vals[vals.length - 1]) - 6, "text-anchor": "end", "font-size": 12, fill: "#1D2939"}); lab.textContent = num(vals[vals.length - 1], 0);
+    return svg;
+  }
+  function sourceRows(list, redraw, opts = {}) {
+    const d = st.data;
+    return h("div", {class: "src-rows"}, list.map((x, i) => h("div", {class: "toolbar small", "data-src": i},
+      h("select", {"aria-label": L().t("Source"), onchange: (e) => { Object.keys(x).forEach((k) => delete x[k]); x.kind = e.target.value; redraw(); }},
+        Object.keys(KIND_TEXT).map((k) => h("option", {value: k, selected: x.kind === k ? "selected" : null}, KIND_TEXT[k]))),
+      x.kind === "meter" ? h("select", {"aria-label": L().t("Meter"), onchange: (e) => { x.meter = e.target.value; }}, h("option", {value: ""}, "—"),
+        d.meters.map((m) => h("option", {value: m.meter_id, selected: x.meter === m.meter_id ? "selected" : null}, pick(m, "name")))) : null,
+      ["counter", "integral", "hours", "avg", "cdd", "hdd"].includes(x.kind) ? h("input", {class: "mono", placeholder: "tag", value: x.tag || "", "aria-label": L().t("Tag"), oninput: (e) => { x.tag = e.target.value; }}) : null,
+      ["counter", "integral"].includes(x.kind) ? [h("span", {}, "×"), h("input", {type: "number", step: "any", value: x.factor ?? 1, style: "width:6em", "aria-label": L().t("Factor"), oninput: (e) => { x.factor = Number(e.target.value); }})] : null,
+      ["cdd", "hdd"].includes(x.kind) ? [h("span", {}, "base °C"), h("input", {value: x.base ?? (opts.auto ? "auto" : 18), style: "width:5em", "aria-label": L().t("Base"), oninput: (e) => { x.base = e.target.value === "auto" ? "auto" : Number(e.target.value); }})] : null,
+      x.kind === "constant" ? h("input", {type: "number", step: "any", value: x.value ?? "", style: "width:8em", "aria-label": L().t("Value"), oninput: (e) => { x.value = Number(e.target.value); }}) : null,
+      x.kind === "asset_count" ? [h("input", {value: x.template || "", placeholder: "template", style: "width:9em", "aria-label": L().t("Template"), oninput: (e) => { x.template = e.target.value; }}),
+        h("input", {value: x.attr || "", placeholder: "attribute", style: "width:9em", "aria-label": L().t("Attribute"), oninput: (e) => { x.attr = e.target.value; x.equals = true; }})] : null,
+      opts.single ? null : h("button", {type: "button", class: "btn small", onclick: () => { list.splice(i, 1); redraw(); }}, "Remove"))),
+      opts.single ? null : h("button", {type: "button", class: "btn small", onclick: () => { list.push({kind: "meter"}); redraw(); }}, "Add"));
+  }
+  async function baselineForm(root, bid) {
+    if (!can("engineer")) { put(root, h("div", {class: "panel"}, h("p", {}, "Only engineers define baselines."))); return; }
+    await load();
+    if (!st.form || st.form._kind !== "baseline" || st.form._id !== bid) {
+      const ov = await api("/api/energy/performance");
+      const b = (ov.data?.baselines || []).find((x) => x.baseline_id === bid);
+      st.form = b ? {...JSON.parse(JSON.stringify(b)), _kind: "baseline", _id: bid}
+        : {_kind: "baseline", _id: bid, baseline_id: "", name: "", interval: "day", energy: [{kind: "meter"}], variables: [], from: "", to: ""};
+    }
+    const f = st.form, redraw = () => baselineForm(root, bid);
+    const txt = (label, key, attrs = {}) => h("label", {class: "field"}, h("span", {}, label), h("input", {...attrs, id: `bl-${key}`, value: f[key] ?? "", oninput: (e) => { f[key] = e.target.value; }}));
+    put(root, head("#energy-performance", bid ? `${L().t("Baseline")} ${bid}` : L().t("New baseline")),
+      h("form", {class: "panel", id: "baseline-form", onsubmit: async (e) => {
+        e.preventDefault();
+        const body = {...f}; ["_kind", "_id", "model", "updated", "updated_by"].forEach((k) => delete body[k]);
+        const x = await api(`/api/energy/baselines/${enc(bid || body.baseline_id)}`, "PUT", body);
+        if (!x.ok) { toast(msg(x), "error"); return; }
+        toast(L().t("Baseline fitted and saved.")); st.form = null; st.perf = null; location.hash = "#energy-performance";
+      }},
+        h("div", {class: "form-grid"}, bid ? null : txt("Baseline id", "baseline_id", {required: true, class: "mono"}), txt("Name", "name", {required: true}), txt("Name in Arabic", "name_ar", {dir: "rtl"}),
+          txt("Baseline period from", "from", {type: "date", required: true}), txt("to (not included)", "to", {type: "date", required: true}),
+          h("label", {class: "field"}, h("span", {}, "Interval"), h("select", {id: "bl-interval", onchange: (e) => { f.interval = e.target.value; }},
+            h("option", {value: "day", selected: f.interval === "day" ? "selected" : null}, L().t("day")), h("option", {value: "month", selected: f.interval === "month" ? "selected" : null}, L().t("month"))))),
+        h("h3", {}, "Energy"), sourceRows(f.energy, redraw),
+        h("h3", {}, "Relevant variables"),
+        h("p", {class: "muted small"}, "What drives the energy: degree days from the outdoor temperature (base \u201cauto\u201d finds the balance point), water pumped, dark hours, occupancy… At most six."),
+        f.variables.map((v, i) => h("div", {class: "panel", "data-var": i}, h("div", {class: "toolbar small"},
+          h("input", {value: v.name || "", placeholder: L().t("Name"), "aria-label": L().t("Variable name"), oninput: (e) => { v.name = e.target.value; }}),
+          h("input", {value: v.unit || "", placeholder: L().t("Unit"), style: "width:6em", "aria-label": L().t("Unit"), oninput: (e) => { v.unit = e.target.value; }}),
+          h("button", {type: "button", class: "btn small", onclick: () => { f.variables.splice(i, 1); redraw(); }}, "Remove")),
+          sourceRows([v.source], redraw, {single: true, auto: true}))),
+        h("button", {type: "button", class: "btn small", id: "bl-add-var", onclick: () => { f.variables.push({name: "", source: {kind: "cdd", tag: "", base: "auto"}}); redraw(); }}, "Add a variable"),
+        h("div", {class: "toolbar"}, h("button", {type: "submit", class: "btn primary", id: "baseline-save"}, "Fit and save"), h("a", {class: "btn", href: "#energy-performance", onclick: () => { st.form = null; }}, "Cancel"),
+          bid ? h("button", {type: "button", class: "btn danger", onclick: async () => {
+            if (!confirm(L().t("Delete this baseline?"))) return;
+            const x = await api(`/api/energy/baselines/${enc(bid)}`, "DELETE"); if (!x.ok) { toast(msg(x), "error"); return; }
+            st.form = null; st.perf = null; location.hash = "#energy-performance";
+          }}, "Delete") : null)));
+  }
+  async function enpiForm(root, eid) {
+    if (!can("engineer")) { put(root, h("div", {class: "panel"}, h("p", {}, "Only engineers define indicators."))); return; }
+    await load();
+    if (!st.form || st.form._kind !== "enpi" || st.form._id !== eid) {
+      const ov = await api("/api/energy/performance");
+      const e = (ov.data?.enpis || []).find((x) => x.enpi_id === eid);
+      st.form = e ? {...JSON.parse(JSON.stringify(e)), _kind: "enpi", _id: eid, per: e.per || [], base: e.base || {from: "", to: ""}}
+        : {_kind: "enpi", _id: eid, enpi_id: "", name: "", unit: "", numerator: [{kind: "meter"}], denominator: [{kind: "constant", value: 1}], per: [], scale: 1, decimals: 2, lower_is_better: true, base: {from: "", to: ""}};
+    }
+    const f = st.form, redraw = () => enpiForm(root, eid);
+    const txt = (label, key, attrs = {}) => h("label", {class: "field"}, h("span", {}, label), h("input", {...attrs, id: `enpi-${key}`, value: f[key] ?? "", oninput: (e) => { f[key] = attrs.type === "number" ? Number(e.target.value) : e.target.value; }}));
+    put(root, head("#energy-performance", eid ? `${L().t("Indicator")} ${eid}` : L().t("New indicator")),
+      h("form", {class: "panel", id: "enpi-form", onsubmit: async (e) => {
+        e.preventDefault();
+        const body = {...f}; ["_kind", "_id", "updated", "updated_by"].forEach((k) => delete body[k]);
+        if (!body.base?.from || !body.base?.to) body.base = null;
+        if (body.target_pct === "" || body.target_pct === undefined) body.target_pct = null;
+        const x = await api(`/api/energy/enpis/${enc(eid || body.enpi_id)}`, "PUT", body);
+        if (!x.ok) { toast(msg(x), "error"); return; }
+        toast(L().t("Indicator saved.")); st.form = null; location.hash = "#energy-performance";
+      }},
+        h("div", {class: "form-grid"}, eid ? null : txt("Indicator id", "enpi_id", {required: true, class: "mono"}), txt("Name", "name", {required: true}), txt("Name in Arabic", "name_ar", {dir: "rtl"}),
+          txt("Unit", "unit"), txt("Scale (100 for %)", "scale", {type: "number", step: "any"}), txt("Decimals", "decimals", {type: "number", min: 0, max: 6}),
+          txt("Improvement target (%)", "target_pct", {type: "number", step: "any", min: 0}),
+          h("label", {class: "field check"}, h("input", {type: "checkbox", checked: f.lower_is_better, onchange: (e) => { f.lower_is_better = e.target.checked; }}), h("span", {}, "Lower is better")),
+          h("label", {class: "field"}, h("span", {}, "Base period from"), h("input", {type: "date", value: f.base.from, oninput: (e) => { f.base.from = e.target.value; }})),
+          h("label", {class: "field"}, h("span", {}, "to (not included)"), h("input", {type: "date", value: f.base.to, oninput: (e) => { f.base.to = e.target.value; }}))),
+        h("h3", {}, "Numerator (added)"), sourceRows(f.numerator, redraw),
+        h("h3", {}, "Denominator (added)"), sourceRows(f.denominator, redraw),
+        h("h3", {}, "Denominator multiplied by"), sourceRows(f.per, redraw),
+        h("div", {class: "toolbar"}, h("button", {type: "submit", class: "btn primary", id: "enpi-save"}, "Save"), h("a", {class: "btn", href: "#energy-performance", onclick: () => { st.form = null; }}, "Cancel"),
+          eid ? h("button", {type: "button", class: "btn danger", onclick: async () => {
+            if (!confirm(L().t("Delete this indicator?"))) return;
+            const x = await api(`/api/energy/enpis/${enc(eid)}`, "DELETE"); if (!x.ok) { toast(msg(x), "error"); return; }
+            st.form = null; location.hash = "#energy-performance";
+          }}, "Delete") : null)));
   }
 
   window.OpcareEnergy = {route};

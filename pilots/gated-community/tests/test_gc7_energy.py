@@ -52,7 +52,8 @@ def test_monthly_totals_agree_with_the_utility_bills():
                 assert b["status"] == "pass", b
                 assert abs(b["quantity_diff"]) <= 2 and abs(b["amount_diff"]) <= 2, b
                 # the utility's meter reads err % off ours: the difference shows it
-                assert abs(b["quantity_diff"] + EM.ACCOUNTS[b["meter_id"]] * 100 / (1 + EM.ACCOUNTS[b["meter_id"]])) < 0.6, b
+                # (the bill rounds to 0.1: on a few m³ of gas that alone is some tenths of a per cent)
+                assert abs(b["quantity_diff"] + EM.ACCOUNTS[b["meter_id"]] * 100 / (1 + EM.ACCOUNTS[b["meter_id"]])) < 0.6 + 5 / b["billed"], b
             assert rec["verdict"] is True and rec["counted"] == len(rec["bills"]) - 1
             club = by["club-meter"][-1]
             assert club["billed_export"] and club["measured_export"] and abs(club["export_diff"]) <= 2      # solar sent back to the network

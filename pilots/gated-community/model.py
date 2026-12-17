@@ -45,6 +45,10 @@ class Model:
         self.c = community or C.build()
         self.t = now or time.time()
         self.incidents: dict[str, dict] = {}
+        # energy conservation measures (step 3.2): name -> the time (epoch s) they take effect
+        #   lighting-led   street lighting retrofitted to LED: 38 % less power
+        #   pump-pressure  the pump station's pressure set-point lowered: 41 m of head instead of 45
+        self.ecm: dict[str, float] = {}
         rnd = lambda key, lo, hi: lo + (zlib.crc32(key.encode()) % 10000) / 10000 * (hi - lo)   # noqa: E731
         self.reg = {}                                        # registers that grow: energy, volume, hours
         for vl in self.c.villas:
@@ -119,6 +123,7 @@ class Model:
                 g.update(entries=0, exits=0)
         inc = self.incidents
         v: dict = {"temp": round(temp, 2), "sun": round(sun, 3), "local_hour": round(h, 3)}
+        ecm = {k for k, at in self.ecm.items() if now >= at}
         hr = dt / 3600
 
         # --- villas: electricity, water, gas
@@ -270,7 +275,7 @@ class Model:
             run = i in running
             if run:
                 q = q_each
-                head = 45.0 + 0.0004 * q * q
+                head = (41.0 if "pump-pressure" in ecm else 45.0) + 0.0004 * q * q
                 eta = max(0.35, 0.78 - 0.9 * (q / 150 - 1) ** 2)
                 hyd = RHO_G * (q / 3600) * head / 1000
                 kw = hyd / eta / 0.94
@@ -313,7 +318,7 @@ class Model:
         lights, light_kw = [], 0.0
         for i in range(C.PILLARS):
             on = dark and cut != C.ZONES[i // 2]
-            kw = (7.5 + 0.2 * (i % 4)) * (0.5 if 0 <= h < 5 else 1.0) if on else 0.0
+            kw = (7.5 + 0.2 * (i % 4)) * (0.5 if 0 <= h < 5 else 1.0) * (0.62 if "lighting-led" in ecm else 1.0) if on else 0.0
             self.reg[f"pl{i}.kwh"] += kw * hr
             light_kw += kw
             lights.append({"on": on, "kw": round(kw, 2), "kwh": round(self.reg[f"pl{i}.kwh"], 1), "photocell": dark, "door": False})

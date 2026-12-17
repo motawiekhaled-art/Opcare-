@@ -1,0 +1,79 @@
+{
+ "template_id": "weather-station",
+ "name": "Weather station",
+ "industry": "HVAC & buildings",
+ "description": "An outdoor weather station: temperature (for degree days and energy baselines), humidity, solar irradiance, wind.",
+ "attributes": [
+  {
+   "name": "Mounting",
+   "type": "choice",
+   "choices": [
+    "Roof",
+    "Mast",
+    "Wall"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "outdoor_temperature",
+   "label": "Outdoor temperature",
+   "data_type": "number",
+   "match": [
+    "outdoor temp",
+    "outdoor temperature",
+    "outside air temperature",
+    "oat",
+    "ambient temperature"
+   ],
+   "required": true,
+   "units": [
+    "°C",
+    "°F",
+    "K"
+   ]
+  },
+  {
+   "role": "humidity",
+   "label": "Relative humidity",
+   "data_type": "number",
+   "match": [
+    "humidity",
+    "relative humidity",
+    "rh"
+   ],
+   "units": [
+    "%"
+   ]
+  },
+  {
+   "role": "irradiance",
+   "label": "Solar irradiance",
+   "data_type": "number",
+   "match": [
+    "irradiance",
+    "solar radiation",
+    "ghi"
+   ],
+   "units": [
+    "W/m²",
+    "W/m2"
+   ]
+  },
+  {
+   "role": "wind_speed",
+   "label": "Wind speed",
+   "data_type": "number",
+   "match": [
+    "wind speed",
+    "wind"
+   ],
+   "units": [
+    "m/s",
+    "km/h"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}
