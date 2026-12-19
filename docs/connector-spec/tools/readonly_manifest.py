@@ -48,7 +48,7 @@ def manifest() -> dict:
         entry = {"Dockerfile": sha(df)}
         for src in copies(df):
             for f in files_of(src):
-                entry[str(f.relative_to(ROOT))] = sha(f)
+                entry[f.relative_to(ROOT).as_posix()] = sha(f)
         out[image] = entry
     return out
 
