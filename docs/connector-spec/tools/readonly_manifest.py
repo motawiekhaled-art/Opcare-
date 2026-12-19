@@ -21,7 +21,8 @@ SKIP = ("__pycache__", ".pyc", ".pytest_cache")
 
 
 def sha(p: pathlib.Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
+    """SHA-256 of the file with CRLF read as LF, so a Windows checkout (git autocrlf) gives the same answer."""
+    return hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def files_of(src: str) -> list[pathlib.Path]:
