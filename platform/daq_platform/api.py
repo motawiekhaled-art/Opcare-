@@ -893,6 +893,87 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         await auth(request, "viewer")
         return JSONResponse(await mnt.history(request.path_params["aid"]))
 
+    # -------------------------------------------------------------- production: OEE, downtime, shift logbook (roadmap 4.2)
+    prod = platform.production
+
+    async def prod_overview(request):
+        await auth(request, "viewer")
+        return JSONResponse({**prod.overview(), "areas_all": prod.areas()})
+
+    async def prod_oee(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        return JSONResponse(await prod.oee(request.path_params["lid"], f, t))
+
+    async def prod_stops(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        ln = prod.lines.get(request.path_params["lid"])
+        if not ln:
+            raise ApiError(404, "NOT_FOUND", "no such line")
+        stops = await prod.stops(ln, prod.local(f), min(prod.local(t), now_ms()))
+        if request.query_params.get("all") != "1":
+            stops = [x for x in stops if not x["micro"]]
+        return JSONResponse({"stops": stops})
+
+    async def prod_code(request):
+        who = await auth(request, "operator")
+        d = await body(request)
+        if not isinstance(d, dict):
+            raise ApiError(400, "BAD_REQUEST", "body must be an object")
+        try:
+            start = int(d.get("start_ms"))
+        except (TypeError, ValueError):
+            raise ApiError(400, "BAD_REQUEST", "start_ms: the stop's start") from None
+        c = await prod.set_reason(request.path_params["lid"], start, str(d.get("code") or ""), d.get("note"), who["user"])
+        await store.run(store.audit, who["user"], "production.stop.reason", f"{request.path_params['lid']}|{start}", c["code"])
+        return JSONResponse(c)
+
+    async def prod_save_line(request):
+        who = await auth(request, "engineer")
+        ln = await prod.save_line(await body(request), who["user"], request.path_params["lid"])
+        await store.run(store.audit, who["user"], "production.line", ln["line_id"], ln["name"][:200])
+        return JSONResponse(ln)
+
+    async def prod_delete_line(request):
+        who = await auth(request, "engineer")
+        await prod.delete_line(request.path_params["lid"])
+        await store.run(store.audit, who["user"], "production.line.delete", request.path_params["lid"], "")
+        return JSONResponse({"deleted": request.path_params["lid"]})
+
+    async def prod_settings(request):
+        who = await auth(request, "engineer")
+        s = await prod.save_settings(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "production.settings", "production", f"{len(s['reasons'])} reasons, {len(s['areas'])} areas")
+        return JSONResponse(s)
+
+    async def log_shift(request):
+        await auth(request, "viewer")
+        q = request.query_params
+        return JSONResponse(await prod.shift_view(request.path_params["area"], q.get("date") or None, q.get("shift") or None))
+
+    async def log_add(request):
+        who = await auth(request, "operator")
+        e = await prod.add_entry(await body(request), who["user"])
+        await store.run(store.audit, who["user"], "logbook.entry", e["area"], f"{e['date']} {e['shift']}: {e['text'][:200]}")
+        return JSONResponse(e, status_code=201)
+
+    async def log_close(request):
+        who = await auth(request, "operator")
+        d = await body(request) if (request.headers.get("content-length") or "0") != "0" else {}
+        e = await prod.close_issue(request.path_params["eid"], (d or {}).get("note"), who["user"])
+        await store.run(store.audit, who["user"], "logbook.issue.close", e["area"], e["entry_id"])
+        return JSONResponse(e)
+
+    async def log_sign(request):
+        who = await auth(request, "operator")
+        d = await body(request)
+        if not isinstance(d, dict):
+            raise ApiError(400, "BAD_REQUEST", "body must be an object")
+        s = await prod.sign(request.path_params["area"], str(d.get("date") or ""), str(d.get("shift") or ""), who["user"])
+        await store.run(store.audit, who["user"], "logbook.handover.sign", request.path_params["area"], f"{s['date']} {s['shift']}")
+        return JSONResponse(s)
+
     # -------------------------------------------------------------- field work, technician app (roadmap 2.4)
     field = platform.field
 
@@ -1615,6 +1696,17 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/maintenance/plans/{pid}", mnt_delete_plan, methods=["DELETE"]),
         Route("/api/maintenance/plans/{pid}/assets/{aid}/done", mnt_done, methods=["POST"]),
         Route("/api/maintenance/assets/{aid}", mnt_history, methods=["GET"]),
+        Route("/api/production", prod_overview, methods=["GET"]),
+        Route("/api/production/settings", prod_settings, methods=["PUT"]),
+        Route("/api/production/lines/{lid}", prod_save_line, methods=["PUT"]),
+        Route("/api/production/lines/{lid}", prod_delete_line, methods=["DELETE"]),
+        Route("/api/production/lines/{lid}/oee", prod_oee, methods=["GET"]),
+        Route("/api/production/lines/{lid}/stops", prod_stops, methods=["GET"]),
+        Route("/api/production/lines/{lid}/stops/reason", prod_code, methods=["PUT"]),
+        Route("/api/logbook/{area}", log_shift, methods=["GET"]),
+        Route("/api/logbook/{area}/sign", log_sign, methods=["POST"]),
+        Route("/api/logbook-entries", log_add, methods=["POST"]),
+        Route("/api/logbook-entries/{eid}/close", log_close, methods=["POST"]),
         Route("/api/my/alarms", my_alarms, methods=["GET"]),
         Route("/api/work-orders", list_work_orders, methods=["GET"]),
         Route("/api/work-orders", create_work_order, methods=["POST"]),

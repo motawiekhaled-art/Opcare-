@@ -96,6 +96,8 @@ class Platform:
         self.acceptance = AcceptanceService(store, self)
         from .maintenance import MaintenanceService
         self.maintenance = MaintenanceService(store, self)
+        from .production import ProductionService
+        self.production = ProductionService(store, self)
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
@@ -119,6 +121,7 @@ class Platform:
         await self.carbon.load()
         await self.acceptance.load()
         await self.maintenance.load()
+        await self.production.load()
         self.maintenance.start()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())

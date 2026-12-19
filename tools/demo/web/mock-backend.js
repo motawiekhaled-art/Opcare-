@@ -6696,6 +6696,8 @@
     if (p.startsWith("/api/energy")) { const r = await energyApi(method, p, body, who, url); if (r) return r; }
     if (p === "/api/maintenance") return json({plans: [], kinds: ["run_hours", "starts", "usage", "calendar", "condition"]});
     if (p === "/api/maintenance/due") return json({due: []});
+    if (p === "/api/production") return json({lines: [], reasons: [], areas: [], areas_all: []});
+    if (p.startsWith("/api/production") || p.startsWith("/api/logbook")) return err(501, "NOT_AVAILABLE", "OEE and the shift logbook are kept by the platform, not in this browser demo");
     if (p.startsWith("/api/maintenance")) return err(501, "NOT_AVAILABLE", "Maintenance plans are kept and checked by the platform, not in this browser demo");
     if (p === "/api/history" || p === "/api/history-settings" || p.startsWith("/api/calcs")) { const r = await calcsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/assets") || p.startsWith("/api/templates")) {

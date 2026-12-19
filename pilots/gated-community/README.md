@@ -114,7 +114,8 @@ clears when the power returns.
 | GC.7c Carbon and ESG | GHG inventory: Scope 1 (generator, vehicles, refrigerant top-ups from receipts), Scope 2 (services' electricity), Scope 3 apart (residents' electricity and gas); AR6 factors with sources; monthly carbon and ESG report | the last month equals the hand calculation and the worksheet recalculated in LibreOffice; audit trail to receipts and meter days (pass); external review (on site) | done (twin) |
 | Gate 3 | the monthly carbon and ESG report accepted by the developer's general manager, from a link | corrections requested, data fixed, report re-sent and accepted (pass, twin); real customer on site | rehearsed (twin) |
 | GC.8 Maintenance | 6 plans (pump service on run hours and starts, bearing condition with trend, strainers on m³ pumped, chillers, fire panels monthly, lifts half-yearly); pump bearing wear in the twin | triggers fire on simulated wear; run hours equal the history's count; a replaced bearing resets the plan (pass) | done (twin) |
-| GC.9 | OEE / control / AI | each phase gate run on the community | |
+| GC.9 Shift logbooks | gate guards (2 shifts), utilities control room (3 shifts), maintenance workshop (working days) | the summary counts the shift's alarms and work orders under the area; open issues carried over and closed; handover signed once (pass) | done (twin) |
+| GC.10 | control / AI | each phase gate run on the community | |
 
 ## Notifications
 
@@ -256,6 +257,19 @@ and its temperature with it.
 - the fire panels' monthly test is overdue;
 - the check opens the work orders once;
 - the technician replaces P-1's bearing and closes the work order, and the plan starts afresh with no new work order.
+
+**GC.9 – shift logbooks** (`logbook_areas()` in `pilot.py`, Production › Shift logbook). There are three logbooks:
+- the gate guards: Day and Night, 12 hours;
+- the utilities control room: three 8-hour shifts, covering the whole site;
+- the maintenance workshop: Sunday to Thursday.
+
+**GC.9 tests:**
+- A forced gate raises an alarm, and both the guards' summary and the control room's count it.
+- The maintenance check's work orders on the pumps count in the control room's summary but not in the guards'.
+- A guard's open issue, written in Arabic, is carried to the next shift and closed.
+- The previous shift's handover is signed once; the next shift's handover cannot be signed before it ends.
+
+The packing line's OEE (step 4.2's main test) has its own pilot: `pilots/packing-line`.
 
 ## Gate 3 rehearsal
 

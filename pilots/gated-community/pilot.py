@@ -344,6 +344,20 @@ def maintenance_plans() -> list[dict]:
     ]
 
 
+def logbook_areas() -> list[dict]:
+    """The compound's shift logbooks (step 4.2): the gate guards, the utilities control room (the whole site's alarms and
+    work orders), and the maintenance workshop on working days."""
+    return [
+        {"area_id": "security", "name": "Gates and security", "name_ar": "البوابات والأمن", "asset_id": "security",
+         "shifts": [{"name": "Day", "name_ar": "النهارية", "from": "07:00", "to": "19:00"}, {"name": "Night", "name_ar": "الليلية", "from": "19:00", "to": "07:00"}]},
+        {"area_id": "control-room", "name": "Utilities control room", "name_ar": "غرفة تحكم المرافق", "asset_id": "gc",
+         "shifts": [{"name": "Morning", "name_ar": "الصباحية", "from": "08:00", "to": "16:00"}, {"name": "Evening", "name_ar": "المسائية", "from": "16:00", "to": "00:00"},
+                    {"name": "Night", "name_ar": "الليلية", "from": "00:00", "to": "08:00"}]},
+        {"area_id": "workshop", "name": "Maintenance workshop", "name_ar": "ورشة الصيانة", "asset_id": "gc",
+         "shifts": [{"name": "Day", "name_ar": "النهارية", "from": "08:00", "to": "17:00", "days": [6, 0, 1, 2, 3]}]},
+    ]
+
+
 def meter_round() -> dict:
     """What the technician reads by hand: no connection to the standby generator and the irrigation well yet."""
     return {"round_id": "weekly-plant", "name": "Weekly plant readings", "name_ar": "القراءات الأسبوعية للمعدات", "site": "gc", "points": [
@@ -573,6 +587,9 @@ class Pilot:
                 for a in await mnt.assets_of(p_):
                     when = int((_t.time() - ago[p_["plan_id"]] * 86400) * 1000) if p_["plan_id"] in ago else start_ms + 86_400_000
                     await mnt.set_done(p_["plan_id"], a["asset_id"], when, "pilot-setup")
+        # step 4.2: the shift logbooks
+        if not self.platform.production.settings.get("areas"):
+            await self.platform.production.save_settings({"areas": logbook_areas()}, "pilot-setup")
         if start_ms and not co2.entries:
             from datetime import datetime as _dt
             first = _dt.fromtimestamp(start_ms / 1000, self.store.tz).date()
