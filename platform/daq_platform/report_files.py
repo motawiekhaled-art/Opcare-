@@ -30,7 +30,11 @@ WORDS = {
            "kind_down": "platform not running", "kind_no_data": "no data arriving", "kind_sources": "sources disconnected", "target": "target",
            "scope1": "Scope 1 (fuel, vehicles, refrigerants)", "scope2l": "Scope 2, location-based (electricity)", "scope2m": "Scope 2, market-based",
            "scope12": "Scopes 1 + 2", "scope3": "Scope 3 (residents' homes, reported apart)", "t_co2e": "t CO2e", "source": "Source",
-           "activity": "Activity", "intensity": "Intensity", "avoided": "Memo (not subtracted)", "gwp": "GWP", "incomplete": "Some data is missing for the period.", "memo_kyoto": "memo, not a Kyoto gas"},
+           "activity": "Activity", "intensity": "Intensity", "avoided": "Memo (not subtracted)", "gwp": "GWP", "incomplete": "Some data is missing for the period.", "memo_kyoto": "memo, not a Kyoto gas",
+           "pm_compliance": "Planned maintenance done on time", "pm_due": "Due in the period", "on_time": "On time", "late": "Late", "overdue": "Overdue",
+           "wo_opened": "Work orders opened", "wo_done": "Closed in the platform", "breakdowns": "Breakdowns", "covered": "With a work order",
+           "mttr": "MTTR (mean time to repair)", "mtbf": "MTBF (mean time between failures)", "bd_downtime": "Downtime from breakdowns", "h": "h",
+           "line": "Line", "wo_mttr": "Mean time to close a corrective work order", "due": "Due", "status": "Status"},
     "ar": {"period": "الفترة", "generated": "أُعدّ في", "total": "الإجمالي", "alarms": "الإنذارات",
            "critical": "حرج", "high": "عالي", "medium": "متوسط", "low": "منخفض", "all": "الكل", "top": "الأكثر تكرارًا",
            "times": "مرات", "ack": "متوسط زمن الإقرار", "standing": "ما زالت نشطة في النهاية", "min": "دقيقة",
@@ -41,8 +45,13 @@ WORDS = {
            "kind_down": "المنصة لا تعمل", "kind_no_data": "لا تصل بيانات", "kind_sources": "مصادر غير متصلة", "target": "المستهدف",
            "scope1": "النطاق 1 (وقود ومركبات ووسائط تبريد)", "scope2l": "النطاق 2، حسب الموقع (الكهرباء)", "scope2m": "النطاق 2، حسب السوق",
            "scope12": "النطاقان 1 و2", "scope3": "النطاق 3 (منازل السكان، منفصل)", "t_co2e": "طن مكافئ ثاني أكسيد الكربون", "source": "المصدر",
-           "activity": "النشاط", "intensity": "الكثافة", "avoided": "للعلم (لا يُخصم)", "gwp": "إمكانية الاحترار", "incomplete": "بعض البيانات ناقصة لهذه الفترة.", "memo_kyoto": "للعلم، ليس من غازات كيوتو"},
+           "activity": "النشاط", "intensity": "الكثافة", "avoided": "للعلم (لا يُخصم)", "gwp": "إمكانية الاحترار", "incomplete": "بعض البيانات ناقصة لهذه الفترة.", "memo_kyoto": "للعلم، ليس من غازات كيوتو",
+           "pm_compliance": "الصيانة المخططة المنفذة في موعدها", "pm_due": "مستحقة في الفترة", "on_time": "في موعدها", "late": "متأخرة", "overdue": "متجاوزة الموعد",
+           "wo_opened": "أوامر عمل فُتحت", "wo_done": "أُغلقت على المنصة", "breakdowns": "الأعطال", "covered": "لها أمر عمل",
+           "mttr": "متوسط زمن الإصلاح (MTTR)", "mtbf": "متوسط الزمن بين الأعطال (MTBF)", "bd_downtime": "زمن التوقف بسبب الأعطال", "h": "ساعة",
+           "line": "الخط", "wo_mttr": "متوسط زمن إغلاق أمر عمل تصحيحي", "due": "الاستحقاق", "status": "الحالة"},
 }
+STATUS_AR = {"on_time": "في موعدها", "late": "متأخرة", "overdue": "متجاوزة الموعد", "missed": "ملغاة"}
 STATE_AR = {"open": "مفتوح", "in_progress": "قيد التنفيذ", "done": "منتهٍ", "cancelled": "ملغى"}
 
 AR = re.compile(r"[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
@@ -307,6 +316,32 @@ def pdf(report: dict, lang: str = "en") -> bytes:
                       [[f"#{w['wo_id']} {w['title']}", pick(w, "asset_name", lang), STATE_AR.get(w["state"], w["state"]) if rtl else w["state"].replace("_", " "),
                         w.get("assignee") or ""] for w in sec["items"]],
                       widths=[(PW - 2 * M) * 0.42, (PW - 2 * M) * 0.26, (PW - 2 * M) * 0.14, (PW - 2 * M) * 0.18])
+        elif t == "maintenance":
+            pm, wo, rl = sec.get("pm"), sec.get("work_orders") or {}, sec.get("reliability") or {}
+            if not pm:
+                need(20)
+                text(X(M), y, W["nothing"], 9)
+                y -= 20
+            else:
+                pc = lambda v: "—" if v is None else f"{fmt(100 * v, 1)} %"                     # noqa: E731
+                rows_ = [[W["pm_compliance"], f"{pc(pm['compliance'])} ({fmt(pm['on_time'])} / {fmt(pm['due'])})"],
+                         [W["late"] + " · " + W["overdue"], f"{fmt(pm['late'])} · {fmt(pm['overdue'])}"],
+                         [W["wo_opened"], fmt(wo.get("opened"))], [W["wo_done"], f"{fmt(wo.get('done'))} ({pc(wo.get('closed_in_platform'))})"],
+                         [W["breakdowns"], f"{fmt(rl.get('breakdowns'))} · {W['covered']} {fmt(rl.get('covered'))}"],
+                         [W["bd_downtime"], f"{fmt(rl.get('downtime_min'), 0)} {W['min']}"],
+                         [W["mttr"], f"{fmt(rl.get('mttr_min'), 1)} {W['min']}" if rl.get("mttr_min") is not None else "—"],
+                         [W["mtbf"], f"{fmt(rl.get('mtbf_h'), 1)} {W['h']}" if rl.get("mtbf_h") is not None else "—"],
+                         [W["wo_mttr"], f"{fmt(rl.get('wo_mttr_h'), 1)} {W['h']}" if rl.get("wo_mttr_h") is not None else "—"]]
+                table([(W["value"], "text"), ("", "text")], rows_, widths=[(PW - 2 * M) * 0.6, (PW - 2 * M) * 0.4])
+                if rl.get("lines"):
+                    table([(W["line"], "text"), (W["breakdowns"], "num"), (W["mttr"], "num"), (W["mtbf"], "num")],
+                          [[pick(x, "name", lang), fmt(x["breakdowns"]), fmt(x["mttr_min"], 1), fmt(x["mtbf_h"], 1)] for x in rl["lines"]],
+                          widths=[(PW - 2 * M) * 0.4, (PW - 2 * M) * 0.2, (PW - 2 * M) * 0.2, (PW - 2 * M) * 0.2])
+                if sec.get("pm_late"):
+                    table([(W["job"], "text"), (W["asset"], "text"), (W["due"], "text"), (W["status"], "text")],
+                          [[f"#{r['wo_id']} {(r.get('title_ar') if rtl else None) or r['title']}", pick(r, "asset_name", lang), r["due"][:10],
+                            STATUS_AR.get(r["status"]) if rtl else r["status"].replace("_", " ")] for r in sec["pm_late"]],
+                          widths=[(PW - 2 * M) * 0.44, (PW - 2 * M) * 0.26, (PW - 2 * M) * 0.14, (PW - 2 * M) * 0.16])
         elif t == "carbon":
             tt = sec.get("totals")
             if not tt:
@@ -456,6 +491,18 @@ def xlsx(report: dict, lang: str = "en") -> bytes:
                 ws.write_row(r, 0, [f"#{w['wo_id']} {w['title']}", pick(w, "asset_name", lang),
                                     STATE_AR.get(w["state"], w["state"]) if lang == "ar" else w["state"], w.get("assignee") or ""], f_txt)
                 r += 1
+        elif t == "maintenance":
+            pm, wo, rl = sec.get("pm") or {}, sec.get("work_orders") or {}, sec.get("reliability") or {}
+            for k, v, d in ((W["pm_compliance"], pm.get("compliance"), 4), (W["pm_due"], pm.get("due"), 0), (W["on_time"], pm.get("on_time"), 0),
+                            (W["late"], pm.get("late"), 0), (W["overdue"], pm.get("overdue"), 0), (W["wo_opened"], wo.get("opened"), 0),
+                            (W["wo_done"], wo.get("done"), 0), (W["breakdowns"], rl.get("breakdowns"), 0), (W["covered"], rl.get("covered"), 0),
+                            (f"{W['bd_downtime']} ({W['min']})", rl.get("downtime_min"), 1), (f"{W['mttr']} ({W['min']})", rl.get("mttr_min"), 1),
+                            (f"{W['mtbf']} ({W['h']})", rl.get("mtbf_h"), 1), (f"{W['wo_mttr']} ({W['h']})", rl.get("wo_mttr_h"), 2)):
+                ws.write(r, 0, k, f_txt)
+                if v is not None:
+                    ws.write_number(r, 1, v, nf(d))
+                r += 1
+            r += 1
         elif t == "carbon":
             tt = sec.get("totals") or {}
             for k, key in ((W["scope1"], "scope1"), (W["scope2l"], "scope2_location"), (W["scope2m"], "scope2_market"), (W["scope12"], "scope12"),
@@ -513,6 +560,10 @@ def whatsapp_text(report: dict, lang: str, link: str | None) -> str:
         elif sec["type"] == "carbon" and sec.get("totals"):
             tt = sec["totals"]
             lines.append(f"CO2e: {W['scope12']} {fmt(tt['scope12'], 1)} t · {W['scope3']} {fmt(tt['scope3'], 1)} t")
+        elif sec["type"] == "maintenance" and sec.get("pm") and sec["pm"].get("compliance") is not None:
+            rl = sec.get("reliability") or {}
+            lines.append(f"{W['pm_compliance']}: {100 * sec['pm']['compliance']:.1f} % · {W['breakdowns']}: {rl.get('breakdowns', 0)}"
+                         + (f" · MTTR {rl['mttr_min']:.0f} {W['min']}" if rl.get("mttr_min") is not None else ""))
         elif sec["type"] == "pilot" and sec.get("uptime") is not None:
             lines.append(f"{W['uptime']}: {sec['uptime']:.2f} % · {W['days_used']}: {sec['days_used']}")
         elif sec["type"] == "alarms":

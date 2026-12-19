@@ -71,6 +71,14 @@
     }}, stop.code === "uncoded" ? h("option", {value: "", selected: "selected"}, L().t("— choose the reason —")) : null,
     OV.reasons.map((r) => h("option", {value: r.code, selected: r.code === stop.code ? "selected" : null}, `${r.parent ? "  · " : ""}${pick(r, "name")}${r.planned ? ` (${L().t("planned")})` : ""}`)));
   }
+  function woCell(x, lineId, after) {
+    if (x.work_order) return h("span", {translate: "no", "data-wo": x.work_order}, `#${x.work_order}`);
+    if (!can("operator") || x.planned) return "";
+    return h("button", {type: "button", class: "btn small", "data-open-wo": x.start_ms, onclick: async () => {
+      const r = await api(`/api/production/lines/${enc(lineId)}/stops/work-order`, "POST", {start_ms: x.start_ms});
+      if (!r.ok) { toast(msg(r), "error"); return; } toast(`${L().t("Work order")} #${r.data.wo_id}`); after();
+    }}, "Open a work order");
+  }
   const figs = (items) => h("div", {class: "report-figs"}, items.map(([label, val, key, cls]) => h("div", {class: `rfig ${cls || ""}`}, h("div", {class: "rfig-label"}, label), h("div", {class: "rfig-val", translate: "no", "data-fig": key}, val))));
 
   async function oeePage(root) {
@@ -104,10 +112,10 @@
             h("span", {class: "pbar"}, h("span", {style: `width:${x.planned ? 0 : Math.round(100 * x.seconds / maxLoss)}%`})),
             h("span", {class: "pval", translate: "no"}, `${mins(x.seconds)} ${L().t("min")} · ${x.count}`))))),
         h("section", {class: "panel"}, h("h2", {}, "Stops"), can("operator") ? h("p", {class: "muted small"}, "Choose the reason of each stop.") : null,
-          stops.length ? h("table", {class: "grid compact", id: "pr-stops"}, h("thead", {}, h("tr", {}, ["Started", "Minutes", "Reason", "By"].map((x) => h("th", {scope: "col"}, x)))),
+          stops.length ? h("table", {class: "grid compact", id: "pr-stops"}, h("thead", {}, h("tr", {}, ["Started", "Minutes", "Reason", "By", "Work order"].map((x) => h("th", {scope: "col"}, x)))),
             h("tbody", {}, stops.slice(0, 200).map((x) => h("tr", {"data-start": x.start_ms, class: x.code === "uncoded" ? "uncoded" : ""},
               h("td", {translate: "no"}, `${dayTxt(x.start.slice(0, 10))} ${time(x.start)}`), h("td", {translate: "no"}, mins(x.seconds)),
-              h("td", {}, can("operator") ? reasonSelect(x, st.line, redraw) : reasonName(x.code)), h("td", {translate: "no"}, x.coded_by || ""))))) : h("p", {class: "muted"}, "No stops."))),
+              h("td", {}, can("operator") ? reasonSelect(x, st.line, redraw) : reasonName(x.code)), h("td", {translate: "no"}, x.coded_by || ""), h("td", {}, woCell(x, st.line, redraw)))))) : h("p", {class: "muted"}, "No stops."))),
       h("section", {class: "panel"}, h("h2", {}, "Shifts"), h("table", {class: "grid compact", id: "pr-shifts"},
         h("thead", {}, h("tr", {}, ["Day", "Shift", "OEE", "Availability", "Performance", "Quality", "Made", "Good units", "Downtime (min)", "Not coded", ""].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, o.data.shifts.filter((x) => !x.future && !x.no_data).reverse().map((x) => h("tr", {"data-shift": `${x.date}|${x.name}`},

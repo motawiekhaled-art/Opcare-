@@ -90,6 +90,8 @@ quality, source state and events react. `--no-faults` turns that off.
 | `PUT` · `DELETE /api/maintenance/plans/{id}` · `POST …/plans/{id}/assets/{asset}/done` | engineer · operator | Plans; a service recorded as done |
 | `GET /api/production` · `…/lines/{id}/oee` · `…/lines/{id}/stops` · `PUT …/stops/reason` | viewer · operator | OEE, downtime and reasons (4.2; `docs/production/oee-and-shift-logbook.md`) |
 | `PUT /api/production/settings` · `PUT` · `DELETE /api/production/lines/{id}` | engineer | Reason tree, logbook areas, lines |
+| `GET /api/maintenance/scorecard` · `GET /api/maintenance/gate4` `?from=&to=&asset=` | viewer | The maintenance scorecard and the Gate 4 verdict (`docs/pilot/gate4-maintenance-month.md`) |
+| `POST /api/production/lines/{id}/stops/work-order {start_ms}` | operator | A work order for a stop (a breakdown), linked to it |
 | `GET /api/logbook/{area}` · `POST /api/logbook-entries` · `…/{id}/close` · `POST /api/logbook/{area}/sign` | viewer · operator | Shift logbook: notes, open issues, summary, handover |
 | `GET /api/my/alarms?all=` | viewer | The alarms of the policies that call the signed-in person (directly or through a rota he is in) |
 | `GET /api/work-orders?state=open\|done\|…&mine=` · `POST` · `GET /api/work-orders/{n}` · `PATCH` | viewer · operator | Work orders: from an alarm (`{alarm_id}`) or by hand; `PATCH {state, note, assignee, result}` (closing needs `result`) |
