@@ -84,6 +84,8 @@ quality, source state and events react. `--no-faults` turns that off.
 | `PUT` · `DELETE /api/energy/enpis/{id}` · `/baselines/{id}` | engineer | Indicators; baselines (fitted when saved) |
 | `GET /api/energy/carbon` · `/inventory` · `/audit/{source}` · `/worksheet` | viewer | Carbon (3.3): GHG inventory by scope, audit trail, the GHG worksheet (`docs/energy/carbon-and-esg.md`) |
 | `PUT /api/energy/carbon/factors` · `/sources/{id}` · `/settings`; `POST /api/energy/carbon/entries` | engineer; operator | Factor versions, sources, settings; receipts typed in |
+| `POST /api/report-runs/{run}/acceptance {people}` · `GET /api/acceptance` | engineer · viewer | Gate 3: send a report made for acceptance; the requests, answers and the verdict |
+| `GET` · `POST /r/{token}` · `GET /r/{token}/file` | — (the link) | The customer's page: read the report, accept it or request corrections (`docs/pilot/gate3-acceptance.md`) |
 | `GET /api/my/alarms?all=` | viewer | The alarms of the policies that call the signed-in person (directly or through a rota he is in) |
 | `GET /api/work-orders?state=open\|done\|…&mine=` · `POST` · `GET /api/work-orders/{n}` · `PATCH` | viewer · operator | Work orders: from an alarm (`{alarm_id}`) or by hand; `PATCH {state, note, assignee, result}` (closing needs `result`) |
 | `POST /api/work-orders/{n}/photos?caption=` (body: the image) · `GET /api/photos/{id}` | operator · viewer | JPEG, PNG or WebP up to 6 MB, 12 per work order |

@@ -507,3 +507,26 @@ window.OpcareI18n.add("ar", {
 }, [
   ["^Emission source (.+)$", "مصدر الانبعاث $1"]
 ]);
+
+// report acceptance (roadmap Gate 3)
+window.OpcareI18n.add("ar", {
+  "Report acceptance (Gate 3)": "اعتماد التقارير (البوابة 3)",
+  "The customer accepts each monthly energy and carbon report": "يعتمد العميل كل تقرير شهري للطاقة والكربون",
+  "Ask for acceptance": "طلب الاعتماد",
+  "Each person gets a link by e-mail or WhatsApp to read this report and accept it, or ask for corrections with a comment. The links are shown here once, to pass on by hand if needed.": "يصل كل شخص رابط بالبريد أو واتساب ليقرأ هذا التقرير ويعتمده أو يطلب تصحيحات مع تعليق. تظهر الروابط هنا مرة واحدة لتمريرها يدويًا عند الحاجة.",
+  "Send for acceptance": "إرسال للاعتماد",
+  "Sent for acceptance.": "أُرسل للاعتماد.",
+  "Gate 3: a customer accepts its monthly energy and carbon report. A report is sent for acceptance from the report made (or every month, when its definition names who accepts it); each person answers from a link, and the answers are kept here.": "البوابة 3: يعتمد العميل تقريره الشهري للطاقة والكربون. يُرسل التقرير للاعتماد من صفحة التقرير المُعدّ (أو كل شهر إذا حدد تعريفه من يعتمده)؛ ويرد كل شخص من رابط، وتُحفظ الردود هنا.",
+  "Gate 3": "البوابة 3",
+  "Not yet": "لم يتحقق بعد",
+  "Monthly energy and carbon reports sent": "تقارير شهرية للطاقة والكربون أُرسلت",
+  "Corrections requested": "طُلبت تصحيحات",
+  "Requests": "الطلبات",
+  "Person": "الشخص",
+  "Answer": "الرد",
+  "Waiting": "بانتظار الرد",
+  "Accepted": "معتمد",
+  "Nothing sent for acceptance yet.": "لم يُرسل شيء للاعتماد بعد.",
+  "Who accepts it": "من يعتمده",
+  "Each report sent asks these people to accept it (a link to read it and accept it or ask for corrections)": "كل تقرير يُرسل يطلب من هؤلاء اعتماده (رابط لقراءته واعتماده أو طلب تصحيحات)"
+});

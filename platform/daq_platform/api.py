@@ -445,7 +445,7 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         f, t, sh = reports.period_for(r, **args)
         run = await reports.run(r["report_id"], f, t, sh, "manual", deliver=True)
         await store.run(store.audit, who["user"], "report.send", r["report_id"], f"{run['run_id']} {len(run['delivery'])} message(s)")
-        return JSONResponse({k: run[k] for k in ("run_id", "report_id", "delivery")} | {"period": run["doc"]["period"]})
+        return JSONResponse({k: run[k] for k in ("run_id", "report_id", "delivery")} | {"period": run["doc"]["period"], "acceptance": run.get("acceptance")})
 
     async def list_runs(request):
         await auth(request, "viewer")
@@ -728,6 +728,116 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         s = await carbon.save_settings(await body(request), who["user"])
         await store.run(store.audit, who["user"], "carbon.settings", "carbon", json.dumps(s)[:1500])
         return JSONResponse(s)
+
+    # -------------------------------------------------------------- report acceptance (roadmap Gate 3)
+    acceptance = platform.acceptance
+
+    async def acc_request(request):
+        who = await auth(request, "engineer")
+        run = await store.run(store.get_report_run, request.path_params["run"])
+        if not run:
+            raise ApiError(404, "NOT_FOUND", "no such report run")
+        d = await body(request)
+        if not isinstance(d, dict) or not isinstance(d.get("people"), list):
+            raise ApiError(400, "BAD_REQUEST", "people: a list of person ids")
+        out = await acceptance.request(run, [str(x) for x in d["people"]], "manual", int(d.get("due_days") or 10))
+        await store.run(store.audit, who["user"], "report.acceptance.send", run["run_id"], ",".join(x["person_id"] for x in out["links"]))
+        return JSONResponse(out, status_code=201)
+
+    async def acc_list(request):
+        await auth(request, "viewer")
+        return JSONResponse({"requests": acceptance.list(), "gate": acceptance.gate()})
+
+    def acc_words(lang):
+        ar = lang == "ar"
+        return {"title": "اعتماد التقرير" if ar else "Report for your acceptance", "period": "الفترة" if ar else "Period",
+                "accept": "اعتماد التقرير" if ar else "Accept the report", "reject": "طلب تصحيحات" if ar else "Request corrections",
+                "comment": "ملاحظاتك (مطلوبة عند طلب التصحيحات)" if ar else "Your comments (needed to request corrections)",
+                "files": "الملفات" if ar else "Files", "done_a": "شكرًا، تم اعتماد التقرير." if ar else "Thank you: the report is accepted.",
+                "done_r": "شكرًا، أُرسلت ملاحظاتك وسيُرسل تقرير مصحح." if ar else "Thank you: your comments were sent; a corrected report will follow.",
+                "already": "تم الرد على هذا الطلب" if ar else "Already answered", "invalid": "رابط غير صالح" if ar else "Link not valid",
+                "invalid_t": "هذا الرابط غير صالح." if ar else "This link is not valid.", "as": "باسم" if ar else "As",
+                "need": "اكتب ما يجب تصحيحه." if ar else "Say what should be corrected.", "total": "الإجمالي" if ar else "Total",
+                "s1": "النطاق 1" if ar else "Scope 1", "s2": "النطاق 2 (حسب الموقع)" if ar else "Scope 2 (location-based)",
+                "s3": "النطاق 3 (السكان)" if ar else "Scope 3 (residents)", "t": "طن مكافئ" if ar else "t CO2e",
+                "intensity": "الكثافة" if ar else "Intensity", "pdf": "PDF", "xlsx": "Excel"}
+
+    def acc_report_html(doc: dict, lang: str) -> str:
+        import html as _h
+        from .report_files import fmt as _fmt, pick as _pick
+        W = acc_words(lang)
+        parts = []
+        for sec in doc["sections"]:
+            title = _h.escape(_pick(sec, "title", lang) or sec["type"])
+            rows = []
+            if sec["type"] == "figures":
+                rows = [(_pick(it, "label", lang), f"{_fmt(it['value'], it.get('decimals'))} {it.get('unit') or ''}".strip()) for it in sec["items"]]
+            elif sec["type"] == "carbon" and sec.get("totals"):
+                tt = sec["totals"]
+                rows = [(W["s1"], f"{_fmt(tt['scope1'], 2)} {W['t']}"), (W["s2"], f"{_fmt(tt['scope2_location'], 2)} {W['t']}"),
+                        (W["s3"], f"{_fmt(tt['scope3'], 2)} {W['t']}")]
+                if tt.get("intensity") is not None and sec.get("intensity"):
+                    rows.append((f"{W['intensity']}: {_pick(sec['intensity'], 'label', lang)}", _fmt(tt["intensity"], 3)))
+            elif sec["type"] == "table":
+                rows = [(_pick(x, "name", lang), " · ".join(_fmt(v) for v in x["values"])) for x in sec.get("rows", [])[:10]]
+            elif sec["type"] == "alarms":
+                rows = [(W["total"], str(sec.get("total", 0)))]
+            if rows:
+                parts.append(f"<h2>{title}</h2><table>" + "".join(f"<tr><td>{_h.escape(str(a))}</td><td class=n>{_h.escape(str(b))}</td></tr>" for a, b in rows) + "</table>")
+        return "".join(parts)
+
+    def acc_page(title: str, body_html: str, lang: str, status: int = 200) -> HTMLResponse:
+        rtl = ' dir="rtl"' if lang == "ar" else ""
+        doc = f"""<!DOCTYPE html><html lang="{lang}"{rtl}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>{title}</title><style>body{{font-family:Segoe UI,Arial,sans-serif;max-width:720px;margin:24px auto;padding:0 16px;color:#1D2939}}
+h1{{font-size:21px}}h2{{font-size:16px;margin:18px 0 6px}}table{{border-collapse:collapse;width:100%}}td{{border-bottom:1px solid #E3E8EE;padding:5px 4px}}td.n{{text-align:end;white-space:nowrap}}
+textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{display:flex;gap:10px;margin-top:10px}}button{{font-size:17px;padding:12px 18px;border:0;border-radius:8px;color:#fff;flex:1}}
+.ok{{background:#0B6E4F}}.no{{background:#B42318}}.muted{{color:#5B6B7B;font-size:13px}}.box{{background:#F2F6FA;border-radius:8px;padding:10px 12px;margin:12px 0}}a{{color:#1F5FA8}}</style></head>
+<body><h1>{title}</h1>{body_html}<p class="muted">Opcare DAQ</p></body></html>"""
+        return HTMLResponse(doc, status_code=status, headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+
+    async def acc_link(request):
+        import html as _h
+        token = request.path_params["token"]
+        found = acceptance.by_token(token)
+        if not found:
+            W = acc_words("en")
+            return acc_page(W["invalid"], f"<p>{W['invalid_t']}</p>", "en", 404)
+        req, pid, p = found
+        lang = p["language"] if p["language"] in ("en", "ar") else "en"
+        W = acc_words(lang)
+        run = await store.run(store.get_report_run, req["run_id"])
+        doc = run["doc"]
+        name = _h.escape((req.get("name_ar") if lang == "ar" else None) or req.get("name") or "")
+        period = _h.escape((req.get("period_ar") if lang == "ar" else None) or req.get("period") or "")
+        head = f"<p><b>{name}</b><br>{W['period']}: {period}</p>"
+        files = (f'<p>{W["files"]}: <a href="/r/{_h.escape(token)}/file?format=pdf&lang={lang}">{W["pdf"]}</a> · '
+                 f'<a href="/r/{_h.escape(token)}/file?format=xlsx&lang={lang}">{W["xlsx"]}</a></p>')
+        if request.method == "POST":
+            import urllib.parse as _up
+            form = dict(_up.parse_qsl((await request.body()).decode("utf-8", "replace"), keep_blank_values=True))
+            try:
+                await acceptance.decide(token, form.get("decision", ""), form.get("comment"), request.client.host if request.client else None)
+            except ApiError as exc:
+                msg_ = W["need"] if exc.code == "BAD_REQUEST" and form.get("decision") == "reject" else W["already"] if exc.code == "DECIDED" else exc.message
+                return acc_page(W["title"], head + f'<p class="box">{_h.escape(msg_)}</p>', lang, exc.status)
+            return acc_page(W["title"], head + f'<p class="box">{W["done_a"] if form.get("decision") == "accept" else W["done_r"]}</p>' + files, lang)
+        if p["status"] != "pending":
+            return acc_page(W["already"], head + f'<p class="box">{_h.escape(p["status"])} · {_h.escape(p["at"] or "")}<br>{_h.escape(p["comment"] or "")}</p>' + files, lang)
+        form = (f'<form method="post"><p>{W["as"]}: <b>{_h.escape(p["name"])}</b></p><label>{W["comment"]}<textarea name="comment" id="comment"></textarea></label>'
+                f'<div class="b"><button class="ok" name="decision" value="accept" id="accept">{W["accept"]}</button>'
+                f'<button class="no" name="decision" value="reject" id="reject">{W["reject"]}</button></div></form>')
+        return acc_page(W["title"], head + files + acc_report_html(doc, lang) + form, lang)
+
+    async def acc_file(request):
+        token = request.path_params["token"]
+        found = acceptance.by_token(token)
+        if not found:
+            raise ApiError(404, "NOT_FOUND", "this link is not valid")
+        req, pid, p = found
+        run = await store.run(store.get_report_run, req["run_id"])
+        fmt, lang = request.query_params.get("format", "pdf"), request.query_params.get("lang", "en")
+        return file_response(await reports.file(run["doc"], fmt, lang), fmt, f"{req['report_id']}-{(req.get('from') or '')[:10]}")
 
     # -------------------------------------------------------------- field work, technician app (roadmap 2.4)
     field = platform.field
@@ -1440,6 +1550,10 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/energy/carbon/entries", co2_add_entry, methods=["POST"]),
         Route("/api/energy/carbon/entries/{eid}", co2_delete_entry, methods=["DELETE"]),
         Route("/api/energy/carbon/settings", co2_settings, methods=["PUT"]),
+        Route("/api/report-runs/{run}/acceptance", acc_request, methods=["POST"]),
+        Route("/api/acceptance", acc_list, methods=["GET"]),
+        Route("/r/{token}", acc_link, methods=["GET", "POST"]),
+        Route("/r/{token}/file", acc_file, methods=["GET"]),
         Route("/api/my/alarms", my_alarms, methods=["GET"]),
         Route("/api/work-orders", list_work_orders, methods=["GET"]),
         Route("/api/work-orders", create_work_order, methods=["POST"]),

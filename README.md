@@ -92,6 +92,12 @@ production edge agent, other connectors, `video/`.
 `docs/pilot/gate2-pilot-kit.md`: how the 30-day pilot is measured (built into the platform: Reports › Pilot monitoring),
 the rehearsal on the Gated Community twin on a cloud server (`deploy/pilot-twin/`), and the checklist for a real site.
 
+## Report acceptance (Gate 3)
+
+`docs/pilot/gate3-acceptance.md`: the customer accepts its monthly energy and carbon report from a link (no account),
+or asks for corrections with a comment; the platform keeps the answers and shows the Gate 3 verdict (Reports › Report
+acceptance).
+
 ## Energy (Phase 3)
 
 `docs/energy/energy-model.md`: meters on assets and virtual meters, tariffs (Egyptian presets with their source, time of
