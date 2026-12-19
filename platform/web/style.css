@@ -473,3 +473,8 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 #tariff-classes .panel { margin: 8px 0; }
 .energy-page a.chip-tab { text-decoration: none; color: #1D2939; }
 .energy-page a.chip-tab.on { color: #fff; }
+#enpi-table td.good { color: #1E8449; font-weight: 600; } #enpi-table td.bad { color: #C0392B; font-weight: 600; }
+#savings-table tr.warn td { background: #FEF5E7; }
+.energy-page #savings-chart { width: 100%; max-width: 760px; height: auto; }
+.energy-page details summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
+.energy-page .eq { font-family: ui-monospace, monospace; color: #1F5FA8; }

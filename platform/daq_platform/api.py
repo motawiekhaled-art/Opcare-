@@ -573,6 +573,85 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         await store.run(store.audit, who["user"], "energy.settings", "energy", json.dumps(s))
         return JSONResponse(s)
 
+    # -------------------------------------------------------------- energy performance (roadmap 3.2)
+    perf = platform.performance
+
+    def dates_of(request, need=True) -> tuple:
+        q = request.query_params
+        try:
+            if q.get("month"):
+                f = date.fromisoformat(q["month"] + "-01")
+                return f, (f + timedelta(days=32)).replace(day=1)
+            if not q.get("from") and not need:
+                return None, None
+            f, t = date.fromisoformat(q["from"]), date.fromisoformat(q["to"])
+        except (KeyError, ValueError):
+            raise ApiError(400, "BAD_REQUEST", "give from and to (dates YYYY-MM-DD), or month=YYYY-MM") from None
+        if t <= f or (t - f).days > 1200:
+            raise ApiError(400, "BAD_REQUEST", "to must be after from, at most 1,200 days")
+        return f, t
+
+    async def perf_overview(request):
+        await auth(request, "viewer")
+        return JSONResponse(perf.overview())
+
+    async def perf_enpi_values(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        interval = request.query_params.get("interval", "month")
+        if interval not in ("day", "month"):
+            raise ApiError(400, "BAD_REQUEST", "interval: day or month")
+        ids = [x for x in (request.query_params.get("ids") or "").split(",") if x] or None
+        return JSONResponse(await perf.enpi_values(f, t, interval, ids))
+
+    async def perf_save_enpi(request):
+        who = await auth(request, "engineer")
+        e = await perf.save_enpi(await body(request), who["user"], request.path_params["eid"])
+        await store.run(store.audit, who["user"], "energy.enpi", e["enpi_id"], e["name"][:200])
+        return JSONResponse(e)
+
+    async def perf_delete_enpi(request):
+        who = await auth(request, "engineer")
+        await perf.delete_enpi(request.path_params["eid"])
+        await store.run(store.audit, who["user"], "energy.enpi.delete", request.path_params["eid"], "")
+        return JSONResponse({"deleted": request.path_params["eid"]})
+
+    async def perf_save_baseline(request):
+        who = await auth(request, "engineer")
+        b = await perf.save_baseline(await body(request), who["user"], request.path_params["bid"])
+        await store.run(store.audit, who["user"], "energy.baseline", b["baseline_id"], f"R2 {b['model']['r2']:.3f} CV {b['model']['cv_rmse']}")
+        return JSONResponse(b)
+
+    async def perf_delete_baseline(request):
+        who = await auth(request, "engineer")
+        await perf.delete_baseline(request.path_params["bid"])
+        await store.run(store.audit, who["user"], "energy.baseline.delete", request.path_params["bid"], "")
+        return JSONResponse({"deleted": request.path_params["bid"]})
+
+    async def perf_savings(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request)
+        return JSONResponse(await perf.savings(request.path_params["bid"], f, t))
+
+    async def perf_data(request):
+        await auth(request, "viewer")
+        f, t = dates_of(request, need=False)
+        d = await perf.data(request.path_params["bid"], f, t)
+        return JSONResponse({k: v for k, v in d.items() if k != "baseline"})
+
+    async def perf_workbook(request):
+        await auth(request, "viewer")
+        from . import mv_workbook
+        f, t = dates_of(request)
+        bid = request.path_params["bid"]
+        d = await perf.data(bid, f, t)
+        sv = await perf.savings(bid, f, t)
+        names = await store.run(store.asset_names)
+        site = next((n for a, (n, p, ar) in names.items() if p is None), "")
+        data = mv_workbook.build(d, sv, site)
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="savings-{bid}-{f}-{t}.xlsx"'})
+
     # -------------------------------------------------------------- field work, technician app (roadmap 2.4)
     field = platform.field
 
@@ -1264,6 +1343,15 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/energy/tariffs/{tid}", energy_delete_tariff, methods=["DELETE"]),
         Route("/api/energy/bills", energy_add_bill, methods=["POST"]),
         Route("/api/energy/bills/{bid}", energy_delete_bill, methods=["DELETE"]),
+        Route("/api/energy/performance", perf_overview, methods=["GET"]),
+        Route("/api/energy/enpis/values", perf_enpi_values, methods=["GET"]),
+        Route("/api/energy/enpis/{eid}", perf_save_enpi, methods=["PUT"]),
+        Route("/api/energy/enpis/{eid}", perf_delete_enpi, methods=["DELETE"]),
+        Route("/api/energy/baselines/{bid}", perf_save_baseline, methods=["PUT"]),
+        Route("/api/energy/baselines/{bid}", perf_delete_baseline, methods=["DELETE"]),
+        Route("/api/energy/baselines/{bid}/savings", perf_savings, methods=["GET"]),
+        Route("/api/energy/baselines/{bid}/data", perf_data, methods=["GET"]),
+        Route("/api/energy/baselines/{bid}/workbook", perf_workbook, methods=["GET"]),
         Route("/api/my/alarms", my_alarms, methods=["GET"]),
         Route("/api/work-orders", list_work_orders, methods=["GET"]),
         Route("/api/work-orders", create_work_order, methods=["POST"]),
