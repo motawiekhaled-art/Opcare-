@@ -478,3 +478,13 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .energy-page #savings-chart { width: 100%; max-width: 760px; height: auto; }
 .energy-page details summary { cursor: pointer; font-weight: 600; margin: 8px 0; }
 .energy-page .eq { font-family: ui-monospace, monospace; color: #1F5FA8; }
+
+/* maintenance (roadmap 4.1) */
+.maintenance-page .mtrig { margin: 2px 0; font-size: 13px; }
+.maintenance-page .mbar { height: 5px; background: #E3E8EE; border-radius: 3px; max-width: 220px; margin-top: 2px; }
+.maintenance-page .mbar span { display: block; height: 100%; border-radius: 3px; background: #1E8449; }
+.maintenance-page .mbar.soon span { background: #D4AC0D; } .maintenance-page .mbar.due span, .maintenance-page .mbar.overdue span { background: #C0392B; }
+.maintenance-page .chip { text-transform: none; letter-spacing: 0; }
+.maintenance-page .chip.m-overdue, .maintenance-page .chip.m-due { background: #FDEDEC; color: #C0392B; }
+.maintenance-page .chip.m-soon { background: #FEF5E7; color: #9A6700; } .maintenance-page .chip.m-ok { background: var(--good-bg); color: var(--good); }
+.maintenance-page .notify-tabs button.chip-tab { font: inherit; }

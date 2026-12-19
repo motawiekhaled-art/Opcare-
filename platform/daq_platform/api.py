@@ -839,6 +839,60 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         fmt, lang = request.query_params.get("format", "pdf"), request.query_params.get("lang", "en")
         return file_response(await reports.file(run["doc"], fmt, lang), fmt, f"{req['report_id']}-{(req.get('from') or '')[:10]}")
 
+    # -------------------------------------------------------------- maintenance (roadmap 4.1)
+    mnt = platform.maintenance
+
+    async def mnt_overview(request):
+        await auth(request, "viewer")
+        return JSONResponse({"plans": sorted(mnt.plans.values(), key=lambda p: p["name"].lower()), "kinds": ["run_hours", "starts", "usage", "calendar", "condition"]})
+
+    async def mnt_due(request):
+        await auth(request, "viewer")
+        q = request.query_params
+        return JSONResponse({"due": await mnt.due_list(q.get("plan") or None, q.get("asset") or None)})
+
+    async def mnt_save_plan(request):
+        who = await auth(request, "engineer")
+        p = await mnt.save_plan(await body(request), who["user"], request.path_params["pid"])
+        await store.run(store.audit, who["user"], "maintenance.plan", p["plan_id"], p["name"][:200])
+        return JSONResponse(p)
+
+    async def mnt_delete_plan(request):
+        who = await auth(request, "engineer")
+        await mnt.delete_plan(request.path_params["pid"])
+        await store.run(store.audit, who["user"], "maintenance.plan.delete", request.path_params["pid"], "")
+        return JSONResponse({"deleted": request.path_params["pid"]})
+
+    async def mnt_done(request):
+        """Record that a plan was done on an asset (a service done outside the platform, or the starting point)."""
+        who = await auth(request, "operator")
+        d = await body(request)
+        if not isinstance(d, dict):
+            raise ApiError(400, "BAD_REQUEST", "body must be an object")
+        when = None
+        if d.get("when"):
+            try:
+                when = iso_to_ms(str(d["when"])) if "T" in str(d["when"]) else iso_to_ms(str(d["when"]) + "T00:00:00+00:00")
+            except ValueError:
+                raise ApiError(400, "BAD_REQUEST", "when: a date or time") from None
+            if when > now_ms():
+                raise ApiError(400, "BAD_REQUEST", "when: not in the future")
+        names = await store.run(store.asset_names)
+        if request.path_params["aid"] not in names:
+            raise ApiError(404, "NOT_FOUND", f"no asset {request.path_params['aid']}")
+        s = await mnt.set_done(request.path_params["pid"], request.path_params["aid"], when, who["user"], None, d.get("note"))
+        await store.run(store.audit, who["user"], "maintenance.done", f"{request.path_params['pid']}|{request.path_params['aid']}", s["last_done"])
+        return JSONResponse(s)
+
+    async def mnt_check(request):
+        who = await auth(request, "engineer")
+        r = await mnt.check()
+        return JSONResponse(r)
+
+    async def mnt_history(request):
+        await auth(request, "viewer")
+        return JSONResponse(await mnt.history(request.path_params["aid"]))
+
     # -------------------------------------------------------------- field work, technician app (roadmap 2.4)
     field = platform.field
 
@@ -1554,6 +1608,13 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/acceptance", acc_list, methods=["GET"]),
         Route("/r/{token}", acc_link, methods=["GET", "POST"]),
         Route("/r/{token}/file", acc_file, methods=["GET"]),
+        Route("/api/maintenance", mnt_overview, methods=["GET"]),
+        Route("/api/maintenance/due", mnt_due, methods=["GET"]),
+        Route("/api/maintenance/check", mnt_check, methods=["POST"]),
+        Route("/api/maintenance/plans/{pid}", mnt_save_plan, methods=["PUT"]),
+        Route("/api/maintenance/plans/{pid}", mnt_delete_plan, methods=["DELETE"]),
+        Route("/api/maintenance/plans/{pid}/assets/{aid}/done", mnt_done, methods=["POST"]),
+        Route("/api/maintenance/assets/{aid}", mnt_history, methods=["GET"]),
         Route("/api/my/alarms", my_alarms, methods=["GET"]),
         Route("/api/work-orders", list_work_orders, methods=["GET"]),
         Route("/api/work-orders", create_work_order, methods=["POST"]),

@@ -112,7 +112,9 @@ clears when the power returns.
 | GC.7 Energy model | 18 meters (6 utility accounts, sub-meters, PV, EV, 5 virtual: losses, common services, villas, water not billed); 7 tariffs (Egyptian MV, commercial with net metering, residential, water, gas; EV time of use; a bulk-water contract); monthly bills made by the twin's utility | every bill on a real reading within ±2 % of the platform, quantity and amount; the estimated one flagged and not counted; a wrong paper bill caught (pass) | done (twin) |
 | GC.7b Energy performance | 6 EnPIs (kWh per occupied villa per day, pumping kWh/m³, chillers kW/TR, street lighting kWh/km/night, solar share, network losses); 3 baselines (pump station on water pumped, street lighting on dark hours, villas on cooling degree days); two measures in the twin (LED street lighting, lower pump pressure) | savings equal the engineer's workbook recalculated in LibreOffice, and the true savings (the model run again without the measures) within the 90 % uncertainty; villas with no measure: savings near zero (pass) | done (twin) |
 | GC.7c Carbon and ESG | GHG inventory: Scope 1 (generator, vehicles, refrigerant top-ups from receipts), Scope 2 (services' electricity), Scope 3 apart (residents' electricity and gas); AR6 factors with sources; monthly carbon and ESG report | the last month equals the hand calculation and the worksheet recalculated in LibreOffice; audit trail to receipts and meter days (pass); external review (on site) | done (twin) |
-| GC.8 | Phase 3 gate, maintenance / control / AI | each phase gate run on the community | |
+| Gate 3 | the monthly carbon and ESG report accepted by the developer's general manager, from a link | corrections requested, data fixed, report re-sent and accepted (pass, twin); real customer on site | rehearsed (twin) |
+| GC.8 Maintenance | 6 plans (pump service on run hours and starts, bearing condition with trend, strainers on m³ pumped, chillers, fire panels monthly, lifts half-yearly); pump bearing wear in the twin | triggers fire on simulated wear; run hours equal the history's count; a replaced bearing resets the plan (pass) | done (twin) |
+| GC.9 | OEE / control / AI | each phase gate run on the community | |
 
 ## Notifications
 
@@ -240,6 +242,20 @@ carbon and ESG report*, sends the inventory with the utilities figures.
 - the GHG worksheet recalculated by LibreOffice gives the same totals;
 - the audit trail leads to the receipts and the meter days;
 - the ESG report carries the same totals, as PDF in both languages.
+
+**GC.8 – maintenance** (`maintenance_plans()` in `pilot.py`, the Maintenance tab).
+
+`Pilot(wear={pump: (days ago, mm/s per day)})` makes a booster pump's bearing wear: its vibration grows while it runs,
+and its temperature with it.
+
+**GC.8 tests:** with 45 days of history, P-1 wearing at 0.15 mm/s a day and P-2 at 0.11:
+- P-1 crosses the 7.1 mm/s limit;
+- P-2's trend projects the limit within the 14-day warning;
+- P-3 is fine;
+- the pumps' run hours equal the history API's hourly count;
+- the fire panels' monthly test is overdue;
+- the check opens the work orders once;
+- the technician replaces P-1's bearing and closes the work order, and the plan starts afresh with no new work order.
 
 ## Gate 3 rehearsal
 

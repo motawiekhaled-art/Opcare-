@@ -86,6 +86,8 @@ quality, source state and events react. `--no-faults` turns that off.
 | `PUT /api/energy/carbon/factors` · `/sources/{id}` · `/settings`; `POST /api/energy/carbon/entries` | engineer; operator | Factor versions, sources, settings; receipts typed in |
 | `POST /api/report-runs/{run}/acceptance {people}` · `GET /api/acceptance` | engineer · viewer | Gate 3: send a report made for acceptance; the requests, answers and the verdict |
 | `GET` · `POST /r/{token}` · `GET /r/{token}/file` | — (the link) | The customer's page: read the report, accept it or request corrections (`docs/pilot/gate3-acceptance.md`) |
+| `GET /api/maintenance` · `/due` · `/assets/{id}` · `POST /api/maintenance/check` | viewer · engineer | Condition-based maintenance (4.1): the due list, an asset's history, check now (`docs/maintenance/condition-based-maintenance.md`) |
+| `PUT` · `DELETE /api/maintenance/plans/{id}` · `POST …/plans/{id}/assets/{asset}/done` | engineer · operator | Plans; a service recorded as done |
 | `GET /api/my/alarms?all=` | viewer | The alarms of the policies that call the signed-in person (directly or through a rota he is in) |
 | `GET /api/work-orders?state=open\|done\|…&mine=` · `POST` · `GET /api/work-orders/{n}` · `PATCH` | viewer · operator | Work orders: from an alarm (`{alarm_id}`) or by hand; `PATCH {state, note, assignee, result}` (closing needs `result`) |
 | `POST /api/work-orders/{n}/photos?caption=` (body: the image) · `GET /api/photos/{id}` | operator · viewer | JPEG, PNG or WebP up to 6 MB, 12 per work order |
@@ -323,6 +325,21 @@ Factors carry their source and keep their versions, so a month uses the version 
 IPCC AR6 or AR5, and refrigerant blends get their GWP from their components. Every figure has an audit trail back to
 its receipts or meter days and its factor. The GHG worksheet recalculates the inventory with live formulas for an
 external review. The report section `carbon` puts it into the monthly ESG report.
+
+## Condition-based maintenance
+
+`daq_platform/maintenance.py`, the **Maintenance** tab (`web/maintenance.js`), guide
+`docs/maintenance/condition-based-maintenance.md`. Plans on templates or assets.
+
+Triggers:
+- run hours, counted hour by hour from the history;
+- starts;
+- usage (a counter, or a rate integrated over time);
+- the calendar;
+- condition: a limit, and a trend projected to the limit.
+
+The due list shows each trigger's progress. Work orders open by themselves, with their reasons and checklists, and go
+to the technicians' app; closing one starts the plan's next interval.
 
 ## Technician app
 

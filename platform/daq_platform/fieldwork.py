@@ -111,6 +111,8 @@ class FieldWork:
         doc = {"title": title, "asset_id": asset, "alarm_id": (alarm or {}).get("alarm_id"), "priority": prio, "state": "open",
                "assignee": _txt(data.get("assignee"), 60) or user, "created_by": user, "description": _txt(data.get("description"), 2000),
                "log": [{"ts": t, "by": user, "kind": "created", "text": title}], "result": "", "photos": []}
+        if isinstance(data.get("maintenance"), dict) and user == "maintenance-plan":      # opened by a maintenance plan (step 4.1)
+            doc["maintenance"] = data["maintenance"]
         wo_id = await self.store.run(self.store.create_work_order, doc)
         if alarm:
             await self.platform.alarms.comment(alarm["alarm_id"], f"work order #{wo_id} opened by {user}", user)
@@ -158,6 +160,8 @@ class FieldWork:
                 await self.platform.alarms.comment(w["alarm_id"], f"work order #{w['wo_id']} done by {user}: {w['result'][:200]}", user)
         if changed:
             keep = {k: w[k] for k in ("title", "asset_id", "alarm_id", "priority", "state", "assignee", "created_by", "description", "log", "result", "photos")}
+            if w.get("maintenance"):
+                keep["maintenance"] = w["maintenance"]
             await self.store.run(self.store.update_work_order, w["wo_id"], keep)
             await self.refresh_open()
         return await self.get(w["wo_id"])
