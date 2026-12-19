@@ -271,6 +271,20 @@ and its temperature with it.
 
 The packing line's OEE (step 4.2's main test) has its own pilot: `pilots/packing-line`.
 
+## GC.12 control (step 5.1)
+
+The twin's street-lighting gateway accepts writes to each feeder pillar's contactor coil, and the twin follows them
+(`model.light_override`).
+
+`test_gc12_control.py` runs the whole path:
+1. The administrator enables control of pillar FP03 on the gateway's source, and the edge agent switches it to the
+   Modbus control connector.
+2. FP03 is switched from the platform with a reason. The write reads back and the twin's pillar follows.
+3. FP04, which is not in the control document, is refused.
+4. With control disabled, the source runs the read-only connector again.
+
+See `docs/control/control-from-the-platform.md`.
+
 ## Gate 3 rehearsal
 
 The monthly carbon and ESG report names the developer's general manager as the person who accepts it.

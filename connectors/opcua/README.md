@@ -36,3 +36,10 @@ Tests: `python -m pytest connectors/opcua/tests -q` — codec and channel unit t
 keys and tamper detection), and end-to-end runs against `tools/simulators/opcua_server.py` (our stack in the server
 role). The CI job *opcua-interop* also runs against an independent server (the open-source asyncua package, installed
 only in that test job).
+
+## Control image (spec 12a, step 5.1)
+
+`Dockerfile.control` builds `opcare/connector-opcua-control`: this connector, unchanged, plus `opcua_control` and the control
+SDK. It writes only the points of the source's control document, and only with the control requests of spec 12a
+rule 7. The read-only image built from `Dockerfile` does not contain it and still cannot write. Conformance:
+`tests/test_opcua_control.py`. How control is used: `docs/control/control-from-the-platform.md`.

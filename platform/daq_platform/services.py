@@ -98,6 +98,8 @@ class Platform:
         self.maintenance = MaintenanceService(store, self)
         from .production import ProductionService
         self.production = ProductionService(store, self)
+        from .control import ControlService
+        self.control = ControlService(store, self)
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
@@ -122,6 +124,7 @@ class Platform:
         await self.acceptance.load()
         await self.maintenance.load()
         await self.production.load()
+        await self.control.republish()
         self.maintenance.start()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())
@@ -302,6 +305,7 @@ class Platform:
             raise ApiError(404, "NOT_FOUND", f"source {source_id} not found")
         await self.store.run(self.store.delete_source, source_id)
         self.bus.publish(f"opcare/v1/{cfg['site']}/config/{source_id}", b"", retain=True)  # spec 5.2: deleted
+        await self.control.clear(source_id, cfg["site"], user)                            # spec 12a: no control left
         await self.store.run(self.store.audit, user, "delete_source", source_id, "")
 
     # ------------------------------------------------------------ admin relay

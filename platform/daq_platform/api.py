@@ -169,6 +169,19 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
                                    int(request.query_params.get("timeout_ms", 10000)))
         return JSONResponse(res, status_code=200 if res.get("ok") else 502)
 
+    async def control_get(request):
+        await auth(request, "engineer")
+        return JSONResponse(await platform.control.get(request.path_params["sid"]))
+
+    async def control_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.control.save(request.path_params["sid"], await body(request), who["user"]))
+
+    async def control_write(request):
+        """Spec 12a: until the command service (5.2), administrators only, with a reason, audited."""
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.control.write(request.path_params["sid"], await body(request), who["user"]))
+
     async def get_catalog(request):
         await auth(request, "viewer")
         available = platform.available_types if platform.available_types is not None else specified
@@ -1606,6 +1619,9 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/sources/{sid}", update_source, methods=["PUT"]),
         Route("/api/sources/{sid}", delete_source, methods=["DELETE"]),
         Route("/api/sources/{sid}/admin/{op}", admin_op, methods=["POST"]),
+        Route("/api/sources/{sid}/control", control_get, methods=["GET"]),
+        Route("/api/sources/{sid}/control", control_put, methods=["PUT"]),
+        Route("/api/sources/{sid}/write", control_write, methods=["POST"]),
         Route("/api/assets", list_assets, methods=["GET"]),
         Route("/api/assets", create_asset, methods=["POST"]),
         Route("/api/assets-export", export_assets, methods=["GET"]),

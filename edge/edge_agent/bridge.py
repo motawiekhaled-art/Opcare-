@@ -176,8 +176,9 @@ class BridgeAgent(LocalAgent):
     """LocalAgent for a non-main edge node whose connectors talk MQTT themselves (spec 3 environment)."""
 
     def __init__(self, bus, connectors, validator, site: str, edge_id: str, broker: str, username: str, password_file: str,
-                 ca_file: str | None, data_dir: pathlib.Path, secrets_dir: pathlib.Path, log_level: str = "info", main: bool = False):
-        super().__init__(bus, connectors, validator, site, edge_id, log_level, secrets_dir, main=main)
+                 ca_file: str | None, data_dir: pathlib.Path, secrets_dir: pathlib.Path, log_level: str = "info", main: bool = False,
+                 controls: dict | None = None):
+        super().__init__(bus, connectors, validator, site, edge_id, log_level, secrets_dir, main=main, controls=controls)
         self.broker, self.username, self.password_file, self.ca_file, self.data_dir = broker, username, password_file, ca_file, data_dir
 
     def _start(self, key: tuple[str, str], ctype: str) -> None:
@@ -188,9 +189,31 @@ class BridgeAgent(LocalAgent):
                    "OPCARE_MQTT_USERNAME": self.username, "OPCARE_MQTT_PASSWORD_FILE": self.password_file,
                    "OPCARE_SECRETS_DIR": str(self.secrets), "OPCARE_DATA_DIR": str(data), "OPCARE_LOG_LEVEL": self.log_level,
                    **({"OPCARE_MQTT_CA_FILE": self.ca_file} if self.ca_file else {})})
-        rt = Runtime(self.factories[ctype](), env=env, validator=self.validate, log=JsonLog(source_id, self.log_level))
+        rt_cls, factory, validator = self._parts(key, ctype)
+        rt = rt_cls(factory(), env=env, validator=validator, log=JsonLog(source_id, self.log_level))
         self.running[key] = (rt, asyncio.create_task(rt.main()))
-        log.info("started %s connector for %s/%s", ctype, site, source_id)
+        self.variant[key] = (ctype, rt_cls is not Runtime)
+        log.info("started %s%s connector for %s/%s", ctype, " control" if rt_cls is not Runtime else "", site, source_id)
+
+
+CONTROL_CONNECTORS = {           # spec 12a: control connectors, run only for sources whose control document is enabled
+    "modbus": "modbus_control:ModbusControlConnector",
+    "opcua": "opcua_control:OpcUaControlConnector",
+    "iec104": "iec104_control:Iec104ControlConnector",
+    "dnp3": "dnp3_control:Dnp3ControlConnector",
+}
+
+
+def load_controls(names: list[str]) -> dict[str, Callable]:
+    """Control connector classes for the given types that have one and whose package imports here."""
+    out = {}
+    for t in (CONTROL_CONNECTORS if names == ["all"] else [n for n in names if n in CONTROL_CONNECTORS]):
+        mod, cls = CONTROL_CONNECTORS[t].split(":")
+        try:
+            out[t] = getattr(importlib.import_module(mod), cls)
+        except ImportError as e:
+            log.info("control connector %s not available here (%s)", t, e)
+    return out
 
 
 def load_connectors(names: list[str]) -> dict[str, Callable]:
@@ -231,7 +254,8 @@ async def run(a: argparse.Namespace, stop: asyncio.Event | None = None) -> None:
     pw = pathlib.Path(a.password_file).read_text().strip()
     bus = MqttBus(a.broker, f"{a.site}.bridge.{a.edge_id}", a.username, pw, a.ca_file)
     agent = BridgeAgent(bus, load_connectors(a.connectors.split(",")), SchemaValidator(find_schemas()), a.site, a.edge_id,
-                        a.broker, a.username, a.password_file, a.ca_file, pathlib.Path(a.data_dir), pathlib.Path(a.secrets_dir), a.log_level, main=getattr(a, "main", False))
+                        a.broker, a.username, a.password_file, a.ca_file, pathlib.Path(a.data_dir), pathlib.Path(a.secrets_dir), a.log_level, main=getattr(a, "main", False),
+                        controls=load_controls(a.connectors.split(",")))
     await agent.start()
     stop = stop or asyncio.Event()
     try:

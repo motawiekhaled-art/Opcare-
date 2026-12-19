@@ -44,3 +44,10 @@ and a load test (2,000 registers at 1 s: 20 reads per cycle, no overruns).
 
 Not covered yet: a real Mosquitto broker (tests use the SDK's in-memory MQTT stand-in), a real serial port,
 and real meters.
+
+## Control image (spec 12a, step 5.1)
+
+`Dockerfile.control` builds `opcare/connector-modbus-control`: this connector, unchanged, plus `modbus_control` and the control
+SDK. It writes only the points of the source's control document, and only with the control requests of spec 12a
+rule 7. The read-only image built from `Dockerfile` does not contain it and still cannot write. Conformance:
+`tests/test_modbus_control.py`. How control is used: `docs/control/control-from-the-platform.md`.

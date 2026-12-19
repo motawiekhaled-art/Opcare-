@@ -1,0 +1,30 @@
+# Control image of the OPC UA connector (spec 12a, step 5.1): the read-only connector plus the control package.
+# Build from the repository root:
+#   docker build -f connectors/opcua/Dockerfile.control -t opcare/connector-opcua-control:1.0.0 .
+# The read-only image (connectors/opcua/Dockerfile) is unchanged and never contains opcare_control, opcua_control or
+# schemas-control (docs/connector-spec/readonly-images.json). Run it like the read-only image; the edge agent runs this
+# image only for a source whose control document is enabled.
+FROM python:3.12-slim
+
+LABEL org.opencontainers.image.title="Opcare DAQ OPC UA control connector" \
+      org.opencontainers.image.version="1.0.0" \
+      org.opencontainers.image.licenses="LicenseRef-Opcare-Proprietary" \
+      com.opcaresystems.daq.control="true"
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPCARE_SCHEMA_DIR=/opcare/schemas
+
+RUN pip install --no-cache-dir "paho-mqtt>=2.1,<3" "jsonschema>=4.18" "referencing>=0.30" "cryptography>=42"
+
+COPY connectors/sdk-python/opcare_connector_sdk /app/opcare_connector_sdk
+COPY connectors/sdk-control/opcare_control /app/opcare_control
+COPY connectors/opcua/opcua_connector /app/opcua_connector
+COPY connectors/opcua/opcua_control /app/opcua_control
+COPY docs/connector-spec/schemas /opcare/schemas
+COPY docs/connector-spec/schemas-control /opcare/schemas/control-profile
+COPY docs/connector-spec/schemas/protocols/opcua.config.schema.json /opcare/config.schema.json
+COPY connectors/opcua/opcare/manifest.control.json /opcare/manifest.json
+
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin opcare && mkdir -p /data && chown 10001 /data
+USER 10001
+WORKDIR /app
+ENTRYPOINT ["python", "-m", "opcua_control"]

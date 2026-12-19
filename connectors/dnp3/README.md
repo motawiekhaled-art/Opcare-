@@ -26,3 +26,10 @@ Tests: `python -m pytest connectors/dnp3/tests -q` — link, transport and objec
 end-to-end runs against `tools/simulators/dnp3_outstation.py` (our stack in the outstation role, TCP and TLS). The CI
 job *dnp3-interop* also runs them against opendnp3 (Apache-2.0, through `dnp3-python`, installed only in that job;
 `tools/interop/opendnp3_outstation.py`).
+
+## Control image (spec 12a, step 5.1)
+
+`Dockerfile.control` builds `opcare/connector-dnp3-control`: this connector, unchanged, plus `dnp3_control` and the control
+SDK. It writes only the points of the source's control document, and only with the control requests of spec 12a
+rule 7. The read-only image built from `Dockerfile` does not contain it and still cannot write. Conformance:
+`tests/test_dnp3_control.py`. How control is used: `docs/control/control-from-the-platform.md`.

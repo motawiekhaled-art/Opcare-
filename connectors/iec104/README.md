@@ -34,3 +34,10 @@ data, quality, time zone, counters, restart, link loss, redundant host, a silent
 with 600 I-frames. The CI job *iec104-interop* also runs them against lib60870's unmodified example server
 (`cs104_server`, GPLv3): CI downloads and builds it from the upstream sources at test time; no lib60870 code is in this
 repository or in any image.
+
+## Control image (spec 12a, step 5.1)
+
+`Dockerfile.control` builds `opcare/connector-iec104-control`: this connector, unchanged, plus `iec104_control` and the control
+SDK. It writes only the points of the source's control document, and only with the control requests of spec 12a
+rule 7. The read-only image built from `Dockerfile` does not contain it and still cannot write. Conformance:
+`tests/test_iec104_control.py`. How control is used: `docs/control/control-from-the-platform.md`.
