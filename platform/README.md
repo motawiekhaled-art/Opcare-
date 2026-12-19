@@ -82,6 +82,8 @@ quality, source state and events react. `--no-faults` turns that off.
 | `POST /api/energy/bills` · `DELETE /api/energy/bills/{id}` | operator | Utility bills typed in from the paper bill |
 | `GET /api/energy/performance` · `/enpis/values` · `/baselines/{id}/savings` · `/data` · `/workbook` | viewer | Energy performance (3.2): EnPIs, baselines, savings, the engineer's workbook (`docs/energy/performance-and-savings.md`) |
 | `PUT` · `DELETE /api/energy/enpis/{id}` · `/baselines/{id}` | engineer | Indicators; baselines (fitted when saved) |
+| `GET /api/energy/carbon` · `/inventory` · `/audit/{source}` · `/worksheet` | viewer | Carbon (3.3): GHG inventory by scope, audit trail, the GHG worksheet (`docs/energy/carbon-and-esg.md`) |
+| `PUT /api/energy/carbon/factors` · `/sources/{id}` · `/settings`; `POST /api/energy/carbon/entries` | engineer; operator | Factor versions, sources, settings; receipts typed in |
 | `GET /api/my/alarms?all=` | viewer | The alarms of the policies that call the signed-in person (directly or through a rota he is in) |
 | `GET /api/work-orders?state=open\|done\|…&mine=` · `POST` · `GET /api/work-orders/{n}` · `PATCH` | viewer · operator | Work orders: from an alarm (`{alarm_id}`) or by hand; `PATCH {state, note, assignee, result}` (closing needs `result`) |
 | `POST /api/work-orders/{n}/photos?caption=` (body: the image) · `GET /api/photos/{id}` | operator · viewer | JPEG, PNG or WebP up to 6 MB, 12 per work order |
@@ -306,6 +308,19 @@ averages, degree days, days, constants, asset counts) against a base period; bas
 relevant variables (degree days with the balance point found by best fit), checked against ASHRAE Guideline 14;
 savings = adjusted baseline − metered with the 90 % uncertainty; the engineer's workbook with live formulas (LINEST,
 TINV) to recalculate and sign off.
+
+## Carbon and ESG
+
+`daq_platform/carbon.py` and `ghg_workbook.py`, Energy › Carbon and ESG, guide `docs/energy/carbon-and-esg.md`. A GHG
+Protocol inventory:
+- Scope 1: fuel, vehicles, refrigerant leaks (from receipts typed in);
+- Scope 2: location-based and market-based, from the energy model's meters;
+- Scope 3 apart (the residents' homes).
+
+Factors carry their source and keep their versions, so a month uses the version in force on its first day. GWPs are
+IPCC AR6 or AR5, and refrigerant blends get their GWP from their components. Every figure has an audit trail back to
+its receipts or meter days and its factor. The GHG worksheet recalculates the inventory with live formulas for an
+external review. The report section `carbon` puts it into the monthly ESG report.
 
 ## Technician app
 

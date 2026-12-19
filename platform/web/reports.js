@@ -34,7 +34,7 @@
   const PERIOD_TEXT = {shift: "Shift report", day: "Daily report", month: "Monthly report"};
   const AGG_TEXT = {avg: "Average", min: "Lowest", max: "Highest", first: "First", last: "Last", delta: "Increase of a counter (meter)", energy: "Rate × hours (kW → kWh)",
     hours: "Running hours (on/off)", starts: "Starts (on/off)"};
-  const SECTION_TEXT = {figures: "Figures", table: "Table of assets", alarms: "Alarms", workorders: "Work orders", readings: "Meter rounds", pilot: "Uptime and use"};
+  const SECTION_TEXT = {figures: "Figures", table: "Table of assets", alarms: "Alarms", workorders: "Work orders", readings: "Meter rounds", pilot: "Uptime and use", carbon: "Greenhouse gases"};
   const KIND_TEXT = {down: "platform not running", no_data: "no data arriving", sources: "sources disconnected"};
   // a percentage reads "99.64 %" in both languages: a left-to-right island (LRI…PDI), without the Arabic locale's direction marks
   const pct = (v) => v === null || v === undefined ? "—" : `\u2066${v.toLocaleString(L().locale || undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}).replace(/[\u061C\u200E\u200F]/g, "")} %\u2069`;
@@ -219,6 +219,16 @@
           h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, "Days used"), h("div", {class: "rfig-val", translate: "no"}, String(s.days_used)))),
           h("p", {class: "small"}, h("span", {}, "People who used it"), ": ", h("span", {translate: "no"}, s.people.join(", ") || "—")),
           outagesTable(s.outages));
+      } else if (s.type === "carbon") {
+        const tt = s.totals;
+        add(sec, !tt ? h("p", {class: "muted"}, "Nothing in this period.") : [
+          h("div", {class: "report-figs", "data-carbon": "totals"}, [["Scope 1", tt.scope1], ["Scope 2, location-based", tt.scope2_location], ["Scope 2, market-based", tt.scope2_market],
+            ["Scope 3 (residents)", tt.scope3]].map(([k, v]) => h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, k), h("div", {class: "rfig-val", translate: "no"}, fmt(v, 2)),
+              h("div", {class: "muted small"}, "t CO₂e")))),
+          s.sources.length ? h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Source", "Activity", "t CO₂e"].map((x) => h("th", {scope: "col"}, x)))),
+            h("tbody", {}, s.sources.slice(0, 10).map((x) => h("tr", {}, h("td", {translate: "no"}, pick(x, "name")), h("td", {class: "num", translate: "no"}, `${fmt(x.activity, 0)} ${x.unit || ""}`),
+              h("td", {class: "num", translate: "no"}, fmt(x.co2e_t, 2)))))) : null,
+          (s.memo || []).map((m) => h("p", {class: "small"}, h("span", {}, "Memo (not subtracted)"), ": ", h("span", {translate: "no"}, `${pick(m, "label")} ${fmt(m.co2e_t, 2)} t CO₂e`)))]);
       } else if (s.type === "readings") {
         add(sec, s.items.length ? h("table", {class: "grid compact"},
           h("thead", {}, h("tr", {}, ["Asset", "Reading", "Value", "When", "By"].map((x) => h("th", {scope: "col"}, x)))),

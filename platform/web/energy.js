@@ -57,7 +57,7 @@
     return st.data;
   }
   function nav(cur) {
-    return h("div", {class: "notify-tabs", role: "tablist"}, [["#energy", "Use and cost"], ["#energy-performance", "Performance and savings"], ["#energy-bills", "Utility bills"], ["#energy-meters", "Meters"], ["#energy-tariffs", "Tariffs"]].map(([href, text]) =>
+    return h("div", {class: "notify-tabs", role: "tablist"}, [["#energy", "Use and cost"], ["#energy-performance", "Performance and savings"], ["#energy-carbon", "Carbon and ESG"], ["#energy-bills", "Utility bills"], ["#energy-meters", "Meters"], ["#energy-tariffs", "Tariffs"]].map(([href, text]) =>
       h("a", {href, class: `chip-tab${cur === href ? " on" : ""}`, role: "tab", "aria-selected": cur === href ? "true" : "false"}, text)));
   }
   function head(cur, intro) {
@@ -69,6 +69,8 @@
     if (!window.opcareMe) { const r = await api("/api/me"); if (r.ok) window.opcareMe = r.data; }    // the role decides what is offered
     if (hash === "#energy-bills") return bills(root);
     if (hash === "#energy-performance") return performance(root);
+    if (hash === "#energy-carbon") return carbonPage(root);
+    if (hash.startsWith("#energy-ghg-source-")) return ghgSourceForm(root, decodeURIComponent(hash.slice(19)));
     if (hash.startsWith("#energy-baseline-")) return baselineForm(root, decodeURIComponent(hash.slice(17)));
     if (hash.startsWith("#energy-enpi-")) return enpiForm(root, decodeURIComponent(hash.slice(13)));
     if (hash === "#energy-meters") return metersPage(root);
@@ -548,6 +550,181 @@
             if (!confirm(L().t("Delete this indicator?"))) return;
             const x = await api(`/api/energy/enpis/${enc(eid)}`, "DELETE"); if (!x.ok) { toast(msg(x), "error"); return; }
             st.form = null; location.hash = "#energy-performance";
+          }}, "Delete") : null)));
+  }
+
+  // ------------------------------------------------------------------ carbon and ESG (roadmap 3.3)
+  const SCOPE_TEXT = {1: "Scope 1", 2: "Scope 2", 3: "Scope 3 (residents)"};
+  const CAT_TEXT = {stationary: "Fuel burnt on site", mobile: "Vehicles", fugitive: "Refrigerant leaks", electricity: "Electricity", gas: "Natural gas", other: "Other"};
+  const QUALITY_TEXT = {metered: "metered", receipts: "receipts", estimated: "estimated"};
+  async function carbonPage(root) {
+    await load(true);
+    const ov = await api("/api/energy/carbon");
+    if (!ov.ok) throw new Error(msg(ov));
+    const C = ov.data;
+    if (!st.co2) { const t = localToday(); st.co2 = {from: `${t.slice(0, 4)}-01-01`, to: t}; }
+    const q = st.co2;
+    const inv = q.to > q.from && C.sources.length ? await api(`/api/energy/carbon/inventory?from=${q.from}&to=${q.to}&interval=month`) : null;
+    if (inv && !inv.ok) throw new Error(msg(inv));
+    const I = inv?.data;
+    const period = h("form", {class: "panel report-period", id: "co2-period", onsubmit: (e) => { e.preventDefault(); carbonPage(root); }},
+      h("label", {class: "field"}, h("span", {}, "From"), h("input", {type: "date", id: "co2-from", value: q.from, onchange: (e) => { q.from = e.target.value; }})),
+      h("label", {class: "field"}, h("span", {}, "to (not included)"), h("input", {type: "date", id: "co2-to", value: q.to, onchange: (e) => { q.to = e.target.value; }})),
+      h("button", {type: "submit", class: "btn primary"}, "Show"),
+      I ? h("button", {type: "button", class: "btn", id: "co2-worksheet", onclick: async () => {
+        const res = await fetch(`/api/energy/carbon/worksheet?from=${q.from}&to=${q.to}`, {headers: {"Authorization": `Bearer ${token()}`}});
+        if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
+        const a = h("a", {href: URL.createObjectURL(await res.blob()), download: `ghg-inventory-${q.from}-${q.to}.xlsx`}); document.body.append(a); a.click(); a.remove();
+      }}, "GHG worksheet (Excel)") : null);
+    const t = I?.totals;
+    const cards = t ? h("div", {class: "report-figs", id: "co2-totals"},
+      [["Scope 1", t.scope1, "co2-s1"], ["Scope 2, location-based", t.scope2_location, "co2-s2l"], ["Scope 2, market-based", t.scope2_market, "co2-s2m"],
+        ["Scopes 1 + 2", t.scope12, "co2-s12"], ["Scope 3 (residents)", t.scope3, "co2-s3"]].map(([k, v, id]) =>
+        h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, k), h("div", {class: "rfig-val", id, translate: "no"}, num(v, 1)), h("div", {class: "muted small"}, "t CO₂e"))),
+      I.intensity && t.intensity !== null ? h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, pick(I.intensity, "label")), h("div", {class: "rfig-val", translate: "no"}, num(t.intensity, 3)),
+        h("div", {class: "muted small"}, "Scopes 1 + 2")) : null) : null;
+    const memo = I && I.memo.length ? h("ul", {class: "small", id: "co2-memo"}, I.memo.map((m) => h("li", {}, h("span", {}, "Memo (not subtracted)"), ": ", h("bdi", {translate: "no"}, pick(m, "label")), " ",
+      h("span", {translate: "no"}, num(m.co2e_t)), " ", h("span", {}, "t CO₂e")))) : null;
+    const table = I ? h("div", {class: "table-wrap"}, h("table", {class: "grid compact", id: "co2-sources"},
+      h("thead", {}, h("tr", {}, ["Scope", "Source", "Activity", "Data", "t CO₂e", ""].map((x) => h("th", {scope: "col"}, x)))),
+      h("tbody", {}, I.sources.map((x) => {
+        const detail = h("tr", {class: "detail", hidden: true}, h("td", {colspan: 6}));
+        return [h("tr", {"data-source": x.source_id}, h("td", {}, x.kyoto === false ? L().t("Memo: not a Kyoto gas") : L().t(SCOPE_TEXT[x.scope])), h("th", {scope: "row"}, pick(x, "name"), h("div", {class: "muted small"}, L().t(CAT_TEXT[x.category]))),
+          h("td", {class: "num", translate: "no"}, `${num(x.activity)} ${x.unit || ""}`), h("td", {}, L().t(QUALITY_TEXT[x.quality])),
+          h("td", {class: "num", translate: "no"}, num(x.co2e_t, 3), x.scope === 2 ? h("div", {class: "muted small"}, h("span", {}, "market"), " ", h("span", {translate: "no"}, num(x.market_co2e_t, 3))) : ""),
+          h("td", {class: "actions-cell"}, h("button", {type: "button", class: "btn small", "data-audit": x.source_id, onclick: async () => {
+            if (!detail.hidden) { detail.hidden = true; return; }
+            const r = await api(`/api/energy/carbon/audit/${enc(x.source_id)}?from=${q.from}&to=${q.to}`);
+            if (!r.ok) { toast(msg(r), "error"); return; }
+            detail.firstChild.replaceChildren(auditView(r.data)); detail.hidden = false;
+          }}, "Audit trail"), can("engineer") ? h("a", {class: "btn small", href: `#energy-ghg-source-${enc(x.source_id)}`}, "Edit") : null)), detail];
+      })))) : h("p", {class: "muted"}, C.sources.length ? "Pick a period." : "No emission sources yet.");
+    const entrySources = C.sources.filter((x) => x.activity.kind === "entries");
+    const e = st.co2e || (st.co2e = {source_id: entrySources[0]?.source_id || "", date: localToday(), quantity: "", document: "", notes: ""});
+    const entryForm = can("operator") && entrySources.length ? h("form", {class: "panel", id: "co2-entry", onsubmit: async (ev) => {
+      ev.preventDefault();
+      const x = await api("/api/energy/carbon/entries", "POST", {...e, quantity: Number(e.quantity)});
+      if (!x.ok) { toast(msg(x), "error"); return; }
+      toast(L().t("Entry saved.")); st.co2e = null; carbonPage(root);
+    }}, h("h2", {}, "Type in fuel or refrigerant"),
+      h("p", {class: "muted small"}, "From the receipt or the job sheet: litres of fuel bought for the generator or the vehicles, kilograms of refrigerant charged into a unit (a top-up means it leaked)."),
+      h("div", {class: "form-grid"},
+        h("label", {class: "field"}, h("span", {}, "Source"), h("select", {id: "co2-entry-source", onchange: (ev) => { e.source_id = ev.target.value; }},
+          entrySources.map((x) => h("option", {value: x.source_id, selected: x.source_id === e.source_id ? "selected" : null}, pick(x, "name"))))),
+        h("label", {class: "field"}, h("span", {}, "Date"), h("input", {type: "date", id: "co2-entry-date", value: e.date, oninput: (ev) => { e.date = ev.target.value; }})),
+        h("label", {class: "field"}, h("span", {}, "Quantity (L or kg)"), h("input", {type: "number", step: "any", min: 0, id: "co2-entry-qty", required: true, value: e.quantity, oninput: (ev) => { e.quantity = ev.target.value; }})),
+        h("label", {class: "field"}, h("span", {}, "Receipt or job number"), h("input", {id: "co2-entry-doc", value: e.document, oninput: (ev) => { e.document = ev.target.value; }}))),
+      h("div", {class: "toolbar"}, h("button", {type: "submit", class: "btn primary", id: "co2-entry-save"}, "Save")),
+      h("details", {}, h("summary", {}, "Entries"), h("table", {class: "grid compact", id: "co2-entries"}, h("tbody", {}, C.entries.slice(0, 60).map((x) => h("tr", {"data-entry": x.entry_id},
+        h("td", {translate: "no"}, day(x.date)), h("td", {}, pick(C.sources.find((y) => y.source_id === x.source_id), "name")), h("td", {class: "num", translate: "no"}, num(x.quantity)),
+        h("td", {translate: "no"}, x.document || ""), h("td", {translate: "no"}, x.entered_by),
+        h("td", {}, h("button", {type: "button", class: "btn small", onclick: async () => {
+          if (!confirm(L().t("Delete this entry?"))) return;
+          const r = await api(`/api/energy/carbon/entries/${enc(x.entry_id)}`, "DELETE"); if (!r.ok) { toast(msg(r), "error"); return; } carbonPage(root);
+        }}, "Delete")))))))) : null;
+    const factors = h("section", {class: "panel", id: "co2-factors"}, h("h2", {}, "Emission factors"),
+      h("p", {class: "muted small"}, h("span", {}, "Each factor keeps its versions: a month uses the version in force on its first day, so past months do not change. Global warming potentials:"), " ",
+        h("b", {translate: "no"}, `IPCC ${C.settings.gwp}`)),
+      h("div", {class: "table-wrap"}, h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Factor", "From", "Per unit", "Source", ""].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, C.factors.map((f) => h("tr", {"data-factor": `${f.factor_id}@${f.valid_from}`}, h("th", {scope: "row"}, pick(f, "name"), h("div", {class: "muted small mono", translate: "no"}, f.factor_id)),
+          h("td", {translate: "no"}, f.valid_from), h("td", {class: "mono small", translate: "no"}, factorText(f)), h("td", {class: "small", translate: "no"}, f.source),
+          h("td", {}, can("engineer") ? h("button", {type: "button", class: "btn small", onclick: () => factorDialog(root, {...f, valid_from: localToday()})}, "New version") : null)))))),
+      can("engineer") ? h("details", {}, h("summary", {}, "Presets"), h("table", {class: "grid compact", id: "co2-presets"}, h("tbody", {}, C.presets.map((f) => h("tr", {},
+        h("td", {}, pick(f, "name")), h("td", {class: "mono small", translate: "no"}, factorText(f)), h("td", {class: "small", translate: "no"}, f.source),
+        h("td", {}, h("button", {type: "button", class: "btn small", onclick: () => factorDialog(root, {...f})}, "Use"))))))) : null);
+    put(root, head("#energy-carbon", "Greenhouse-gas emissions by the GHG Protocol: Scope 1 (fuel burnt on site, vehicles, refrigerant leaks), Scope 2 (purchased electricity, location-based and market-based) and, apart, the residents' own use. Every figure goes back to its meter readings or receipts and its emission factor."),
+      period, I ? h("section", {class: "panel"}, cards, memo,
+        C.settings.target ? h("p", {class: "small", id: "co2-target"}, h("span", {}, "Target"), ": ", h("span", {translate: "no"}, `−${C.settings.target.reduction_pct} % (${C.settings.target.base_year} → ${C.settings.target.year})`),
+          " ", h("span", {}, "of Scopes 1 + 2")) : null, I.complete ? null : h("p", {class: "warn-text small"}, "Some data is missing for the period."), co2Chart(I)) : null,
+      h("section", {class: "panel"}, h("div", {class: "toolbar"}, h("h2", {}, "Sources"), can("engineer") ? h("a", {class: "btn", href: "#energy-ghg-source-", id: "co2-source-new", onclick: () => { st.form = null; }}, "New source") : null), table),
+      entryForm, factors);
+  }
+  function factorText(f) {
+    if (f.refrigerant) return `${f.refrigerant}: GWP × kg`;
+    if (f.co2e !== undefined && f.co2e !== null) return `${num(f.co2e, 4)} kg CO₂e/${f.unit}`;
+    return `${num(f.co2, 4)} kg CO₂ · ${f.ch4} kg CH₄ · ${f.n2o} kg N₂O /${f.unit}`;
+  }
+  function factorDialog(root, f) {
+    const box = h("form", {class: "panel", id: "factor-form", onsubmit: async (e) => {
+      e.preventDefault();
+      const body = {...f}; ["updated", "updated_by"].forEach((k) => delete body[k]);
+      const x = await api("/api/energy/carbon/factors", "PUT", body);
+      if (!x.ok) { toast(msg(x), "error"); return; }
+      toast(L().t("Factor saved.")); carbonPage(root);
+    }}, h("h3", {}, "Emission factor"),
+      h("div", {class: "form-grid"}, [["Factor id", "factor_id"], ["Valid from", "valid_from", "date"], ["Name", "name"], ["Unit", "unit"],
+        ...(f.refrigerant ? [] : f.co2e !== undefined && f.co2e !== null ? [["kg CO₂e per unit", "co2e", "number"]] : [["kg CO₂ per unit", "co2", "number"], ["kg CH₄ per unit", "ch4", "number"], ["kg N₂O per unit", "n2o", "number"]]),
+        ["Source", "source"]].map(([label, key, type]) => h("label", {class: "field"}, h("span", {}, label),
+          h("input", {type: type || "text", step: type === "number" ? "any" : null, id: `factor-${key}`, value: f[key] ?? "", oninput: (e) => { f[key] = type === "number" ? Number(e.target.value) : e.target.value; }})))),
+      h("div", {class: "toolbar"}, h("button", {type: "submit", class: "btn primary", id: "factor-save"}, "Save"), h("button", {type: "button", class: "btn", onclick: () => carbonPage(root)}, "Cancel")));
+    const sec = $("co2-factors"); sec.prepend(box); box.scrollIntoView({block: "center"});
+  }
+  function auditView(a) {
+    const f = a.factor;
+    return h("div", {class: "small", id: `audit-${a.source.source_id}`},
+      h("p", {class: "eq", dir: "ltr", translate: "no"}, a.formula),
+      h("p", {}, h("b", {}, L().t("Factor")), ": ", h("span", {translate: "no"}, `${f.factor_id} @ ${f.valid_from} — ${factorText(f)} — ${f.source}`), f.derivation ? h("span", {translate: "no"}, ` (${f.derivation})`) : ""),
+      h("p", {}, h("b", {}, "GWP"), ": ", h("span", {translate: "no"}, `IPCC ${a.gwp}: CH₄ ${a.gwp_values.CH4}, N₂O ${a.gwp_values.N2O}`)),
+      a.entries ? h("table", {class: "grid compact"}, h("tbody", {}, a.entries.map((e) => h("tr", {}, h("td", {translate: "no"}, e.date), h("td", {class: "num", translate: "no"}, num(e.quantity)),
+        h("td", {translate: "no"}, e.document || ""), h("td", {translate: "no"}, `${e.entered_by} · ${e.entered.slice(0, 16).replace("T", " ")}`))))) : null,
+      a.days ? h("details", {}, h("summary", {}, "Day by day"), h("table", {class: "grid compact"}, h("tbody", {}, a.days.map((d) => h("tr", {}, h("td", {translate: "no"}, d.date), h("td", {class: "num", translate: "no"}, num(d.activity))))))) : null,
+      a.changes.length ? h("details", {}, h("summary", {}, "Changes"), h("table", {class: "grid compact"}, h("tbody", {}, a.changes.map((c) => h("tr", {}, h("td", {translate: "no"}, c.ts.slice(0, 16).replace("T", " ")),
+        h("td", {translate: "no"}, c.user), h("td", {translate: "no"}, c.action), h("td", {class: "mono", translate: "no"}, c.detail))))))  : null);
+  }
+  function co2Chart(I) {
+    const iv = I.intervals, W = 720, H = 220, P = 36, ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("class", "chart"); svg.setAttribute("id", "co2-chart"); svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", iv.map((x) => `${x.from.slice(0, 7)} ${num(x.scope12, 1)}`).join(", "));
+    const max = Math.max(1, ...iv.map((x) => x.scope1 + x.scope2_location)), bw = (W - 2 * P) / Math.max(iv.length, 1);
+    const el = (t, a, txt) => { const e = document.createElementNS(ns, t); Object.entries(a).forEach(([k, v]) => e.setAttribute(k, v)); if (txt !== undefined) e.textContent = txt; svg.append(e); return e; };
+    el("line", {x1: P, x2: W - P, y1: H - P, y2: H - P, stroke: "#C5CED8"});
+    iv.forEach((x, i) => {
+      const bwid = Math.min(bw * 0.6, 56), h2 = (H - 2 * P) * x.scope2_location / max, h1 = (H - 2 * P) * x.scope1 / max, xx = P + i * bw + (bw - bwid) / 2;
+      el("rect", {x: xx, y: H - P - h2, width: bwid, height: h2, fill: "#1F5FA8"});
+      el("rect", {x: xx, y: H - P - h2 - h1, width: bwid, height: h1, fill: "#E67E22"});
+      el("text", {x: xx + bwid / 2, y: H - P + 14, "text-anchor": "middle", "font-size": 11, fill: "#5B6B7F"}, monthName(x.from.slice(0, 7)));
+    });
+    const wrap = h("div", {}, svg, h("p", {class: "small muted"}, h("span", {style: "color:#E67E22"}, "■"), " ", h("span", {}, "Scope 1"), "   ", h("span", {style: "color:#1F5FA8"}, "■"), " ", h("span", {}, "Scope 2, location-based")));
+    return wrap;
+  }
+  async function ghgSourceForm(root, sid) {
+    if (!can("engineer")) { put(root, h("div", {class: "panel"}, h("p", {}, "Only engineers define emission sources."))); return; }
+    await load();
+    const ov = (await api("/api/energy/carbon")).data;
+    if (!st.form || st.form._kind !== "ghg" || st.form._id !== sid) {
+      const x = ov.sources.find((y) => y.source_id === sid);
+      st.form = x ? {...JSON.parse(JSON.stringify(x)), _kind: "ghg", _id: sid} : {_kind: "ghg", _id: sid, source_id: "", name: "", scope: 1, category: "stationary", activity: {kind: "entries"}, factor_id: "", market_factor_id: null, quality: "receipts"};
+    }
+    const f = st.form, redraw = () => ghgSourceForm(root, sid);
+    const ids = [...new Set(ov.factors.map((x) => x.factor_id))];
+    const sel = (label, key, opts, conv = (v) => v) => h("label", {class: "field"}, h("span", {}, label), h("select", {id: `ghg-${key}`, onchange: (e) => { f[key] = e.target.value === "" ? null : conv(e.target.value); redraw(); }},
+      opts.map(([v, t]) => h("option", {value: v, selected: String(f[key] ?? "") === String(v) ? "selected" : null}, t))));
+    const entries = f.activity.kind === "entries";
+    put(root, head("#energy-carbon", sid ? `${L().t("Emission source")} ${sid}` : L().t("New emission source")),
+      h("form", {class: "panel", id: "ghg-form", onsubmit: async (e) => {
+        e.preventDefault();
+        const body = {...f}; ["_kind", "_id", "updated", "updated_by"].forEach((k) => delete body[k]);
+        const x = await api(`/api/energy/carbon/sources/${enc(sid || body.source_id)}`, "PUT", body);
+        if (!x.ok) { toast(msg(x), "error"); return; }
+        toast(L().t("Source saved.")); st.form = null; location.hash = "#energy-carbon";
+      }},
+        h("div", {class: "form-grid"},
+          sid ? null : h("label", {class: "field"}, h("span", {}, "Source id"), h("input", {id: "ghg-source_id", class: "mono", required: true, value: f.source_id, oninput: (e) => { f.source_id = e.target.value; }})),
+          h("label", {class: "field"}, h("span", {}, "Name"), h("input", {id: "ghg-name", required: true, value: f.name, oninput: (e) => { f.name = e.target.value; }})),
+          h("label", {class: "field"}, h("span", {}, "Name in Arabic"), h("input", {id: "ghg-name_ar", dir: "rtl", value: f.name_ar || "", oninput: (e) => { f.name_ar = e.target.value; }})),
+          sel("Scope", "scope", [[1, L().t("Scope 1")], [2, L().t("Scope 2")], [3, L().t("Scope 3 (residents)")]], Number),
+          sel("Category", "category", Object.entries(CAT_TEXT).map(([k, v]) => [k, L().t(v)])),
+          sel("Data", "quality", Object.entries(QUALITY_TEXT).map(([k, v]) => [k, L().t(v)])),
+          sel("Emission factor", "factor_id", [["", "—"], ...ids.map((i) => [i, pick(ov.factors.find((x) => x.factor_id === i), "name")])]),
+          f.scope === 2 ? sel("Market-based factor (none: the location factor)", "market_factor_id", [["", "—"], ...ids.map((i) => [i, pick(ov.factors.find((x) => x.factor_id === i), "name")])]) : null,
+          h("label", {class: "field check"}, h("input", {type: "checkbox", id: "ghg-entries", checked: entries, onchange: (e) => { f.activity = e.target.checked ? {kind: "entries"} : {kind: "meter"}; redraw(); }}),
+            h("span", {}, "Typed in (receipts, job sheets)"))),
+        entries ? null : [h("h3", {}, "Activity"), sourceRows([f.activity], redraw, {single: true})],
+        h("div", {class: "toolbar"}, h("button", {type: "submit", class: "btn primary", id: "ghg-save"}, "Save"), h("a", {class: "btn", href: "#energy-carbon", onclick: () => { st.form = null; }}, "Cancel"),
+          sid ? h("button", {type: "button", class: "btn danger", onclick: async () => {
+            if (!confirm(L().t("Delete this source?"))) return;
+            const x = await api(`/api/energy/carbon/sources/${enc(sid)}`, "DELETE"); if (!x.ok) { toast(msg(x), "error"); return; }
+            st.form = null; location.hash = "#energy-carbon";
           }}, "Delete") : null)));
   }
 

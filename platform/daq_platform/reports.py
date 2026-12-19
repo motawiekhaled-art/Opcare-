@@ -11,7 +11,8 @@ A report definition says what to show and when to send it:
         {"type": "table", "title": ..., "template": "villa", "parent": "zone-c" (optional), "sort": 1, "desc": true, "top": 20,
          "columns": [{"label", "label_ar", "role", "agg", "unit", "decimals"}]},
         {"type": "alarms", "title": ...}, {"type": "workorders", "title": ...}, {"type": "readings", "title": ...},
-        {"type": "pilot", "title": ...} (uptime and daily use, Gate 2)],
+        {"type": "pilot", "title": ...} (uptime and daily use, Gate 2),
+        {"type": "carbon", "title": ...} (greenhouse-gas emissions by scope, step 3.3)],
      "delivery": {"people": [person_id], "rotas": [rota_id], "channels": ["email", "whatsapp"], "formats": ["pdf", "xlsx"]},
      "enabled": true}
 
@@ -38,7 +39,7 @@ from .store import Store, ms_to_iso, now_ms
 log = logging.getLogger("daq_platform.reports")
 
 PERIODS = ("shift", "day", "month")
-SECTION_TYPES = ("figures", "table", "alarms", "workorders", "readings", "pilot")
+SECTION_TYPES = ("figures", "table", "alarms", "workorders", "readings", "pilot", "carbon")
 AGGS = ("avg", "min", "max", "first", "last", "delta", "energy", "hours", "starts")
 SUMMABLE = {"delta", "energy", "hours", "starts"}
 FORMATS = ("pdf", "xlsx")
@@ -351,6 +352,18 @@ class ReportService:
                 sec.update(await self.workorder_figures(f, t, names))
             elif s["type"] == "readings":
                 sec.update(await self.reading_figures(f, t, names))
+            elif s["type"] == "carbon":                                 # greenhouse gases by scope (step 3.3)
+                co2 = getattr(self.platform, "carbon", None) if self.platform else None
+                d0, d1 = self._date(f), self._date(t)
+                if d1 <= d0:
+                    d1 = d0 + timedelta(days=1)
+                inv = await co2.inventory(d0, d1, "month") if co2 and co2.sources else None
+                if inv:
+                    top = sorted((x for x in inv["sources"] if x["co2e_t"]), key=lambda x: -x["co2e_t"])
+                    sec.update(totals=inv["totals"], gwp=inv["gwp"], complete=inv["complete"], memo=inv["memo"], intensity=inv["intensity"],
+                               sources=[{k: x.get(k) for k in ("source_id", "name", "name_ar", "scope", "activity", "unit", "co2e_t", "quality", "kyoto")} for x in top])
+                else:
+                    sec.update(totals=None, sources=[], memo=[], intensity=None, gwp=None, complete=True)
             elif s["type"] == "pilot":                                  # uptime and use (Gate 2)
                 mon = getattr(self.platform, "pilot", None) if self.platform else None
                 sec.update(await mon.window(f, t) if mon else {"minutes": 0, "uptime": None, "platform_up": None, "downtime_minutes": 0,

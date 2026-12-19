@@ -310,6 +310,9 @@ def reports() -> list[dict]:
          "shifts": [{"name": "Morning", "name_ar": "الصباحية", "from": "06:00", "to": "14:00"}, {"name": "Evening", "name_ar": "المسائية", "from": "14:00", "to": "22:00"},
                     {"name": "Night", "name_ar": "الليلية", "from": "22:00", "to": "06:00"}],
          "sections": [security, alarms, work], "delivery": {"people": ["sec-sup"], "channels": ["whatsapp", "email"], "formats": ["pdf"]}},
+        {"report_id": "monthly-esg", "name": "Monthly carbon and ESG report", "name_ar": "التقرير الشهري للكربون والاستدامة", "period": "month", "send_at": "08:30",
+         "sections": [{"type": "carbon", "title": "Greenhouse gases", "title_ar": "انبعاثات غازات الاحتباس الحراري"}, utilities],
+         "delivery": {"people": ["fm", "gm"], "channels": ["email"], "formats": ["pdf", "xlsx"]}},
         {"report_id": "monthly-utilities", "name": "Monthly utilities report", "name_ar": "التقرير الشهري للمرافق", "period": "month", "send_at": "08:00",
          "sections": [utilities, villas(None), pumps, alarms, work], "delivery": {"people": ["fm", "gm"], "channels": ["email"], "formats": ["pdf", "xlsx"]}},
     ]
@@ -512,6 +515,22 @@ class Pilot:
         for b in defs["baselines"]:
             if b["baseline_id"] not in perf.baselines:
                 await perf.save_baseline(b, "pilot-setup")
+        # step 3.3: carbon — the factors, the sources, the settings, and the receipts over the history
+        co2 = self.platform.carbon
+        from daq_platform.carbon import PRESET_FACTORS
+        for f in PRESET_FACTORS:
+            if f["factor_id"] in EM.CARBON_FACTORS and not co2.versions(f["factor_id"]):
+                await co2.save_factor(f, "pilot-setup")
+        for src in EM.carbon_sources():
+            if src["source_id"] not in co2.sources:
+                await co2.save_source(src, "pilot-setup")
+        if not co2.settings.get("intensity"):
+            await co2.save_settings(EM.carbon_settings(), "pilot-setup")
+        if start_ms and not co2.entries:
+            from datetime import datetime as _dt
+            first = _dt.fromtimestamp(start_ms / 1000, self.store.tz).date()
+            for e in EM.carbon_entries(first, _dt.now(self.store.tz).date()):
+                await co2.add_entry(e, "pilot-twin")
 
     async def load_screens(self) -> None:
         """The compound's operator screens (screens.py), built from the asset bindings the platform has."""
