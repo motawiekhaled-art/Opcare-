@@ -89,7 +89,8 @@ class FieldWork:
         self.open_orders = await self.store.run(lambda: self.store.work_orders(state="open", limit=1000))
 
     # -------------------------------------------------------------- work orders
-    async def create(self, data: dict, user: str) -> dict:
+    async def create(self, data: dict, user: str, link: dict | None = None) -> dict:
+        """link: what the work order was opened from, kept in its document (a line stop, step 4.2/Gate 4)."""
         if not isinstance(data, dict):
             raise ApiError(400, "BAD_REQUEST", "body must be an object")
         alarm = None
@@ -113,6 +114,8 @@ class FieldWork:
                "log": [{"ts": t, "by": user, "kind": "created", "text": title}], "result": "", "photos": []}
         if isinstance(data.get("maintenance"), dict) and user == "maintenance-plan":      # opened by a maintenance plan (step 4.1)
             doc["maintenance"] = data["maintenance"]
+        if link:
+            doc["link"] = link
         wo_id = await self.store.run(self.store.create_work_order, doc)
         if alarm:
             await self.platform.alarms.comment(alarm["alarm_id"], f"work order #{wo_id} opened by {user}", user)
@@ -160,8 +163,9 @@ class FieldWork:
                 await self.platform.alarms.comment(w["alarm_id"], f"work order #{w['wo_id']} done by {user}: {w['result'][:200]}", user)
         if changed:
             keep = {k: w[k] for k in ("title", "asset_id", "alarm_id", "priority", "state", "assignee", "created_by", "description", "log", "result", "photos")}
-            if w.get("maintenance"):
-                keep["maintenance"] = w["maintenance"]
+            for k in ("maintenance", "link"):
+                if w.get(k):
+                    keep[k] = w[k]
             await self.store.run(self.store.update_work_order, w["wo_id"], keep)
             await self.refresh_open()
         return await self.get(w["wo_id"])

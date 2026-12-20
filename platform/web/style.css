@@ -507,3 +507,7 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .production-page .lmeta { font-size: 12px; color: #5B6573; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .production-page .ltext { white-space: pre-wrap; margin: 4px 0; }
 .production-page .chip { text-transform: none; letter-spacing: 0; }
+
+/* Gate 4 */
+.gate-verdict.pass { border-inline-start: 4px solid #1E8449; } .gate-verdict.fail { border-inline-start: 4px solid #B9770E; }
+.gate-verdict tr.bad th { color: #7B241C; }

@@ -12,7 +12,9 @@ A report definition says what to show and when to send it:
          "columns": [{"label", "label_ar", "role", "agg", "unit", "decimals"}]},
         {"type": "alarms", "title": ...}, {"type": "workorders", "title": ...}, {"type": "readings", "title": ...},
         {"type": "pilot", "title": ...} (uptime and daily use, Gate 2),
-        {"type": "carbon", "title": ...} (greenhouse-gas emissions by scope, step 3.3)],
+        {"type": "carbon", "title": ...} (greenhouse-gas emissions by scope, step 3.3),
+        {"type": "maintenance", "asset": ..., "title": ...} (the maintenance scorecard: PM compliance, work orders, breakdowns,
+                                                             MTTR / MTBF — Gate 4)],
      "delivery": {"people": [person_id], "rotas": [rota_id], "channels": ["email", "whatsapp"], "formats": ["pdf", "xlsx"]},
      "acceptance": {"people": [person_id], "due_days": 10}   (optional, Gate 3: the customer accepts each report sent)
      "enabled": true}
@@ -40,7 +42,7 @@ from .store import Store, ms_to_iso, now_ms
 log = logging.getLogger("daq_platform.reports")
 
 PERIODS = ("shift", "day", "month")
-SECTION_TYPES = ("figures", "table", "alarms", "workorders", "readings", "pilot", "carbon")
+SECTION_TYPES = ("figures", "table", "alarms", "workorders", "readings", "pilot", "carbon", "maintenance")
 AGGS = ("avg", "min", "max", "first", "last", "delta", "energy", "hours", "starts")
 SUMMABLE = {"delta", "energy", "hours", "starts"}
 FORMATS = ("pdf", "xlsx")
@@ -99,6 +101,8 @@ def clean_report(doc: dict, rid: str) -> dict:
             errs.append(f"{p}/type: one of {', '.join(SECTION_TYPES)}")
             continue
         sec = {"type": s["type"], "title": _txt(s.get("title"), 100), "title_ar": _txt(s.get("title_ar"), 100)}
+        if s["type"] == "maintenance":
+            sec["asset"] = _txt(s.get("asset"), 100) or None
         if s["type"] == "figures":
             items = s.get("items") or []
             if not isinstance(items, list) or not 1 <= len(items) <= 40:
@@ -370,6 +374,16 @@ class ReportService:
                                sources=[{k: x.get(k) for k in ("source_id", "name", "name_ar", "scope", "activity", "unit", "co2e_t", "quality", "kyoto")} for x in top])
                 else:
                     sec.update(totals=None, sources=[], memo=[], intensity=None, gwp=None, complete=True)
+            elif s["type"] == "maintenance":                            # the maintenance scorecard (Gate 4)
+                kpi = getattr(self.platform, "mkpi", None) if self.platform else None
+                c = await kpi.card(f, t, s.get("asset")) if kpi else None
+                if c:
+                    late = [r for r in c["pm"]["rows"] if r["status"] != "on_time"]
+                    sec.update(asset=s.get("asset"), pm={k: c["pm"][k] for k in ("due", "on_time", "late", "overdue", "missed", "compliance")}, pm_late=late[:20],
+                               work_orders=c["work_orders"], reliability={k: v for k, v in c["reliability"].items() if k != "missing"},
+                               missing=c["reliability"]["missing"][:20])
+                else:
+                    sec.update(asset=s.get("asset"), pm=None)
             elif s["type"] == "pilot":                                  # uptime and use (Gate 2)
                 mon = getattr(self.platform, "pilot", None) if self.platform else None
                 sec.update(await mon.window(f, t) if mon else {"minutes": 0, "uptime": None, "platform_up": None, "downtime_minutes": 0,
