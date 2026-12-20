@@ -41,7 +41,7 @@ sudo docker compose -f deploy/docker-compose.yml ps          # db, broker, platf
 sudo python3 deploy/setup.py show                            # the first admin's password
 ```
 
-Open `http://daq.plant.local:8080`, sign in as `admin` with that password, and change it (top right). Then add users in
+Open `https://daq.plant.local:8443` (install the site CA `deploy/secrets/tls/ca.pem` in the browsers, or see section 4), sign in as `admin` with that password, and change it (top right). Then add users in
 **Admin** and your first source with **+ New source**.
 
 ## 3. Prove the installation (install check)
@@ -60,10 +60,19 @@ Every line must say PASS. Then delete the two `soak-…` sources in the screen.
 
 ## 4. HTTPS and access from other computers
 
-The platform speaks plain HTTP on port 8080. For access from other computers put the site's reverse proxy (nginx,
-IIS, Caddy …) in front with the company certificate, forward to `http://127.0.0.1:8080`, and keep Server-Sent Events
-unbuffered (`proxy_buffering off;` for `/api/live`). Then close port 8080 to everyone else in the firewall
-(`HTTP_PORT=127.0.0.1:8080` in `deploy/.env`).
+Since step 5.3 the platform serves HTTPS itself on port 8443 (TLS 1.2 or newer), with a certificate that
+`setup.py init` issues from the site CA. Plain HTTP on 8080 is bound to the platform computer only. To use the
+company's certificate instead, replace `deploy/secrets/platform/https.pem` and `https.key` and restart. A reverse
+proxy in a DMZ may still publish it (forward to `https://<platform>:8443`, keep `/api/live` unbuffered).
+
+**Installations from before step 5.3:** run `sudo python3 deploy/setup.py https` once, then
+`docker compose -f deploy/docker-compose.yml up -d`. If `.env` set `HTTP_PORT=127.0.0.1:8080`, change it to
+`HTTP_PORT=8080` (the binding to 127.0.0.1 is now in the compose file).
+
+Security settings (idle sign-out, sign-in notice, limits) and the site checklist are in
+[docs/security/hardening.md](security/hardening.md); the zones and firewall rules in
+[docs/security/zones-and-conduits.md](security/zones-and-conduits.md). Before handing over, run the automated
+penetration test against the installation (`security/README.md`).
 
 ## 5. Further edge nodes
 
