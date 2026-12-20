@@ -275,3 +275,7 @@ CREATE TABLE IF NOT EXISTS maintenance_docs (kind TEXT NOT NULL, doc_id TEXT NOT
 -- production (roadmap 4.2): lines, stop reasons coded, logbook entries and sign-offs
 CREATE TABLE IF NOT EXISTS production_docs (kind TEXT NOT NULL, doc_id TEXT NOT NULL, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL,
     updated_by TEXT NOT NULL, PRIMARY KEY (kind, doc_id));
+
+-- command service (roadmap 5.2): commands and control grants
+CREATE TABLE IF NOT EXISTS command_docs (kind TEXT NOT NULL, doc_id TEXT NOT NULL, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL,
+    updated_by TEXT NOT NULL, PRIMARY KEY (kind, doc_id));

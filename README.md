@@ -122,8 +122,14 @@ the technicians' app — the **Maintenance** tab.
 - Control images of the Modbus, OPC UA, IEC 104 and DNP3 connectors write only the points a retained control document
   lists. They support select-before-operate where the protocol has it, and read each point back.
 - Every read-only image stays unchanged and still cannot write (`docs/connector-spec/readonly-images.json`).
-- Until the command service (step 5.2), only administrators write, from the API, with a reason; each write is in the
-  audit log.
+- The command service (step 5.2, `docs/control/command-service.md`, the **Control** tab) covers:
+  - control grants per person and scope;
+  - a reason for every command;
+  - interlocks on live values, active alarms and lock-out work orders;
+  - a second person's approval for critical points;
+  - the record of every command.
+
+  Its FAT runs on the software rig in `pilots/control-rig`.
 
 ## Production (Phase 4)
 

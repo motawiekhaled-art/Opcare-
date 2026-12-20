@@ -114,6 +114,8 @@ class FieldWork:
                "log": [{"ts": t, "by": user, "kind": "created", "text": title}], "result": "", "photos": []}
         if isinstance(data.get("maintenance"), dict) and user == "maintenance-plan":      # opened by a maintenance plan (step 4.1)
             doc["maintenance"] = data["maintenance"]
+        if data.get("lockout"):                    # a lock-out / permit to work: no command on this equipment while open (5.2)
+            doc["lockout"] = True
         if link:
             doc["link"] = link
         wo_id = await self.store.run(self.store.create_work_order, doc)
@@ -163,7 +165,7 @@ class FieldWork:
                 await self.platform.alarms.comment(w["alarm_id"], f"work order #{w['wo_id']} done by {user}: {w['result'][:200]}", user)
         if changed:
             keep = {k: w[k] for k in ("title", "asset_id", "alarm_id", "priority", "state", "assignee", "created_by", "description", "log", "result", "photos")}
-            for k in ("maintenance", "link"):
+            for k in ("maintenance", "link", "lockout"):
                 if w.get(k):
                     keep[k] = w[k]
             await self.store.run(self.store.update_work_order, w["wo_id"], keep)
@@ -187,6 +189,9 @@ class FieldWork:
         w["photos"] = (w.get("photos") or []) + [pid]
         w["log"].append({"ts": ms_to_iso(self.clock()), "by": user, "kind": "photo", "text": _txt(caption, 200), "photo_id": pid})
         keep = {k: w[k] for k in ("title", "asset_id", "alarm_id", "priority", "state", "assignee", "created_by", "description", "log", "result", "photos")}
+        for k in ("maintenance", "link", "lockout"):            # a photo keeps what the work order was opened from
+            if w.get(k):
+                keep[k] = w[k]
         await self.store.run(self.store.update_work_order, w["wo_id"], keep)
         return await self.get(w["wo_id"])
 

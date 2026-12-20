@@ -89,7 +89,9 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/maintenance` · `/due` · `/assets/{id}` · `POST /api/maintenance/check` | viewer · engineer | Condition-based maintenance (4.1): the due list, an asset's history, check now (`docs/maintenance/condition-based-maintenance.md`) |
 | `PUT` · `DELETE /api/maintenance/plans/{id}` · `POST …/plans/{id}/assets/{asset}/done` | engineer · operator | Plans; a service recorded as done |
 | `GET` · `PUT /api/sources/{id}/control` | engineer · admin | The source's control document (spec 12a): writable points, limits, direct or select-before-operate |
-| `POST /api/sources/{id}/write {tag_id, value, reason}` | admin | A write through the control connector, audited (until the command service, 5.2) |
+| `POST /api/sources/{id}/write {tag_id, value, reason}` | control grant | The same as `POST /api/commands` with this source |
+| `GET /api/commands/points` · `GET` · `POST /api/commands` · `POST /api/commands/{id}/approve` · `/reject` · `/cancel` | control grants | The command service (5.2): grants, interlocks, four-eyes approval, record (`docs/control/command-service.md`) |
+| `GET` · `PUT` · `DELETE /api/control-grants[/{user}]` | admin | Who may command and approve, over which sites, sources and assets |
 | `GET /api/production` · `…/lines/{id}/oee` · `…/lines/{id}/stops` · `PUT …/stops/reason` | viewer · operator | OEE, downtime and reasons (4.2; `docs/production/oee-and-shift-logbook.md`) |
 | `PUT /api/production/settings` · `PUT` · `DELETE /api/production/lines/{id}` | engineer | Reason tree, logbook areas, lines |
 | `GET /api/maintenance/scorecard` · `GET /api/maintenance/gate4` `?from=&to=&asset=` | viewer | The maintenance scorecard and the Gate 4 verdict (`docs/pilot/gate4-maintenance-month.md`) |

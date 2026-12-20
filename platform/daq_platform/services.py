@@ -100,6 +100,8 @@ class Platform:
         self.production = ProductionService(store, self)
         from .control import ControlService
         self.control = ControlService(store, self)
+        from .commands import CommandService
+        self.commands = CommandService(store, self)
         from .maintenance_kpi import MaintenanceScorecard
         self.mkpi = MaintenanceScorecard(store, self)
         self.stats["calculated"] = 0
@@ -127,6 +129,7 @@ class Platform:
         await self.maintenance.load()
         await self.production.load()
         await self.control.republish()
+        await self.commands.load()
         self.maintenance.start()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())

@@ -197,6 +197,12 @@ def main(admin_dsn: str) -> None:
     st.save_production_doc("code", "line-1|1762192800000", {"code": "changeover"}, "op")
     st.save_production_doc("entry", "e1", {"area": "line-1", "text": "تسريب عند الفوهة 4"}, "op")
     st.last_before("s1.a", 1762192900000)
+    # command service (5.2): a grant, a command saved twice (the later state stands), a deleted grant
+    st.save_command_doc("grant", "op.sara", {"user": "op.sara", "command": True}, "khaled")
+    st.save_command_doc("grant", "old.user", {"user": "old.user", "approve": True}, "khaled")
+    st.delete_command_doc("grant", "old.user")
+    st.save_command_doc("command", "c1", {"state": "pending_approval", "reason": "إغلاق القاطع"}, "op.sara")
+    st.save_command_doc("command", "c1", {"state": "executed", "reason": "إغلاق القاطع"}, "eng.mona")
     # report acceptance (Gate 3)
     st.save_acceptance({"request_id": "q1", "run_id": "r1", "report_id": "daily", "created_ms": 1762192800000, "status": "pending", "people": {}})
     st.save_acceptance({"request_id": "q1", "run_id": "r1", "report_id": "daily", "created_ms": 1762192800000, "status": "accepted", "people": {}})
@@ -233,7 +239,7 @@ def main(admin_dsn: str) -> None:
     st.list_reports(); st.report_runs(); st.report_runs("daily", 5); st.get_report_run("r1"); st.last_report_run("daily"); st.alarm_event_rows(0, 10 ** 14)
     st.bool_starts(["s1.c", "s1.a"], 0, 10 ** 14); st.get_work_order(1); st.work_orders(); st.work_orders("open"); st.work_orders("done", 0, 10 ** 14, "pump-trip|s1.c", 5)
     st.minutes(0, 10 ** 14); st.first_minute(); st.usage("2026-11-01", "2026-11-30")
-    st.energy_docs("tariff"); st.energy_docs("bill"); st.counter_tags("s1.%"); st.acceptances(10); st.maintenance_docs("state"); st.production_docs("line")
+    st.energy_docs("tariff"); st.energy_docs("bill"); st.counter_tags("s1.%"); st.acceptances(10); st.maintenance_docs("state"); st.production_docs("line"); st.command_docs("grant")
     st.get_photo("ph1"); st.list_rounds(); st.manual_readings(0, 10 ** 14); st.push_subscriptions(); st.push_subscriptions("ahmed")
 
     statements = [render(s, p) for s, p in st._conn.log if s != "COMMIT"]
@@ -290,6 +296,8 @@ def main(admin_dsn: str) -> None:
                                        "plan:Pump service,state:2026-12-01T00:00:00Z"),
         "production documents upserted, deleted line gone": ("SELECT string_agg(kind || ':' || doc_id || ':' || coalesce(doc->>'name_ar', doc->>'code', doc->>'text'), ',' ORDER BY kind, doc_id) FROM production_docs",
                                                             "code:line-1|1762192800000:changeover,entry:e1:تسريب عند الفوهة 4,line:line-1:خط التعبئة 1"),
+        "command documents upserted, deleted grant gone": ("SELECT string_agg(kind || ':' || doc_id || ':' || coalesce(doc->>'state', doc->>'user'), ',' ORDER BY kind, doc_id) FROM command_docs",
+                                                           "command:c1:executed,grant:op.sara:op.sara"),
         "acceptance request upserted": ("SELECT request_id || ':' || (doc->>'status') FROM report_acceptance", "q1:accepted"),
         "energy documents upserted, deleted bill gone": ("SELECT string_agg(kind || ':' || doc_id || ':' || coalesce(doc->>'name_ar', doc->>'quantity', doc->>'tag'), ',' ORDER BY kind, doc_id) FROM energy_docs",
                                                         "bill:mv.2026-11-01:1200.5,meter:mv:s1.a,tariff:eg-mv:جهد متوسط 2026"),
