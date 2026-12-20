@@ -81,3 +81,12 @@ This gives booster pump P-1's bearing 40 days of wear at 0.15 mm/s a day. The pl
 | `POST /api/maintenance/plans/{id}/assets/{asset}/done {when, note}` | operator | record a service done (or the starting point) |
 | `POST /api/maintenance/check` | engineer | check now: open what is due, reset what was done |
 | `GET /api/maintenance/assets/{asset}` | viewer | an asset's work orders and plans |
+
+## Changes with Gate 4
+
+- **Run hours of an on/off signal** come from its readings. Each state holds until the next reading, so a signal sent
+  only when it changes is counted whole. A state with no reading for more than 12 hours stops counting there.
+- **The plan resets from the latest closing.** When several of a plan's work orders are done, the latest closing
+  starts the next interval. An older work order no longer moves it back.
+- **Each plan work order has a due time:** the plan's `task.due_days` after it opens. The default depends on the
+  priority: critical 1 day, high 3, medium 7, low 14. Gate 4's PM compliance measures against it.

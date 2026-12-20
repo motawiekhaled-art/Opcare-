@@ -29,6 +29,7 @@ from .store import iso_to_ms, ms_to_iso, now_ms
 KINDS = ("run_hours", "starts", "usage", "calendar", "condition")
 HOUR, DAY = 3_600_000, 86_400_000
 PRIORITIES = ("critical", "high", "medium", "low")
+DUE_DAYS = {"critical": 1, "high": 3, "medium": 7, "low": 14}      # a plan's work order is on time when done within these days
 
 
 def check_plan(doc: dict) -> dict:
@@ -48,6 +49,7 @@ def check_plan(doc: dict) -> dict:
                  "description": _text(t.get("description"), "task.description", 2000),
                  "checklist": [str(x)[:200] for x in (t.get("checklist") or [])][:30],
                  "priority": t.get("priority") if t.get("priority") in PRIORITIES else "medium", "assignee": _text(t.get("assignee"), "task.assignee", 60)}
+    p["task"]["due_days"] = _num(t.get("due_days", DUE_DAYS[p["task"]["priority"]]), "task.due_days", 0.04)     # Gate 4: on time = done within these days
     trs = doc.get("triggers")
     if not isinstance(trs, list) or not 1 <= len(trs) <= 6:
         raise ApiError(400, "BAD_REQUEST", "triggers: from 1 to 6")
@@ -165,7 +167,7 @@ class MaintenanceService:
                     info = (await self.store.run(self.store.tag_info, [tag])).get(tag, {})
                     is_bool = info.get("data_type") == "bool"
                     if tr["kind"] == "run_hours":
-                        used = (await self.integral(tag, since, now)) if is_bool else (rep.value(agg, "delta", 0) or 0.0)
+                        used = (await self.hours_on(tag, since, now)) if is_bool else (rep.value(agg, "delta", 0) or 0.0)
                         unit = "h"
                     else:
                         used = (await self.integral(tag, since, now)) if tr.get("rate") else (rep.value(agg, "delta", 0) or 0.0)
@@ -220,6 +222,24 @@ class MaintenanceService:
                 "asset_ar": asset.get("name_ar"), "status": status, "triggers": out, "last_done": st.get("last_done"), "done_by": st.get("done_by"),
                 "work_order": st.get("open_work_order"), "since": ms_to_iso(since)}
 
+    async def hours_on(self, tag: str, f: int, t: int, hold_h: float = 12) -> float:
+        """Hours a status was on in [f, t), from its readings: each reading's state holds until the next one, so a
+        signal sent only when it changes (report by exception) is counted whole; a state with no reading for more
+        than hold_h hours stops counting there, so a gap in the data is not filled with a guess."""
+        rows = await self.store.run(self.store.raw_series, [tag], f, t, 1_000_000)
+        last = await self.store.run(self.store.last_before, tag, f)
+        hold = int(hold_h * HOUR)
+        total, ts, on = 0, (last[0] if last else None), bool(last and last[1] and last[1] > 0.5)
+        for _, rts, v, _vt, q in rows:
+            if q < 192 or v is None:
+                continue
+            if on and ts is not None:
+                total += max(0, min(rts, ts + hold) - max(ts, f))
+            ts, on = rts, v > 0.5
+        if on and ts is not None:
+            total += max(0, min(t, ts + hold) - max(ts, f))
+        return total / HOUR
+
     async def integral(self, tag: str, f: int, t: int) -> float:
         """Σ hourly average × the part of the hour inside [f, t): hours on for a status, m³ for m³/h — counting only the
         hours with readings, so a gap in the data is not filled with a guess."""
@@ -265,6 +285,8 @@ class MaintenanceService:
             if st.get("work_order") == w["wo_id"]:
                 continue
             closed = w.get("closed") or w.get("updated")
+            if closed and st.get("last_done") and iso_to_ms(closed) <= iso_to_ms(st["last_done"]):
+                continue                                   # an older work order: the plan has been done since
             closer = next((x["by"] for x in reversed(w.get("log") or []) if x.get("kind") == "state" and x.get("text") == "done"), w.get("assignee") or "technician")
             await self.set_done(m["plan_id"], m["asset_id"], iso_to_ms(closed) if closed else None, closer, w["wo_id"], (w.get("result") or "")[:500])
             reset.append(key)
@@ -275,11 +297,14 @@ class MaintenanceService:
             why = [t for t in r["triggers"] if t["status"] in ("due", "overdue")]
             reason = "; ".join(self.reason_text(t) for t in why)
             title = f"{p['task']['title']} – {r['asset']}"
-            doc = {"title": title[:160], "asset_id": r["asset_id"], "priority": "high" if any(t["kind"] == "condition" for t in why) else p["task"]["priority"],
+            prio = "high" if any(t["kind"] == "condition" for t in why) else p["task"]["priority"]
+            due_days = min(p["task"].get("due_days", DUE_DAYS[p["task"]["priority"]]), DUE_DAYS[prio])
+            doc = {"title": title[:160], "asset_id": r["asset_id"], "priority": prio,
                    "assignee": p["task"].get("assignee") or "maintenance", "description": "\n".join(filter(None, [p["task"].get("description"), reason,
                    *(f"☐ {c}" for c in p["task"].get("checklist") or [])]))[:2000]}
             wo = await self.platform.field.create({**doc, "maintenance": {"plan_id": p["plan_id"], "asset_id": r["asset_id"], "key": f"{p['plan_id']}|{r['asset_id']}",
-                                                                          "triggers": why, "title_ar": p["task"].get("title_ar")}}, "maintenance-plan")
+                                                                          "triggers": why, "title_ar": p["task"].get("title_ar"), "due_days": due_days,
+                                                                          "due": ms_to_iso(self.clock() + int(due_days * DAY))}}, "maintenance-plan")
             opened.append(wo["wo_id"])
             self.stats["opened"] += 1
             await self.store.run(self.store.audit, "maintenance-plan", "maintenance.work_order", r["asset_id"], f"#{wo['wo_id']} {p['plan_id']}: {reason}"[:500])

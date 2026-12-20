@@ -68,9 +68,36 @@ class PackingLine:
         self.readings: list[dict] = []
 
     def line_doc(self) -> dict:
-        return {"line_id": "line-1", "name": "Packing line 1", "name_ar": "خط التعبئة 1", "unit": "bottles", "ideal_rate": IDEAL, "micro_stop_s": TALLY_MIN_S,
+        return {"line_id": "line-1", "name": "Packing line 1", "name_ar": "خط التعبئة 1", "unit": "bottles", "asset_id": "pl-line1", "ideal_rate": IDEAL, "micro_stop_s": TALLY_MIN_S,
                 "running_tag": TAGS["running"], "total_tag": TAGS["count"], "reject_tag": TAGS["rejects"],
                 "shifts": [{"name": n, "name_ar": na, "from": f"{a:02d}:00", "to": f"{b:02d}:00", "days": WORKDAYS} for n, na, a, b in SHIFTS]}
+
+    def assets(self) -> list[dict]:
+        """The plant and its line's machines, with the line's running signal bound to the filler (for its run hours)."""
+        return [{"asset_id": "pl", "kind": "site", "name": "Packing plant", "name_ar": "مصنع التعبئة"},
+                {"asset_id": "pl-line1", "kind": "area", "name": "Packing line 1", "name_ar": "خط التعبئة 1", "parent_id": "pl"},
+                {"asset_id": "pl-filler", "kind": "equipment", "name": "Filler", "name_ar": "ماكينة التعبئة", "parent_id": "pl-line1",
+                 "tags": [{"role": "running", "tag_id": TAGS["running"]}]},
+                {"asset_id": "pl-capper", "kind": "equipment", "name": "Capper", "name_ar": "ماكينة الغطاء", "parent_id": "pl-line1"},
+                {"asset_id": "pl-labeller", "kind": "equipment", "name": "Labeller", "name_ar": "ماكينة الملصقات", "parent_id": "pl-line1"},
+                {"asset_id": "pl-casepacker", "kind": "equipment", "name": "Case packer", "name_ar": "ماكينة التعبئة في الكراتين", "parent_id": "pl-line1"}]
+
+    @staticmethod
+    def plans() -> list[dict]:
+        """The line's maintenance plans: weekly lubrication of each machine, the filler's service every 60 running hours,
+        the case packer's monthly belt check."""
+        machines = ["pl-filler", "pl-capper", "pl-labeller", "pl-casepacker"]
+        return [
+            {"plan_id": "pl-lube", "name": "Weekly lubrication", "name_ar": "التشحيم الأسبوعي", "applies_to": {"assets": machines},
+             "task": {"title": "Weekly lubrication", "title_ar": "التشحيم الأسبوعي", "priority": "medium", "due_days": 2, "assignee": "maintenance"},
+             "triggers": [{"kind": "calendar", "every_days": 7}]},
+            {"plan_id": "pl-filler-service", "name": "Filler service", "name_ar": "صيانة ماكينة التعبئة", "applies_to": {"assets": ["pl-filler"]},
+             "task": {"title": "Filler service: valves, seals, nozzles", "title_ar": "صيانة ماكينة التعبئة: الصمامات والجوانات والفوهات", "priority": "medium", "due_days": 2},
+             "triggers": [{"kind": "run_hours", "role": "running", "every": 60}]},
+            {"plan_id": "pl-belt", "name": "Case packer belts", "name_ar": "سيور ماكينة الكراتين", "applies_to": {"assets": ["pl-casepacker"]},
+             "task": {"title": "Check and tension the case packer belts", "title_ar": "فحص وشد سيور ماكينة الكراتين", "priority": "low", "due_days": 3},
+             "triggers": [{"kind": "calendar", "every_days": 30}]},
+        ]
 
     def source(self) -> dict:
         """The line PLC as a source (its history is written here; the connector itself is not run)."""
@@ -187,7 +214,8 @@ class PackingLine:
 
     def sheet(self) -> list[dict]:
         """The stops the supervisor wrote down, to be coded on the platform: (start, reason)."""
-        return [{"start_ms": int(s.a * 1000), "code": s.reason, "minutes": round(s.seconds / 60, 1)} for sh in self.shifts for s in sh.stops if s.seconds >= TALLY_MIN_S]
+        return [{"start_ms": int(s.a * 1000), "end_ms": int(s.b * 1000), "code": s.reason, "minutes": round(s.seconds / 60, 1)}
+                for sh in self.shifts for s in sh.stops if s.seconds >= TALLY_MIN_S]
 
 
 def _poisson(r: random.Random, lam: float) -> int:

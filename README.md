@@ -92,6 +92,18 @@ production edge agent, other connectors, `video/`.
 `docs/pilot/gate2-pilot-kit.md`: how the 30-day pilot is measured (built into the platform: Reports › Pilot monitoring),
 the rehearsal on the Gated Community twin on a cloud server (`deploy/pilot-twin/`), and the checklist for a real site.
 
+## Maintenance month (Gate 4)
+
+`docs/pilot/gate4-maintenance-month.md` covers the monthly maintenance scorecard and Gate 4 verdict (Maintenance ›
+Monthly scorecard):
+- PM compliance;
+- breakdowns, each with a work order opened from the line stop;
+- work orders closed in the platform;
+- MTTR / MTBF;
+- the monthly maintenance report accepted by the maintenance manager.
+
+It was rehearsed for a month on the packing line and on the compound.
+
 ## Report acceptance (Gate 3)
 
 `docs/pilot/gate3-acceptance.md`: the customer accepts its monthly energy and carbon report from a link (no account),

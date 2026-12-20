@@ -34,6 +34,8 @@ def now_ms() -> int:
 
 
 class Store:
+    clock = staticmethod(now_ms)                # work orders are stamped by it (a rehearsal replays a month with its own clock)
+
     def __init__(self, url: str, tz: str | None = None):
         """url: 'sqlite:///path/to.db', 'sqlite://:memory:' or a PostgreSQL DSN 'postgresql://user@host/db'.
         tz: the time zone daily history is kept in (default OPCARE_TIMEZONE, else UTC)."""
@@ -932,7 +934,7 @@ class Store:
 
     # ------------------------------------------------------------ field work (roadmap 2.4, technician app)
     def create_work_order(self, doc: dict) -> int:
-        t = now_ms()
+        t = self.clock()
         cur = self._conn.cursor()
         try:
             cur.execute(self._sql("""INSERT INTO work_orders (state, asset_id, alarm_id, doc, created_ms, updated_ms) VALUES (?, ?, ?, {J}, ?, ?) RETURNING wo_id"""),
@@ -946,7 +948,7 @@ class Store:
         return int(wo_id)
 
     def update_work_order(self, wo_id: int, doc: dict) -> None:
-        t = now_ms()
+        t = self.clock()
         self._x("UPDATE work_orders SET state = ?, asset_id = ?, doc = {J}, updated_ms = ?, closed_ms = ? WHERE wo_id = ?",
                 (doc["state"], doc.get("asset_id"), json.dumps(doc), t, t if doc["state"] in ("done", "cancelled") else None, wo_id))
 

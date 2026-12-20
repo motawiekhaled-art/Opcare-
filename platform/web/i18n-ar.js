@@ -711,3 +711,42 @@ window.OpcareI18n.add("ar", {
   "No lock-out on": "لا عزل (قفل أمان) على",
   "the site": "الموقع"
 });
+
+// Gate 4: the maintenance scorecard
+window.OpcareI18n.add("ar", {
+  "Maintenance scorecard": "بطاقة أداء الصيانة",
+  "Monthly scorecard (Gate 4)": "بطاقة الأداء الشهرية (المرحلة الفاصلة 4)",
+  "Monthly maintenance scorecard": "بطاقة أداء الصيانة الشهرية",
+  "Gate 4: the plant runs its maintenance from the platform for a month. Planned maintenance is done on time, every breakdown and every job has a work order opened and closed here, MTTR and MTBF come from the breakdowns, and the maintenance manager accepts the monthly report.": "المرحلة الفاصلة 4: يدير المصنع صيانته من المنصة لمدة شهر. تُنفذ الصيانة المخططة في موعدها، ولكل عطل ولكل مهمة أمر عمل يُفتح ويُغلق هنا، ويُحسب متوسط زمن الإصلاح ومتوسط الزمن بين الأعطال من الأعطال، ويعتمد مدير الصيانة التقرير الشهري.",
+  "Plant (asset id, optional)": "المصنع (معرّف الأصل، اختياري)",
+  "Gate 4 passed": "تم اجتياز المرحلة الفاصلة 4",
+  "Gate 4 not passed yet": "لم يتم اجتياز المرحلة الفاصلة 4 بعد",
+  "A whole month": "شهر كامل",
+  "Planned maintenance done on time": "الصيانة المخططة المنفذة في موعدها",
+  "Every breakdown has a work order": "لكل عطل أمر عمل",
+  "Work orders closed in the platform": "أوامر العمل المغلقة على المنصة",
+  "MTTR / MTBF worked out": "حساب متوسط زمن الإصلاح والزمن بين الأعطال",
+  "Monthly report accepted by the maintenance manager": "اعتماد مدير الصيانة للتقرير الشهري",
+  "Pass": "تحقق",
+  "h": "ساعة",
+  "Breakdowns": "الأعطال",
+  "with a work order": "لها أمر عمل",
+  "Downtime from breakdowns (min)": "زمن التوقف بسبب الأعطال (دقيقة)",
+  "MTTR (min)": "متوسط زمن الإصلاح (دقيقة)",
+  "MTBF (h)": "متوسط الزمن بين الأعطال (ساعة)",
+  "Breakdowns without a work order": "أعطال بدون أمر عمل",
+  "Lines": "الخطوط",
+  "Corrective work orders by equipment": "أوامر العمل التصحيحية حسب المعدة",
+  "Mean time to close (h)": "متوسط زمن الإغلاق (ساعة)",
+  "Planned maintenance due in the period": "الصيانة المخططة المستحقة في الفترة",
+  "Done": "نُفذت",
+  "On time": "في موعدها",
+  "Late": "نُفذت متأخرة",
+  "Missed": "لم تُنفذ",
+  "Nothing due in this period.": "لا شيء مستحق في هذه الفترة.",
+  "Open a work order": "افتح أمر عمل",
+  "Breakdowns with a work order": "أعطال لها أمر عمل",
+  "Job": "المهمة",
+  "Only under (asset id, optional)": "تحت الأصل فقط (المعرّف، اختياري)",
+  "corrective": "تصحيحي"
+});

@@ -518,3 +518,7 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .control-page .chip.cmd-refused, .control-page .chip.cmd-failed, .control-page .chip.cmd-rejected { background: #FADBD8; }
 .control-page td.bad { color: #922B21; }
 .btn.danger { background: #922B21; color: #fff; border-color: #922B21; }
+
+/* Gate 4 */
+.gate-verdict.pass { border-inline-start: 4px solid #1E8449; } .gate-verdict.fail { border-inline-start: 4px solid #B9770E; }
+.gate-verdict tr.bad th { color: #7B241C; }

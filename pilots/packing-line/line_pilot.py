@@ -16,13 +16,14 @@ from datetime import datetime, timedelta
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-for p in (HERE, ROOT / "platform", ROOT / "edge", ROOT / "connectors" / "sdk-python"):
+for p in (HERE, HERE.parent / "common", ROOT / "platform", ROOT / "edge", ROOT / "connectors" / "sdk-python"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
 from packing_line import PackingLine  # noqa: E402
 
 from daq_platform.accounts import Accounts  # noqa: E402
+from daq_platform.assets import AssetService  # noqa: E402
 from daq_platform.api import create_app  # noqa: E402
 from daq_platform.bus import InMemoryBus  # noqa: E402
 from daq_platform.services import Platform  # noqa: E402
@@ -66,6 +67,7 @@ class Pilot:
         self.secrets = pathlib.Path(tempfile.mkdtemp(prefix="pl-secrets-"))
         self.platform = Platform(self.store, InMemoryBus(), SchemaValidator(find_schemas()), available_types={"modbus"}, secrets_dir=self.secrets)
         await self.platform.start()
+        await AssetService(self.store).import_({"assets": self.line.assets()}, "pilot-setup")
         await self.platform.production.save_line(self.line.line_doc(), "pilot-setup")
         await self.platform.production.save_settings({"areas": [{"area_id": "warehouse", "name": "Warehouse and dispatch", "name_ar": "المخزن والشحن",
                                                                   "shifts": [{"name": "Day", "name_ar": "النهارية", "from": "08:00", "to": "20:00", "days": [6, 0, 1, 2, 3]}]}]}, "pilot-setup")
@@ -86,6 +88,23 @@ class Pilot:
             await self.platform.production.set_reason("line-1", s["start_ms"], s["code"], None, user)
             n += 1
         return n
+
+    async def maintenance_month(self, seed: int = 7) -> dict:
+        """Gate 4 rehearsal: the line's maintenance plans, each last done before the month began (the lubrications a
+        day apart), then the month replayed: the plans' work orders done by the technicians, a work order for every
+        breakdown opened from its stop and closed when the line ran again (maintenance_replay.py)."""
+        from maintenance_replay import MonthReplay
+        mnt = self.platform.maintenance
+        start, end = self.platform.production.local(self.first), self.platform.production.local(self.last)
+        for p in self.line.plans():
+            await mnt.save_plan(p, "pilot-setup")
+        for i, a in enumerate(["pl-filler", "pl-capper", "pl-labeller", "pl-casepacker"]):
+            await mnt.set_done("pl-lube", a, start - (6 - i) * 86_400_000, "pilot-setup")
+        await mnt.set_done("pl-filler-service", "pl-filler", start, "pilot-setup")
+        await mnt.set_done("pl-belt", "pl-casepacker", start - 20 * 86_400_000, "pilot-setup")
+        bds = [s for s in self.line.sheet() if s["code"].startswith("breakdown")]
+        self.replay = MonthReplay(self.platform, seed=seed)
+        return await self.replay.run(start, end, breakdowns=bds, line_id="line-1")
 
     async def stop(self) -> None:
         self.server.should_exit = True
