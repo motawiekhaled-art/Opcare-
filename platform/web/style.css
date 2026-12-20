@@ -522,3 +522,6 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 /* Gate 4 */
 .gate-verdict.pass { border-inline-start: 4px solid #1E8449; } .gate-verdict.fail { border-inline-start: 4px solid #B9770E; }
 .gate-verdict tr.bad th { color: #7B241C; }
+
+/* system use notification above the sign-in box (step 5.3, IEC 62443-3-3 SR 1.12) */
+.login-banner { background: #FFF8E6; border: 1px solid #F5C451; border-radius: 6px; padding: 8px 10px; font-size: 13px; white-space: pre-line; margin: 0 0 10px; }

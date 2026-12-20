@@ -124,6 +124,7 @@
       <h2>Sign in</h2>
       <p class="muted small">Data Acquisition Platform</p>
     </div>
+    <p class="login-banner" id="login-banner" role="note" hidden></p>
     <label for="login-user">User name</label>
     <input id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
     <label for="login-pass">Password</label>
@@ -174,12 +175,6 @@
 <script src="/static/maintenance.js"></script>
 <script src="/static/production.js"></script>
 <script src="/static/control.js"></script>
-<script>
-  (() => {
-    const b = document.getElementById("lang-btn"), ar = window.OpcareI18n.rtl;
-    b.textContent = ar ? "EN" : "ع"; b.title = ar ? "English" : "العربية"; b.lang = ar ? "en" : "ar"; b.setAttribute("translate", "no");
-    b.addEventListener("click", () => window.OpcareI18n.set(ar ? "en" : "ar"));
-  })();
-</script>
+<script src="/static/lang-btn.js"></script>
 </body>
 </html>

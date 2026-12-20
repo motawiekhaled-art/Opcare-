@@ -14,7 +14,7 @@
   const tags = new Map();        // tag_id -> {meta, v, q, ts, row}
   const sources = new Map();
   let selected = null, chartData = [], es = null, received = 0, lastRateCheck = Date.now();
-  let loading = false, buffered = [];   // live messages that arrive while a snapshot is loading
+  let loading = false, buffered = [], liveRetry = null;   // live messages that arrive while a snapshot is loading
 
   // ------------------------------------------------------------------ auth
   function initToken() {
@@ -32,11 +32,13 @@
   }
   function showLogin(message) {
     if (es) { es.close(); es = null; }
+    clearTimeout(liveRetry);
     $("login").hidden = false;
     $("login-error").hidden = !message; $("login-error").textContent = message || "";
     $("login-pass").value = "";
     ($("login-user").value ? $("login-pass") : $("login-user")).focus();
     fetch("/api/health").then((r) => r.json()).then((h) => {        // demo only: show the demo user
+      if (h.banner) { $("login-banner").textContent = h.banner; $("login-banner").hidden = false; }   // system use notification
       const hint = h.login_hint;
       if (hint && typeof hint === "object") {
         $("login-hint").textContent = `Demo: user ${hint.username}, password ${hint.password}`;
@@ -271,13 +273,26 @@
 
   // ------------------------------------------------------------------ live stream
   function setLive(state, text) { $("live").dataset.state = state; $("live-text").textContent = text; }
-  function connectLive() {
-    if (es) es.close();
-    es = new EventSource(`/api/live?token=${encodeURIComponent(token)}`);
+
+  async function connectLive() {
+    if (es) { es.close(); es = null; }
+    clearTimeout(liveRetry);
+    if (!token) return;
+    // The session token never goes into a URL: a one-use, 30-second ticket opens the stream (step 5.3).
+    let ticket;
+    try {
+      const res = await fetch("/api/live/ticket", {method: "POST", headers: {"Authorization": `Bearer ${token}`}});
+      if (res.status === 401) { showLogin("Your session has ended. Please sign in again."); return; }
+      if (!res.ok) throw new Error(res.statusText);
+      ticket = (await res.json()).ticket;
+    } catch (e) { setLive("down", "Reconnecting…"); liveRetry = setTimeout(connectLive, 3000); return; }
+    es = new EventSource(`/api/live?ticket=${encodeURIComponent(ticket)}`);
     // On every (re)connect: buffer live messages, load a fresh snapshot, then replay the buffer.
     // The platform stores values before announcing them, so nothing falls between snapshot and stream.
     es.addEventListener("hello", async () => { await refresh(); setLive("live", "Live"); });
-    es.onerror = () => setLive("down", "Reconnecting…");
+    // a ticket works once, so the browser's own reconnect cannot be used: reconnect with a new ticket
+    es.onerror = () => { setLive("down", "Reconnecting…"); if (es) es.close(); es = null; liveRetry = setTimeout(connectLive, 3000); };
+    es.addEventListener("bye", () => { if (es) es.close(); es = null; connectLive(); });
     es.onmessage = (m) => { const msg = JSON.parse(m.data); if (loading) buffered.push(msg); else handle(msg); };
   }
   async function refresh() {

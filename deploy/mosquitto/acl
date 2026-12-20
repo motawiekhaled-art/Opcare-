@@ -1,2 +1,17 @@
-# Every account is an Opcare component (platform, edge agents, connectors): the opcare/ tree only.
-pattern readwrite opcare/#
+# Opcare site broker: who may use which topics (conduits C3/C4 of docs/security/zones-and-conduits.md, step 5.3).
+# Deny by default: a topic not granted here can be neither published nor subscribed. Topics: CONNECTOR_SPEC.md 3.
+#
+# The central platform: the whole Opcare tree (it writes configuration, control documents and admin requests).
+user platform
+topic readwrite opcare/#
+
+# Every other account is an edge agent or connector (edge, edge-<node>): it delivers data, events, status and admin
+# replies, and only reads what the platform sends it. It can never write a configuration, a control document or an
+# admin request, so a compromised edge node cannot reconfigure or command another one.
+pattern write opcare/v1/+/data/+
+pattern write opcare/v1/+/event/+
+pattern write opcare/v1/+/status/+
+pattern write opcare/v1/+/admin/+/res
+pattern read opcare/v1/+/config/+
+pattern read opcare/v1/+/control/+
+pattern read opcare/v1/+/admin/+/req

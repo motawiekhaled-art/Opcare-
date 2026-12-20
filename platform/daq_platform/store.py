@@ -536,12 +536,12 @@ class Store:
         self._conn.commit()
 
     def get_session(self, token_hash: str) -> tuple | None:
-        """(user dict, expires_ms) for a live session of an active user, else None."""
-        rows = self._q(f"""SELECT {', '.join('u.' + c.strip() for c in self.USER_COLS.split(','))}, s.expires_ms
+        """(user dict, expires_ms, created_ms) for a live session of an active user, else None."""
+        rows = self._q(f"""SELECT {', '.join('u.' + c.strip() for c in self.USER_COLS.split(','))}, s.expires_ms, s.created_ms
                            FROM sessions s JOIN users u ON u.username = s.username
                            WHERE s.token_hash = ? AND s.expires_ms > ? AND u.active = ?""",
                        (token_hash, now_ms(), True))
-        return (self._user(rows[0][:-1]), rows[0][-1]) if rows else None
+        return (self._user(rows[0][:-2]), rows[0][-2], rows[0][-1]) if rows else None
 
     def extend_session(self, token_hash: str, expires_ms: int) -> None:
         self._x("UPDATE sessions SET expires_ms = ? WHERE token_hash = ?", (expires_ms, token_hash))

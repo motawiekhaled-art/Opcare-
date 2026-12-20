@@ -3,19 +3,23 @@
 Auth: roles viewer < operator < engineer < admin (Architecture section 10.2). People sign in with user name and
 password (POST /api/login, accounts.py) and get a session token; admins manage users under /api/users.
 Machines and scripts may use static tokens (OPCARE_API_TOKENS_FILE JSON {"<token>": {"user", "role"}}).
-Both are sent as "Authorization: Bearer <token>". The live stream /api/live uses Server-Sent Events and takes
-?token= because browsers cannot set headers on EventSource.
+Both are sent as "Authorization: Bearer <token>"; tokens are taken from a URL nowhere else. The live stream /api/live
+uses Server-Sent Events, which browsers cannot give headers: the screen fetches a one-use 30-second ticket
+(POST /api/live/ticket) and opens /api/live?ticket=...; scripts may still use /api/live?token=.
+Every response carries the security headers of security.py, and bodies over OPCARE_MAX_BODY_MB are refused (5.3).
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import pathlib
 import time
 from datetime import date, datetime, timedelta
 
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
@@ -26,6 +30,7 @@ from .assets import AssetService
 from .templates import TemplateService
 from .catalog import TEMPLATES
 from .catalog import catalog as build_catalog
+from .security import LoginThrottle, SecurityMiddleware, StreamTickets
 from .services import ApiError, Platform
 from .store import iso_to_ms, ms_to_iso, now_ms
 
@@ -33,6 +38,7 @@ ROLES = {"viewer": 1, "operator": 2, "engineer": 3, "admin": 4}
 PASSWORD_CHANGE_ALLOWED = {"/api/me", "/api/me/password", "/api/logout"}
 WEB_DIR = pathlib.Path(__file__).resolve().parent.parent / "web"
 SSE_KEEPALIVE_S = 15
+LIVE_RECHECK_S = 30
 
 
 def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | None = None,
@@ -47,9 +53,20 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
     templates = TemplateService(store)
     assets = AssetService(store, templates)
 
+    throttle, tickets = LoginThrottle(), StreamTickets()
+    login_banner = os.environ.get("OPCARE_LOGIN_BANNER", "").strip()[:1000]
+
     def bearer(request: Request) -> str:
         header = request.headers.get("authorization", "")
-        return header[7:].strip() if header.lower().startswith("bearer ") else request.query_params.get("token", "")
+        if header.lower().startswith("bearer "):
+            return header[7:].strip()
+        if request.url.path == "/api/live":            # EventSource cannot send headers: a one-use ticket (or a script's token)
+            ticket = request.query_params.get("ticket")
+            return (tickets.redeem(ticket) or "") if ticket else request.query_params.get("token", "")
+        return ""
+
+    def client_ip(request: Request) -> str:
+        return request.client.host if request.client else "?"
 
     async def auth(request: Request, need: str) -> dict:
         token = bearer(request)
@@ -74,11 +91,24 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise ApiError(400, "BAD_REQUEST", "body is not valid JSON") from exc
 
+    async def body_obj(request: Request) -> dict:
+        """A JSON object body ({} when empty); anything else is a 400, not a crash (found by the pen test, 5.3)."""
+        if not await request.body():
+            return {}
+        data = await body(request)
+        if data is None:
+            return {}
+        if not isinstance(data, dict):
+            raise ApiError(400, "BAD_REQUEST", "body must be a JSON object")
+        return data
+
     # -------------------------------------------------------------- endpoints
     async def health(request):
         res = {"status": "ok", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "db": store.dialect}
         if login_hint:          # demo only (run_demo.py --login-hint): the sign-in box shows the demo user
             res["login_hint"] = login_hint
+        if login_banner:        # system use notification shown above the sign-in box (IEC 62443-3-3 SR 1.12)
+            res["banner"] = login_banner
         return JSONResponse(res)
 
     async def me(request):
@@ -90,7 +120,17 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         data = await body(request)
         if not isinstance(data, dict):
             raise ApiError(400, "BAD_REQUEST", "body must be {username, password}")
-        return JSONResponse(await accounts.login(data.get("username"), data.get("password")))
+        ip = client_ip(request)
+        if throttle.blocked(ip):
+            raise ApiError(429, "LOCKED", "too many failed sign-ins from this address; try again in 5 minutes")
+        try:
+            return JSONResponse(await accounts.login(data.get("username"), data.get("password"), client=ip))
+        except AccountError as exc:
+            if exc.status == 401:
+                throttle.failed(ip)
+                if throttle.blocked(ip):
+                    await store.run(store.audit, "?", "address_blocked", ip, f"{throttle.limit} failed sign-ins in 5 min")
+            raise
 
     async def logout(request):
         who = await auth(request, "viewer")
@@ -125,6 +165,11 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         who = await auth(request, "admin")
         data = await body(request)
         await accounts.reset_password(who["user"], request.path_params["name"], data.get("password") if isinstance(data, dict) else None)
+        return Response(status_code=204)
+
+    async def end_sessions(request):
+        who = await auth(request, "admin")
+        await accounts.end_sessions(who["user"], request.path_params["name"])
         return Response(status_code=204)
 
     async def delete_user(request):
@@ -279,7 +324,7 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
 
     async def opcua_certificate(request):
         who = await auth(request, "engineer")
-        data = await body(request) if request.method == "POST" else {}
+        data = await body_obj(request) if request.method == "POST" else {}
         name = (data or {}).get("name") or request.query_params.get("name") or "opcua-client"
         regenerate = request.method == "POST" and bool((data or {}).get("regenerate"))
         res = platform.opcua_certificate(name, regenerate, create=request.method == "POST")
@@ -1078,7 +1123,7 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
 
     async def log_close(request):
         who = await auth(request, "operator")
-        d = await body(request) if (request.headers.get("content-length") or "0") != "0" else {}
+        d = await body_obj(request)
         e = await prod.close_issue(request.path_params["eid"], (d or {}).get("note"), who["user"])
         await store.run(store.audit, who["user"], "logbook.issue.close", e["area"], e["entry_id"])
         return JSONResponse(e)
@@ -1238,7 +1283,7 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
 
     async def push_unsubscribe(request):
         await auth(request, "viewer")
-        data = await body(request)
+        data = await body_obj(request)
         await store.run(store.delete_push_subscription, str((data or {}).get("endpoint") or ""))
         return JSONResponse({"subscribed": False})
 
@@ -1276,9 +1321,9 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
 
     async def notify_list(request):
         coll = request.path_params["coll"]
+        await auth(request, "engineer")
         if coll not in KINDS:
             raise ApiError(404, "NOT_FOUND", f"no such list '{coll}'")
-        await auth(request, "engineer")
         kind = KINDS[coll]
         docs = {"person": notifier.people, "rota": notifier.rotas, "policy": notifier.policies}[kind]
         out = list(docs.values())
@@ -1290,9 +1335,9 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
 
     async def notify_create(request):
         coll = request.path_params["coll"]
+        who = await auth(request, "engineer")
         if coll not in KINDS:
             raise ApiError(404, "NOT_FOUND", f"no such list '{coll}'")
-        who = await auth(request, "engineer")
         data = await body(request)
         kind = KINDS[coll]
         id_ = str((data or {}).get(f"{kind}_id") or "").strip().lower() if isinstance(data, dict) else ""
@@ -1305,9 +1350,9 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
 
     async def notify_update(request):
         coll, id_ = request.path_params["coll"], request.path_params["nid"]
+        who = await auth(request, "engineer")
         if coll not in KINDS:
             raise ApiError(404, "NOT_FOUND", f"no such list '{coll}'")
-        who = await auth(request, "engineer")
         kind = KINDS[coll]
         if id_ not in {"person": notifier.people, "rota": notifier.rotas, "policy": notifier.policies}[kind]:
             raise ApiError(404, "NOT_FOUND", f"no {kind} '{id_}'")
@@ -1317,9 +1362,9 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
 
     async def notify_delete(request):
         coll, id_ = request.path_params["coll"], request.path_params["nid"]
+        who = await auth(request, "engineer")
         if coll not in KINDS:
             raise ApiError(404, "NOT_FOUND", f"no such list '{coll}'")
-        who = await auth(request, "engineer")
         await notifier.delete_doc(KINDS[coll], id_)
         await store.run(store.audit, who["user"], f"notify.{KINDS[coll]}.delete", id_, "")
         return JSONResponse({"deleted": id_})
@@ -1350,7 +1395,7 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
             await auth(request, "engineer")
             return JSONResponse({"public_url": notifier.public_url, "group_window_s": notifier.group_s})
         who = await auth(request, "admin")
-        doc = await notifier.save_doc("settings", "general", await body(request), who["user"])
+        doc = await notifier.save_doc("settings", "general", await body_obj(request), who["user"])
         await store.run(store.audit, who["user"], "notify.settings", "general", doc.get("public_url") or "")
         return JSONResponse(doc)
 
@@ -1597,14 +1642,29 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         return JSONResponse({"ingest": platform.stats, "sequences": await store.run(store.seq_stats),
                              "live_clients": len(platform.hub.clients), "dropped_clients": platform.hub.dropped_clients})
 
+    async def live_ticket(request):
+        who = await auth(request, "viewer")
+        return JSONResponse({"ticket": tickets.issue(bearer(request)), "expires_s": tickets.TTL_S})
+
+    async def still_valid(who: dict) -> bool:
+        if who.get("kind") == "token":
+            return any(v.get("user") == who["user"] for v in tokens.values())
+        return bool(await accounts.session(who["token"]))
+
     async def live(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer")
         q = platform.hub.subscribe()
 
         async def stream():
+            checked = time.monotonic()
             try:
                 yield "retry: 3000\n\nevent: hello\ndata: {}\n\n"
                 while q in platform.hub.clients:
+                    if time.monotonic() - checked > LIVE_RECHECK_S:     # signed out, disabled or expired: the stream ends
+                        checked = time.monotonic()
+                        if not await still_valid(who):
+                            yield "event: bye\ndata: {}\n\n"
+                            return
                     try:
                         msg = await asyncio.wait_for(q.get(), SSE_KEEPALIVE_S)
                         yield f"data: {json.dumps(msg, separators=(',', ':'))}\n\n"
@@ -1711,6 +1771,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/users/{name}", update_user, methods=["PUT"]),
         Route("/api/users/{name}", delete_user, methods=["DELETE"]),
         Route("/api/users/{name}/password", reset_password, methods=["POST"]),
+        Route("/api/users/{name}/sessions", end_sessions, methods=["DELETE"]),
         Route("/api/sources", list_sources, methods=["GET"]),
         Route("/api/sources", create_source, methods=["POST"]),
         Route("/api/catalog", get_catalog),
@@ -1893,8 +1954,10 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/events", events),
         Route("/api/audit", audit),
         Route("/api/stats", stats),
+        Route("/api/live/ticket", live_ticket, methods=["POST"]),
         Route("/api/live", live),
         Route("/", index),
         Mount("/static", StaticFiles(directory=WEB_DIR), name="static"),
     ]
-    return Starlette(routes=routes, exception_handlers={ApiError: api_error, AccountError: account_error, ValueError: bad_value})
+    return Starlette(routes=routes, exception_handlers={ApiError: api_error, AccountError: account_error, ValueError: bad_value},
+                     middleware=[Middleware(SecurityMiddleware)])
