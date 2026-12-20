@@ -45,8 +45,11 @@ def enum(values, default=None):
     return o
 
 
-def write(rel, schema):
-    path = ROOT / rel
+CONTROL_ROOT = ROOT.parent / "schemas-control"     # control images only (spec 12a); read-only images never copy it
+
+
+def write(rel, schema, root=None):
+    path = (root or ROOT) / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     schema = {"$schema": D2020, "$id": BASE + rel, **schema}
     path.write_text(json.dumps(schema, indent=2, ensure_ascii=False) + "\n")
@@ -1598,4 +1601,43 @@ protocol("snmp", "SNMP manager configuration",
              {"if": {"properties": {"version": {"enum": ["1", "2c"]}}}, "then": {"required": ["community_ref"]}},
              {"if": {"properties": {"version": {"const": "3"}}}, "then": {"required": ["v3"]}}])
 
-print("schemas written to", ROOT)
+# ---------------------------------------------------------------- control profile (spec 12a, draft.23)
+# Written to schemas-control/, which only the control images copy, so the read-only images stay unchanged.
+CONTROL_TYPES = ["modbus", "opcua", "iec104", "dnp3"]
+CC = "../common.schema.json#/$defs/"      # from schemas-control/control/ to the shared common schema
+CREF = lambda n: {"$ref": CC + n}         # noqa: E731
+write("control/control-config.schema.json", {
+    "title": "Control document (topic opcare/v1/{site}/control/{source_id}, retained; control images only)",
+    "description": "Which points a control connector may write, and how. A point not listed here cannot be written.",
+    **obj({
+        "spec": CREF("spec"), "revision": integer(1), "source_id": CREF("sourceId"),
+        "enabled": {"type": "boolean", "description": "false: every write is refused, as if the image were read-only"},
+        "select_timeout_ms": integer(500, 60000, 10000),
+        "points": {"type": "array", "maxItems": 2000, "items": obj({
+            "tag_id": CREF("tagId"),
+            "mode": enum(["direct", "sbo"], "direct"),
+            "min": {"type": "number"}, "max": {"type": "number"},
+            "values": {"type": "array", "minItems": 1, "maxItems": 64, "items": {"type": ["number", "boolean", "string"]}},
+            "pulse_ms": integer(1, 60000),
+            "readback": {"type": "boolean", "default": True},
+            "command": {"type": "object", "maxProperties": 10,
+                        "description": "Where the command goes when it is not the point's own address, protocol by protocol (spec 12a): "
+                                       "iec104 {ioa, ca?, type: C_SC_NA_1|C_DC_NA_1|C_SE_NA_1|C_SE_NB_1|C_SE_NC_1, qu?}; "
+                                       "dnp3 {index, group: 12|41, variation?}; opcua {node_id}; modbus: not used"},
+            "call": obj({"object_node": {"type": "string", "maxLength": 1000}, "method_node": {"type": "string", "maxLength": 1000}},
+                        ["object_node", "method_node"]),
+            "label": {"type": "string", "maxLength": 200},
+        }, ["tag_id"])},
+    }, ["spec", "revision", "source_id", "enabled", "points"]),
+}, CONTROL_ROOT)
+write("control/control-request.schema.json", {
+    "title": "Write request: the args of admin op 'write' (control images only)",
+    **obj({
+        "command_id": CREF("uuid"), "tag_id": CREF("tagId"),
+        "value": {"type": ["number", "boolean", "string", "array"]},
+        "reason": {"type": "string", "minLength": 3, "maxLength": 500},
+        "expires": CREF("timestamp"),
+    }, ["command_id", "tag_id", "value", "reason", "expires"]),
+}, CONTROL_ROOT)
+
+print("schemas written to", ROOT, "and", CONTROL_ROOT)

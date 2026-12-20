@@ -3,8 +3,8 @@
 | Item | Value |
 |---|---|
 | Document | OSS-DAQ-CON-001 |
-| Spec version | **1.0.0-draft.22** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4); draft.10 adds the PLC profiles `enip` and `profinet` (15.20, 15.21) and raw Ethernet for `profinet` (2 rule 4); draft.11 adds the native PLC profiles `s7`, `melsec` and `fins` (15.22–15.24); draft.12 adds the IoT messaging profiles `coap`, `lwm2m` and `amqp` (15.25–15.27), the LwM2M server's UDP ports (2 rule 4) and AMQP acknowledgements (12 rule 6); draft.13 adds the metering profiles `dlms`, `iec62056`, `mbus` and `wmbus` (15.28–15.31), the HLS-GMAC reply and the M-Bus link requests (12 rule 7); draft.14 adds the oil & gas and process profiles `hart`, `wits0`, `witsml`, `etp` and `opcda` (15.32–15.36), placement of a source on a named edge node (6 rule 9, `edge_id`), the OPC Classic bridge (2 rule 8), the WITS0 listener (2 rule 4), `OPCARE_MQTT_CA_FILE` (3) and the WITS heartbeat and HART session requests (12 rule 7); draft.15 adds the vehicle, marine and fleet profiles `can` (J1939, DBC signals, CANopen), `nmea2000`, `ais` and `teltonika` (15.37–15.40), CAN interfaces and their gateways' UDP ports and the tracker listener (2 rule 4), Teltonika record acknowledgements (12 rule 6), and the J1939 request, CANopen SDO upload and NMEA 2000 ISO request (12 rule 7); draft.16 adds the energy transition profiles `ocpp` (a read-only OCPP 1.6J / 2.0.1 proxy) and `sunspec` (15.41, 15.42), the OCPP proxy's listener (2 rule 4), forwarding proxies (12 rule 8) and the IEC 61400-25 wind turbine profile of `iec61850` (15.4); draft.17 adds the IT, network and cloud profiles `flow` (NetFlow v5 / v9, IPFIX, sFlow), `websocket` and `grpc` (gNMI and generic gRPC with server reflection) (15.43–15.45), the flow collector's UDP ports (2 rule 4), WebSocket subscribe messages (12 rule 9), the gRPC read-method rule (12 rule 10), S3 object storage in `file` (15.13) and OPC UA history back-fill (15.2); draft.18 adds the discrete manufacturing profiles `mtconnect` (agent REST and SHDR adapter) and `iolink` (IO-Link JSON REST API and ifm IoT Core, with IODD decoding) (15.46, 15.47), the MTConnect and IO-Link read rules (12 rule 11) and machine discovery by OPC UA companion specification (15.2: EUROMAP 77 / 83, umati, PackML, Weihenstephan, Machinery); draft.19 adds the transport and infrastructure profiles `datex2` (road traffic data from traffic centres), `transit` (GTFS Realtime and SIRI) and `surveillance` (ADS-B / Mode S receivers and ASTERIX) (15.48–15.50), NTCIP device profiles of `snmp` (15.9: signal controllers, message signs, road weather stations, detectors; `bit` and `multi` / `message_id` transforms), the ASTERIX listener (2 rule 4) and the feed read rule (12 rule 12); draft.20 adds the data-centre and telecom profiles `redfish` (server BMCs), `ipmi` (IPMI 2.0 RMCP+), `prometheus` (Prometheus / OpenMetrics exporters) and `netconf` (YANG data over SSH) (15.51–15.54) and their read rules (12 rules 13–16); draft.21 adds the video and imaging profiles `srt` (SRT contribution streams), `gigevision` (machine vision cameras with GenICam), `dicom` (PACS, modalities and worklists, with a counting storage receiver) and `webrtc` (WHEP live streams) (15.55–15.58), the SRT, GigE Vision stream and DICOM receiver ports (2 rule 4) and their read rules (12 rules 17–20); draft.22 adds the wireless IoT profiles `lorawan` (ChirpStack, The Things Stack and Semtech packet forwarders), `zigbee` (Zigbee2MQTT and deCONZ), `ble` (Bluetooth LE advertisements through gateways: BTHome, Ruuvi, iBeacon, Eddystone) and `matter` (python-matter-server and OpenThread Border Router) (15.59–15.62), the packet forwarder's UDP port (2 rule 4) and their read rules (12 rules 21–24) |
-| Date | 7 December 2026 |
+| Spec version | **1.0.0-draft.23** (`"spec": "1.0"` in messages) — draft.2 adds the `udp` and `snmp` profiles (15.8, 15.9); draft.3 lists the DNP3 link-layer frames (15.6) and limits secret `*_ref` fields to `connection` (3); draft.4 makes `iec104` an ordinary connector with Opcare's own stack (2 rule 7, 15.5), allows counter interrogation only without freeze or reset, adds browse by interrogation, the guard request names and the `conn.failover` event (10); draft.5 adds the `bacnet` profile (15.10); draft.6 completes the `camera` profile (15.7: stream checks, event values, browse); draft.7 adds the record profiles `sql`, `rest` and `file` (15.11–15.13) and the `/data` state rule for them (2 rule 3); draft.8 adds the clinical profiles `hl7`, `astm`, `sdc` and `fhir` (15.14–15.17), patient privacy (14a), TCP listeners (2 rule 4) and protocol acknowledgements (12 rule 6); draft.9 adds the building profiles `knx` and `lon` (15.18, 15.19) and their UDP ports (2 rule 4); draft.10 adds the PLC profiles `enip` and `profinet` (15.20, 15.21) and raw Ethernet for `profinet` (2 rule 4); draft.11 adds the native PLC profiles `s7`, `melsec` and `fins` (15.22–15.24); draft.12 adds the IoT messaging profiles `coap`, `lwm2m` and `amqp` (15.25–15.27), the LwM2M server's UDP ports (2 rule 4) and AMQP acknowledgements (12 rule 6); draft.13 adds the metering profiles `dlms`, `iec62056`, `mbus` and `wmbus` (15.28–15.31), the HLS-GMAC reply and the M-Bus link requests (12 rule 7); draft.14 adds the oil & gas and process profiles `hart`, `wits0`, `witsml`, `etp` and `opcda` (15.32–15.36), placement of a source on a named edge node (6 rule 9, `edge_id`), the OPC Classic bridge (2 rule 8), the WITS0 listener (2 rule 4), `OPCARE_MQTT_CA_FILE` (3) and the WITS heartbeat and HART session requests (12 rule 7); draft.15 adds the vehicle, marine and fleet profiles `can` (J1939, DBC signals, CANopen), `nmea2000`, `ais` and `teltonika` (15.37–15.40), CAN interfaces and their gateways' UDP ports and the tracker listener (2 rule 4), Teltonika record acknowledgements (12 rule 6), and the J1939 request, CANopen SDO upload and NMEA 2000 ISO request (12 rule 7); draft.16 adds the energy transition profiles `ocpp` (a read-only OCPP 1.6J / 2.0.1 proxy) and `sunspec` (15.41, 15.42), the OCPP proxy's listener (2 rule 4), forwarding proxies (12 rule 8) and the IEC 61400-25 wind turbine profile of `iec61850` (15.4); draft.17 adds the IT, network and cloud profiles `flow` (NetFlow v5 / v9, IPFIX, sFlow), `websocket` and `grpc` (gNMI and generic gRPC with server reflection) (15.43–15.45), the flow collector's UDP ports (2 rule 4), WebSocket subscribe messages (12 rule 9), the gRPC read-method rule (12 rule 10), S3 object storage in `file` (15.13) and OPC UA history back-fill (15.2); draft.18 adds the discrete manufacturing profiles `mtconnect` (agent REST and SHDR adapter) and `iolink` (IO-Link JSON REST API and ifm IoT Core, with IODD decoding) (15.46, 15.47), the MTConnect and IO-Link read rules (12 rule 11) and machine discovery by OPC UA companion specification (15.2: EUROMAP 77 / 83, umati, PackML, Weihenstephan, Machinery); draft.19 adds the transport and infrastructure profiles `datex2` (road traffic data from traffic centres), `transit` (GTFS Realtime and SIRI) and `surveillance` (ADS-B / Mode S receivers and ASTERIX) (15.48–15.50), NTCIP device profiles of `snmp` (15.9: signal controllers, message signs, road weather stations, detectors; `bit` and `multi` / `message_id` transforms), the ASTERIX listener (2 rule 4) and the feed read rule (12 rule 12); draft.20 adds the data-centre and telecom profiles `redfish` (server BMCs), `ipmi` (IPMI 2.0 RMCP+), `prometheus` (Prometheus / OpenMetrics exporters) and `netconf` (YANG data over SSH) (15.51–15.54) and their read rules (12 rules 13–16); draft.21 adds the video and imaging profiles `srt` (SRT contribution streams), `gigevision` (machine vision cameras with GenICam), `dicom` (PACS, modalities and worklists, with a counting storage receiver) and `webrtc` (WHEP live streams) (15.55–15.58), the SRT, GigE Vision stream and DICOM receiver ports (2 rule 4) and their read rules (12 rules 17–20); draft.22 adds the wireless IoT profiles `lorawan` (ChirpStack, The Things Stack and Semtech packet forwarders), `zigbee` (Zigbee2MQTT and deCONZ), `ble` (Bluetooth LE advertisements through gateways: BTHome, Ruuvi, iBeacon, Eddystone) and `matter` (python-matter-server and OpenThread Border Router) (15.59–15.62), the packet forwarder's UDP port (2 rule 4) and their read rules (12 rules 21–24); **draft.23 adds control images (12a): separate images of the `modbus`, `opcua`, `iec104` and `dnp3` connectors that may write the points a retained control document lists (topic `control`, admin op `write`, events `control.*`), while every read-only image stays unchanged and still cannot write** |
+| Date | 19 December 2026 |
 | Parent documents | MVP Scope OSS-DAQ-MVP-001 v0.2 · Architecture OSS-DAQ-ARC-001 v0.1 (section 7) |
 | Status | Draft for engineering review |
 | Owner | Opcare Smart Services |
@@ -15,6 +15,8 @@ This document is **normative**. A connector that follows it can be started, conf
 |---|---|
 | `schemas/*.schema.json` | JSON Schema (2020-12) for every message |
 | `schemas/protocols/*.config.schema.json` | Configuration schema per connector type |
+| `schemas-control/control/*.schema.json` | Control document and write request (12a; copied only into control images) |
+| `readonly-images.json` | Every read-only image's files with their SHA-256, recorded before control images existed (12a rule 1) |
 | `asyncapi.yaml` | AsyncAPI 3.0 description of every MQTT topic |
 | `examples/` | Valid example messages (checked in CI) |
 | `connectors/sdk-python/` (repository) | Reference SDK that implements the generic parts |
@@ -128,8 +130,9 @@ The edge agent starts each connector with these environment variables. A connect
 | `opcare/v1/{s}/status/{id}` | connector → platform | **yes** | `status.schema.json` |
 | `opcare/v1/{s}/admin/{id}/req` | platform → connector | no | `admin-request.schema.json` |
 | `opcare/v1/{s}/admin/{id}/res` | connector → platform | no | `admin-response.schema.json` |
+| `opcare/v1/{s}/control/{id}` | platform → control connector | yes | `control/control-config.schema.json` (12a; control images only) |
 
-The broker ACL for a source account **MUST** allow publish only to its `data`, `event`, `status` and `admin/…/res` topics, and subscribe only to its `config` and `admin/…/req` topics. Connectors **MUST NOT** publish or subscribe anywhere else.
+The broker ACL for a source account **MUST** allow publish only to its `data`, `event`, `status` and `admin/…/res` topics, and subscribe only to its `config` and `admin/…/req` topics, plus its `control` topic for a source that runs a control image (12a). Connectors **MUST NOT** publish or subscribe anywhere else.
 
 ## 5. Lifecycle
 
@@ -402,6 +405,7 @@ The platform sends requests to `admin/{id}/req`; the connector answers on `admin
 | `browse` | `{ "path"?, "depth"? (default 1, max 3), "max_items"? (default 500), "cursor"? , "listen_s"?, "dbc"? (CAN only, 15.37), "config"? }` — with `config`, browse using **that** configuration on a separate connection (the edge agent uses this before a source is saved) | `{ "items": [ { "path", "name", "kind": "folder"\|"object"\|"variable", "has_children", "data_type"?, "address"? } ] }` where `address` is ready to paste into a point | MUST if `capabilities.browse` |
 | `read_now` | `{ "tag_ids"?: [...], "addresses"?: [ {address, data_type} ] }` (max 100) | `{ "values": [ { "t"?, "address"?, "v", "q", "ts" } ] }` | MUST if `capabilities.read_now` |
 | `reload_config` | none | `{ "revision" }` — re-reads the retained configuration | MUST |
+| `write` | `control/control-request.schema.json`: `{ "command_id", "tag_id", "value", "reason", "expires" }` | `{ "tag_id", "value", "readback", "steps", "command_id" }` | Control images only (12a); a read-only image answers `OP_UNSUPPORTED` |
 
 Rules:
 
@@ -409,15 +413,15 @@ Rules:
 2. At most **2** admin operations run at the same time; extra requests are answered with `DEVICE_BUSY`.
 3. Admin operations **MUST NOT** delay acquisition by more than one scan period. Browsing large devices must be paced.
 4. Results larger than 256 KiB **MUST** be split: each part has `done: false` and a `cursor`; the last part has `done: true`. The platform sends a new `browse` with that `cursor` to continue.
-5. Admin operations are subject to the read-only guard exactly like acquisition. No admin operation writes to a device.
+5. Admin operations are subject to the read-only guard exactly like acquisition. No admin operation writes to a device, except `write` in a control image (12a).
 6. `requested_by` **MUST** be written to the connector log at `info` level for audit.
 
 ## 12. Read-only guard (normative)
 
-The MVP never changes anything on a field device.
+A read-only image never changes anything on a field device. Every connector image built from `connectors/{type}/Dockerfile` is a read-only image, and this section applies to it in full. Control images (12a) are separate images, with their own packages, that only the `modbus`, `opcua`, `iec104` and `dnp3` connectors have.
 
 1. Every connector **MUST** implement a **guard** at the lowest layer that sends requests to devices. The guard holds an **allow-list** of request types (section 15, "Allowed requests" per protocol). Every outgoing request is checked; anything not on the list is **not sent**, the call fails with `OP_FORBIDDEN`, and the connector publishes event `guard.blocked`.
-2. Write, control, command, set-point, file-transfer, parameter, time-set and reboot services **MUST NOT** be implemented at all, even behind a flag. (The `file` profile, 15.13, reads files that other systems export to a folder or file server; it is not a device file service and it can only list and read. The `sql` and `rest` profiles likewise only read: 15.11, 15.12.)
+2. Write, control, command, set-point, file-transfer, parameter, time-set and reboot services **MUST NOT** be implemented at all in a read-only image or the packages it copies, even behind a flag. (The control services of 12a live in packages that only control images copy.) (The `file` profile, 15.13, reads files that other systems export to a folder or file server; it is not a device file service and it can only list and read. The `sql` and `rest` profiles likewise only read: 15.11, 15.12.)
 3. Library features that send writes automatically (for example DNP3 time synchronisation, IEC 104 clock sync, OPC UA "write on reconnect") **MUST** be switched off explicitly in code, with a comment pointing to this section.
 4. The only writes allowed are the **reporting-setup** writes listed per protocol (IEC 61850 report control block attributes, DNP3 enable-unsolicited and IIN restart-bit clear). They change how the device reports, never a process value or setting.
 5. The conformance kit runs each connector against a simulator that records every request; any request outside the allow-list fails the build.
@@ -440,6 +444,72 @@ The MVP never changes anything on a field device.
 22. **Zigbee (draft.22).** `zigbee` (15.60) with Zigbee2MQTT subscribes to the bridge's topics and never publishes — no `<device>/set` or `/get`, no `bridge/request/*` (permit join, rename, remove, OTA, configure). With deCONZ it sends HTTP `GET` only (no `PUT`, `POST` or `DELETE`, so no state change, no permit join, no new API key) and reads the event WebSocket without sending on it. Guard names: the MQTT names of rule 21 without `LISTEN`, `GET`, `WS_CONNECT`.
 23. **Bluetooth LE (draft.22).** `ble` (15.61) subscribes to its gateways' topics and never publishes (no gateway command, no scan or connection request); it never connects to, pairs with or writes a GATT characteristic of a device. Guard names: `CONNECT`, `SUBSCRIBE`, `UNSUBSCRIBE`, `PINGREQ`, `PUBACK`, `PUBREC`, `PUBCOMP`, `DISCONNECT`.
 24. **Matter / Thread (draft.22).** `matter` (15.62) sends only the Matter Server commands `start_listening`, `get_nodes` and `get_node`, which return the controller's attribute cache — never `device_command`, `write_attribute`, `read_attribute` (a live read goes to the device), `subscribe_attribute`, commissioning (`commission_with_code`, `commission_on_network`, `open_commissioning_window`), `set_wifi_credentials`, `set_thread_dataset`, `set_acl_entry`, `interview_node`, `ping_node`, `update_node` or `remove_node`. To the OpenThread Border Router it sends HTTP `GET` only (no dataset, state or commissioner change). Guard names: `WS_CONNECT`, `start_listening`, `get_nodes`, `get_node`, `GET`.
+
+## 12a. Control images (normative, draft.23)
+
+Some sites need the platform to operate equipment: open a breaker, start a pump, change a set-point. This is done only by **control images**, never by changing a read-only image.
+
+1. **Read-only images stay unchanged.** A control image is built from `connectors/{type}/Dockerfile.control`. It copies the read-only connector package unchanged, and adds:
+   - the control SDK (`connectors/sdk-control/opcare_control`);
+   - the protocol's control package (`connectors/{type}/{type}_control`);
+   - `schemas-control/`;
+   - `opcare/manifest.control.json`.
+
+   No read-only Dockerfile copies any of these. `readonly-images.json` records, for every read-only image, its Dockerfile and every file it copies with its SHA-256, as they were before control images existed. `tools/readonly_manifest.py` compares the repository with it in CI, and any difference fails the build. Changing that record is a spec change.
+2. **Control types.** Control images exist for `modbus` (15.1), `opcua` (15.2), `iec104` (15.5) and `dnp3` (15.6). A source keeps its type and its configuration schema. Whether its connector runs the control image is decided by its control document (rule 3): the edge agent starts the control image (`opcare/connector-{type}-control`) only while the source's control document is present and enabled, and the read-only image otherwise.
+3. **Control document.** The platform publishes it, retained, on `opcare/v1/{s}/control/{id}` (`control/control-config.schema.json`): `{spec, revision, source_id, enabled, select_timeout_ms (10000), points: [{tag_id, mode: direct|sbo, min?, max?, values?, pulse_ms?, readback (true), command?, call?, label?}]}`.
+   - A point not listed cannot be written.
+   - An invalid document, an empty message or `enabled: false` refuses every write.
+   - `command` gives the command address when it is not the point's own, per protocol (rule 7).
+   - `call` names an OPC UA method.
+4. **Write request.** The platform sends admin op `write` with `{command_id (UUID), tag_id, value, reason (3–500 characters), expires}`, and the person in `requested_by`. Before anything is sent to the device, the control runtime refuses the write when:
+   - the control document is missing or disabled;
+   - the request does not match its schema;
+   - `expires` is past, or more than 120 s ahead;
+   - `command_id` was received in the last hour;
+   - the point is not listed, or is not a point of the source's configuration;
+   - the value is of the wrong type, outside `min` / `max`, or not one of `values`.
+
+   It sends one write at a time per source. The connector then refuses anything its protocol cannot do safely (rule 7), and only then talks to the device.
+5. **Guard.** The control image's guard is the read allow-list of section 15 plus exactly the protocol's control requests (rule 7). Every other request, time synchronisation, freeze, restart and file service included, is still blocked with `OP_FORBIDDEN` and `guard.blocked`.
+6. **Events and audit.** Every write produces one event, each carrying `command_id`, `value`, `reason` and `requested_by`; each write is also logged at `info`:
+   - `control.executed` (`info`, also `readback` and `steps`);
+   - `control.refused` (`medium`, refused before anything was sent, with `why`);
+   - `control.failed` (`high`, the device refused or did not answer, with `code`).
+7. **Control requests per protocol.**
+   - **Modbus:**
+     - FC5 (one coil) and FC15 (coils); FC6 (one holding register) and FC16 (holding registers);
+     - the answer must echo the request (FC5 / FC6) or its start and quantity (FC15 / FC16);
+     - input registers and discrete inputs are refused, and so is a bit inside a register (no read-modify-write);
+     - `mode: sbo` is refused (Modbus has no select);
+     - the engineering value goes back through the point's gain and offset, in its word and byte order;
+     - guard names `FC5`, `FC6`, `FC15`, `FC16`.
+   - **OPC UA:**
+     - the Write service on the Value attribute, with the variable's current built-in type (read first); no timestamps are sent;
+     - the Call service for a point with `call`, with the arguments as a list;
+     - the encoder holds the Write and Call structures only while a control request is being sent;
+     - guard names `Write`, `Call`.
+   - **IEC 104:**
+     - C_SC_NA_1, C_DC_NA_1, C_SE_NA_1, C_SE_NB_1 and C_SE_NC_1;
+     - direct execute: activation, confirmation, termination;
+     - select-before-operate: select (S/E = 1) and its positive confirmation, then execute;
+     - a negative confirmation stops the command; an execute is never sent without a positive select;
+     - `command`: `{ioa, ca?, type?, qu?}`, where the default type follows the monitored type;
+     - guard names `{type}:SELECT`, `{type}:EXECUTE`, `{type}:DIRECT`.
+   - **DNP3:**
+     - SELECT (FC3) then OPERATE (FC4) with the next sequence number, back to back with no other request between them, or DIRECT_OPERATE (FC5);
+     - objects: g12v1 (CROB: latch on / off, pulse with `pulse_ms`, trip / close with `command.trip_close`) and g41v1 / v2 / v3 (analog output), qualifier 0x28;
+     - any status other than SUCCESS stops the command;
+     - `command`: `{index, group: 12|41, variation?, trip_close?}`;
+     - guard names `FC3`, `FC4`, `FC5`.
+8. **Read-back.** When the point's `readback` is true (the default), the connector reads the point after the command with its ordinary read request and returns the value as `readback`.
+9. **Conformance.** Each control image is tested against its simulator with writes accepted. The tests check:
+   - that each command reaches the device and is read back;
+   - that refusals send nothing;
+   - that the device's own refusals are reported;
+   - that the simulator records no request outside the read allow-list and the control requests;
+   - that the read-only image, against the same device, still has no `write` op and its guard blocks the write requests.
+10. **Who may write.** The platform decides who may send a write and records it. Until the command service (roadmap 5.2: roles, interlocks, four-eyes approval) exists, only administrators may write, from the API, with a reason, and each write is in the audit log.
 
 ## 13. Timing, retries and performance
 

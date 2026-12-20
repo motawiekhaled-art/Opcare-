@@ -47,6 +47,8 @@ jobs:
           sudo rm -f /var/lib/man-db/auto-update && sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libreoffice-calc-nogui
       - name: Connector spec examples
         run: python docs/connector-spec/tools/validate_examples.py
+      - name: "Read-only connector images unchanged (spec 12a rule 1)"
+        run: python docs/connector-spec/tools/readonly_manifest.py
       - name: Tests (unit, end-to-end, browser, real broker + database)
         env:
           OPCARE_TEST_MQTT_URL: mqtt://localhost:1883
@@ -1060,6 +1062,16 @@ jobs:
           docker rm -f twin
       - name: Modbus connector image
         run: docker build -f connectors/modbus/Dockerfile -t opcare/connector-modbus:ci .
+      - name: "Control images (spec 12a): build, the control package imports, and the read-only images have none of it"
+        run: |
+          for t in modbus opcua iec104 dnp3; do
+            docker build -q -f connectors/$t/Dockerfile.control -t opcare/connector-$t-control:ci .
+            docker run --rm --entrypoint python opcare/connector-$t-control:ci -c "import opcare_control, ${t}_control; from opcare_connector_sdk import SchemaValidator; v = SchemaValidator('/opcare/schemas'); assert v('control/control-config.schema.json', {'spec': '1.0', 'revision': 1, 'source_id': 'x', 'enabled': False, 'points': []}) == []; print('$t control ok')"
+            [ "$t" = modbus ] || docker build -q -f connectors/$t/Dockerfile -t opcare/connector-$t:ci .
+            if docker run --rm --entrypoint python opcare/connector-$t:ci -c "import opcare_control" 2> /dev/null; then echo "read-only $t image contains opcare_control"; exit 1; fi
+            if docker run --rm --entrypoint python opcare/connector-$t:ci -c "import ${t}_control" 2> /dev/null; then echo "read-only $t image contains ${t}_control"; exit 1; fi
+            docker run --rm --entrypoint sh opcare/connector-$t:ci -c "test ! -e /opcare/schemas/control-profile" || exit 1
+          done
       - name: UDP connector image
         run: docker build -f connectors/udp/Dockerfile -t opcare/connector-udp:ci .
       - name: SNMP connector image

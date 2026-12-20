@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/control/control-request.schema.json",
+  "title": "Write request: the args of admin op 'write' (control images only)",
+  "type": "object",
+  "properties": {
+    "command_id": {
+      "$ref": "../common.schema.json#/$defs/uuid"
+    },
+    "tag_id": {
+      "$ref": "../common.schema.json#/$defs/tagId"
+    },
+    "value": {
+      "type": [
+        "number",
+        "boolean",
+        "string",
+        "array"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 500
+    },
+    "expires": {
+      "$ref": "../common.schema.json#/$defs/timestamp"
+    }
+  },
+  "required": [
+    "command_id",
+    "tag_id",
+    "value",
+    "reason",
+    "expires"
+  ],
+  "additionalProperties": false
+}

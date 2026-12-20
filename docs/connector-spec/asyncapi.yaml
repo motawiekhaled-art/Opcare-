@@ -66,6 +66,13 @@ channels:
     messages:
       adminResponse:
         $ref: '#/components/messages/adminResponse'
+  control:
+    address: 'opcare/v1/{site}/control/{sourceId}'
+    description: Control document (spec 12a), retained; subscribed only by control images. Empty or disabled = every write refused.
+    parameters: *params
+    messages:
+      control:
+        $ref: '#/components/messages/control'
 
 operations:
   receiveConfig:
@@ -109,6 +116,12 @@ operations:
       $ref: '#/channels/adminResponse'
     summary: Answer admin requests before timeout_ms (spec section 11).
     bindings: *qos1
+  receiveControl:
+    action: receive
+    channel:
+      $ref: '#/channels/control'
+    summary: Control images only (spec 12a) - which points may be written and how.
+    bindings: *qos1
 
 components:
   messages:
@@ -133,6 +146,11 @@ components:
       title: Status heartbeat / Last Will
       payload:
         $ref: './schemas/status.schema.json'
+    control:
+      name: control
+      title: Control document (control images only)
+      payload:
+        $ref: './schemas-control/control/control-config.schema.json'
     adminRequest:
       name: adminRequest
       title: Admin request

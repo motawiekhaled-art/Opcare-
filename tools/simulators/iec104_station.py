@@ -16,6 +16,8 @@ with freeze or reset as "C_CI_NA_1:FREEZE"), so tests can prove the master sends
 """
 from __future__ import annotations
 
+import struct
+
 import asyncio
 import pathlib
 import sys
@@ -45,6 +47,10 @@ class _Conn:
         self.out: asyncio.Queue = asyncio.Queue()
 
 
+CMD_SIZE = {45: 1, 46: 1, 48: 3, 49: 3, 50: 5}
+CMD_NAMES = {45: "C_SC_NA_1", 46: "C_DC_NA_1", 48: "C_SE_NA_1", 49: "C_SE_NB_1", 50: "C_SE_NC_1"}
+
+
 class Iec104Station:
     def __init__(self, cas=(1,), host: str = "127.0.0.1", port: int = 0, ssl=None, tz: tzinfo = timezone.utc,
                  k: int = 12, w: int = 8, read_support: bool = True, objects_per_asdu: int = 20):
@@ -56,6 +62,11 @@ class Iec104Station:
         self.conns: set[_Conn] = set()
         self.server = None
         self.respond = True             # tests: False = stop answering anything (link loss without TCP close)
+        # commands (control connectors, spec 12a): command IOA -> {"ioa": monitor IOA, "sbo": select required}
+        self.command_points: dict[tuple[int, int], dict] = {}
+        self.commands: list[dict] = []  # every command received: {type, ca, ioa, value, select, accepted}
+        self.select_timeout_s = 10.0
+        self._selected: dict[tuple, float] = {}
 
     # ------------------------------------------------------------ database
     def add(self, ca: int, ioa: int, type_name: str, value, qual: int = 0) -> None:
@@ -117,7 +128,7 @@ class Iec104Station:
         try:
             while True:
                 apdu = await P.read_apdu(reader)
-                self.requests.append(A.guard_name(apdu.asdu) if apdu.kind == "I" else apdu.name)
+                self.requests.append(self._name(apdu.asdu) if apdu.kind == "I" else apdu.name)
                 if not self.respond:
                     continue
                 if apdu.kind == "U":
@@ -190,7 +201,55 @@ class Iec104Station:
             if it is None:
                 return [A.mirror(raw, A.UNKNOWN_IOA, negative=True)]
             return [A.monitor(it.type_id, A.REQUEST, a.ca, [(a.ioa, it.value, it.qual)], tz=self.tz)]
-        return [A.mirror(raw, A.UNKNOWN_TYPE, negative=True)]  # every other type, commands included
+        if a.type_id in CMD_SIZE and self.command_points:
+            return self._command(raw, a)
+        return [A.mirror(raw, A.UNKNOWN_TYPE, negative=True)]  # every other type (commands unless command_points)
+
+    # ------------------------------------------------------------ commands (spec 12a)
+    @staticmethod
+    def _name(raw: bytes) -> str:
+        if raw[0] in CMD_SIZE and len(raw) >= 9 + CMD_SIZE[raw[0]]:
+            return f"{CMD_NAMES[raw[0]]}:{'SELECT' if raw[9 + CMD_SIZE[raw[0]] - 1] & 0x80 else 'EXEC'}"
+        return A.guard_name(raw)
+
+    def _command(self, raw: bytes, a) -> list[bytes]:
+        tid, el = raw[0], raw[9:9 + CMD_SIZE[raw[0]]]
+        select = bool(el[-1] & 0x80)
+        if tid == 45:
+            value = bool(el[0] & 1)
+        elif tid == 46:
+            value = {1: False, 2: True}.get(el[0] & 3)
+        elif tid == 48:
+            value = struct.unpack("<h", el[:2])[0] / 32768
+        elif tid == 49:
+            value = struct.unpack("<h", el[:2])[0]
+        else:
+            value = struct.unpack("<f", el[:4])[0]
+        rec = {"type": CMD_NAMES[tid], "ca": a.ca, "ioa": a.ioa, "value": value, "select": select, "accepted": False}
+        self.commands.append(rec)
+        if a.ca not in self.cas:
+            return [A.mirror(raw, A.UNKNOWN_CA, negative=True)]
+        cp = self.command_points.get((a.ca, a.ioa))
+        if cp is None:
+            return [A.mirror(raw, A.UNKNOWN_IOA, negative=True)]
+        if a.cot != A.ACT or value is None:
+            return [A.mirror(raw, A.ACTCON, negative=True)]
+        key = (a.ca, a.ioa, tid)
+        if select:
+            self._selected[key] = asyncio.get_running_loop().time()
+            rec["accepted"] = True
+            return [A.mirror(raw, A.ACTCON)]
+        sel = self._selected.pop(key, None)
+        if cp.get("sbo") and (sel is None or asyncio.get_running_loop().time() - sel > self.select_timeout_s):
+            return [A.mirror(raw, A.ACTCON, negative=True)]     # execute without a valid select: refused
+        rec["accepted"] = True
+        out = [A.mirror(raw, A.ACTCON)]
+        mon = (a.ca, cp.get("ioa", a.ioa))
+        if mon in self.db:
+            it = self.db[mon]
+            it.value = (2 if value else 1) if A.family(it.type_id) == "DP" else value
+            out.append(A.monitor(A.TIMED[it.type_id], 11, a.ca, [(mon[1], it.value, it.qual, datetime.now(timezone.utc))], tz=self.tz))
+        return out + [A.mirror(raw, A.ACTTERM)]
 
     def _data(self, ca: int, counters: bool, cot: int) -> list[bytes]:
         by_type: dict[int, list] = {}

@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.opcaresystems.com/daq/connector/1.0/control/control-config.schema.json",
+  "title": "Control document (topic opcare/v1/{site}/control/{source_id}, retained; control images only)",
+  "description": "Which points a control connector may write, and how. A point not listed here cannot be written.",
+  "type": "object",
+  "properties": {
+    "spec": {
+      "$ref": "../common.schema.json#/$defs/spec"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "source_id": {
+      "$ref": "../common.schema.json#/$defs/sourceId"
+    },
+    "enabled": {
+      "type": "boolean",
+      "description": "false: every write is refused, as if the image were read-only"
+    },
+    "select_timeout_ms": {
+      "type": "integer",
+      "minimum": 500,
+      "maximum": 60000,
+      "default": 10000
+    },
+    "points": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "type": "object",
+        "properties": {
+          "tag_id": {
+            "$ref": "../common.schema.json#/$defs/tagId"
+          },
+          "mode": {
+            "enum": [
+              "direct",
+              "sbo"
+            ],
+            "default": "direct"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "values": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "items": {
+              "type": [
+                "number",
+                "boolean",
+                "string"
+              ]
+            }
+          },
+          "pulse_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60000
+          },
+          "readback": {
+            "type": "boolean",
+            "default": true
+          },
+          "command": {
+            "type": "object",
+            "maxProperties": 10,
+            "description": "Where the command goes when it is not the point's own address, protocol by protocol (spec 12a): iec104 {ioa, ca?, type: C_SC_NA_1|C_DC_NA_1|C_SE_NA_1|C_SE_NB_1|C_SE_NC_1, qu?}; dnp3 {index, group: 12|41, variation?}; opcua {node_id}; modbus: not used"
+          },
+          "call": {
+            "type": "object",
+            "properties": {
+              "object_node": {
+                "type": "string",
+                "maxLength": 1000
+              },
+              "method_node": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "object_node",
+              "method_node"
+            ],
+            "additionalProperties": false
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "tag_id"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "spec",
+    "revision",
+    "source_id",
+    "enabled",
+    "points"
+  ],
+  "additionalProperties": false
+}

@@ -5,6 +5,11 @@ configured source; stops it when the configuration is deleted. It also answers `
 for configurations that are not saved yet (the configuration screen's "Test connection" button),
 on the admin topic of component `edge-agent`.
 
+Control (spec 12a): with `controls` ({type: control connector factory}), a source whose retained control document
+(opcare/v1/{site}/control/{source}) is present and enabled runs the control connector; otherwise the read-only one. A
+change of the document's `enabled` restarts the source with the other one. The production agent starts the image
+`opcare/connector-{type}-control` instead of `opcare/connector-{type}` in the same case.
+
 Placement (spec 6 rule 9): a source whose configuration names an `edge_id` runs on that edge node only; the
 others run on the site's main edge node. An agent that is not the main one (the OPC Classic bridge on a Windows
 host, a second gateway) answers only on its own admin component `agent-{edge_id}` and starts only its sources.
@@ -32,16 +37,21 @@ AGENT_ID = "edge-agent"
 class LocalAgent:
     def __init__(self, bus, connectors: dict[str, Callable[[], object]], validator: SchemaValidator,
                  site: str = "+", edge_id: str = "edge-local", log_level: str = "warn",
-                 secrets_dir: str | pathlib.Path | None = None, main: bool = True):
+                 secrets_dir: str | pathlib.Path | None = None, main: bool = True, controls: dict | None = None):
         """bus: InMemoryBus-like (publish/subscribe/client). connectors: {type: factory}.
         secrets_dir: OPCARE_SECRETS_DIR given to every connector (device passwords); default a private temp dir.
-        main: the site's main edge node (runs every source without an edge_id)."""
+        main: the site's main edge node (runs every source without an edge_id).
+        controls: {type: control connector factory} (spec 12a); a type without one always runs read-only."""
         self.bus, self.factories, self.validate = bus, connectors, validator
         self.site, self.edge_id, self.log_level, self.main = site, edge_id, log_level, main
         self.secrets = pathlib.Path(secrets_dir) if secrets_dir else pathlib.Path(tempfile.mkdtemp(prefix="opcare-agent-"))
         self.secrets.mkdir(parents=True, exist_ok=True)
         (self.secrets / "mqtt_password").write_text("local")
         self.running: dict[tuple[str, str], tuple[Runtime, asyncio.Task]] = {}
+        self.controls = controls or {}
+        self.control_on: dict[tuple[str, str], bool] = {}   # the source's control document present and enabled
+        self.variant: dict[tuple[str, str], tuple[str, bool]] = {}  # running source -> (type, control image)
+        self._control_validator = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._queue: asyncio.Queue | None = None
         self._subs: list[int] = []
@@ -53,6 +63,8 @@ class LocalAgent:
         push = lambda t, p: self._loop.call_soon_threadsafe(self._queue.put_nowait, (t, p))  # noqa: E731
         self._task = asyncio.create_task(self._consume())
         self._subs.append(self.bus.subscribe(f"opcare/v1/{self.site}/config/+", push))
+        if self.controls:
+            self._subs.append(self.bus.subscribe(f"opcare/v1/{self.site}/control/+", push))
         for component in self.components:
             self._subs.append(self.bus.subscribe(f"opcare/v1/{self.site}/admin/{component}/req", push))
 
@@ -81,6 +93,8 @@ class LocalAgent:
             try:
                 if parts[3] == "config":
                     await self._on_config(parts[2], parts[4], payload)
+                elif parts[3] == "control":
+                    await self._on_control(parts[2], parts[4], payload)
                 elif parts[3] == "admin":
                     asyncio.create_task(self._on_admin(parts[2], payload, parts[4]))
             except Exception:
@@ -108,19 +122,46 @@ class LocalAgent:
             return
         self._start(key, ctype)
 
+    async def _on_control(self, site: str, source_id: str, payload: bytes) -> None:
+        key = (site, source_id)
+        try:
+            on = bool(payload) and bool(json.loads(payload).get("enabled"))
+        except (ValueError, AttributeError):
+            on = False
+        self.control_on[key] = on
+        if key in self.variant:
+            ctype, is_control = self.variant[key]
+            if is_control != (on and ctype in self.controls):
+                await self._stop(key, clear_status=False)
+                self._start(key, ctype)
+                log.info("source %s/%s now runs the %s connector", site, source_id, "control" if on else "read-only")
+
+    def _parts(self, key: tuple[str, str], ctype: str):
+        """(runtime class, connector factory, validator): the control ones while the source's control document is
+        enabled and a control connector exists for its type (spec 12a), the read-only ones otherwise."""
+        if self.control_on.get(key) and ctype in self.controls:
+            from opcare_connector_sdk.testing import find_schemas
+            from opcare_control import ControlRuntime
+            if self._control_validator is None:
+                self._control_validator = SchemaValidator(find_schemas().parent)       # schemas/ and schemas-control/
+            return ControlRuntime, self.controls[ctype], self._control_validator
+        return Runtime, self.factories[ctype], self.validate
+
     def _start(self, key: tuple[str, str], ctype: str) -> None:
         site, source_id = key
+        rt_cls, factory, validator = self._parts(key, ctype)
         env = Env({"OPCARE_SITE": site, "OPCARE_EDGE_ID": self.edge_id, "OPCARE_SOURCE_ID": source_id,
                    "OPCARE_MQTT_URL": "mqtt://local", "OPCARE_MQTT_USERNAME": f"src-{source_id}",
                    "OPCARE_MQTT_PASSWORD_FILE": str(self.secrets / "mqtt_password"),
                    "OPCARE_SECRETS_DIR": str(self.secrets), "OPCARE_LOG_LEVEL": self.log_level})
-        rt = Runtime(self.factories[ctype](), env=env, client=self.bus.client(), validator=self.validate,
-                     log=JsonLog(source_id, self.log_level))
+        rt = rt_cls(factory(), env=env, client=self.bus.client(), validator=validator, log=JsonLog(source_id, self.log_level))
         self.running[key] = (rt, asyncio.create_task(rt.main()))
-        log.info("started %s connector for %s/%s", ctype, site, source_id)
+        self.variant[key] = (ctype, rt_cls is not Runtime)
+        log.info("started %s%s connector for %s/%s", ctype, " control" if rt_cls is not Runtime else "", site, source_id)
 
     async def _stop(self, key: tuple[str, str], clear_status: bool = True) -> None:
         entry = self.running.pop(key, None)
+        self.variant.pop(key, None)
         if entry:
             rt, task = entry
             rt.request_stop()

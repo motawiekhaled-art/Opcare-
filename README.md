@@ -116,6 +116,15 @@ acceptance).
 and the equipment's condition (a limit, and its trend projected to the limit); work orders open by themselves and go to
 the technicians' app — the **Maintenance** tab.
 
+## Control (Phase 5)
+
+`docs/control/control-from-the-platform.md` and connector spec section 12a cover control:
+- Control images of the Modbus, OPC UA, IEC 104 and DNP3 connectors write only the points a retained control document
+  lists. They support select-before-operate where the protocol has it, and read each point back.
+- Every read-only image stays unchanged and still cannot write (`docs/connector-spec/readonly-images.json`).
+- Until the command service (step 5.2), only administrators write, from the API, with a reason; each write is in the
+  audit log.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:

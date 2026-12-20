@@ -20,6 +20,7 @@ COPY connectors/sdk-python/opcare_connector_sdk /app/opcare_connector_sdk
 COPY platform/daq_platform /app/daq_platform
 COPY platform/web /app/web
 COPY docs/connector-spec/schemas /opcare/schemas
+COPY docs/connector-spec/schemas-control /opcare/schemas-control
 
 RUN useradd --uid 10002 --no-create-home --shell /usr/sbin/nologin opcare && mkdir -p /secrets && chown 10002 /secrets
 USER 10002

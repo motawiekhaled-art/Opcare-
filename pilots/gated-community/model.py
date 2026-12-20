@@ -51,6 +51,8 @@ class Model:
         self.ecm: dict[str, float] = {}
         # wear (step 4.1): pump index -> (since, mm/s per day): the bearing's vibration (and temperature) grow while it runs
         self.wear: dict[int, tuple[float, float]] = {}
+        # control (step 5.1): pillar index -> on / off set from the street-lighting gateway (a Modbus write to its coil)
+        self.light_override: dict[int, bool] = {}
         rnd = lambda key, lo, hi: lo + (zlib.crc32(key.encode()) % 10000) / 10000 * (hi - lo)   # noqa: E731
         self.reg = {}                                        # registers that grow: energy, volume, hours
         for vl in self.c.villas:
@@ -321,7 +323,7 @@ class Model:
         dark = not (rise + 0.25 < h < sets - 0.25)
         lights, light_kw = [], 0.0
         for i in range(C.PILLARS):
-            on = dark and cut != C.ZONES[i // 2]
+            on = self.light_override.get(i, dark) and cut != C.ZONES[i // 2]
             kw = (7.5 + 0.2 * (i % 4)) * (0.5 if 0 <= h < 5 else 1.0) * (0.62 if "lighting-led" in ecm else 1.0) if on else 0.0
             self.reg[f"pl{i}.kwh"] += kw * hr
             light_kw += kw

@@ -25,7 +25,7 @@ from daq_platform.bus import InMemoryBus
 from daq_platform.services import Platform
 from daq_platform.store import Store
 from edge_agent import LocalAgent
-from edge_agent.bridge import load_connectors
+from edge_agent.bridge import load_connectors, load_controls
 from opcare_connector_sdk.runtime import SchemaValidator
 from opcare_connector_sdk.testing import find_schemas
 
@@ -430,7 +430,7 @@ class Pilot:
             self.store = Store(self.db)
         self.platform = Platform(self.store, self.bus, validator, available_types=set(TYPES), secrets_dir=self.secrets)
         await self.platform.start()
-        self.agent = LocalAgent(self.bus, load_connectors(TYPES), validator, secrets_dir=self.secrets)
+        self.agent = LocalAgent(self.bus, load_connectors(TYPES), validator, secrets_dir=self.secrets, controls=load_controls(TYPES))
         await self.agent.start()
         self.accounts = Accounts(self.store)
         await self.accounts.ensure_admin("admin", self.admin_password, "Facility manager")

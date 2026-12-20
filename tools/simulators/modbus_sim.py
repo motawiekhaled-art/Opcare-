@@ -18,7 +18,7 @@ TABLES = {1: "coil", 2: "discrete_input", 3: "holding_register", 4: "input_regis
 
 
 class ModbusSimulator:
-    def __init__(self, strict: bool = True):
+    def __init__(self, strict: bool = True, accept_writes: bool = False):
         self.units: dict[int, dict[str, dict[int, int]]] = {}
         self.strict = strict                     # unknown address -> exception 2 (like real devices)
         self.offline: set[int] = set()           # units that never answer
@@ -29,6 +29,8 @@ class ModbusSimulator:
         self.port = 0
         self._conns: set[asyncio.StreamWriter] = set()
         self.accepted = 0                       # TCP connections accepted (detects reconnects)
+        self.accept_writes = accept_writes      # a device that accepts FC5/6/15/16 (control connectors, spec 12a)
+        self.writes: list[tuple[int, int, int, list]] = []     # (unit, fc, start, values) of every accepted write
 
     # ------------------------------------------------------------ data helpers
     def unit(self, uid: int) -> dict:
@@ -78,7 +80,7 @@ class ModbusSimulator:
                     continue
                 if self.delay_s:
                     await asyncio.sleep(self.delay_s)
-                resp = self._respond(uid, fc, start, qty)
+                resp = self._write(uid, pdu) if fc in (5, 6, 15, 16) and self.accept_writes else self._respond(uid, fc, start, qty)
                 writer.write(struct.pack(">HHHB", tid, 0, len(resp) + 1, uid) + resp)
                 await writer.drain()
         except (asyncio.IncompleteReadError, ConnectionError):
@@ -86,6 +88,33 @@ class ModbusSimulator:
         finally:
             self._conns.discard(writer)
             writer.close()
+
+    def _write(self, uid: int, pdu: bytes) -> bytes:
+        fc, start = pdu[0], struct.unpack(">H", pdu[1:3])[0]
+        table = "coil" if fc in (5, 15) else "holding_register"
+        data = self.unit(uid)[table]
+        if fc == 5:
+            v = struct.unpack(">H", pdu[3:5])[0]
+            if v not in (0, 0xFF00):
+                return bytes([fc | 0x80, 3])
+            values, resp = [int(v == 0xFF00)], pdu
+        elif fc == 6:
+            values, resp = [struct.unpack(">H", pdu[3:5])[0]], pdu
+        else:
+            qty, n = struct.unpack(">HB", pdu[3:6])
+            body = pdu[6:6 + n]
+            values = ([(body[i // 8] >> (i % 8)) & 1 for i in range(qty)] if fc == 15 else list(struct.unpack(f">{qty}H", body)))
+            resp = pdu[:5]
+        for i in range(len(values)):
+            code = self.exceptions.get((uid, table, start + i))
+            if code:
+                return bytes([fc | 0x80, code])
+            if self.strict and start + i not in data:
+                return bytes([fc | 0x80, 2])
+        for i, v in enumerate(values):
+            data[start + i] = v
+        self.writes.append((uid, fc, start, values))
+        return resp
 
     def _respond(self, uid: int, fc: int, start: int, qty: int) -> bytes:
         if fc not in TABLES:                         # any write or other function: illegal function

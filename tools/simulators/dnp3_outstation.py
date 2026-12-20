@@ -16,6 +16,7 @@ master sends nothing outside the read-only allow-list.
 from __future__ import annotations
 
 import asyncio
+import struct
 import pathlib
 import sys
 from dataclasses import dataclass
@@ -75,6 +76,11 @@ class Dnp3Outstation:
         self.writers: set = set()
         self.respond = True                     # tests: False = stop answering (link loss without TCP close)
         self.changed = asyncio.Event()
+        # controls (control connectors, spec 12a): (group 12|41, index) -> {"kind", "index", "sbo", "status"}
+        self.control_points: dict[tuple[int, int], dict] = {}
+        self.controls: list[dict] = []          # every SELECT / OPERATE / DIRECT_OPERATE received, with its status
+        self.select_timeout_s = 10.0
+        self._selected: dict | None = None
 
     # ------------------------------------------------------------ database
     def add(self, kind: str, index: int, value, flags: int = A.ONLINE, event_class: int | None = None,
@@ -184,6 +190,10 @@ class Dnp3Outstation:
             writer.close()
 
     async def _request(self, fragment: bytes, send, state) -> None:
+        if len(fragment) >= 2 and fragment[1] in (3, 4, 5) and self.control_points:
+            self.requests.append(A.FC_NAMES[fragment[1]])
+            await send(self._control(fragment))
+            return
         try:
             req = A.parse(fragment, request=True)
         except A.AppError:
@@ -218,6 +228,51 @@ class Dnp3Outstation:
             await send(A.response(ac, A.FC_RESPONSE, self.iin()))
         else:
             await send(A.response(ac, A.FC_RESPONSE, self.iin() | 1 << 8))      # IIN2.0 NO_FUNC_CODE_SUPPORT
+
+    def _control(self, frag: bytes) -> bytes:
+        """SELECT / OPERATE / DIRECT_OPERATE of one g12v1 or g41 object with qualifier 0x28: the echo with its status."""
+        fc, seq = frag[1], frag[0] & 0x0F
+        ac = A.AC_FIR | A.AC_FIN | seq
+        g, v, qual = frag[2], frag[3], frag[4]
+        size = 11 if g == 12 else {1: 5, 2: 3, 3: 5}.get(v, 0)
+        if qual != 0x28 or g not in (12, 41) or not size or len(frag) < 9 + size:
+            return A.response(ac, A.FC_RESPONSE, self.iin() | 1 << 10)          # IIN2.2 PARAMETER_ERROR
+        index = struct.unpack("<H", frag[7:9])[0]
+        obj = frag[9:9 + size]
+        rec = {"fc": A.FC_NAMES[fc], "group": g, "variation": v, "index": index, "status": 0}
+        cp = self.control_points.get((g, index))
+        loop = asyncio.get_running_loop()
+        if cp is None:
+            status = 4                                                           # NOT_SUPPORTED
+        elif cp.get("status"):
+            status = cp["status"]                                                # e.g. 7 LOCAL: the switch is in local
+        elif fc == 3:
+            self._selected = {"key": (g, v, index, obj[:-1]), "seq": seq, "at": loop.time()}
+            status = 0
+        else:
+            sel, self._selected = self._selected, None
+            if fc == 4 and (sel is None or sel["key"] != (g, v, index, obj[:-1]) or sel["seq"] != (seq - 1) & 0x0F
+                            or loop.time() - sel["at"] > self.select_timeout_s):
+                status = 2                                                       # NO_SELECT
+            elif fc == 5 and cp.get("sbo"):
+                status = 2                                                       # select required
+            else:
+                status = 0
+                if g == 12:
+                    code = obj[0]
+                    if code & 0xC0:
+                        value = bool(code & 0x40)                                # CLOSE true, TRIP false
+                    else:
+                        value = {3: True, 4: False}.get(code & 0x0F)
+                    rec["code"] = code
+                else:
+                    value = struct.unpack({1: "<i", 2: "<h", 3: "<f"}[v], obj[:size - 1])[0]
+                if value is not None and cp.get("kind") in self.db and cp.get("index", index) in self.db[cp["kind"]]:
+                    self.set(cp["kind"], cp.get("index", index), value)
+                rec["value"] = value
+        rec["status"] = status
+        self.controls.append(rec)
+        return A.response(ac, A.FC_RESPONSE, self.iin(), frag[2:9] + obj[:-1] + bytes([status]))
 
     def _static(self, kind: str, indexes=None) -> list[bytes]:
         pts = sorted((i, p) for i, p in self.db[kind].items() if indexes is None or i in indexes)

@@ -102,6 +102,11 @@ class OpcUaServer:
         self.thumbprint = S.thumbprint(self.cert_der)
         self.nodes: dict[NodeId, Node] = {}
         self.requests: list[str] = []
+        # control (control connectors, spec 12a): Write only to these variables, Call only to these methods
+        self.writable: set = set()
+        self.methods: dict = {}                 # (object NodeId, method NodeId) -> fn(list of values) -> list of outputs
+        self.writes: list[tuple] = []           # (node, value) of every accepted write
+        self.calls: list[tuple] = []
         self.sessions: dict[NodeId, Session] = {}
         self.writers: set = set()
         self.server: asyncio.base_events.Server | None = None
@@ -462,6 +467,40 @@ class OpcUaServer:
         if a == 14:
             return DataValue(Variant(U.NODEID, n.data_type or NodeId(24)))
         return DataValue(status=BAD_ATTRIBUTE)
+
+    async def _svc_Write(self, ch, obj, session):
+        results = []
+        for wv in obj["nodes_to_write"] or []:
+            nid, dv = wv["node_id"], wv["value"]
+            n = self.nodes.get(nid)
+            if n is None:
+                results.append(0x80340000)                       # Bad_NodeIdUnknown
+            elif wv["attribute_id"] != 13 or nid not in self.writable:
+                results.append(0x803B0000)                       # Bad_NotWritable
+            elif dv.value is None or (n.value and n.value.type and dv.value.type != n.value.type):
+                results.append(0x80740000)                       # Bad_TypeMismatch
+            else:
+                self.set(nid, dv.value.value)
+                self.writes.append((nid, dv.value.value))
+                results.append(GOOD)
+        return "WriteResponse", {"results": results}
+
+    async def _svc_Call(self, ch, obj, session):
+        results = []
+        for m in obj["methods_to_call"] or []:
+            fn = self.methods.get((m["object_id"], m["method_id"]))
+            if fn is None:
+                results.append({"status_code": 0x80750000})      # Bad_MethodInvalid
+                continue
+            args = [a.value for a in (m["input_arguments"] or [])]
+            try:
+                outs = fn(args)
+            except ValueError:
+                results.append({"status_code": 0x80AB0000})      # Bad_InvalidArgument
+                continue
+            self.calls.append((m["method_id"], args))
+            results.append({"status_code": GOOD, "output_arguments": [Variant(U.DOUBLE if isinstance(o, float) else U.INT64 if isinstance(o, int) and not isinstance(o, bool) else U.BOOLEAN if isinstance(o, bool) else U.STRING, o) for o in outs]})
+        return "CallResponse", {"results": results}
 
     async def _svc_Read(self, ch, obj, session):
         return "ReadResponse", {"results": [self._attr(rv) for rv in obj["nodes_to_read"] or []]}

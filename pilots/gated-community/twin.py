@@ -137,7 +137,8 @@ class Twin:
 
         self.broker = MqttBroker()
         self.broker_port = await self.broker.start()
-        self.utility, self.lighting, self.meters, self.solar = ModbusSimulator(), ModbusSimulator(), ModbusSimulator(), ModbusSimulator()
+        self.utility, self.lighting, self.meters, self.solar = ModbusSimulator(), ModbusSimulator(accept_writes=True), ModbusSimulator(), ModbusSimulator()
+        self._light_writes = 0                   # the street-lighting gateway takes on / off writes to coil 0 (step 5.1)
         self.ports = {}
         for k in ("utility", "lighting", "meters", "solar"):
             self.ports[k] = await getattr(self, k).start()
@@ -505,7 +506,15 @@ class Twin:
                 print(f"twin step: {exc!r}", file=sys.stderr)
             n += 1
 
+    def _take_writes(self) -> None:
+        """Writes the street-lighting gateway accepted since the last step: coil 0 of a pillar's unit switches it."""
+        for uid, _fc, start, values in self.lighting.writes[self._light_writes:]:
+            if start == 0:
+                self.model.light_override[uid - 1] = bool(values[0])
+        self._light_writes = len(self.lighting.writes)
+
     def step(self, now: float, n: int = 0) -> None:
+        self._take_writes()
         v = self.model.step(now)
         self._feed_modbus(v)
         self._feed_ua(v)

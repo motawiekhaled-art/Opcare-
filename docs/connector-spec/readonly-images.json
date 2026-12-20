@@ -1,0 +1,1078 @@
+{
+ "files": {
+  "connectors/ais/ais_connector/__init__.py": "6b3e5e178c23f1af954c1cee47182e856a2965f07824b5e7ee60ed12634b7b1e",
+  "connectors/ais/ais_connector/__main__.py": "61bd646c3d33c5944ce58cc5d53be4264f8f8170c4c60b91e4906e6a83ce9ad0",
+  "connectors/ais/ais_connector/ais.py": "005465a6acbee812add6891151a57e3bfef9619d7fcc5d8e210386b666ba9b43",
+  "connectors/ais/ais_connector/connector.py": "91ed8fbbf667084157c39dfc1830aaa37cb60b2f48572fa19e838cfd5a80ec00",
+  "connectors/ais/opcare/manifest.json": "e558fdc1da6d800d748f74cdd352352d7a0c60f4dc4506cc2dfb9f0dcc0482ac",
+  "connectors/amqp/amqp_connector/__init__.py": "d17d3c62f1d621dc61b129776f1ab82fbef83b8ead4cc31b7ae1c0447f96fcb0",
+  "connectors/amqp/amqp_connector/__main__.py": "fd34c9e85e4ef91353e3cb332713f790fc8e8a1aac2234a6a55153f4f03d87c6",
+  "connectors/amqp/amqp_connector/amqp091.py": "00ada85f80e358558cbd74b1dfae3bda9606b3942025f51854b9cd2806dd38b5",
+  "connectors/amqp/amqp_connector/amqp10.py": "931d034cc3b7e366b3ccefdde138b68ea2be980f71ea5130101df62a4853db69",
+  "connectors/amqp/amqp_connector/connector.py": "e54cd821f758abf2fc1b99328b071b15f4da5c5b3a4ca3a7260fcb09f279060a",
+  "connectors/amqp/amqp_connector/values.py": "8378d22ccf70ee03efec17594021493c1acd0385eaea113a97380429792e06af",
+  "connectors/amqp/opcare/manifest.json": "2a4c7855850eaec48cdbc8dccc1fc0e474412f4417d4141066adfcba84a4fc25",
+  "connectors/astm/astm_connector/__init__.py": "5c208aa02e13cffe7c75453e08911688b677b7422f975faa4b422eea7af1da75",
+  "connectors/astm/astm_connector/__main__.py": "74d9062c64ea3a2dd5053d865dc6380e92a41f16b2670e6ca7f2864979f06fc1",
+  "connectors/astm/astm_connector/connector.py": "f2557e777cca9585e0ea155ba5f98cd2fb39c8a60cd063a2d7a8190a9f86119b",
+  "connectors/astm/astm_connector/protocol.py": "37d370e3c72c2632ad28844d4e51516e334ec8d8d75bc83c9ce73eccdf5e3950",
+  "connectors/astm/opcare/manifest.json": "175c33d214c8f09c296ed3a8389f6349a301a1dc0e892abba9f3f415ed5e7913",
+  "connectors/bacnet/bacnet_connector/__init__.py": "45bb2170a6a0a2f4d5c398355fd846dcdc5dff3480745c837d10dfed76d7e7d0",
+  "connectors/bacnet/bacnet_connector/__main__.py": "80f0ad9b14237d530fe57ea78ec7bf7a8439935b576c587f9831f2aa57d23984",
+  "connectors/bacnet/bacnet_connector/apdu.py": "94863750a465edd74e0993ec2fbc300963a7db09b9db933bf21ccbc0d80e403a",
+  "connectors/bacnet/bacnet_connector/client.py": "cf2ba965c34d5be5a09c74a7180b85b20593e85a2be1c16c4cfd3fd224b6563c",
+  "connectors/bacnet/bacnet_connector/connector.py": "1edadb00f27ffb34d490a7da7154ffda8b8784b7c4d0950f41bb76c27d7c2f60",
+  "connectors/bacnet/bacnet_connector/tags.py": "c7a9dcb879d8e9d6d6356c4264b4462963e9feeaafb607c8581fc20cc51334ba",
+  "connectors/bacnet/opcare/manifest.json": "960f2b37c01de028e16c066a373fcafa1ed5731098dbefdd9ee74428b151d5d1",
+  "connectors/ble/ble_connector/__init__.py": "5f097a4246fb768949dac6a93be9ecf7c882ab2ed4b7d9a9da38c7b4c1525c89",
+  "connectors/ble/ble_connector/__main__.py": "2fa7f8ce27ccf8695f8fd2f3ac25771c1433b084c41ccf66d9046852285d75fc",
+  "connectors/ble/ble_connector/client.py": "f433dcbe79a03a99e704b6921e97b2481461becafad3b995707debeb3f8bf9d6",
+  "connectors/ble/ble_connector/connector.py": "3f8d97bdbd236fcbe9d63ea447b2e31ba91ff65cd3a7242059e7edf094abceb6",
+  "connectors/ble/ble_connector/decoders.py": "663d1dbdbfc0e81f7f5c6fd4f66fb37632af2b648d27451998e5fe41ed9ebcc9",
+  "connectors/ble/ble_connector/packets.py": "f889053d179e662683062ec865e22b1b24efd11032dd99d1318e02bcfa775f7b",
+  "connectors/ble/opcare/manifest.json": "422dc505c3c760b663352499cbee58aa1f1069d4ae91ab71a2fa61ca293e1170",
+  "connectors/camera/camera_connector/__init__.py": "1514670c616ef2891ab3f6e7b6933d8add0787074fde5442e21b91a0795ab876",
+  "connectors/camera/camera_connector/__main__.py": "933b624056281d7c49ccf93798f82ca10b9cd01070973db131944ed051d70d36",
+  "connectors/camera/camera_connector/connector.py": "a95682d502e5d923cc87d7d7b97407af736f7dc24db8eaf1338d41f2becdaeab",
+  "connectors/camera/camera_connector/discovery.py": "9e320ab926f089710ab1b940eab2f2af78199d4d64c788f6dbf50badbfc699d0",
+  "connectors/camera/camera_connector/h26x.py": "b96aa9c75685b0dacee5348b86e48992fcaeab73951dec18246b038d4e9d3945",
+  "connectors/camera/camera_connector/http.py": "b5b32e2d6d7982bb55e5823b9b2682ad1f2ad4a38fe24f73a94a290d58eb998c",
+  "connectors/camera/camera_connector/onvif.py": "c247eaed14bf23c0a1561b1b1983ee56cabbc9c440f61d2d37b887b9a2ef45e0",
+  "connectors/camera/camera_connector/rtsp.py": "95e3c4faef924c86e6f8298c7b609bdc0550a221af9092ff415a5769b159c372",
+  "connectors/camera/opcare/manifest.json": "27aa98b885f7b2adf8958ee84d0ef924a755e2d996257b5fb38c10ac8bd5a1f5",
+  "connectors/can/can_connector/__init__.py": "117d255150d2c3270a22a23a2d0079b733ac1a5f1b9e18496083291b98fe0ede",
+  "connectors/can/can_connector/__main__.py": "219df2d40dbfab3edcf847179849f62d913edd4e938286902fe15098a3aec936",
+  "connectors/can/can_connector/canopen.py": "97487cd65d17a7bbde99a9334c779974bfb32e4cb2d56816505af720f6b46bf3",
+  "connectors/can/can_connector/connector.py": "611acd2f960b57c9fd9957d97c5448ac6d6b0a9c5cc2749c21ec87fb160a3f52",
+  "connectors/can/can_connector/dbc.py": "ba58d2ff956edf9bf08dd89fa87a449ec94b6e7159a7f2aaa19a2b0fae938361",
+  "connectors/can/can_connector/j1939.py": "b9316597db1048180e805c30ab66b17ae3428675e20c0832e5d5189a656ba08a",
+  "connectors/can/opcare/manifest.json": "dcc616294e1527dcb1b0a68b2da6139f156f6f6e2e076bc29f1afee71f27d575",
+  "connectors/coap/coap_connector/__init__.py": "b09d76d04fb06473bc6f59004a2dac2f61ae60309db8a29ab039ba152c2c13a3",
+  "connectors/coap/coap_connector/__main__.py": "68a855b7be82f8b0d341257cb2e66338d7c7b0044b7b54d6c46824ef2a10c5fa",
+  "connectors/coap/coap_connector/connector.py": "45731717fa2f4eb61eb21c2016e960ccc24a33ee3298c21e477b76df95ec6ef6",
+  "connectors/coap/opcare/manifest.json": "9e53a00e4ccb98d0d20826508cf3399b2d237356fbaadab0e5f3c8582ba6c7b6",
+  "connectors/datex2/datex2_connector/__init__.py": "8b849aa97b56922512dd226fc25f7e4bf56b13d9d8c86a2003485d18113235b0",
+  "connectors/datex2/datex2_connector/__main__.py": "0fe1aba6035cd9cca0a3a43b99bfcb78f593548739f76152b5ee6da8ace79aac",
+  "connectors/datex2/datex2_connector/connector.py": "7e1dbb33c6509a4932f7a843559700a35b5e9f1a3b78c660e3a69280092c2709",
+  "connectors/datex2/datex2_connector/model.py": "1dfee073e539f1cfaf4f768a04b14da7afd9eb40557d9b92afa05f3928ef117c",
+  "connectors/datex2/opcare/manifest.json": "40b6155c9e7262cf9ee837df7e54008a1988e5d6e9073780a7fe626f5616d2d9",
+  "connectors/dicom/dicom_connector/__init__.py": "464ae03a4de60c63dc10aaed141654f16db4094a42bed9b58675a5f51ef9b923",
+  "connectors/dicom/dicom_connector/__main__.py": "f43478ac652c46bb10b590f7caf21ce9f1a1d80e86b015fb2761de6e348f4be8",
+  "connectors/dicom/dicom_connector/connector.py": "332881a959844363cdc7c812c9b0c1c3d2c595596f971b01772fea15359cda4b",
+  "connectors/dicom/dicom_connector/dataset.py": "b5dcdd5fa675bc42a9f13d209167feccd3f21b30661dcbf199f3f4d35d0af47d",
+  "connectors/dicom/dicom_connector/receiver.py": "86e27ab115d457c887c805db0fb0d96ede76865c48482376b2ea3c002ed7a664",
+  "connectors/dicom/dicom_connector/ul.py": "9bca8eec75c9b3cf32e0b36735f81130982cd2795f196debbce257569729b6d6",
+  "connectors/dicom/opcare/manifest.json": "f56a64db063a9abc95ed2481575fc0d3464465395ee976adff186ffe3774a185",
+  "connectors/dlms/dlms_connector/__init__.py": "c156f18184b4987777dc2d39665c57a2147a3b9ccc9fcef7e298caba33df47ef",
+  "connectors/dlms/dlms_connector/__main__.py": "ac368817f8be90819f0a8361ffbc0d0329e013b6175796789acfdeb422a4ef11",
+  "connectors/dlms/dlms_connector/axdr.py": "9c5984d67e17746a73b1e52f9bb2885feb3a1ae784a27387b81fe4939818a3da",
+  "connectors/dlms/dlms_connector/connector.py": "529e2f8038a23ca44ee840e0943e451c70383fed10259f71f90080e5f731be5a",
+  "connectors/dlms/dlms_connector/cosem.py": "beeeb878fe0f7b72f7d9455993a1be63624b7d80b548cfffdb62b3b5a8a0effa",
+  "connectors/dlms/dlms_connector/hdlc.py": "2c9a3f7fde7f96ed2bbcf4d7d285e603c3e8463b53ade59f8d41da9eedda2568",
+  "connectors/dlms/opcare/manifest.json": "9c722af6d771bea28e510c7fe90739bec44cea6ecb0180869b540496c9aee876",
+  "connectors/dnp3/dnp3_connector/__init__.py": "37330d761e0436d29524f734e90b017bc266e89c475bd6e5970c0aa9559463ea",
+  "connectors/dnp3/dnp3_connector/__main__.py": "ff5d7b4cb38c5be4769bbe88daed2029ebe69d959a28fcdb1bf765696a517d88",
+  "connectors/dnp3/dnp3_connector/app.py": "f57168ebaf2087e1c4cc4634eae89ef1729df425fe38b85e81c95c4c39362427",
+  "connectors/dnp3/dnp3_connector/connector.py": "9029116ca94c3b01df8b83f1c3f15cc1cd211ad71d374256a4ed38b00925b18f",
+  "connectors/dnp3/dnp3_connector/link.py": "fd0f432495436918a03b84cf66a685f686572a69ad20d816fc70e1ff4ae391e3",
+  "connectors/dnp3/dnp3_connector/master.py": "472a4970000a03f3fb7ef7ee73c4cba5b4a55d82d710650fe054a33c396e5d00",
+  "connectors/dnp3/opcare/manifest.json": "c7d147d80ccc964bb09b39fb9e5e421b4497f90eafb00b7553ff8ef91f52b406",
+  "connectors/enip/enip_connector/__init__.py": "cf4df9f9bce1c471dcfc568862d8033d0077ad74b66ce2712ec09f35a9a6276f",
+  "connectors/enip/enip_connector/__main__.py": "a332901e1c179d522fd3145fdbcb99b2ad8f4a9329e3079ea200835672544f78",
+  "connectors/enip/enip_connector/cip.py": "9ddf8feb2696495702584bfd29bc69f64818369ebda150ce235de26a20de6294",
+  "connectors/enip/enip_connector/client.py": "a7e9d9900ab9c34369d928a55ada77734b127c2442a30aeb6a2988c1cbfb7dc5",
+  "connectors/enip/enip_connector/connector.py": "36d9958b6d3d19faa1296608a6a6be2486946b3c06fac20886170daf3ce24307",
+  "connectors/enip/opcare/manifest.json": "2e4efbd252281ceb5e6137ff69357693b924c742cd42229edd4cb0f446838dd9",
+  "connectors/etp/etp_connector/__init__.py": "df755c20a4a25f8be1f576f9784612b0686f0587dd01d09e78a9f1c0d09db476",
+  "connectors/etp/etp_connector/__main__.py": "07e53b45861ec892c3ee1746f64c4c6fc7f53b514d803618e3d5d7c6e723dcb1",
+  "connectors/etp/etp_connector/avro.py": "3dc341f2d8420519bc98488989e62914edcad48cf7d7faed29da60367c02a1a8",
+  "connectors/etp/etp_connector/connector.py": "f2addd4b2eadaf51c11ae4b70204c9db62e4656da30bf378af6985ae99a0f08f",
+  "connectors/etp/etp_connector/etp.py": "56d42232c54972557dfc8fc4f7f863f2d08a6aa8b357c9fdd60cd88d59fb0bbc",
+  "connectors/etp/etp_connector/etp12.avsc.json": "68245e688be6c7cf5fdfa0254d9e66f999fa7060c65a594b6f631c4ef3d1f94c",
+  "connectors/etp/etp_connector/ws.py": "31dfe01f898cf3db57e691b22b644b2f45d0732488211b535b0ed2e5ad341578",
+  "connectors/etp/opcare/manifest.json": "10443714e8aea459d8d1ce7c45b3994e1e3c83e2efa25dd11dc770b8de617725",
+  "connectors/fhir/fhir_connector/__init__.py": "bc19276c379ed45df95c1e3d23fa7bf0b2d82ae42d8b8fd6d93bd97ef002302f",
+  "connectors/fhir/fhir_connector/__main__.py": "6a55ae4dcfefa83bddafba4d9026654180c8445fb95f4f9e6279e65651c7ba77",
+  "connectors/fhir/fhir_connector/client.py": "d44bad5e92c549c64521d7fb52c8449fbd5dd37fb825bb47dc3a9416c2c9d6b1",
+  "connectors/fhir/fhir_connector/connector.py": "d8f55cf99f9a8c60c8f021d296f39949c80bff59cccf9f0e168d3e0f5a99f2d4",
+  "connectors/fhir/opcare/manifest.json": "57a59cfbe5cfbc2a59a7871af36ce0bde63675dc7f3b28f71be827c5d4e93557",
+  "connectors/file/file_connector/__init__.py": "c4e24e074562c31c6d1aac7edf1f34e480bf601e3ca546320dddd8a36ffc282e",
+  "connectors/file/file_connector/__main__.py": "069a4e68d69f56f66107dfa9459daff7dfb46c7e124487b73e522fbd52280537",
+  "connectors/file/file_connector/connector.py": "151eaff38f0d998d047e68811d524bc248e35cca4bec416818637f9271873b23",
+  "connectors/file/file_connector/fs.py": "b0ac0e2547ae8a3d30bfd1615f8b73746f0c705d9db062f6fbd17ca98916cf35",
+  "connectors/file/opcare/manifest.json": "fddeadfe4c98ce9eaea5f8d6cdc0672ee145a88a66f5bd63258d5159f5dc375a",
+  "connectors/fins/fins_connector/__init__.py": "50937fedfb0bd6116f7eed6547fa2e4ea0cabf76c0bfc5feeb16cc1790213697",
+  "connectors/fins/fins_connector/__main__.py": "2881f8e8ec885205bee63aea99dbacc22b69b2bf0b2aa28e8948bf6282722560",
+  "connectors/fins/fins_connector/connector.py": "6c2aed552aaad013d61fb8138ae9582748c790201ac5cfe7709b0341989c36c5",
+  "connectors/fins/fins_connector/fins.py": "92c31a8d8786c2343621127bd273a127c107fcf9a4e2b8a689a1913bbb459e61",
+  "connectors/fins/opcare/manifest.json": "4b11414957b79374ec49dfb7447168067e3c033539a17d687907a65905c6dab1",
+  "connectors/flow/flow_connector/__init__.py": "04a408b8ebcf37404aca12bf9e866a296e716b0d1aee2bb7d9483c6b795b68da",
+  "connectors/flow/flow_connector/__main__.py": "ffabc0bf7532470fa88a441bedf09dad271d54064dd8a2858466052dbbe0f1e6",
+  "connectors/flow/flow_connector/connector.py": "aaa462c40b08becbd261949826768be7051f8f605eeeb1a9ac2148599ce6cd56",
+  "connectors/flow/flow_connector/flows.py": "1ef4044959a29213ea01c31d4ea2bfe4b05f64c689adec4665052c5e13833fd7",
+  "connectors/flow/opcare/manifest.json": "22d71bda748cb037ff848a74d9f733c83c87107bf567230d1e9865511bf2f57d",
+  "connectors/gigevision/gigevision_connector/__init__.py": "2cf25ca6a9ab9935d559de8b87271997c3195d2ea9ca46001007512d32953c3d",
+  "connectors/gigevision/gigevision_connector/__main__.py": "a1e2619efa36ba82efa5a916ba608b8b88f44ab3589e24d7836584c17b2d5662",
+  "connectors/gigevision/gigevision_connector/connector.py": "0a698fc3c3d52d53136f8392985e311653334498962ee43acad1e39c9bb1bfe9",
+  "connectors/gigevision/gigevision_connector/genicam.py": "cccc3716813fd8d77568c279dbb5b681f089ccac7aba8745e22be6a423e57b80",
+  "connectors/gigevision/gigevision_connector/gvcp.py": "59d3c7675d4e5f568102410b1c96c7f9ee53f5b4010df33a91949d8916987bc0",
+  "connectors/gigevision/gigevision_connector/gvsp.py": "3b44b0f75b4130da2a53f48b5312bf17fdcb4d97a70ccf85d1bb327b7f48a8b9",
+  "connectors/gigevision/opcare/manifest.json": "bb9b03b5dd990e4dc64b1c2f61efaa444088bc9943b0b701648e17b4f5dd9b69",
+  "connectors/grpc/grpc_connector/__init__.py": "9ab88a800c7ba8c149e822dfc764203ecdbf0d3f6c0f0d57f863cfcbfacd7a19",
+  "connectors/grpc/grpc_connector/__main__.py": "dd9ff97ace3bab6f4f492ef07ba560b75e33a3d47a83cb1f1e31d16353a89173",
+  "connectors/grpc/grpc_connector/connector.py": "e39421ed7a97813fb2b9c2a2f9901732e561f3abb738b67514d2261fa106eeaf",
+  "connectors/grpc/grpc_connector/gnmi.py": "5b4655cc2d75b281de603b57a915d6000279dc27f8b38ed31512ecb5717d0971",
+  "connectors/grpc/grpc_connector/grpc.py": "bf98354348c84c301737c5eb15b5c95febcd3ba8f673e93c44a00045b4c7fb81",
+  "connectors/grpc/grpc_connector/h2.py": "b4173111655e71897dc0581de11d3bcff729e2406f00205d70ad27ede51477a1",
+  "connectors/grpc/grpc_connector/hpack.py": "04632d337e29d7b4ce16c818581eb33383825e8341d4f6d46763607770c18bdc",
+  "connectors/grpc/grpc_connector/protobuf.py": "83e844dbc3eaf5563d6eb115a119efe8be67937d9e2f6115d1faa93a7fc523c0",
+  "connectors/grpc/grpc_connector/reflection.py": "ff2c88f638342b8a3594fdc6383fcb0675db850a7b8d1b410de68a7879e4a4db",
+  "connectors/grpc/opcare/manifest.json": "8115fc58a9df3ea9d78fbbf6add64bcaa227a66238bb500b7ad181bd0337d73a",
+  "connectors/hart/hart_connector/__init__.py": "d6d95ad60bbdf46b3b634846aec435473454f485aff1929a2c8dd60c20f61000",
+  "connectors/hart/hart_connector/__main__.py": "db75e90a702ee862b5b3464bd557a7184d40587069578bf6b3bc7f9e21f75bb4",
+  "connectors/hart/hart_connector/connector.py": "d8b9348dcd41e8e454664033b01c641d2d7d10c95d15aa915734b28a7238c0a1",
+  "connectors/hart/hart_connector/hart.py": "f8a1c74727ee199e3188fd6173dfe64185d1bcba57c209bc02ba1b77211f70b3",
+  "connectors/hart/opcare/manifest.json": "e16693e94fea5b83c2f60d1850bd7e1cc605df1a8f913657b9400f601306c844",
+  "connectors/hl7/hl7_connector/__init__.py": "6c0630b50b8d08d7d55c0734600a03195b8ee7050f00ec9db338fc2369e589e4",
+  "connectors/hl7/hl7_connector/__main__.py": "b58aaf7c34c1d7995fe328ab0c048a99ba9d915c15120ce6366691cec909639f",
+  "connectors/hl7/hl7_connector/connector.py": "bfa5102e01e50332bc2ea09ee0c18e681d590f17b7b75515363c8779e3ec72de",
+  "connectors/hl7/hl7_connector/message.py": "c90918c419514d279e16b5eca40250e99115224a1dc2ab215b8ca02982c7250a",
+  "connectors/hl7/hl7_connector/mllp.py": "cb8ab5ce8fef10ca2c9fad5f752fbb5007cad83a9c063a765bcebd45ad418c7f",
+  "connectors/hl7/opcare/manifest.json": "17646f1a492d6575a1689ffb6e797a45bb7dfbbff4538e8231f7768004e24c83",
+  "connectors/iec104/iec104_connector/__init__.py": "064d2950b2b60b3d8baddd461027e9dddb355814f7720c5ead078b7a65c6117b",
+  "connectors/iec104/iec104_connector/__main__.py": "f0426a637befb057674ff90f1ad0895c6f6a3ebca8bbbcd01ccb3ed74648a1ad",
+  "connectors/iec104/iec104_connector/apci.py": "e5004783abbc4582a83a96bd1687b33fb5ec573a6fece193658c3b2309e50493",
+  "connectors/iec104/iec104_connector/asdu.py": "a06ac890647348157f083b8574e00b55ad4deba3a0c65552754a479dbbeaaeaa",
+  "connectors/iec104/iec104_connector/client.py": "ba6f46a13fefd57af6e29f6cc8a7d889b6313c460eca8608776d8bab45455def",
+  "connectors/iec104/iec104_connector/connector.py": "f7c414b3cb27c03aee63ca895adab8f00d7a77d81a438e08361ea02a1e342365",
+  "connectors/iec104/opcare/manifest.json": "8c27cd473f5af7b0eb3cc8988a522c55df8fcba9670ffe19f7416b00be58868a",
+  "connectors/iec61850/iec61850_connector/__init__.py": "769af60899c10a9c1fc86b575f4137d7d94479686b580118529a7ad098bd09b4",
+  "connectors/iec61850/iec61850_connector/__main__.py": "249a9436755c9a620780eabd84deec9fe1ae5c6661088e68253bbfc1f3dc6cbd",
+  "connectors/iec61850/iec61850_connector/ber.py": "9a0600b53ee499fafc02e24292f297de4027591bdf56ec5c6984700de912dfe6",
+  "connectors/iec61850/iec61850_connector/client.py": "83608af570d20b731f09219af304af285402214556736bc5525ec00e2a42e79e",
+  "connectors/iec61850/iec61850_connector/connector.py": "819f1e29cad388838ea6ff4f9171edbd4e1fdf1f8cafe2d2946cca841b51dff5",
+  "connectors/iec61850/iec61850_connector/iso.py": "da0e7bfcb17ecf3dc98a11a966ab7f6cfbb252e81b94b09107d56e77e4a2f85d",
+  "connectors/iec61850/iec61850_connector/mms.py": "c44a89d4749dcda613709c01ee7c64c10038e93bc66f6b459ce5e6bc3b6521ff",
+  "connectors/iec61850/iec61850_connector/model.py": "773c0add3d7a1c1edc2c6a4a2687b9e15bf7e0d7dd83f3f78e34d696e13e2b45",
+  "connectors/iec61850/iec61850_connector/names.py": "9f72d81a0f3a1cbe2397d1c5d4499f930f838fe169b17f6f060d6c0e3321ff32",
+  "connectors/iec61850/opcare/manifest.json": "1a1e769cb598640c13f09c821477043f590dadad3f49142356e8ab54a2f0df9d",
+  "connectors/iec62056/iec62056_connector/__init__.py": "8d52d7f8480d760ddf893696ab03cd9d23739c9d78401d908cfcc5b3678ac4d0",
+  "connectors/iec62056/iec62056_connector/__main__.py": "0bee36ea40251b80d5c22beb803cc76e5ab3b4281e82dfb8930b63ef00682d65",
+  "connectors/iec62056/iec62056_connector/connector.py": "8b76d0a4f23e4b9995d333887533d9c99ef29eae68a99f71c488ee5788c759c1",
+  "connectors/iec62056/iec62056_connector/readout.py": "ea46379233479f63eaf528335e54a556e014ccd2f5c8a84af3a24419056b3b4d",
+  "connectors/iec62056/opcare/manifest.json": "18efd1c079bcabca6c83ba5afee6ea8118c18bf67760d444c4a5e778301e0a21",
+  "connectors/iolink/iolink_connector/__init__.py": "831fcb91bc08fde72306d9d78c325124b2e5592c96fe81e497544e1d5afa6e4c",
+  "connectors/iolink/iolink_connector/__main__.py": "2f9bb31563dda3498affb99b83598de273c7de7995fc623c61b9ecf861e993d8",
+  "connectors/iolink/iolink_connector/connector.py": "27de54956cba45f7595db15b76a883161c98dc761f327e58bfa8c930602130f5",
+  "connectors/iolink/iolink_connector/iodd.py": "981a71bfb13d25f005af9628447a80ca04646788c1e7d72fb3c4d6d9f133f27d",
+  "connectors/iolink/iolink_connector/masters.py": "81351cc72d62a03e32ec8b01e677ed33b57b0f723c09795c416ac30631c5a7df",
+  "connectors/iolink/opcare/manifest.json": "f405542d31f9c589354cb376369e4f0a9101804964731ae8d5aa935a35d15a23",
+  "connectors/ipmi/ipmi_connector/__init__.py": "43ca3176889ae2e904edc35a9b6b282c27c5a0e55fdd1bf388369e5149a38dfe",
+  "connectors/ipmi/ipmi_connector/__main__.py": "cba3f161779cd71867975d78ab14b33cb86d5d37d1db4d141b334c468206314e",
+  "connectors/ipmi/ipmi_connector/connector.py": "77c15b934158930c6e6a427ed966c84cbf5655507db44fe4b6ea98512c9bf083",
+  "connectors/ipmi/ipmi_connector/rmcp.py": "1d75794e00adb36b5c143376b3343082e84189b9ef4feec37817e624c6180a0d",
+  "connectors/ipmi/opcare/manifest.json": "8ddf239374893f3cbdffe5cf87e2ab7f97921459faf5b36a4d109e1cbbacc6b6",
+  "connectors/knx/knx_connector/__init__.py": "9ea6bc08b354c7e7f00fe899febbfa964045d96bf5c690dd1f48a1e1b9963b04",
+  "connectors/knx/knx_connector/__main__.py": "bbd245e9b0dc8b0a836660148db1d417f3787a0e4aec232f5ec1964a433b734c",
+  "connectors/knx/knx_connector/connector.py": "065e0483d991aae11e6a4dd69fa0fa45df8962d1061bcb71cb90138fe5f2ec58",
+  "connectors/knx/knx_connector/knxip.py": "aa010d5d234f622c169f9b244f7b7a2081cf0e46e94346b1064629a0aefe8435",
+  "connectors/knx/knx_connector/link.py": "1b7e6ba7b60049fd90fea2120be5a757bb923362a417b919f0fe441c51d2d87f",
+  "connectors/knx/opcare/manifest.json": "7925e2c71fcb879098ce0d559c064bb495d1893d8fb78f2f1d251b108c1e0fd1",
+  "connectors/lon/lon_connector/__init__.py": "1c05f2e8e067a2b8bffa7bfb60753fd009d5321c378df1a9a4c6f4bc379a6fff",
+  "connectors/lon/lon_connector/__main__.py": "1f19d5f89bad132cad3b763eb5bf78a2e3ac06a6ccfec0e2bf8ae2a35721b5af",
+  "connectors/lon/lon_connector/client.py": "8b1e94e63c7f19ac5091ba53fbc7b94f130d544d84b579186bce21a836f11bb7",
+  "connectors/lon/lon_connector/connector.py": "7793c447f13c2834f503730aa393e65bff820465eb6eb2f78aacbe6dad401a3b",
+  "connectors/lon/lon_connector/lontalk.py": "24cdd3f121165762658e7b00e978a4d8c9816838602344e2337ef4d99339b942",
+  "connectors/lon/lon_connector/snvt.py": "db037548221bbf1025720a9a008e34090bb8d2f7e7aa26cf001d30455aa5704f",
+  "connectors/lon/opcare/manifest.json": "7d51b6f5494f1d7aae8ea69aff1a7cd3465506f2d270d8a121511c4e21ed2cde",
+  "connectors/lorawan/lorawan_connector/__init__.py": "4d3a26b90bde9d8d87bb86c4ade3c3c1cebd18c7cd51cff16c6e12f88d79a40b",
+  "connectors/lorawan/lorawan_connector/__main__.py": "ecf1eda61d5f3b064973966305f235d27fc1b32374e57c055bf14ad91e4be19b",
+  "connectors/lorawan/lorawan_connector/client.py": "d8d56ec737bbfbafdc9bcd724ca5a91dc1246196a4970b6a6e93146579beff8e",
+  "connectors/lorawan/lorawan_connector/connector.py": "d090be0935d0b453104a808d9fdf5db77a3af39f4c9080725abd73845cfb52fb",
+  "connectors/lorawan/lorawan_connector/decoders.py": "9a50a1b461b6a128b5bf0a9a30d546491b34e4092a0043cea25d009807722803",
+  "connectors/lorawan/lorawan_connector/packets.py": "18c53ab093fc2ba2ad4b865a4088a3d4ccabcb41012a9322f9c7ecb35a317811",
+  "connectors/lorawan/lorawan_connector/phy.py": "14fb8f08ae8c84157c3c742fa128a0994d9672683de047cae418ee0c8ede56ae",
+  "connectors/lorawan/opcare/manifest.json": "1b7135b0ec8da0894f8c14f4817ea967c7c9253812edc3acc83cc7ce310e0c01",
+  "connectors/lwm2m/lwm2m_connector/__init__.py": "1c4eadf96b5d68f4e71d92f1d6248399f96f1f4978318abfeb0172721352be99",
+  "connectors/lwm2m/lwm2m_connector/__main__.py": "ee88ea5b7392f8537e8819e059af3140667c9af1767b0ae5ad75b27fd5910426",
+  "connectors/lwm2m/lwm2m_connector/codec.py": "03981d35cca82c666eb9b166d55e2e0946179f9cd03566f056bf6b2287475ab8",
+  "connectors/lwm2m/lwm2m_connector/connector.py": "23b8768c031e3b9ae0a16ac9c53ba60c56088c7945216fa6510e4cbfff3f2c5c",
+  "connectors/lwm2m/opcare/manifest.json": "e1b170ea6ec472e7180434a133a1039f90bc138830882a7e6ebfadea992c53c8",
+  "connectors/matter/matter_connector/__init__.py": "fbd37301d30b1def9b1c3e6d72ed63c8bd25efc3bb2d6de1f421b0c2ee4af992",
+  "connectors/matter/matter_connector/__main__.py": "729590c2de44f4c23699c8652645ee95e37b6be5a0538b7e56865445555533c8",
+  "connectors/matter/matter_connector/connector.py": "79231633beacf7db1fc0aa5d34ac89e6cdd20e541daec22959982a8c4a57c37c",
+  "connectors/matter/matter_connector/tlsutil.py": "fc6fd953870d314b37eece928799f6fb4ce3073fac8771c71802b65f33f37231",
+  "connectors/matter/opcare/manifest.json": "0414e6c5f9f5ad7a6c1dbde7940c468cb45a0403e250f840bc5b7b10e04211ef",
+  "connectors/mbus/mbus_connector/__init__.py": "4e0884149b981f3d94cf4057f9a1cdc93ca41c07fcf81362637ab1531809c8ae",
+  "connectors/mbus/mbus_connector/__main__.py": "d3a138cbbee6720b7fa913844f40b8fa238e13f9bbca777ecaa6b23ba66f444e",
+  "connectors/mbus/mbus_connector/connector.py": "c53ae847665d6a678302e955b8ca7276ddb0c2436164e3c107cab825f597bf81",
+  "connectors/mbus/mbus_connector/link.py": "a5a82b321439f8388bc63593981842d1c117aaeea596e50b38cfd3203c6b1f8d",
+  "connectors/mbus/opcare/manifest.json": "ed93c6eecc029427dcf59ba4ef920b1d496b3332cd84436cc98bd66754bda4d9",
+  "connectors/melsec/melsec_connector/__init__.py": "dc96feaaed49e33eb0ea1e9837cb762a48df5af497a7d26837444796e73b5500",
+  "connectors/melsec/melsec_connector/__main__.py": "74cac8c12d7a95c10d986bc02870bb948acbe9d69c7cbf504dba438ee9ab6449",
+  "connectors/melsec/melsec_connector/connector.py": "db8517939aa023bdacaaf9733b6c45ab661efebc9ad00a6e7b7348da3e50cd69",
+  "connectors/melsec/melsec_connector/mc.py": "d83f0abf86c4a2df168e22f3ec86fda5a6bab03df06ca10ddc95298dc4c4bb9d",
+  "connectors/melsec/opcare/manifest.json": "e34994831d0d33526acc8d31186ed94c020827f2f43e4a496489a5e22eabed28",
+  "connectors/modbus/modbus_connector/__init__.py": "1e93e1072ac2ca406617e035eeb2a28bfe62b0b36bb2d7e99583737f007a9bbc",
+  "connectors/modbus/modbus_connector/__main__.py": "866847816f774cc9593e3f29c950f8538b222b6639d361d5da53bfe4024bd377",
+  "connectors/modbus/modbus_connector/connector.py": "07c82455580ff11ad4b18054c26dbd1098d2504a5688c9aff179db2cdbb3c39f",
+  "connectors/modbus/modbus_connector/decode.py": "4878d13b2a7dff619dda86815da8bfb13765f0c759964e2c950cc7689563e6f5",
+  "connectors/modbus/modbus_connector/protocol.py": "6827277b0a90980c46e003d58ca85fe72916e37e3a5d30f2a23f0190363fff78",
+  "connectors/modbus/opcare/manifest.json": "a635475504a780780d2c8e1514d2d4ffcaadea5052ec848ec736991be1ad4eb6",
+  "connectors/mqtt/mqtt_connector/__init__.py": "ba13edec480e239be6b11241e46223c186ded2eaf9520ba90cff3c21b97ef15b",
+  "connectors/mqtt/mqtt_connector/__main__.py": "29aff9363522f24725e2e74b17b7a1bec9a5f57c47972fe488d6318e45518761",
+  "connectors/mqtt/mqtt_connector/client.py": "963a50a3ee3d7604fb95531753c0b86280a33c8d65ecde1b211a4e2ca0b370f5",
+  "connectors/mqtt/mqtt_connector/connector.py": "a1488c281d9d36551b05a8f3979158065ef9c08b5e769f815af0e3d753e1cdab",
+  "connectors/mqtt/mqtt_connector/packets.py": "f3aa963a20235f0dd39eaec0b01bf65228340871a7ecb9cd9835dc4984d41ff2",
+  "connectors/mqtt/mqtt_connector/sparkplug.py": "3ca4d7850da663ea6fe78c8d350abf2134dcc20157ca9529ced7d8c330d8b3bd",
+  "connectors/mqtt/mqtt_connector/values.py": "360e9d3aa0b1a8a758431eee21cc1076a3fea098a9ca68c8737f6b4f5cc43c26",
+  "connectors/mqtt/opcare/manifest.json": "b96b2952629b88f1caf85d79a8f4a9e7bd3557a66ea8847576d99e4ac64e60a7",
+  "connectors/mtconnect/mtconnect_connector/__init__.py": "998d2218afbb20e8b845bb20538b61e8ef099a27405e5bd566565bf124cfedf6",
+  "connectors/mtconnect/mtconnect_connector/__main__.py": "9d2cd17ae6be6790117964d77e61547933103f033b2b2d0786c24733181a1175",
+  "connectors/mtconnect/mtconnect_connector/connector.py": "75b9e8694383cfb0877448c8e661d3aa398284f0fbfe6ee441451b3fa466aabe",
+  "connectors/mtconnect/mtconnect_connector/model.py": "db9da004f56078934780dc53cf248f2c931d27677b8fdaa58fefcc569ec13d3a",
+  "connectors/mtconnect/opcare/manifest.json": "402028d827c7b9364b5f1713192241541fa85c5db9d7e373e0f95d3d4b55f20b",
+  "connectors/netconf/netconf_connector/__init__.py": "729301de80e708efa809d3e4cb357ff879bebeb27ed4ca1b6babf0ca62c98d8a",
+  "connectors/netconf/netconf_connector/__main__.py": "c7fb949b437ff302b57894a123dd5843b49784bc420064d91293ad361531358b",
+  "connectors/netconf/netconf_connector/connector.py": "d922d166ea0efb231cad7e71c59b228b3fe0d9639857b82d6fa0f18d83055477",
+  "connectors/netconf/netconf_connector/proto.py": "26c88bbe99f73fb3beb9ede8fdacff2fb0b1a9bdc61eeaec2a4ac4b6b2d9b985",
+  "connectors/netconf/opcare/manifest.json": "e56586a853cd1bf94f398108137055f0c1834c62e521dd2cbca1f3e852a091dd",
+  "connectors/nmea2000/nmea2000_connector/__init__.py": "a70dfb495a9c01f48b81bd363227635a6025f36016daa4d0d4e3e4f48e4abf4c",
+  "connectors/nmea2000/nmea2000_connector/__main__.py": "b3e00f13bea8f5669e503677327d1c5152f7b83b062b38680a5603982192478c",
+  "connectors/nmea2000/nmea2000_connector/connector.py": "5c6da6717525fd16f3f7880eb0cf1899d585274ed35aa1bf73e617dddb219c42",
+  "connectors/nmea2000/nmea2000_connector/link.py": "00db92fb9ad44dc4be7d14e3ce73dff7738c3ed5bdc9e9b3bd0901ade5705b7d",
+  "connectors/nmea2000/nmea2000_connector/pgns.py": "2cce5149c54a2551118c5c75f4e5057fe96e5c23e6eb920555ae3f92b3d2768a",
+  "connectors/nmea2000/opcare/manifest.json": "f98f6f558351018c9d7cd210c10a639721159f38d493f85e788d7fa27d154804",
+  "connectors/ocpp/ocpp_connector/__init__.py": "c77be9af53b438afe6b9582095e331770b44f33133fd6ae1d32f737ba9b46d4a",
+  "connectors/ocpp/ocpp_connector/__main__.py": "ca67b5605bb811c616397109b4d8068e1f08dd44224fafd80468df4065e8a74a",
+  "connectors/ocpp/ocpp_connector/connector.py": "030da97751252346956144816e3cab3b6b127e152ed52a9dd3c49ce2e66d1fd0",
+  "connectors/ocpp/ocpp_connector/ocpp.py": "766329c6bff9d60db1129e69bd20153431629fce266b1c08dab4b9b3138935cd",
+  "connectors/ocpp/opcare/manifest.json": "d5ec6711d5d24e818b87b3f34ebec7549ed042692abcd986241c983e60d07569",
+  "connectors/opcua/opcare/manifest.json": "8c5c73bbbf88ff81decbc6d885d563464b5daf6d26b5e6d77301ace7563ec14c",
+  "connectors/opcua/opcua_connector/__init__.py": "a47cf33ec39b69e197d8e73fab89f92cd91b50602c602f432b0335c4518764b9",
+  "connectors/opcua/opcua_connector/__main__.py": "6e37cc73e6d38c0b918f37c37809d6fa26646e8df0f34fc21ee70a67c07fc4d9",
+  "connectors/opcua/opcua_connector/channel.py": "cd63ff0f95b82326b7fa477f6475966a7eeeb236c8fe77e4557e93af88bc5721",
+  "connectors/opcua/opcua_connector/client.py": "051802dd6bc65f3eb8a3aa49d46314d51ffc42cbae2334b1ce8ea81c9996246a",
+  "connectors/opcua/opcua_connector/connector.py": "296b3977180bd01fa7522678b3df2e176bb507dbd06afa00d997c6df0456376d",
+  "connectors/opcua/opcua_connector/profiles.py": "9ea286b500fbec74a023ccc6589e9cf7b9f9b8246822c09d7e48a1245f5fd9dc",
+  "connectors/opcua/opcua_connector/security.py": "37c40359128b2db21a7b5d68bd209ee5ac01a158ee5e7efa7ba82a664f2b57fc",
+  "connectors/opcua/opcua_connector/uabin.py": "1724402bea10750b3fc0e71b16e76c975c317a751c42ca2dc64fe24cf2b60b88",
+  "connectors/profinet/opcare/manifest.json": "03fda19a4eb273df364a4bd2743052bd979106faa07ac1cdd6fe19772ce83e7b",
+  "connectors/profinet/profinet_connector/__init__.py": "54a63dfd8f3483591050ce8cd1caa6cb334a9e32aca4e582919ac37608b7b5a0",
+  "connectors/profinet/profinet_connector/__main__.py": "8f7e2fe42368ed7cf48ed594d0d954db792a93a203bb028c6ac8a1f29c9ab6d5",
+  "connectors/profinet/profinet_connector/connector.py": "733d22322c8171ee3e996841ff1cc76751b3b28143e1400d74afdc16bba0e5ef",
+  "connectors/profinet/profinet_connector/dcp.py": "fdeea16de5790802e592c5c740c5e701f63a68a74813cd8df168e7b0d1aab2fa",
+  "connectors/profinet/profinet_connector/rpc.py": "6f22c1c685bf0c99e809727cab4ee461f4e0e2fd8766a49eb1522526d8b255ef",
+  "connectors/prometheus/opcare/manifest.json": "5415dc7756492ffb7eb454106e451dfaf9c8d42f9f7c36ef51b206aecc2d6a40",
+  "connectors/prometheus/prometheus_connector/__init__.py": "9244913cc9c742c87d2d3ad120b91d27c47e41e9595966bae274ee519b9c79f7",
+  "connectors/prometheus/prometheus_connector/__main__.py": "9a008238065a5dbb9a1bc4760d011fb4b5121b421f6338626ae272df35ead566",
+  "connectors/prometheus/prometheus_connector/connector.py": "851ccf2c3d2e5d8eb48789cb909c7dc6b8cb73a170cd12c8297da8d1d02136eb",
+  "connectors/prometheus/prometheus_connector/exposition.py": "ead15e92ab3565fc45a297d13afaf8d8f5bd87872450d7e7de021f78d4d11f9f",
+  "connectors/redfish/opcare/manifest.json": "ac23e805e9f830981a17944244909d66825dcd69c91e4e09581e7ec2377995d9",
+  "connectors/redfish/redfish_connector/__init__.py": "6c9ba9c38c0cab40ef5603e73e2c093e0d2c11dcd074678cb1c00474c56d9775",
+  "connectors/redfish/redfish_connector/__main__.py": "a9aeb4edb9b933c7dfbecd0a3f095ab021a70179ce8baa3891ca952187b410fd",
+  "connectors/redfish/redfish_connector/connector.py": "fc596591907c2403d5febf480a96c554c0cfa520e3d9ddf21e01ed4cfb244c53",
+  "connectors/rest/opcare/manifest.json": "cdf4c94404cebcd9e6369fc10f603f66a359005158b57b9ade195e836c0e1141",
+  "connectors/rest/rest_connector/__init__.py": "0d3c89cbe8074998d4e9441c819d83a4fc68484c8a2464242f086045453a8b6e",
+  "connectors/rest/rest_connector/__main__.py": "080c66c57c89cb7b5a42ff3a06e8dd27c38fa1b3022018ae8228a8e1d6209955",
+  "connectors/rest/rest_connector/client.py": "754b882b98c00f4e001e508ba9398888dd8f172131266bf1831ca9e2e1322555",
+  "connectors/rest/rest_connector/connector.py": "a5b1b71cddbea8ac3890c32922d3452aba8c47aae7c5a277e32b2a7e66be2a32",
+  "connectors/s7/opcare/manifest.json": "f4d6b5e753e2211657f5507cb1cb7efc96e1ce450a675f532c319e18fc2bd921",
+  "connectors/s7/s7_connector/__init__.py": "69f0fd4b6df3c0c60c03c471d0ea9c1370cdfd2a89a31b6acaced7e319e4ee29",
+  "connectors/s7/s7_connector/__main__.py": "1dafefe45f26625633031655462599c90f9043c63d2abf50c152077f39adc6b1",
+  "connectors/s7/s7_connector/connector.py": "c3a7077144da2bcfbc21d66a5adce9b170115ce3b5d565d5e294d539f8b0e4a1",
+  "connectors/s7/s7_connector/s7.py": "9812eabcf6fd8b8cda7dbe9cd6adeac59e626c27543e1049ef8f1a7bfce52e3c",
+  "connectors/sdc/opcare/manifest.json": "2deb8dcb28392950f4931dc987e5ab7fcd42fcce87be1c1007e5d18ecc706afa",
+  "connectors/sdc/sdc_connector/__init__.py": "94489ee999b5aa6811323f9477fa38f61af85d4a2b501345ae04bb880fb3fa90",
+  "connectors/sdc/sdc_connector/__main__.py": "eca942b9782ce084379e689b8d75755dc38409d7ced067e365601a78d564796d",
+  "connectors/sdc/sdc_connector/connector.py": "66c767f8da5f5546ecaba7fd0ae6c873e921a854c4a0de0415bbcf2298888e1e",
+  "connectors/sdc/sdc_connector/soap.py": "81f012406121049e6742bfa677ce0ab027aeb69c4478826c27bef81a2ab09a2f",
+  "connectors/sdk-python/opcare_connector_sdk/__init__.py": "3e680f72fea8f28c5acea06aeb76d670baf17187eb0c4334a279285662f7baff",
+  "connectors/sdk-python/opcare_connector_sdk/areas.py": "9a12f89b7dacc697ddd9cca73e21c8f3dbce1996748f4b51a60bf349b98524f1",
+  "connectors/sdk-python/opcare_connector_sdk/canbus.py": "a86166ec630db8489e72dcd2ffcf43e83b73a9dbce9326bce3093b46d4ecbf75",
+  "connectors/sdk-python/opcare_connector_sdk/coap.py": "98451896c4d25f9b9f1223c3a22b4d1b71ba08ef62d2411a4c5ae7325d456399",
+  "connectors/sdk-python/opcare_connector_sdk/connector.py": "c63c56f8605ee2d9a5b27c3982f468461102526d37476e43a4c5422ea06d51ab",
+  "connectors/sdk-python/opcare_connector_sdk/core.py": "e4240e6d118ddef1385abc7be1e9c5e6afaf4bdc189050a137c4a5e49193e40e",
+  "connectors/sdk-python/opcare_connector_sdk/dtls.py": "49e48ac060da1e341265bdaadd2bba4566b35a93c55c6e0f3aaa62e8597a6010",
+  "connectors/sdk-python/opcare_connector_sdk/http.py": "b39691fbda8450db6ac0b9e87b07a6a381decc6fa607aa08f2fa5730f07e7cb5",
+  "connectors/sdk-python/opcare_connector_sdk/lines.py": "eec82909ba1b5f72511327c0a484d82b32d50b949745019be0d29f59dba26a7d",
+  "connectors/sdk-python/opcare_connector_sdk/mbus.py": "92e0b2b67be045744fd3b44185a748c4448fb1cda63ad142fdf5816df432cfbd",
+  "connectors/sdk-python/opcare_connector_sdk/privacy.py": "0acec3b7a767bb910d27674e94691dd0c1cd9528c222ce243be83abbf1a09b51",
+  "connectors/sdk-python/opcare_connector_sdk/records.py": "0faca6cfad55b0fef7cb40a89a842788127e6dfe7fe4a30c2b805dd09dbc07ec",
+  "connectors/sdk-python/opcare_connector_sdk/runtime.py": "af11891e2949612df2b6fa540839ebb69ddf324554c9be956e657791b0e7e7e1",
+  "connectors/sdk-python/opcare_connector_sdk/tcp.py": "b7ebab08ff610ad7223047363ea5158f4e2a082f14295316acd8f482d86e0086",
+  "connectors/sdk-python/opcare_connector_sdk/testing.py": "58fa5df969ddc0ba719ee451a1b1db4004b58d316318f15e219a69135176a78c",
+  "connectors/sdk-python/opcare_connector_sdk/websocket.py": "c45b339f81d95aee4824d45e74154cb46434b43ae8f8365e8bce25198fe93a68",
+  "connectors/snmp/opcare/manifest.json": "140b5d8ab4d3d95cc5cf7fdac12af58ae6fdb1160b70ec98981579eb12603644",
+  "connectors/snmp/snmp_connector/__init__.py": "a06e32c0b4c5a02784c8df7e0956280dd3259af80824b691488fa595fee3f39b",
+  "connectors/snmp/snmp_connector/__main__.py": "51ce9b0b731842c067fe19ab0c4f27384a4ad2be7f108371b5c5a82008788941",
+  "connectors/snmp/snmp_connector/ber.py": "c06b2c4e4da2917848d96d38de2fc76f9161bb7b9a8a7c1f46e33e00d63ddb91",
+  "connectors/snmp/snmp_connector/client.py": "86b635f3c84eab713e007f9246c9c9ec08c028f19a0095e895792944d90d55c0",
+  "connectors/snmp/snmp_connector/connector.py": "62bb2b6a3e271991cbf790e6cdc0c44f6b247ffc2eba57869cbba6f76080fc55",
+  "connectors/snmp/snmp_connector/messages.py": "b2635bf578ef66b73626331c8eefd708bddd6cf15b4cec068c1d8c85c6710da0",
+  "connectors/snmp/snmp_connector/mibs.py": "c4abe2c2bbb94a2cd65cbb162e6ebd62854cc4d32d03c0d62d7836cf628dc1b8",
+  "connectors/snmp/snmp_connector/ntcip.py": "1005798d6bff861b2471464b762e958f5e5b8413c648a7a006f525ab5cec6c7f",
+  "connectors/sql/opcare/manifest.json": "d9b6690b61fd9adc46ecd0aedfb1fdff69ada9573e7b5a6cd46dc384ec5a9d03",
+  "connectors/sql/sql_connector/__init__.py": "45cb93575f7f04639a2ef8b7f8118aa8c380ecce8136f7ad42fc2bbfd2bd31e5",
+  "connectors/sql/sql_connector/__main__.py": "63d834bd1f37f9ea07d56f5cd13ef4e9fd2dd88b40daa1346d5eb7985c492de5",
+  "connectors/sql/sql_connector/connector.py": "d201bd79882a526538d5ff2d77df2229c56b99cb72da8aa1712caa0eb927b5a6",
+  "connectors/sql/sql_connector/engines.py": "f92b21d535b0a3c13a360707cc623ce838019c149a895b0c23ea1bc442309a0d",
+  "connectors/sql/sql_connector/sqlcheck.py": "7ca0be6071b425be32cdac5160f2a302362dc2fdf0f69cbaddfa5113440ac3f2",
+  "connectors/srt/opcare/manifest.json": "8d54d67094ec05f3f1917370fcced61cb088326d577187001e13559d7c5b4549",
+  "connectors/srt/srt_connector/__init__.py": "ba487dad1820c5ee71f351b8b3e47eac044d9dd556344b18caea61099a2ce96b",
+  "connectors/srt/srt_connector/__main__.py": "15c45483b6940e3b8d768ce7fdb79b82f4e2987ba203c1b29bac62990f063fa9",
+  "connectors/srt/srt_connector/connector.py": "65da4bb9e6a2e5bf1dc8858d0243ad03625371fb56e1d5e445a0a0be77f164cf",
+  "connectors/srt/srt_connector/h26x.py": "11032b4fa20114f00f1712aa90a2b843e5bab23cbb9899768b32ce341159c788",
+  "connectors/srt/srt_connector/srt.py": "9d6c7f5d8a950333a3bcc761da2cb096ed495c563f1776c57878102370005356",
+  "connectors/srt/srt_connector/ts.py": "17a92e4dbf5bee9d96025abb9e3f5055c14e81db3e6561f21523cef416eba213",
+  "connectors/sunspec/opcare/manifest.json": "b0a8f03ebd39aa39519f0fa937d4cfb3ff5582a3859360a9678d3ddbb3cb2df9",
+  "connectors/sunspec/sunspec_connector/__init__.py": "5ff9052c35c0ed7cacb36061149621020f3d9720ee947932bc9cf33d83e535dc",
+  "connectors/sunspec/sunspec_connector/__main__.py": "e40b8939b9566f52b1978b0cb1ce67a8536cc83d148602bf84c1fa23ee3c8157",
+  "connectors/sunspec/sunspec_connector/connector.py": "1360bb3259203863353ed25ca80bef2ef52378a70088fecb12255801c841c679",
+  "connectors/sunspec/sunspec_connector/models.json": "5ff9a0427afd40882402b4c89885f5bec36f2edf1057f1a7d73eda3c52461d26",
+  "connectors/sunspec/sunspec_connector/sunspec.py": "23b5dda28701ee5845283ed50b5a7d506e1ccaa4a1593134a9cc0cde91b50e81",
+  "connectors/surveillance/opcare/manifest.json": "205330b9acc1f013da7c3d012a31827815ad21d93ce11706cc123fcac75e0c82",
+  "connectors/surveillance/surveillance_connector/__init__.py": "0e1887969c30cd37cff7af4dbe0e0f8f052cd54d44f7cf44994d9adb0eb7c6bf",
+  "connectors/surveillance/surveillance_connector/__main__.py": "a513ec1b13e07450c4dcab3c69ede469012c5e25985f6cd0ec9b3cb1a95688fc",
+  "connectors/surveillance/surveillance_connector/asterix.py": "abea3f98b9cc2cb14002479ab98d87af2f45ff4bd9bf1262000346b0ec129d21",
+  "connectors/surveillance/surveillance_connector/connector.py": "1a790b0792159af7ce683c201b022a063f49e74c8344a09715f0718700437f41",
+  "connectors/surveillance/surveillance_connector/feeds.py": "bc2c3753bea6c4a9d6117677333e03b152a20f2a9069351102470b2711799d9f",
+  "connectors/surveillance/surveillance_connector/modes.py": "04b1f351412fb5f3e53884c012b4ebcca3e4474dd1dc0a88f444d13da930cec4",
+  "connectors/teltonika/opcare/manifest.json": "aedd611bc8e753426fbd6533be090ea09f977a99167a28dc1f2466ada14ce575",
+  "connectors/teltonika/teltonika_connector/__init__.py": "c9aa5a6d7bbea392d64284c8940987058abc92ea694603c7d8977d6b7dd6bbf5",
+  "connectors/teltonika/teltonika_connector/__main__.py": "f36e6f920063aaec0c089f426ef865d62fcfb76a9140c49d6e90be027f44d349",
+  "connectors/teltonika/teltonika_connector/avl.py": "b12e6c59ac0a90192f03b6fd0306007d36787d7942f9974d63481b88a1bf3812",
+  "connectors/teltonika/teltonika_connector/connector.py": "b7bdcd48033d9d1ceb2ee1cc3a69f32e9c808addb448e882a20f562ee50a26b5",
+  "connectors/transit/opcare/manifest.json": "a8a2c3e2b35fc6230786e29d511668fa8d52dd726b6bf23ed488f36bab19fb8a",
+  "connectors/transit/transit_connector/__init__.py": "e78a30dfbd3eaf70ed290c76a57d1b4730bed4496f56e7321acecd2b3a6c732d",
+  "connectors/transit/transit_connector/__main__.py": "1af5a2666267f8fc67cd2fc9e4061e6fa5f31ab3e594f741efb5efcb0035e76d",
+  "connectors/transit/transit_connector/connector.py": "7e7135a6241409921e29d649af749d1bab7a7dc54e2189b3764709f05d60bc31",
+  "connectors/transit/transit_connector/gtfsrt.py": "fcf3901b9d44f7872544e555abaf899448f6ed5772c4efb5d3f8bd959014ab34",
+  "connectors/transit/transit_connector/model.py": "be13fbfe0dd73f2dbee15e4e36724f419477409fd9b575d8a7af8bc614b27c75",
+  "connectors/transit/transit_connector/siri.py": "b76e13438d642d59076ede88c752612a9974c00d1e4d1ef6b4342c5662634d44",
+  "connectors/udp/opcare/manifest.json": "fe3b32affc522db9cea65fa2750f81551aaff3ed0563b951db46127a3aa6f432",
+  "connectors/udp/udp_connector/__init__.py": "af4e1ab90b09dff46d4929c2a922a551e742098f2b623b191e9fcbbc2d50fe27",
+  "connectors/udp/udp_connector/__main__.py": "0db9695d183a8bfa4f3fe25a4dbd36bdbbebf29e87a4fd6673ed0e75d5ac571b",
+  "connectors/udp/udp_connector/connector.py": "a84d755f36d174e80aa128ad27ce5a667ff6bfd69a247b799565594cb6f00283",
+  "connectors/udp/udp_connector/parse.py": "41ff16b337018b57be1399fc6745d697d1eb7474f35fdae2f24327a6c04ba454",
+  "connectors/webrtc/opcare/manifest.json": "9ba3b15619a38d2d1ce3b6ce3c74fd90967fc6c6c7456b8af28da05a3628762f",
+  "connectors/webrtc/webrtc_connector/__init__.py": "866b6e277c07fff66fb05b61a436ffd1ebbf2be14fa2aeb9a4232bd456f6f876",
+  "connectors/webrtc/webrtc_connector/__main__.py": "66982f62327476da19db017eb5b8d95c0a629e3b45621f2dd623b282e87f73d5",
+  "connectors/webrtc/webrtc_connector/connector.py": "9190b48498577af3325a4172cd6c806b2e0aef446f0827f6ef06d52923e88e39",
+  "connectors/webrtc/webrtc_connector/dtls.py": "8ed176271e894f7d190882b8bcf785a96264718daa5ef7807b7378d2775166c2",
+  "connectors/webrtc/webrtc_connector/h26x.py": "44ff5a284047fbdf5d52f042d0136e27f598e07a212e058df27eba65b7727a70",
+  "connectors/webrtc/webrtc_connector/rtp.py": "762483f93603100ecdcf5cb21c86ae94984491b506d8589002daa1feb12a29e2",
+  "connectors/webrtc/webrtc_connector/sdp.py": "e714b9f0df66923eff97cc256a1600d576360c72a81c047cef092a677da3210f",
+  "connectors/webrtc/webrtc_connector/session.py": "7cec591273bf1e6ce77c293902fc52721e2d1bb90aaa3c46734412bfd0827413",
+  "connectors/webrtc/webrtc_connector/srtp.py": "db6b4467b7817808c79e3d9fdc92ac6f01ac2ebd41aac6509a47d8b0ddad467c",
+  "connectors/webrtc/webrtc_connector/stun.py": "6e91f97e8520b26b7f318cb22ee386f9d32c294dc5f07012d1e8b69b50deaf0d",
+  "connectors/websocket/opcare/manifest.json": "c77c789f9a69c8f49dcd3d2d53dd2d524395915deb3cbdb12c4f49803e8309de",
+  "connectors/websocket/websocket_connector/__init__.py": "3a7470473735d75ab8b5da1484ec06553b8bade3ef136544a776bd4ce9704a72",
+  "connectors/websocket/websocket_connector/__main__.py": "8b58fd21f70edfe4e197c21938730680eb7b408f5e3e9cf9e69f1a11f7deef97",
+  "connectors/websocket/websocket_connector/connector.py": "cecd3bfaa56a35a1d07a83f596528b6743c7597fff50bb1983575bcca3c4b5a1",
+  "connectors/wits0/opcare/manifest.json": "53401152a06148f0eb59f06b2a0a8b28844dd6bcb4583fb58c7b66255e23195f",
+  "connectors/wits0/wits0_connector/__init__.py": "17d925315b217655ef5357400275f52059da111455933c4e9816525908a2448a",
+  "connectors/wits0/wits0_connector/__main__.py": "948474b4772053713efac705587f83a6ee372422186acf60d5349fd0bf79f1c1",
+  "connectors/wits0/wits0_connector/connector.py": "184d7e9786aeb7c396185e9f84e799e5ce5a974120d4d1b6d895b5ec64c2f0af",
+  "connectors/wits0/wits0_connector/wits.py": "35a520b7da6ccb280fc840ad731c9a0b1b295137781db7f59f050acaedf91473",
+  "connectors/witsml/opcare/manifest.json": "4e0a9aceece2615bdd7c13e6ceab755c03123d9c59ec203a47d58fa8d21f0b27",
+  "connectors/witsml/witsml_connector/__init__.py": "855225c74a19cfdf381e19d2b6f94f7314f65e46035145dd229cfada611f5120",
+  "connectors/witsml/witsml_connector/__main__.py": "24140cfcc305a16fc2fe856c3ba9e92bf04358e25390986fb32fb885411aea6a",
+  "connectors/witsml/witsml_connector/connector.py": "0783561cd877d655d70affc0564f61814696f8d113b2bd786c824de867f701e6",
+  "connectors/witsml/witsml_connector/store.py": "d586533a41f2e671a917c5bf148b61d6e046eea8084720f6d17fdbccb78ba8d5",
+  "connectors/wmbus/opcare/manifest.json": "676c0e90057f62781d0562a44889d79da55f5cbe14e806a34a56df9efa676e2e",
+  "connectors/wmbus/wmbus_connector/__init__.py": "62ae1a4bae9c8d4599fd943bac555f4bc3b8a1df99fd048a68f7fe567ce3cc9a",
+  "connectors/wmbus/wmbus_connector/__main__.py": "e7ccd8a1c9cfe641261f802954e633dd57bbb70433abff477d3ec8b0354db2c0",
+  "connectors/wmbus/wmbus_connector/connector.py": "17ee20aa88692e21394dd7bcc979a268b52b8e8b6380ba0aedaf4188bc39504c",
+  "connectors/wmbus/wmbus_connector/receivers.py": "9736a14317747dc68ea8f749e4e2f146d1d4b7da613dd4cc5a0f754e0a5ae28c",
+  "connectors/zigbee/opcare/manifest.json": "c266772d89b6d4f1fc75702ba5bed95e9241545c7ae500aff8ce4f06de54046a",
+  "connectors/zigbee/zigbee_connector/__init__.py": "75a65ee54aef0a536a306d52cd721f5f3b7f362da6731fc70893b1bcf7c377c1",
+  "connectors/zigbee/zigbee_connector/__main__.py": "6270747c13c262d57679d27aa472734c1788f7330c01ddca89b9f3a0a27e3e5b",
+  "connectors/zigbee/zigbee_connector/client.py": "6c0acbe68a35f487347b041e52bb26c4cc9432369b3cb48077d597bbe75bfa48",
+  "connectors/zigbee/zigbee_connector/connector.py": "0d889b8da9fd1a4d8dba2fa02174a1b5ac1d2c0629a6cd77244a0c6d46b85ea3",
+  "connectors/zigbee/zigbee_connector/packets.py": "c084d3c0e58df74e357b8dd10a4b4285820bb5d6acc57dce1aa36f82ba8e00b6",
+  "docs/connector-spec/schemas/admin-request.schema.json": "7565d039f6ce73c7b020cb722cc65b2c7c2836ccb2cf70094e3e770a1a980ba0",
+  "docs/connector-spec/schemas/admin-response.schema.json": "b7a22eaae1afd31ba0a72745e9dc6d3ce4786b4d00b3300d3213165aac9cffc8",
+  "docs/connector-spec/schemas/common.schema.json": "4f2295775c97152dcedd133dc1b8c5075c8264259c716df5923f088245951527",
+  "docs/connector-spec/schemas/config-envelope.schema.json": "0d64a411b036f62476d8949532d46990227fbf952a5fa022f161e006c2ab0ada",
+  "docs/connector-spec/schemas/event.schema.json": "c9f0b42b9bd914b2e0f5361a5a6a350bbc89c724539cebeaaa8a4845a5a37195",
+  "docs/connector-spec/schemas/manifest.schema.json": "e47e0f97f1129b5422326fa2cbd7de0a071ef025b974e55f9c5de20e319a63f0",
+  "docs/connector-spec/schemas/protocols/ais.config.schema.json": "28d408d88f7e9bdf67d4f48f0968b59c9cda32127e32d76392b20633cc38e7fb",
+  "docs/connector-spec/schemas/protocols/amqp.config.schema.json": "6dc9742bfd1bfe4460972d5b847ecb2a3bc50f02a0f48c4118c80941d9b38ffb",
+  "docs/connector-spec/schemas/protocols/astm.config.schema.json": "e96b043fa1904fe94caa47e0617861597a7570dbba93b741fd2af4f412ce1666",
+  "docs/connector-spec/schemas/protocols/bacnet.config.schema.json": "935de0caee5ae6f54ac179037d0996cc23622fe259e1a18b1a077e1cfeed641b",
+  "docs/connector-spec/schemas/protocols/ble.config.schema.json": "5d15e4e57a25022c431df4d1cafbb40873f095b7ab1eff361276d93c3c85b7f6",
+  "docs/connector-spec/schemas/protocols/camera.config.schema.json": "ca46b6184048ae9ab0fd5c4771225f201c820ab3719156058e4baa588b1dc171",
+  "docs/connector-spec/schemas/protocols/can.config.schema.json": "19f26a133cae67010573bfed2880b7fe715c424506fdd455d51cb8f60f94f1f0",
+  "docs/connector-spec/schemas/protocols/coap.config.schema.json": "83d8461d9473e2a2099a1e696b7d7e0d8932c64bee1c1aa06ecbe8f83f8bb98b",
+  "docs/connector-spec/schemas/protocols/datex2.config.schema.json": "907b19dec7b11903346d5ee7a86f03e63f27e8e247961a73fc7496fbe02185c4",
+  "docs/connector-spec/schemas/protocols/dicom.config.schema.json": "7d1cbb1782856b2b917f7c300dbe13d342573e8676204727d66fbcae6858c7b7",
+  "docs/connector-spec/schemas/protocols/dlms.config.schema.json": "af2062a5b84ce94efb2daec19d7f0317d6dc6e11c5939b27daa139faf9e4c5eb",
+  "docs/connector-spec/schemas/protocols/dnp3.config.schema.json": "6a2f1d742355e9f167ffcf8462613218b2291dbad7d7c5fdb7bf08fec0c60f44",
+  "docs/connector-spec/schemas/protocols/enip.config.schema.json": "608c869c5aee40a75814e2ac5d716b48beeaa0bcabf0945509a70cc986fa0c70",
+  "docs/connector-spec/schemas/protocols/etp.config.schema.json": "25bedf8685c9141dfac2ae171a32f9830d8c303f56b6ac26b74ec988fbc1b0c6",
+  "docs/connector-spec/schemas/protocols/fhir.config.schema.json": "1d69ada736a64823f1246590a9d390e0c47261efe57ef3df197ef1213921daaa",
+  "docs/connector-spec/schemas/protocols/file.config.schema.json": "f1a82301b348a81c7ecbfb38b1565e74df9cb33a3ffff57bcc9fd0426f7b3716",
+  "docs/connector-spec/schemas/protocols/fins.config.schema.json": "7264ddd21af15f616d93ed7cecabbc2230ede4eb87e0581a9734bea31df3356d",
+  "docs/connector-spec/schemas/protocols/flow.config.schema.json": "af97db003d696e377076688f139ba8c22667125f8b8166616d7025fb1cfb15ee",
+  "docs/connector-spec/schemas/protocols/gigevision.config.schema.json": "d94def8e13260e5eb8047083a833e379cc8be6197c4498d8f72b3b8f9d7ad9d4",
+  "docs/connector-spec/schemas/protocols/grpc.config.schema.json": "3ff933cde75119a25faed9b59b2c1e139b122d720847073ad75e7f95f0ac5437",
+  "docs/connector-spec/schemas/protocols/hart.config.schema.json": "b580a766b7a2b74a25f6538c250f516568bf113f4b63749c70adae5f4876c270",
+  "docs/connector-spec/schemas/protocols/hl7.config.schema.json": "089472ee83e600c4d88024abf341e4dc16f85e2a180d447332e699074b09c376",
+  "docs/connector-spec/schemas/protocols/iec104.config.schema.json": "4ea1320f412f68377528260ebfe614f9102de17689ae106de03ffa7b131c5d28",
+  "docs/connector-spec/schemas/protocols/iec61850.config.schema.json": "7fb986ebe4e900fa4071c902974382b042500f2b13133ae1bdb40d6e2fdd634f",
+  "docs/connector-spec/schemas/protocols/iec62056.config.schema.json": "6c13d8f4691be2cc31b7c0807aed14839a1be9db5eec98f6cc2cdb284b539d76",
+  "docs/connector-spec/schemas/protocols/iolink.config.schema.json": "33bf8e668720480a3a50a4ca9166480524557645ec60059c35be53f8f494b11d",
+  "docs/connector-spec/schemas/protocols/ipmi.config.schema.json": "f6f0d24988dc1993e74b8c1b916e2cf6034056c4d82bce37b1dc35993c9bdefe",
+  "docs/connector-spec/schemas/protocols/knx.config.schema.json": "5bd4b27f6ed49e3b80c957a9cb549b08e0ffe3a74a703da3cf85f0b928df6238",
+  "docs/connector-spec/schemas/protocols/lon.config.schema.json": "9cb418e618cb19f8d567e4b1fec7cc3a6eaaba6ae0662ed0a8c9377baed49744",
+  "docs/connector-spec/schemas/protocols/lorawan.config.schema.json": "fc7e4e49b897a1f70772b60b3ba45d388037e278d4282430a4fd3875c7b4a521",
+  "docs/connector-spec/schemas/protocols/lwm2m.config.schema.json": "739b4fb40b207d8e48d64e92c5a03a7284b6243599622f7c6a9845d67d9bd560",
+  "docs/connector-spec/schemas/protocols/matter.config.schema.json": "ba10bb3177bd1a7ee045a70693bc86a839bc7929cb91666e32da53f4b4ce02e7",
+  "docs/connector-spec/schemas/protocols/mbus.config.schema.json": "fa856658dc1e5ccc5c9f8d7cd86abd29437a14a6a30f5bdf85ec86c1f7140814",
+  "docs/connector-spec/schemas/protocols/melsec.config.schema.json": "da2de8f05ff10be71559e5ae3f28e98724da684bf730f19342fab140069b88c1",
+  "docs/connector-spec/schemas/protocols/modbus.config.schema.json": "b3e69d356827407308acc1290f2f5e8bbf654a66a910bbd5d7952b71b4d0a447",
+  "docs/connector-spec/schemas/protocols/mqtt.config.schema.json": "03e67299ad9786a409b73844bce520e613146405562d08b38744fdd77920271c",
+  "docs/connector-spec/schemas/protocols/mtconnect.config.schema.json": "0c5a06ee1897a481d70e9aca286336051623c83133a8146f9ca44c9f2e942970",
+  "docs/connector-spec/schemas/protocols/netconf.config.schema.json": "83fbe086976864956ca562cc3f197295292284b69a69ac1d446dc89be59c493e",
+  "docs/connector-spec/schemas/protocols/nmea2000.config.schema.json": "da51b81e902486beed3a036f26a438ebc4b23309539e6f55fe936e88a358a81d",
+  "docs/connector-spec/schemas/protocols/ocpp.config.schema.json": "28f04e9db16fc7d58e85b830f75cdf59262822cc41fe21b74eaa717a83907d09",
+  "docs/connector-spec/schemas/protocols/opcda.config.schema.json": "2e21fc238bd8893af081051696f23f3b82dbf87a0334cbd01a5344fc29b24d25",
+  "docs/connector-spec/schemas/protocols/opcua.config.schema.json": "ae36847e2ccd93bafbad39233911e43a6abb4c24266a35049c46c8cdfc756471",
+  "docs/connector-spec/schemas/protocols/profinet.config.schema.json": "577301450457c6363c05118776dd67206d159c276419ee3ab84cfc1528a378fd",
+  "docs/connector-spec/schemas/protocols/prometheus.config.schema.json": "30885bfe08a83c8333d63abc06e756c34acc8f0899aa1a9144379759e1bdad35",
+  "docs/connector-spec/schemas/protocols/redfish.config.schema.json": "b51c136a14107b40769b771f6517cabc0a96199a608c43ac29a67c71c475538b",
+  "docs/connector-spec/schemas/protocols/rest.config.schema.json": "76f3486941278ac4face5a54cf0778ad8d410aeda6f79b72c791758c49fa83db",
+  "docs/connector-spec/schemas/protocols/s7.config.schema.json": "f85e6ef1d77eb3d5839947364073108ae5c9df98bf62c6a6b66904b234c4c389",
+  "docs/connector-spec/schemas/protocols/sdc.config.schema.json": "d03f11344ef62f593b8cb14dab834d5cdbf565e429de76b57b055efe921064d7",
+  "docs/connector-spec/schemas/protocols/snmp.config.schema.json": "0f9c5b91d2789ef33c3100a9fbc021b8b206c1445c8c4eecb332b549283dc5ac",
+  "docs/connector-spec/schemas/protocols/sql.config.schema.json": "089f27bf4183342aa12f315bf50c07595cfea2b8206394ce4c29787a05c9353f",
+  "docs/connector-spec/schemas/protocols/srt.config.schema.json": "a2bd917025cbebcd5b87d6a5b50879c0812d5f435c6301c8c88d4a9e70b56697",
+  "docs/connector-spec/schemas/protocols/sunspec.config.schema.json": "f7ba26a7cf48505d57a6e12f5c5cc218f89df9f37a45a8f89763b23a8582b226",
+  "docs/connector-spec/schemas/protocols/surveillance.config.schema.json": "7cc900fa7dad245abad52b963a554b52ac7616a3fa3f649481255297e4736d3f",
+  "docs/connector-spec/schemas/protocols/teltonika.config.schema.json": "482db600fdd84a5bc7c7337e2ca36f88f080cada5cd2b2f082b1afbe45b0ca97",
+  "docs/connector-spec/schemas/protocols/transit.config.schema.json": "538c1d083128f5bd1f5cc50077f23b98f21a40d71ddd46783e8954edf32e5ebb",
+  "docs/connector-spec/schemas/protocols/udp.config.schema.json": "be302ba39d1e9f3e96fc9acbb5247f335c8fbf5868f01053e804eaf67b60ef55",
+  "docs/connector-spec/schemas/protocols/webrtc.config.schema.json": "d5b06946a0c50403139004880a73fbb2d832cc5fd54eebf238a858630fb66fac",
+  "docs/connector-spec/schemas/protocols/websocket.config.schema.json": "c1cb25cb7d1fa9b18f83a6ce1ec0b83fb383ab6063c4dd5422e103f42907e536",
+  "docs/connector-spec/schemas/protocols/wits0.config.schema.json": "295e9ca4524948d0760b78728a08ca9f258ac3eba23b60ca7b61e8287d916542",
+  "docs/connector-spec/schemas/protocols/witsml.config.schema.json": "1741cf6de6df171bdde83ec19fac3b855b05647241434491c3dbba754540fa9d",
+  "docs/connector-spec/schemas/protocols/wmbus.config.schema.json": "0d3fb134158a676c09f5960e8029f9251df5a18d18573b0d06a998680c27e007",
+  "docs/connector-spec/schemas/protocols/zigbee.config.schema.json": "205a85d7d0dd0f440bc120f31447c750f72aac6daca2a9bb2c720ca5affc070a",
+  "docs/connector-spec/schemas/status.schema.json": "1f27ec6978ce7075f05df288980577bbdd2db6da14ea9a6823ee8f8d5d3bee41",
+  "docs/connector-spec/schemas/value-batch.schema.json": "d3ae9beef24f3388d6fb908258841e157cd0499bd30062f5e621bdaa58e9df3b"
+ },
+ "images": {
+  "ais": {
+   "Dockerfile": "2bdbb1d1f48824e78213bbb314441a92468a50734fddee0bff09873bdb2d85fe",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/ais/ais_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/ais.config.schema.json",
+    "connectors/ais/opcare/manifest.json"
+   ]
+  },
+  "amqp": {
+   "Dockerfile": "6f8ff87037a8f9986c18b430bcb26536982445b5e78cbd0a3ae9b1e0ce015383",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/amqp/amqp_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/amqp.config.schema.json",
+    "connectors/amqp/opcare/manifest.json"
+   ]
+  },
+  "astm": {
+   "Dockerfile": "fdc4d8ebfdc69b327a91381007acbef4e8d54af4a2ffba068788a6bc1c4056ac",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/astm/astm_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/astm.config.schema.json",
+    "connectors/astm/opcare/manifest.json"
+   ]
+  },
+  "bacnet": {
+   "Dockerfile": "a7aa3e37f14847603bea50b31c661d241bbfa09644ad65ca185279313573ecbd",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/bacnet/bacnet_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/bacnet.config.schema.json",
+    "connectors/bacnet/opcare/manifest.json"
+   ]
+  },
+  "ble": {
+   "Dockerfile": "01c59841a8348b780a94bb89eaddd1622cff4428f0cdfa159dd156215ffc547a",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/ble/ble_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/ble.config.schema.json",
+    "connectors/ble/opcare/manifest.json"
+   ]
+  },
+  "camera": {
+   "Dockerfile": "8b870709cc7318e44a3c381d389ba476b3e3b2a8cae01cdcdd1b2273ef7e522f",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/camera/camera_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/camera.config.schema.json",
+    "connectors/camera/opcare/manifest.json"
+   ]
+  },
+  "can": {
+   "Dockerfile": "da73ebada8c7eee4893a87d44275571d43aed99a2f52ec672c7e0a428e6fd726",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/can/can_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/can.config.schema.json",
+    "connectors/can/opcare/manifest.json"
+   ]
+  },
+  "coap": {
+   "Dockerfile": "a27539735639a8ce3b642f1dce017d806485f57a30b76de985582e1963695476",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/coap/coap_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/coap.config.schema.json",
+    "connectors/coap/opcare/manifest.json"
+   ]
+  },
+  "datex2": {
+   "Dockerfile": "0c7ab7a9efb161959d8d8f37b2c8d002ba1b110415436b89d728f6003bff8a85",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/datex2/datex2_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/datex2.config.schema.json",
+    "connectors/datex2/opcare/manifest.json"
+   ]
+  },
+  "dicom": {
+   "Dockerfile": "1a49520b7402efff6516ab360fa4f350980195d02f867ef61e4c765a63276a4e",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/dicom/dicom_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/dicom.config.schema.json",
+    "connectors/dicom/opcare/manifest.json"
+   ]
+  },
+  "dlms": {
+   "Dockerfile": "5b5289bdb83072103ef8ce4e3a0f121607782a037e87d156a47e258f95454fb0",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/dlms/dlms_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/dlms.config.schema.json",
+    "connectors/dlms/opcare/manifest.json"
+   ]
+  },
+  "dnp3": {
+   "Dockerfile": "fd98fcdc07f769e927ac676ad038819ef8276de62b085345bea87c1fc0a02b48",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/dnp3/dnp3_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/dnp3.config.schema.json",
+    "connectors/dnp3/opcare/manifest.json"
+   ]
+  },
+  "enip": {
+   "Dockerfile": "288cc616df73226228c4d3f2f80382c2907d7dc693244e328be57a3a3d980328",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/enip/enip_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/enip.config.schema.json",
+    "connectors/enip/opcare/manifest.json"
+   ]
+  },
+  "etp": {
+   "Dockerfile": "8c85c6ff1ce7d95f878c56f89b70b136859a7ba42491469cec73a10a71b24ea1",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/etp/etp_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/etp.config.schema.json",
+    "connectors/etp/opcare/manifest.json"
+   ]
+  },
+  "fhir": {
+   "Dockerfile": "0abb56ceba045a2bf29f5196b394bc45770be09af941705621fcd4603d76948a",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/fhir/fhir_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/fhir.config.schema.json",
+    "connectors/fhir/opcare/manifest.json"
+   ]
+  },
+  "file": {
+   "Dockerfile": "709f80c17199c513b347585f4964e86dea135012cc9dfd27f71b0d240b8cc00d",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/file/file_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/file.config.schema.json",
+    "connectors/file/opcare/manifest.json"
+   ]
+  },
+  "fins": {
+   "Dockerfile": "9608e337493dfed62a86808a7c6264288183b671d5e02e3e46b60a4da53d4f18",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/fins/fins_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/fins.config.schema.json",
+    "connectors/fins/opcare/manifest.json"
+   ]
+  },
+  "flow": {
+   "Dockerfile": "9f72acd83fee47a0c1f7e6a1f28c998366682ed8a46cf734ec08fda68e77ae23",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/flow/flow_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/flow.config.schema.json",
+    "connectors/flow/opcare/manifest.json"
+   ]
+  },
+  "gigevision": {
+   "Dockerfile": "d530df77276277d085ef589fbf4cccb832edacdb1be392363a91dbcdfad87b7d",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/gigevision/gigevision_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/gigevision.config.schema.json",
+    "connectors/gigevision/opcare/manifest.json"
+   ]
+  },
+  "grpc": {
+   "Dockerfile": "5a67d6c62c16d4a15b23423c8bc016f703210d379137b5daf5ec9ce0348f840a",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/grpc/grpc_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/grpc.config.schema.json",
+    "connectors/grpc/opcare/manifest.json"
+   ]
+  },
+  "hart": {
+   "Dockerfile": "5ad003cab303124112e29b1585b413e2c3c856d121eddcf113009cd3aff3f8b1",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/hart/hart_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/hart.config.schema.json",
+    "connectors/hart/opcare/manifest.json"
+   ]
+  },
+  "hl7": {
+   "Dockerfile": "5b49a379baf412c8a85f72b6a22b984e90264f40dd0fcb6412b999b5759bdaae",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/hl7/hl7_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/hl7.config.schema.json",
+    "connectors/hl7/opcare/manifest.json"
+   ]
+  },
+  "iec104": {
+   "Dockerfile": "daaf04594609cf81313487c7f73df62cbac2bd64bab29f372f13d4bd2794aebf",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/iec104/iec104_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/iec104.config.schema.json",
+    "connectors/iec104/opcare/manifest.json"
+   ]
+  },
+  "iec61850": {
+   "Dockerfile": "609d3d9dc51ab51d0b43e02ecfaa3c71eae3ec27ae3a0ec3f8bb5718f065500a",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/iec61850/iec61850_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/iec61850.config.schema.json",
+    "connectors/iec61850/opcare/manifest.json"
+   ]
+  },
+  "iec62056": {
+   "Dockerfile": "4c5b21339516cc74b07e49cf17844161e8772424396c0a56d556f416f6b4f5a1",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/iec62056/iec62056_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/iec62056.config.schema.json",
+    "connectors/iec62056/opcare/manifest.json"
+   ]
+  },
+  "iolink": {
+   "Dockerfile": "1e616e3a1ad9761ee3d4fec3facde1480091e16a8a3ff8d4c1d77eb6468320c8",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/iolink/iolink_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/iolink.config.schema.json",
+    "connectors/iolink/opcare/manifest.json"
+   ]
+  },
+  "ipmi": {
+   "Dockerfile": "8d141b6746cc3a8443db90d5ed9882b32453303ec416bb7bacba41b62d21e36c",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/ipmi/ipmi_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/ipmi.config.schema.json",
+    "connectors/ipmi/opcare/manifest.json"
+   ]
+  },
+  "knx": {
+   "Dockerfile": "70fb9ecee889068f9ebd381194604883e89d7a7ed86ebe6e149f5b37250978a0",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/knx/knx_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/knx.config.schema.json",
+    "connectors/knx/opcare/manifest.json"
+   ]
+  },
+  "lon": {
+   "Dockerfile": "ca42fce2501d0c139c17ec9320d4846dff58ccf8401ac7e739887bdcef76c3c9",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/lon/lon_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/lon.config.schema.json",
+    "connectors/lon/opcare/manifest.json"
+   ]
+  },
+  "lorawan": {
+   "Dockerfile": "c83d00f45d3af2249cd3ebf33b8fdc13b2bdddd1c553157b7002e4e65d9cb608",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/lorawan/lorawan_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/lorawan.config.schema.json",
+    "connectors/lorawan/opcare/manifest.json"
+   ]
+  },
+  "lwm2m": {
+   "Dockerfile": "304e63606b20a316b821f81b4e1ebb18031d5072b44684a53ffa4c26b81d801e",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/lwm2m/lwm2m_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/lwm2m.config.schema.json",
+    "connectors/lwm2m/opcare/manifest.json"
+   ]
+  },
+  "matter": {
+   "Dockerfile": "4f63baaaf6a2f5a75d01d5bbd52279146a1f156b0ff4e2211afd79fedc51f19e",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/matter/matter_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/matter.config.schema.json",
+    "connectors/matter/opcare/manifest.json"
+   ]
+  },
+  "mbus": {
+   "Dockerfile": "d670949ad98bb9695486198eeb1a7d05469e0423faf91b6b9054d2a8573cc3ec",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/mbus/mbus_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/mbus.config.schema.json",
+    "connectors/mbus/opcare/manifest.json"
+   ]
+  },
+  "melsec": {
+   "Dockerfile": "7398bf16b6163f6149aec690304cb91a319609e8964d9ab97bfa37b50106dd59",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/melsec/melsec_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/melsec.config.schema.json",
+    "connectors/melsec/opcare/manifest.json"
+   ]
+  },
+  "modbus": {
+   "Dockerfile": "1655af9631d6ab954315fe1eecdf9839e048520b302c8acd3290851886d549be",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/modbus/modbus_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/modbus.config.schema.json",
+    "connectors/modbus/opcare/manifest.json"
+   ]
+  },
+  "mqtt": {
+   "Dockerfile": "a2e8fd7af054ff3344f3e985dc59cc98226773637a86fe12eb5509f95fbed0b3",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/mqtt/mqtt_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/mqtt.config.schema.json",
+    "connectors/mqtt/opcare/manifest.json"
+   ]
+  },
+  "mtconnect": {
+   "Dockerfile": "a4aa790aea5ea5c9d4544ba0799db446ea9dbb32b12b07eb67444eb7a530a233",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/mtconnect/mtconnect_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/mtconnect.config.schema.json",
+    "connectors/mtconnect/opcare/manifest.json"
+   ]
+  },
+  "netconf": {
+   "Dockerfile": "c046b4c5d61ab69fdda3d68aa133ffbfc36637868918648364f2d3675db306e9",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/netconf/netconf_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/netconf.config.schema.json",
+    "connectors/netconf/opcare/manifest.json"
+   ]
+  },
+  "nmea2000": {
+   "Dockerfile": "ea9055879898b7ba131cb06eb4877e53e617be9c92fda7cd3a36c07c9d2ab47e",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/nmea2000/nmea2000_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/nmea2000.config.schema.json",
+    "connectors/nmea2000/opcare/manifest.json"
+   ]
+  },
+  "ocpp": {
+   "Dockerfile": "7131be87639247e13961069980fbabd4dfbd11f712250dfd0c3262f20c0fbea2",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/ocpp/ocpp_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/ocpp.config.schema.json",
+    "connectors/ocpp/opcare/manifest.json"
+   ]
+  },
+  "opcua": {
+   "Dockerfile": "ed94c7e3d7c6eb28a6eec7f1ef3bbc739f4efb0ad4ec4e59a33a38fdd07bad64",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/opcua/opcua_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/opcua.config.schema.json",
+    "connectors/opcua/opcare/manifest.json"
+   ]
+  },
+  "profinet": {
+   "Dockerfile": "a52f23ecd9ce8bf24fc18b763e683d8f5cbd2b6c427c79519130e5dccdc66bb1",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/profinet/profinet_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/profinet.config.schema.json",
+    "connectors/profinet/opcare/manifest.json"
+   ]
+  },
+  "prometheus": {
+   "Dockerfile": "4ff7d4bed34cf138a7b40129d9cf2024e76eb20447fbc3924d0d3ea4f30ee8bb",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/prometheus/prometheus_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/prometheus.config.schema.json",
+    "connectors/prometheus/opcare/manifest.json"
+   ]
+  },
+  "redfish": {
+   "Dockerfile": "46a4cd4699b74b6106044d4170f837ffc31e7a98c6e39919322c59da16169aef",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/redfish/redfish_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/redfish.config.schema.json",
+    "connectors/redfish/opcare/manifest.json"
+   ]
+  },
+  "rest": {
+   "Dockerfile": "3e9aed181bac1f10d968ac4e4d5687fe936f809fcab3efcdefa8041b78be6878",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/rest/rest_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/rest.config.schema.json",
+    "connectors/rest/opcare/manifest.json"
+   ]
+  },
+  "s7": {
+   "Dockerfile": "a4378b13380b4e93c0c14d7f493d8fb186fc9cc737b34f7a28a87edd7932805e",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/s7/s7_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/s7.config.schema.json",
+    "connectors/s7/opcare/manifest.json"
+   ]
+  },
+  "sdc": {
+   "Dockerfile": "c144b2931096b4df40aeaefdc038a757de5d75adc3446fe9f3ef4d3d2a6226de",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/sdc/sdc_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/sdc.config.schema.json",
+    "connectors/sdc/opcare/manifest.json"
+   ]
+  },
+  "snmp": {
+   "Dockerfile": "0f349712902e17ffa00e5a4de3c86b6fd56c775295d251699b3232f2bac54920",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/snmp/snmp_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/snmp.config.schema.json",
+    "connectors/snmp/opcare/manifest.json"
+   ]
+  },
+  "sql": {
+   "Dockerfile": "a1c9d869e641482d31db389215b4356fd3ac5e40d68e4a79dbc4c40b95bb0bf4",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/sql/sql_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/sql.config.schema.json",
+    "connectors/sql/opcare/manifest.json"
+   ]
+  },
+  "srt": {
+   "Dockerfile": "228c7f8ee13e4b85a5326b303b8cce8b42bc6412c3123b7720dc4ebc56b55150",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/srt/srt_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/srt.config.schema.json",
+    "connectors/srt/opcare/manifest.json"
+   ]
+  },
+  "sunspec": {
+   "Dockerfile": "da29ffc4f8ffdac0a6f12b8665e22fccfa229001a908713d23539316ac858243",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/modbus/modbus_connector",
+    "connectors/sunspec/sunspec_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/sunspec.config.schema.json",
+    "connectors/sunspec/opcare/manifest.json"
+   ]
+  },
+  "surveillance": {
+   "Dockerfile": "75d09ee008b3e986d03f7499be939e53e420d199ff4d66c32daeb021a4c67ca3",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/surveillance/surveillance_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/surveillance.config.schema.json",
+    "connectors/surveillance/opcare/manifest.json"
+   ]
+  },
+  "teltonika": {
+   "Dockerfile": "ceecce7859af389e9b43dc3947005089a7bc9ecc673b120fd7d6cb16cc327459",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/teltonika/teltonika_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/teltonika.config.schema.json",
+    "connectors/teltonika/opcare/manifest.json"
+   ]
+  },
+  "transit": {
+   "Dockerfile": "6fd82d5338ac977561f6a0aa6519440f142dc50a7c05a07a07c497a1ec8d2ef2",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/transit/transit_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/transit.config.schema.json",
+    "connectors/transit/opcare/manifest.json"
+   ]
+  },
+  "udp": {
+   "Dockerfile": "be9b1bf84ef39af771d7652acf26af57ee53d79d4eb3398eb9bed93688a12f1b",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/udp/udp_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/udp.config.schema.json",
+    "connectors/udp/opcare/manifest.json"
+   ]
+  },
+  "webrtc": {
+   "Dockerfile": "83e09a13b08b311270f12ab010e70c95323eb131fd3afe39a5419536d7dc801c",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/webrtc/webrtc_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/webrtc.config.schema.json",
+    "connectors/webrtc/opcare/manifest.json"
+   ]
+  },
+  "websocket": {
+   "Dockerfile": "66839d72d401e6ee5699dfd187c812720b72c38cf4c2b48960b8397ce0d89611",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/websocket/websocket_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/websocket.config.schema.json",
+    "connectors/websocket/opcare/manifest.json"
+   ]
+  },
+  "wits0": {
+   "Dockerfile": "df86d4885446184d0d35cbbfb9338f2f324cf4f90a73b6f60407441ca5ee3f72",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/wits0/wits0_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/wits0.config.schema.json",
+    "connectors/wits0/opcare/manifest.json"
+   ]
+  },
+  "witsml": {
+   "Dockerfile": "626289df0b1fc21a9878e63d911c7766eb157cfa28d946b07ba0d59b9eef26d5",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/witsml/witsml_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/witsml.config.schema.json",
+    "connectors/witsml/opcare/manifest.json"
+   ]
+  },
+  "wmbus": {
+   "Dockerfile": "bf767ec288bebf4abb2cbe2e764ca8f0cd93f219c68818f3d1e78301b0b041d9",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/wmbus/wmbus_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/wmbus.config.schema.json",
+    "connectors/wmbus/opcare/manifest.json"
+   ]
+  },
+  "zigbee": {
+   "Dockerfile": "9d507dbdf095bbf8e764049864c6672d61f132180afad7dbd7dc8f11e41464b8",
+   "copies": [
+    "connectors/sdk-python/opcare_connector_sdk",
+    "connectors/zigbee/zigbee_connector",
+    "docs/connector-spec/schemas",
+    "docs/connector-spec/schemas/protocols/zigbee.config.schema.json",
+    "connectors/zigbee/opcare/manifest.json"
+   ]
+  }
+ }
+}
