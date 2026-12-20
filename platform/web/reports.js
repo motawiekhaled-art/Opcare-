@@ -34,7 +34,7 @@
   const PERIOD_TEXT = {shift: "Shift report", day: "Daily report", month: "Monthly report"};
   const AGG_TEXT = {avg: "Average", min: "Lowest", max: "Highest", first: "First", last: "Last", delta: "Increase of a counter (meter)", energy: "Rate × hours (kW → kWh)",
     hours: "Running hours (on/off)", starts: "Starts (on/off)"};
-  const SECTION_TEXT = {figures: "Figures", table: "Table of assets", alarms: "Alarms", workorders: "Work orders", readings: "Meter rounds", pilot: "Uptime and use", carbon: "Greenhouse gases"};
+  const SECTION_TEXT = {figures: "Figures", table: "Table of assets", alarms: "Alarms", workorders: "Work orders", readings: "Meter rounds", pilot: "Uptime and use", carbon: "Greenhouse gases", maintenance: "Maintenance scorecard"};
   const KIND_TEXT = {down: "platform not running", no_data: "no data arriving", sources: "sources disconnected"};
   // a percentage reads "99.64 %" in both languages: a left-to-right island (LRI…PDI), without the Arabic locale's direction marks
   const pct = (v) => v === null || v === undefined ? "—" : `\u2066${v.toLocaleString(L().locale || undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2}).replace(/[\u061C\u200E\u200F]/g, "")} %\u2069`;
@@ -223,6 +223,18 @@
           h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, "Days used"), h("div", {class: "rfig-val", translate: "no"}, String(s.days_used)))),
           h("p", {class: "small"}, h("span", {}, "People who used it"), ": ", h("span", {translate: "no"}, s.people.join(", ") || "—")),
           outagesTable(s.outages));
+      } else if (s.type === "maintenance") {
+        const pm = s.pm, wo = s.work_orders || {}, rl = s.reliability || {};
+        const pc = (v) => v === null || v === undefined ? "—" : `${fmt(100 * v, 1)}%`;
+        add(sec, !pm ? h("p", {class: "muted"}, "Nothing in this period.") : [
+          h("div", {class: "report-figs", "data-maint": "figs"}, [["Planned maintenance done on time", pc(pm.compliance), `${pm.on_time} / ${pm.due}`],
+            ["Work orders closed in the platform", pc(wo.closed_in_platform), `${wo.done} / ${wo.opened}`],
+            ["Breakdowns with a work order", rl.breakdowns ? `${rl.covered} / ${rl.breakdowns}` : "—", null],
+            ["MTTR (min)", fmt(rl.mttr_min, 1), null], ["MTBF (h)", fmt(rl.mtbf_h, 1), null], ["Downtime from breakdowns (min)", fmt(rl.downtime_min, 0), null]]
+            .map(([k, v, sub]) => h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, k), h("div", {class: "rfig-val", translate: "no"}, v), sub ? h("div", {class: "muted small", translate: "no"}, sub) : null))),
+          (s.pm_late || []).length ? h("table", {class: "grid compact"}, h("thead", {}, h("tr", {}, ["Job", "Asset", "Due", "Status"].map((x) => h("th", {scope: "col"}, x)))),
+            h("tbody", {}, s.pm_late.map((r) => h("tr", {}, h("td", {translate: "no"}, `#${r.wo_id} ${pick(r, "title")}`), h("td", {translate: "no"}, pick(r, "asset_name")),
+              h("td", {translate: "no"}, r.due.slice(0, 10)), h("td", {}, L().t({late: "Late", overdue: "Overdue", missed: "Missed"}[r.status] || r.status)))))) : null]);
       } else if (s.type === "carbon") {
         const tt = s.totals;
         add(sec, !tt ? h("p", {class: "muted"}, "Nothing in this period.") : [
@@ -367,6 +379,7 @@
               h("td", {}, h("button", {type: "button", class: "btn ghost small", onclick: () => { s.columns.splice(j, 1); redraw(); }}, "×")))))),
           h("button", {type: "button", class: "btn ghost small", onclick: () => { (s.columns = s.columns || []).push({label: "", label_ar: "", role: "", agg: "delta", unit: "", decimals: null}); redraw(); }}, "Add a column"));
       }
+      if (s.type === "maintenance") body = h("div", {class: "form-grid"}, field("Only under (asset id, optional)", inp(s, "asset", {class: "mono"})));
       return h("div", {class: "rsec", "data-section": i}, head, titles, body);
     };
     const checks = (list, sel, key, text) => h("div", {class: "people-pick"}, list.map((x) => h("label", {class: "check"},

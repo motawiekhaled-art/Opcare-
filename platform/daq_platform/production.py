@@ -106,6 +106,7 @@ class ProductionService:
         self.codes: dict[str, dict] = {}            # "line|start_ms" -> {code, note, by, at}
         self.entries: dict[str, dict] = {}
         self.signoffs: dict[str, dict] = {}         # "area|date|shift" -> {signed_by, at}
+        self.stop_wos: dict[str, dict] = {}         # "line|start_ms" -> {wo_id} (a work order opened from the stop, Gate 4)
         self.settings: dict = {"reasons": DEFAULT_REASONS, "areas": []}
 
     @property
@@ -113,7 +114,8 @@ class ProductionService:
         return self.store.tz
 
     async def load(self) -> None:
-        for kind, into in (("line", self.lines), ("code", self.codes), ("entry", self.entries), ("signoff", self.signoffs)):
+        self.stop_wos = {}
+        for kind, into in (("line", self.lines), ("code", self.codes), ("entry", self.entries), ("signoff", self.signoffs), ("stopwo", self.stop_wos)):
             into.clear()
             for d in await self.store.run(self.store.production_docs, kind):
                 into[d["_id"]] = {k: v for k, v in d.items() if k != "_id"}
@@ -232,7 +234,7 @@ class ProductionService:
             r = reasons.get(c.get("code")) or UNCODED
             res.append({"start_ms": a, "start": ms_to_iso(a), "end": ms_to_iso(b), "seconds": round(dur, 3), "micro": dur < ln["micro_stop_s"],
                         "code": c.get("code") or "uncoded", "reason": r["name"], "reason_ar": r.get("name_ar"), "planned": bool(r.get("planned")),
-                        "note": c.get("note"), "coded_by": c.get("by")})
+                        "note": c.get("note"), "coded_by": c.get("by"), "work_order": (self.stop_wos.get(f"{ln['line_id']}|{a}") or {}).get("wo_id")})
         return res
 
     async def counts(self, ln: dict, f: int, t: int) -> dict:
@@ -324,6 +326,28 @@ class ProductionService:
         await self.store.run(lambda: self.store.save_production_doc("code", key, c, user))
         self.codes[key] = c
         return c
+
+    async def stop_work_order(self, line_id: str, start_ms: int, data: dict, user: str) -> dict:
+        """A work order for a stop (a breakdown): on the line's equipment, linked to the stop, once per stop."""
+        ln = self.lines.get(line_id)
+        if not ln:
+            raise ApiError(404, "NOT_FOUND", f"no line {line_id}")
+        key = f"{line_id}|{start_ms}"
+        if key in self.stop_wos:
+            raise ApiError(409, "EXISTS", f"work order #{self.stop_wos[key]['wo_id']} is already open for this stop", details=[self.stop_wos[key]["wo_id"]])
+        found = [x for x in await self.stops(ln, start_ms - 1, self.clock()) if x["start_ms"] == start_ms]
+        if not found:
+            raise ApiError(404, "NOT_FOUND", "no stop starts at that time")
+        x = found[0]
+        data = data if isinstance(data, dict) else {}
+        title = (data.get("title") or f"{ln['name']}: {x['reason'] if x['code'] != 'uncoded' else 'stopped'} at {ms_to_iso(start_ms)[11:16]}")[:160]
+        wo = await self.platform.field.create({"title": title, "asset_id": data.get("asset_id") or ln.get("asset_id"), "priority": data.get("priority") or "high",
+                                               "assignee": data.get("assignee"), "description": data.get("description")}, user,
+                                              link={"kind": "stop", "line_id": line_id, "start_ms": start_ms})
+        doc = {"wo_id": wo["wo_id"], "line_id": line_id, "start_ms": start_ms}
+        await self.store.run(lambda: self.store.save_production_doc("stopwo", key, doc, user))
+        self.stop_wos[key] = doc
+        return wo
 
     # ---------------------------------------------------------------- the shift logbook
     def area(self, area_id: str) -> dict:

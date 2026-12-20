@@ -100,6 +100,8 @@ class Platform:
         self.production = ProductionService(store, self)
         from .control import ControlService
         self.control = ControlService(store, self)
+        from .maintenance_kpi import MaintenanceScorecard
+        self.mkpi = MaintenanceScorecard(store, self)
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle

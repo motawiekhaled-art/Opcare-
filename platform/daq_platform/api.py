@@ -13,7 +13,7 @@ import json
 import re
 import pathlib
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -791,6 +791,17 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
                         (W["s3"], f"{_fmt(tt['scope3'], 2)} {W['t']}")]
                 if tt.get("intensity") is not None and sec.get("intensity"):
                     rows.append((f"{W['intensity']}: {_pick(sec['intensity'], 'label', lang)}", _fmt(tt["intensity"], 3)))
+            elif sec["type"] == "maintenance" and sec.get("pm"):
+                from .report_files import WORDS as _W
+                w, pm, wo, rl = _W[lang], sec["pm"], sec.get("work_orders") or {}, sec.get("reliability") or {}
+                pc = lambda v: "—" if v is None else f"{_fmt(100 * v, 1)} %"                     # noqa: E731
+                rows = [(w["pm_compliance"], f"{pc(pm['compliance'])} ({pm['on_time']} / {pm['due']})"),
+                        (w["wo_done"], f"{wo.get('done', 0)} / {wo.get('opened', 0)} ({pc(wo.get('closed_in_platform'))})"),
+                        (w["breakdowns"], f"{rl.get('breakdowns', 0)} · {w['covered']} {rl.get('covered', 0)}"),
+                        (w["bd_downtime"], f"{_fmt(rl.get('downtime_min'), 0)} {w['min']}"),
+                        (w["mttr"], f"{_fmt(rl.get('mttr_min'), 1)} {w['min']}" if rl.get("mttr_min") is not None else
+                         (f"{_fmt(rl.get('wo_mttr_h'), 1)} {w['h']}" if rl.get("wo_mttr_h") is not None else "—")),
+                        (w["mtbf"], f"{_fmt(rl.get('mtbf_h'), 1)} {w['h']}" if rl.get("mtbf_h") is not None else "—")]
             elif sec["type"] == "table":
                 rows = [(_pick(x, "name", lang), " · ".join(_fmt(v) for v in x["values"])) for x in sec.get("rows", [])[:10]]
             elif sec["type"] == "alarms":
@@ -941,6 +952,44 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         c = await prod.set_reason(request.path_params["lid"], start, str(d.get("code") or ""), d.get("note"), who["user"])
         await store.run(store.audit, who["user"], "production.stop.reason", f"{request.path_params['lid']}|{start}", c["code"])
         return JSONResponse(c)
+
+    async def prod_stop_wo(request):
+        who = await auth(request, "operator")
+        d = await body(request)
+        if not isinstance(d, dict):
+            raise ApiError(400, "BAD_REQUEST", "body must be an object")
+        try:
+            start = int(d.get("start_ms"))
+        except (TypeError, ValueError):
+            raise ApiError(400, "BAD_REQUEST", "start_ms: the stop's start") from None
+        wo = await prod.stop_work_order(request.path_params["lid"], start, d, who["user"])
+        await store.run(store.audit, who["user"], "production.stop.work_order", f"{request.path_params['lid']}|{start}", f"#{wo['wo_id']}")
+        return JSONResponse(wo, status_code=201)
+
+    async def mnt_scorecard(request):
+        await auth(request, "viewer")
+        f, t = range_of(request)
+        return JSONResponse(await platform.mkpi.card(f, t, request.query_params.get("asset") or None))
+
+    async def mnt_gate4(request):
+        await auth(request, "viewer")
+        f, t = range_of(request)
+        return JSONResponse(await platform.mkpi.gate(f, t, request.query_params.get("asset") or None))
+
+    def range_of(request):
+        """from/to as dates (local midnight); the default is the last 30 whole days."""
+        q = request.query_params
+        try:
+            if q.get("from") and q.get("to"):
+                f, t = date.fromisoformat(q["from"]), date.fromisoformat(q["to"])
+            else:
+                t = datetime.fromtimestamp(now_ms() / 1000, store.tz).date()
+                f = t - timedelta(days=30)
+        except ValueError:
+            raise ApiError(400, "BAD_REQUEST", "from and to: dates YYYY-MM-DD") from None
+        if t <= f or (t - f).days > 400:
+            raise ApiError(400, "BAD_REQUEST", "to must be after from, at most 400 days")
+        return prod.local(f), prod.local(t)
 
     async def prod_save_line(request):
         who = await auth(request, "engineer")
@@ -1719,6 +1768,9 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/production/lines/{lid}/oee", prod_oee, methods=["GET"]),
         Route("/api/production/lines/{lid}/stops", prod_stops, methods=["GET"]),
         Route("/api/production/lines/{lid}/stops/reason", prod_code, methods=["PUT"]),
+        Route("/api/production/lines/{lid}/stops/work-order", prod_stop_wo, methods=["POST"]),
+        Route("/api/maintenance/scorecard", mnt_scorecard, methods=["GET"]),
+        Route("/api/maintenance/gate4", mnt_gate4, methods=["GET"]),
         Route("/api/logbook/{area}", log_shift, methods=["GET"]),
         Route("/api/logbook/{area}/sign", log_sign, methods=["POST"]),
         Route("/api/logbook-entries", log_add, methods=["POST"]),

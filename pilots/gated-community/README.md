@@ -115,7 +115,8 @@ clears when the power returns.
 | Gate 3 | the monthly carbon and ESG report accepted by the developer's general manager, from a link | corrections requested, data fixed, report re-sent and accepted (pass, twin); real customer on site | rehearsed (twin) |
 | GC.8 Maintenance | 6 plans (pump service on run hours and starts, bearing condition with trend, strainers on m³ pumped, chillers, fire panels monthly, lifts half-yearly); pump bearing wear in the twin | triggers fire on simulated wear; run hours equal the history's count; a replaced bearing resets the plan (pass) | done (twin) |
 | GC.9 Shift logbooks | gate guards (2 shifts), utilities control room (3 shifts), maintenance workshop (working days) | the summary counts the shift's alarms and work orders under the area; open issues carried over and closed; handover signed once (pass) | done (twin) |
-| GC.10 | control / AI | each phase gate run on the community | |
+| GC.10 Gate 4 | the compound's maintenance replayed for 30 days | PM compliance, work orders closed in the platform, MTTR from corrective work orders, monthly report accepted (pass) | done (twin) |
+| GC.11 | control / AI | each phase gate run on the community | |
 
 ## Notifications
 
@@ -284,6 +285,17 @@ The twin's street-lighting gateway accepts writes to each feeder pillar's contac
 4. With control disabled, the source runs the read-only connector again.
 
 See `docs/control/control-from-the-platform.md`.
+
+## Gate 4 rehearsal (GC.10)
+
+`test_gate4_rehearsal.py` takes 65 days of history and replays the last 30 days' maintenance on the platform
+(`pilots/common/maintenance_replay.py`):
+- the booster pumps' services, the fire panel's monthly test and the lifts' inspection open their work orders by
+  themselves, and the technician closes them;
+- five failures reported by the site team get corrective work orders.
+
+The facility manager accepts the monthly maintenance report in Arabic, and Gate 4 passes. The breakdown side is
+rehearsed on the packing line (`pilots/packing-line`, PL.2). See `docs/pilot/gate4-maintenance-month.md`.
 
 ## Gate 3 rehearsal
 

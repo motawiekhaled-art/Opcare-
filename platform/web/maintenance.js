@@ -42,6 +42,7 @@
     const root = $("view-maintenance");
     if (!window.opcareMe) { const r = await api("/api/me"); if (r.ok) window.opcareMe = r.data; }
     if (hash.startsWith("#maintenance-plan-")) return planForm(root, decodeURIComponent(hash.slice(18)));
+    if (hash.startsWith("#maintenance-gate")) return gate4(root);
     return dueList(root);
   }
 
@@ -72,7 +73,8 @@
       h("div", {class: "notify-tabs"}, [["attention", "Needs attention"], ["all", "Everything"]].map(([k, t]) => h("button", {type: "button", class: `chip-tab${st.filter === k ? " on" : ""}`,
         onclick: () => { st.filter = k; dueList(root); }}, t)), can("engineer") ? h("button", {type: "button", class: "btn small", id: "mnt-check", onclick: async () => {
           const r = await api("/api/maintenance/check", "POST"); if (!r.ok) { toast(msg(r), "error"); return; }
-          toast(`${r.data.opened.length} ${L().t("work order(s) opened")}`); dueList(root); }}, "Check now") : null),
+          toast(`${r.data.opened.length} ${L().t("work order(s) opened")}`); dueList(root); }}, "Check now") : null,
+        h("a", {class: "btn small", href: "#maintenance-gate", id: "mnt-gate-link"}, "Monthly scorecard (Gate 4)")),
       h("section", {class: "panel"}, rows.length ? h("table", {class: "grid compact", id: "mnt-due"},
         h("thead", {}, h("tr", {}, ["Equipment", "Plan", "Status", "Triggers", "Last done", "Work order", ""].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, rows.map((r) => h("tr", {"data-plan": r.plan_id, "data-asset": r.asset_id, class: `mrow ${r.status}`},
@@ -133,6 +135,55 @@
             if (!confirm(L().t("Delete this plan?"))) return;
             const x = await api(`/api/maintenance/plans/${enc(pid)}`, "DELETE"); if (!x.ok) { toast(msg(x), "error"); return; } st.form = null; location.hash = "#maintenance";
           }}, "Delete") : null)));
+  }
+
+
+  // ------------------------------------------------------------------ Gate 4: the month's scorecard
+  const g4 = {from: null, to: null, asset: ""};
+  const CHECK_TEXT = {period: "A whole month", pm_compliance: "Planned maintenance done on time", breakdown_coverage: "Every breakdown has a work order",
+    closed_in_platform: "Work orders closed in the platform", mttr_mtbf: "MTTR / MTBF worked out", report_accepted: "Monthly report accepted by the maintenance manager"};
+  async function gate4(root) {
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    if (!g4.from) { const t = new Date(); const f = new Date(t); f.setDate(t.getDate() - 30); g4.from = iso(f); g4.to = iso(t); }
+    const q = `from=${g4.from}&to=${g4.to}${g4.asset ? `&asset=${enc(g4.asset)}` : ""}`;
+    const r = await api(`/api/maintenance/gate4?${q}`); if (!r.ok) throw new Error(msg(r));
+    const g = r.data, pm = g.pm, wo = g.work_orders, rl = g.reliability, redraw = () => gate4(root);
+    const pc = (v) => v === null || v === undefined ? "—" : `${num(100 * v, 1)}%`;
+    const val = (c) => c.check === "report_accepted" ? (c.value || "—") : c.check === "period" ? `${num(c.value, 0)} ${L().t("days")}` : c.check === "mttr_mtbf" ?
+      (rl.mttr_min !== null ? `${num(rl.mttr_min, 1)} ${L().t("min")} · ${num(rl.mtbf_h, 1)} ${L().t("h")}` : `${num(rl.wo_mttr_h, 1)} ${L().t("h")}`) : pc(c.value);
+    const tgt = (c) => c.target === null || c.target === undefined ? "" : c.check === "period" ? `≥ ${c.target}` : `≥ ${num(100 * c.target, 0)}%`;
+    const ST = {on_time: "On time", late: "Late", overdue: "Overdue", missed: "Missed"};
+    put(root, h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#maintenance", class: "small"}, "Maintenance"), h("h1", {}, "Monthly maintenance scorecard"),
+      h("p", {class: "muted"}, "Gate 4: the plant runs its maintenance from the platform for a month. Planned maintenance is done on time, every breakdown and every job has a work order opened and closed here, MTTR and MTBF come from the breakdowns, and the maintenance manager accepts the monthly report."))),
+      h("div", {class: "toolbar"},
+        h("label", {class: "field inline"}, h("span", {}, "From"), h("input", {type: "date", value: g4.from, id: "g4-from", onchange: (e) => { g4.from = e.target.value; redraw(); }})),
+        h("label", {class: "field inline"}, h("span", {}, "To (not included)"), h("input", {type: "date", value: g4.to, id: "g4-to", onchange: (e) => { g4.to = e.target.value; redraw(); }})),
+        h("label", {class: "field inline"}, h("span", {}, "Plant (asset id, optional)"), h("input", {value: g4.asset, id: "g4-asset", class: "mono", size: 10, onchange: (e) => { g4.asset = e.target.value.trim(); redraw(); }}))),
+      h("section", {class: `panel gate-verdict ${g.passed ? "pass" : "fail"}`, id: "g4-verdict"},
+        h("h2", {}, g.passed ? L().t("Gate 4 passed") : L().t("Gate 4 not passed yet")),
+        h("table", {class: "grid compact", id: "g4-checks"}, h("tbody", {}, g.checks.map((c) => h("tr", {"data-check": c.check, class: c.passed ? "ok" : "bad"},
+          h("td", {}, h("span", {class: `chip ${c.passed ? "m-ok" : "m-overdue"}`}, c.passed ? L().t("Pass") : L().t("Not yet"))), h("th", {scope: "row"}, CHECK_TEXT[c.check]),
+          h("td", {translate: "no"}, val(c)), h("td", {class: "muted", translate: "no", dir: "ltr"}, tgt(c))))))),
+      h("div", {class: "report-figs"}, [["Planned maintenance done on time", pc(pm.compliance), `${pm.on_time} / ${pm.due}`, "pm"], ["Work orders opened", num(wo.opened, 0), `${wo.preventive} ${L().t("planned")} · ${wo.corrective} ${L().t("corrective")}`, "opened"],
+        ["Breakdowns", num(rl.breakdowns, 0), `${rl.covered} ${L().t("with a work order")}`, "breakdowns"], ["Downtime from breakdowns (min)", num(rl.downtime_min, 0), null, "downtime"],
+        ["MTTR (min)", num(rl.mttr_min, 1), null, "mttr"], ["MTBF (h)", num(rl.mtbf_h, 1), null, "mtbf"]].map(([k, v, sub, key]) =>
+        h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, k), h("div", {class: "rfig-val", translate: "no", "data-fig": key}, v), sub ? h("div", {class: "muted small", translate: "no"}, sub) : null))),
+      rl.missing.length ? h("section", {class: "panel", id: "g4-missing"}, h("h2", {}, "Breakdowns without a work order"), h("table", {class: "grid compact"}, h("tbody", {}, rl.missing.map((x) => h("tr", {},
+        h("td", {translate: "no"}, pick(x, "line")), h("td", {translate: "no"}, `${day(x.start)} ${x.start.slice(11, 16)}`), h("td", {translate: "no"}, `${num(x.seconds / 60, 0)} ${L().t("min")}`),
+        h("td", {}, pick(x, "reason"))))))) : null,
+      rl.lines.length ? h("section", {class: "panel"}, h("h2", {}, "Lines"), h("table", {class: "grid compact", id: "g4-lines"},
+        h("thead", {}, h("tr", {}, ["Line", "Breakdowns", "Downtime (min)", "MTTR (min)", "MTBF (h)", "OEE"].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, rl.lines.map((x) => h("tr", {}, h("th", {scope: "row", translate: "no"}, pick(x, "name")), h("td", {translate: "no"}, String(x.breakdowns)),
+          h("td", {translate: "no"}, num(x.downtime_min, 0)), h("td", {translate: "no"}, num(x.mttr_min, 1)), h("td", {translate: "no"}, num(x.mtbf_h, 1)), h("td", {translate: "no"}, pc(x.oee))))))) : null,
+      rl.assets.length ? h("section", {class: "panel"}, h("h2", {}, "Corrective work orders by equipment"), h("table", {class: "grid compact", id: "g4-assets"},
+        h("thead", {}, h("tr", {}, ["Equipment", "Work orders", "Mean time to close (h)", "MTBF (h)"].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, rl.assets.map((x) => h("tr", {}, h("th", {scope: "row", translate: "no"}, pick(x, "name")), h("td", {translate: "no"}, String(x.work_orders)),
+          h("td", {translate: "no"}, num(x.mttr_h, 1)), h("td", {translate: "no"}, num(x.mtbf_h, 0))))))) : null,
+      h("section", {class: "panel"}, h("h2", {}, "Planned maintenance due in the period"), pm.rows.length ? h("table", {class: "grid compact", id: "g4-pm"},
+        h("thead", {}, h("tr", {}, ["Work order", "Equipment", "Due", "Done", "Status", "By"].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, pm.rows.map((x) => h("tr", {"data-status": x.status}, h("td", {translate: "no"}, `#${x.wo_id} ${pick(x, "title")}`), h("td", {translate: "no"}, pick(x, "asset_name")),
+          h("td", {translate: "no"}, day(x.due)), h("td", {translate: "no"}, day(x.done)), h("td", {}, h("span", {class: `chip m-${x.status === "on_time" ? "ok" : x.status === "late" ? "soon" : "overdue"}`}, ST[x.status])),
+          h("td", {translate: "no"}, x.by || ""))))) : h("p", {class: "muted"}, "Nothing due in this period.")));
   }
 
   window.OpcareMaintenance = {route};

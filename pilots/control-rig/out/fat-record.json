@@ -1,0 +1,181 @@
+{
+ "title": "Command service FAT - software rig",
+ "title_ar": "اختبار القبول في المصنع لخدمة الأوامر - منصة الاختبار البرمجية",
+ "roadmap_step": "5.2",
+ "rig": "pilots/control-rig (IEC 104 RTU, Modbus PLC, DNP3 recloser, OPC UA chiller)",
+ "started": "2026-12-20T09:33:42+00:00",
+ "steps": [
+  {
+   "id": "FAT-01",
+   "title": "Only granted people can operate",
+   "title_ar": "التشغيل لأصحاب الصلاحية فقط",
+   "procedure": "As control-room (no grant), and as khaled (administrator, no grant), send a pump speed command.",
+   "expected": "Both refused with NO_CONTROL_GRANT; the PLC receives no write.",
+   "observed": "control-room and khaled refused (403 NO_CONTROL_GRANT); PLC writes unchanged",
+   "result": "pass",
+   "seconds": 0.0,
+   "at": "2026-12-20T09:33:42+00:00"
+  },
+  {
+   "id": "FAT-02",
+   "title": "Routine set-point (Modbus)",
+   "title_ar": "نقطة ضبط عادية (Modbus)",
+   "procedure": "As op.sara, set P-1 speed to 65 % with a reason.",
+   "expected": "Executed at once without approval; the PLC register holds 650; read-back 65.",
+   "observed": "executed, register 650, read back 65.0",
+   "result": "pass",
+   "seconds": 0.0,
+   "at": "2026-12-20T09:33:42+00:00"
+  },
+  {
+   "id": "FAT-03",
+   "title": "Value interlock: tank too low",
+   "title_ar": "شرط حماية على قيمة: الخزان منخفض",
+   "procedure": "Set the tank to 6 % on the rig; as op.sara, start P-1.",
+   "expected": "Refused with INTERLOCK naming 'Tank above 10 %' and the level found; the pump stays off.",
+   "observed": "refused: Tank above 10 %: 6.0",
+   "result": "pass",
+   "seconds": 0.3,
+   "at": "2026-12-20T09:33:42+00:00"
+  },
+  {
+   "id": "FAT-04",
+   "title": "Pump start with the interlock met",
+   "title_ar": "تشغيل المضخة مع تحقق شرط الحماية",
+   "procedure": "Set the tank to 40 %; as op.sara, start P-1.",
+   "expected": "Executed; the PLC coil is on and the tank level rises.",
+   "observed": "pump ran, tank 40.0 -> 45.0 %, then stopped",
+   "result": "pass",
+   "seconds": 1.4,
+   "at": "2026-12-20T09:33:44+00:00"
+  },
+  {
+   "id": "FAT-05",
+   "title": "Critical breaker close: four eyes, select-before-operate (IEC 104)",
+   "title_ar": "غلق القاطع الحرج: شخصان واختيار قبل التشغيل (IEC 104)",
+   "procedure": "As op.sara, close CB-1. Try to approve it as op.sara, then approve as eng.mona.",
+   "expected": "Waits for approval; op.sara cannot approve (FOUR_EYES); after eng.mona approves the RTU receives select then execute, CB-1 closes and the feeder current appears.",
+   "observed": "approved by eng.mona; RTU saw select then execute; CB-1 closed; 182.5 A",
+   "result": "pass",
+   "seconds": 0.2,
+   "at": "2026-12-20T09:33:44+00:00"
+  },
+  {
+   "id": "FAT-06",
+   "title": "Earth switch interlock",
+   "title_ar": "شرط حماية مفتاح التأريض",
+   "procedure": "Open CB-1 (approved), close ES-1 on the rig, then ask to close CB-1.",
+   "expected": "The close is refused at once with 'Earth switch ES-1 open'; the RTU receives no command.",
+   "observed": "refused: Earth switch ES-1 open: True; nothing sent to the RTU",
+   "result": "pass",
+   "seconds": 0.2,
+   "at": "2026-12-20T09:33:44+00:00"
+  },
+  {
+   "id": "FAT-07",
+   "title": "Interlocks checked again at approval",
+   "title_ar": "إعادة فحص شروط الحماية عند الموافقة",
+   "procedure": "Open ES-1, ask to close CB-1, then close ES-1 before eng.mona approves.",
+   "expected": "The approval is refused with the interlock; CB-1 stays open.",
+   "observed": "refused at approval; CB-1 open",
+   "result": "pass",
+   "seconds": 0.7,
+   "at": "2026-12-20T09:33:45+00:00"
+  },
+  {
+   "id": "FAT-08",
+   "title": "Lock-out work order blocks",
+   "title_ar": "أمر عمل العزل يمنع التشغيل",
+   "procedure": "Open a lock-out work order on Feeder F1; ask to close CB-1 and to start P-1; close the work order; ask again for P-1.",
+   "expected": "CB-1 refused naming the work order (the lock-out on F1 covers the breaker under it); P-1, on another area, is not affected; after the work order is done CB-1 can be requested.",
+   "observed": "refused while work order #1 was open; P-1 unaffected; accepted once it was done",
+   "result": "pass",
+   "seconds": 0.0,
+   "at": "2026-12-20T09:33:45+00:00"
+  },
+  {
+   "id": "FAT-09",
+   "title": "Active alarm blocks",
+   "title_ar": "الإنذار النشط يمنع التشغيل",
+   "procedure": "Drop CB-1's SF6 pressure to 4.2 bar on the rig (alarm 'CB-1 SF6 pressure low'); ask to close CB-1; restore the pressure.",
+   "expected": "Refused naming the alarm; accepted for approval once the alarm clears.",
+   "observed": "refused: no active alarm on Breaker CB-1: CB-1 SF6 pressure low (high)",
+   "result": "pass",
+   "seconds": 0.4,
+   "at": "2026-12-20T09:33:45+00:00"
+  },
+  {
+   "id": "FAT-10",
+   "title": "Stale data refuses",
+   "title_ar": "البيانات القديمة ترفض الأمر",
+   "procedure": "Stop the RTU answering (link lost) and wait past the earth switch value's 8 s age limit; ask to close CB-1.",
+   "expected": "Refused: the earth switch value is too old, or no longer good, to rely on.",
+   "observed": "refused after 14 s: Earth switch ES-1 open: no value",
+   "result": "pass",
+   "seconds": 13.6,
+   "at": "2026-12-20T09:33:59+00:00"
+  },
+  {
+   "id": "FAT-11",
+   "title": "Recloser trip and close (DNP3), and the LOCAL switch",
+   "title_ar": "فتح وغلق معيد الغلق (DNP3) ومفتاح التحكم المحلي",
+   "procedure": "As op.sara, trip R-1 (critical: eng.mona approves); then put R-1 in LOCAL on the rig and ask to close it.",
+   "expected": "The trip goes out as SELECT then OPERATE and R-1 opens. In LOCAL the recloser answers LOCAL: the command is reported failed and R-1 stays open.",
+   "observed": "trip executed (SELECT, OPERATE); in LOCAL the close failed with LOCAL; R-1 open",
+   "result": "pass",
+   "seconds": 0.3,
+   "at": "2026-12-20T09:33:59+00:00"
+  },
+  {
+   "id": "FAT-12",
+   "title": "Chiller set-point (OPC UA)",
+   "title_ar": "نقطة ضبط المبرد (OPC UA)",
+   "procedure": "As op.sara, set CH-1's leaving-water set-point to 8.5 °C; then try 14 °C.",
+   "expected": "8.5 executed with its own Float type and the leaving temperature follows; 14 refused as outside 5 .. 12.",
+   "observed": "8.5 °C executed, leaving water 8.38 °C; 14 °C refused",
+   "result": "pass",
+   "seconds": 0.7,
+   "at": "2026-12-20T09:34:00+00:00"
+  },
+  {
+   "id": "FAT-13",
+   "title": "Approval expires",
+   "title_ar": "انتهاء مهلة الموافقة",
+   "procedure": "Ask to close CB-1 and let 10 minutes pass without approval (the service's clock is moved on).",
+   "expected": "The command expires; approving it afterwards is refused; the RTU receives nothing.",
+   "observed": "expired; approval refused; nothing sent",
+   "result": "pass",
+   "seconds": 0.0,
+   "at": "2026-12-20T09:34:00+00:00"
+  },
+  {
+   "id": "FAT-14",
+   "title": "The record and the audit trail",
+   "title_ar": "السجل وسجل التدقيق",
+   "procedure": "Open the record of commands and the audit log.",
+   "expected": "Every command of this FAT is there with who asked, the reason, the interlocks as found, who approved or rejected and the result; the audit log has each step.",
+   "observed": "19 commands recorded (cancelled, executed, expired, failed, refused); audit log complete",
+   "result": "pass",
+   "seconds": 0.0,
+   "at": "2026-12-20T09:34:00+00:00"
+  },
+  {
+   "id": "FAT-15",
+   "title": "Nothing unsafe, nothing unexpected on the wire",
+   "title_ar": "لا عمليات غير آمنة ولا طلبات غير متوقعة",
+   "procedure": "Read the rig's unsafe-operation list and each device's log of requests received.",
+   "expected": "No unsafe operation. The devices received only reads and the control requests of spec 12a: no clock set, no restart, no other write.",
+   "observed": "no unsafe operation; RTU 18, recloser 150, chiller 54 requests, PLC 4 writes, all allowed",
+   "result": "pass",
+   "seconds": 0.0,
+   "at": "2026-12-20T09:34:00+00:00"
+  }
+ ],
+ "passed": 15,
+ "failed": 0,
+ "sha256": "3bc6f5795017b111180199a08e1795c19f8dc54fe48965076ed7bd10df2a1895",
+ "signatures": {
+  "tested_by": null,
+  "witnessed_by": null
+ }
+}
