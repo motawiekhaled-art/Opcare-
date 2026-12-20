@@ -93,7 +93,11 @@ def test_control_document_admin_write_audit_and_back_to_read_only():
             await until(lambda: type(agent.running.get(("plant-a", "mcc1"), (None,))[0]) is ControlRuntime, "control connector")
             rt = agent.running[("plant-a", "mcc1")][0]
             await until(lambda: rt.control is not None and rt.table is not None and rt.state == "running", "control document at the connector")
-            # writes
+            # writes need a control grant (step 5.2), administrators included
+            body0 = {"tag_id": "plant-a.mcc1.breaker", "value": True, "reason": "Close feeder after cable repair, permit 2291"}
+            st, e = await call("POST", f"{base}/api/sources/mcc1/write", "t-admin", body0)
+            assert st == 403 and e["error"]["code"] == "NO_CONTROL_GRANT"
+            assert (await call("PUT", f"{base}/api/control-grants/khaled", "t-admin", {"command": True, "scope": {"sources": ["mcc1"]}}))[0] == 200
             body = {"tag_id": "plant-a.mcc1.breaker", "value": True, "reason": "Close feeder after cable repair, permit 2291"}
             assert (await call("POST", f"{base}/api/sources/mcc1/write", "t-eng", body))[0] == 403
             assert (await call("POST", f"{base}/api/sources/mcc1/write", "t-admin", {**body, "reason": ""}))[0] == 400
@@ -108,16 +112,17 @@ def test_control_document_admin_write_audit_and_back_to_read_only():
                                {"tag_id": "plant-a.mcc1.setpoint", "value": 75, "reason": "Too high on purpose"})
             assert st == 409 and e["error"]["code"] == "OP_FORBIDDEN" and sim.unit(1)["holding_register"][10] == 525
             st, audit = await call("GET", f"{base}/api/audit", "t-admin")
-            rows = [a for a in (audit if isinstance(audit, list) else audit.get("entries", audit.get("rows", []))) if a.get("action") == "control.write"]
-            assert len(rows) == 4, rows                           # not writable, two executed, one refused by the connector
-            assert any("executed" in a["detail"] and "permit 2291" in a["detail"] and a["user"] == "khaled" for a in rows)
-            assert any("refused: OP_FORBIDDEN" in a["detail"] for a in rows)
+            rows = [a for a in (audit if isinstance(audit, list) else audit.get("entries", audit.get("rows", []))) if a.get("action", "").startswith("command.")]
+            acts = [a["action"] for a in rows]
+            assert acts.count("command.executed") == 2 and acts.count("command.refused") == 2 and "command.denied" in acts, acts
+            assert any(a["action"] == "command.requested" and "permit 2291" in a["detail"] and a["user"] == "khaled" for a in rows)
+            assert any(a["action"] == "command.refused" and "OP_FORBIDDEN" in a["detail"] for a in rows)
             # control disabled: back to the read-only connector
             st, _ = await call("PUT", f"{base}/api/sources/mcc1/control", "t-admin", {**doc, "enabled": False})
             await until(lambda: type(agent.running.get(("plant-a", "mcc1"), (None,))[0]) is not ControlRuntime
                         and ("plant-a", "mcc1") in agent.running, "read-only connector again")
             st, e = await call("POST", f"{base}/api/sources/mcc1/write", "t-admin", body)
-            assert st == 409 and e["error"]["code"] == "CONTROL_DISABLED"
+            assert st == 409 and e["error"]["code"] == "NOT_WRITABLE"
             # a read-only type
             snmp = {"site": "plant-a", "source_id": "ups1", "name": "UPS", "type": "snmp", "enabled": True,
                     "connection": {"version": "2c", "community_ref": "ups-community", "devices": [{"id": "ups", "host": "127.0.0.1"}]},

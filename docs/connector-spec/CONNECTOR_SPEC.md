@@ -509,7 +509,14 @@ Some sites need the platform to operate equipment: open a breaker, start a pump,
    - that the device's own refusals are reported;
    - that the simulator records no request outside the read allow-list and the control requests;
    - that the read-only image, against the same device, still has no `write` op and its guard blocks the write requests.
-10. **Who may write.** The platform decides who may send a write and records it. Until the command service (roadmap 5.2: roles, interlocks, four-eyes approval) exists, only administrators may write, from the API, with a reason, and each write is in the audit log.
+10. **Who may write.** The platform decides who may send a write, and records it. Its command service (roadmap 5.2) enforces:
+    - control grants per person and scope;
+    - a reason for every command;
+    - interlocks on live values (Good and fresh), on active alarms and on lock-out work orders;
+    - a second person's approval for critical points;
+    - the record of every command, and the audit log.
+
+    The connector's own checks (rule 4) still apply to everything the platform sends.
 
 ## 13. Timing, retries and performance
 

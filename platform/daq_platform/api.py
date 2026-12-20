@@ -178,9 +178,65 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return JSONResponse(await platform.control.save(request.path_params["sid"], await body(request), who["user"]))
 
     async def control_write(request):
-        """Spec 12a: until the command service (5.2), administrators only, with a reason, audited."""
+        """Kept from step 5.1: the same as POST /api/commands with this source (permissions, interlocks, approval)."""
+        who = await auth(request, "viewer")
+        d = await body(request)
+        c = await platform.commands.request({**(d if isinstance(d, dict) else {}), "source_id": request.path_params["sid"]}, who["user"])
+        return cmd_response(c)
+
+    # -------------------------------------------------------------- command service (roadmap 5.2)
+    def cmd_response(c):
+        if c["state"] == "executed":
+            return JSONResponse({"ok": True, **c, **(c.get("result") or {})})
+        if c["state"] == "pending_approval":
+            return JSONResponse(c, status_code=202)
+        err = c.get("error") or {}
+        return JSONResponse({"error": {"code": err.get("code", "FAILED"), "message": err.get("message", c["state"]), "details": [c["command_id"]]},
+                             "command": c}, status_code=502 if c["state"] == "failed" else 409)
+
+    async def cmd_list(request):
+        who = await auth(request, "viewer")
+        return JSONResponse({"commands": await platform.commands.list(who["user"], request.query_params.get("state") or None)})
+
+    async def cmd_points(request):
+        who = await auth(request, "viewer")
+        return JSONResponse({"points": await platform.commands.points(who["user"]),
+                             "grant": platform.commands.grants.get(who["user"])})
+
+    async def cmd_request(request):
+        who = await auth(request, "viewer")              # what a person may operate is their control grant, not their role
+        return cmd_response(await platform.commands.request(await body(request), who["user"]))
+
+    async def cmd_get(request):
+        who = await auth(request, "viewer")
+        c = platform.commands._get(request.path_params["cid"])
+        return JSONResponse(platform.commands.view(c, who["user"], await store.run(store.asset_names)))
+
+    async def cmd_decide(request):
+        who = await auth(request, "viewer")
+        cid, act = request.path_params["cid"], request.path_params["act"]
+        d = await body(request) if (request.headers.get("content-length") or "0") != "0" else {}
+        note = (d or {}).get("note") if isinstance(d, dict) else None
+        if act == "approve":
+            return cmd_response(await platform.commands.approve(cid, who["user"], note))
+        if act == "reject":
+            return JSONResponse(await platform.commands.reject(cid, who["user"], note))
+        if act == "cancel":
+            return JSONResponse(await platform.commands.cancel(cid, who["user"]))
+        raise ApiError(404, "NOT_FOUND", "approve, reject or cancel")
+
+    async def grants_list(request):
+        await auth(request, "admin")
+        return JSONResponse({"grants": sorted(platform.commands.grants.values(), key=lambda g: g["user"])})
+
+    async def grant_put(request):
         who = await auth(request, "admin")
-        return JSONResponse(await platform.control.write(request.path_params["sid"], await body(request), who["user"]))
+        return JSONResponse(await platform.commands.save_grant(request.path_params["user"], await body(request), who["user"]))
+
+    async def grant_delete(request):
+        who = await auth(request, "admin")
+        await platform.commands.delete_grant(request.path_params["user"], who["user"])
+        return JSONResponse({"deleted": request.path_params["user"]})
 
     async def get_catalog(request):
         await auth(request, "viewer")
@@ -1622,6 +1678,14 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/sources/{sid}/control", control_get, methods=["GET"]),
         Route("/api/sources/{sid}/control", control_put, methods=["PUT"]),
         Route("/api/sources/{sid}/write", control_write, methods=["POST"]),
+        Route("/api/commands", cmd_list, methods=["GET"]),
+        Route("/api/commands", cmd_request, methods=["POST"]),
+        Route("/api/commands/points", cmd_points, methods=["GET"]),
+        Route("/api/commands/{cid}", cmd_get, methods=["GET"]),
+        Route("/api/commands/{cid}/{act}", cmd_decide, methods=["POST"]),
+        Route("/api/control-grants", grants_list, methods=["GET"]),
+        Route("/api/control-grants/{user}", grant_put, methods=["PUT"]),
+        Route("/api/control-grants/{user}", grant_delete, methods=["DELETE"]),
         Route("/api/assets", list_assets, methods=["GET"]),
         Route("/api/assets", create_asset, methods=["POST"]),
         Route("/api/assets-export", export_assets, methods=["GET"]),

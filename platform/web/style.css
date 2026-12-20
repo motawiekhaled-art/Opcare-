@@ -507,3 +507,14 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .production-page .lmeta { font-size: 12px; color: #5B6573; display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 .production-page .ltext { white-space: pre-wrap; margin: 4px 0; }
 .production-page .chip { text-transform: none; letter-spacing: 0; }
+
+/* command service (roadmap 5.2) */
+.control-page .cmd-form { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.control-page .cmd-reason { min-width: 16em; flex: 1; }
+.control-page .cmd-card { border-inline-start: 4px solid #B9770E; background: #FFFBF0; padding: 8px 12px; margin: 8px 0; }
+.control-page .interlocks { list-style: none; padding: 0; margin: 4px 0; font-size: 13px; }
+.control-page .interlocks li.ok .il-mark { color: #1E8449; } .control-page .interlocks li.bad { color: #922B21; }
+.control-page .chip.cmd-executed { background: #D5F5E3; } .control-page .chip.cmd-pending_approval { background: #FCF3CF; }
+.control-page .chip.cmd-refused, .control-page .chip.cmd-failed, .control-page .chip.cmd-rejected { background: #FADBD8; }
+.control-page td.bad { color: #922B21; }
+.btn.danger { background: #922B21; color: #fff; border-color: #922B21; }

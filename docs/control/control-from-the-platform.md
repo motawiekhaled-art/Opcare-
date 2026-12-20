@@ -39,32 +39,21 @@ The platform publishes it, retained, on `opcare/v1/{site}/control/{source}`. Two
 
 ## Writing
 
-Until the command service (step 5.2) exists, **administrators only**:
+Writing goes through the command service (step 5.2, `docs/control/command-service.md`). It covers:
+- control grants;
+- the reason;
+- interlocks;
+- a second person's approval for critical points;
+- the record of every command.
 
-```
-POST /api/sources/{id}/write   {"tag_id": "ss-cairo.t1.cb", "value": false, "reason": "Open CB for line maintenance, permit 114"}
-```
+Its last step sends the command:
+1. **To the connector:** admin op `write`, with the command id and an expiry one minute ahead.
+2. **The connector checks again:** schema, expiry, a command id seen before, limits.
+3. **The device:** the connector sends the command, direct or select-then-execute, and reads the point back.
+4. **The record:** the connector publishes `control.executed`, `control.refused` or `control.failed`.
 
-1. **The platform checks first:** the person is an administrator; a reason is given; control is enabled; the point is
-   listed.
-2. **It sends the command:** admin op `write`, with a new command id and an expiry one minute ahead.
-3. **The connector checks again:** schema, expiry, a command id seen before, limits.
-4. **The device:**
-   - The connector sends the command: direct, or select then execute.
-   - It reads the point back.
-   - The answer carries `readback` and the `steps` sent, for example
-     `["C_DC_NA_1:SELECT (activation confirmation)", "C_DC_NA_1:EXECUTE (...)", "C_RD_NA_1"]`.
-5. **The record:**
-   - The connector publishes event `control.executed`, `control.refused` or `control.failed`.
-   - The platform's audit log has a `control.write` line: who, the point, the value, the reason, the result and the
-     command id.
-
-HTTP answers:
-- **200:** executed.
-- **400:** no reason.
-- **403:** not an administrator.
-- **409:** refused before anything was sent: control disabled, not writable, out of limits, wrong type.
-- **502:** the device refused the command or did not answer.
+`POST /api/sources/{id}/write {tag_id, value, reason}` from step 5.1 remains. It is now the same as
+`POST /api/commands` with that source.
 
 ## Per protocol
 
