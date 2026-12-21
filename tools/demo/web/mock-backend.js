@@ -6755,6 +6755,10 @@
     if (p.startsWith("/api/energy")) { const r = await energyApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/insights") || p.startsWith("/api/analytics") || p === "/api/forecasts") return insightsApi(method, p, body, who, url);
     if (p.startsWith("/api/predictive") || p.startsWith("/api/work-orders")) return predictiveApi(method, p, body, who, url);
+    if (p === "/api/assistant/settings") return json({enabled: true, provider: "anthropic", model: "claude-sonnet-5-5", base_url: "https://api.anthropic.com", api_key_secret: "assistant-api-key",
+      max_steps: 8, ready: false, model_name: null, tools: ["now", "find", "latest", "history", "alarms_active", "alarm_history", "work_orders", "maintenance_due", "insights", "failure_risk", "energy_usage", "carbon", "oee", "shift_logbook"]});
+    if (p === "/api/assistant/conversations") return json({conversations: []});
+    if (p.startsWith("/api/assistant")) return err(409, "NOT_CONFIGURED", "this browser demo has no language model connected: on the platform an administrator sets Claude (with its key) or an on-premise model, and the assistant then answers from the site's data");
     if (p === "/api/maintenance") return json({plans: [], kinds: ["run_hours", "starts", "usage", "calendar", "condition"]});
     if (p === "/api/maintenance/due") return json({due: []});
     if (p === "/api/production") return json({lines: [], reasons: [], areas: [], areas_all: []});

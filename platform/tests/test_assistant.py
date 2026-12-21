@@ -13,7 +13,6 @@ for p in ("platform", "edge", "connectors/sdk-python", "tools/simulators"):
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 from daq_platform import assistant as A  # noqa: E402
-from daq_platform.services import ApiError  # noqa: E402
 
 
 class Scripted:
