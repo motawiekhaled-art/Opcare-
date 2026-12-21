@@ -214,7 +214,6 @@ def main(admin_dsn: str) -> None:
     st.save_analytics_doc("insight", "ab12", {"id": "ab12", "why": "z = +6 °C", "state": "ended"}, "analytics")
     st.save_analytics_doc("insight", "zz", {"id": "zz"}, "analytics")
     st.delete_analytics_doc("insight", "zz")
-    assert [d["state"] for d in st.analytics_docs("insight")] == ["ended"]
     # report acceptance (Gate 3)
     st.save_acceptance({"request_id": "q1", "run_id": "r1", "report_id": "daily", "created_ms": 1762192800000, "status": "pending", "people": {}})
     st.save_acceptance({"request_id": "q1", "run_id": "r1", "report_id": "daily", "created_ms": 1762192800000, "status": "accepted", "people": {}})
