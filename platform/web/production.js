@@ -169,6 +169,19 @@
           h("div", {class: "toolbar"}, h("label", {class: "check"}, h("input", {type: "checkbox", name: "issue", id: "lb-issue"}), h("span", {}, "An open issue (carried over until closed)")),
             h("button", {type: "submit", class: "btn primary", id: "lb-add"}, "Add"))) : null),
       h("section", {class: "panel", id: "lb-handover"}, h("h2", {}, "Handover"),
+        v.signoff?.handover ? h("pre", {class: "lb-handover-text", dir: "auto", id: "lb-handover-signed"}, v.signoff.handover) : null,
+        !v.signoff && can("operator") ? h("div", {id: "lb-draft"},
+          v.draft ? [h("p", {class: "muted small"}, v.draft.edited_by ? `${L().t("Edited by")} ${v.draft.edited_by}` : `${L().t("Drafted")} (${v.draft.by === "facts" ? L().t("from the shift's facts") : v.draft.by})`,
+              (v.draft.unverified || []).length ? [" · ", h("span", {class: "chip as-unverified"}, L().t("Not found in the facts:"), " ", (v.draft.unverified || []).join(", "))] : ""),
+            h("textarea", {id: "lb-draft-text", rows: 10, dir: "auto"}, v.draft.text),
+            h("div", {class: "toolbar"}, h("button", {type: "button", class: "btn", id: "lb-draft-save", onclick: async () => {
+              const x = await api(`/api/logbook/${enc(area)}/draft`, "PUT", {date: sh.date, shift: sh.name, text: $("lb-draft-text").value}); if (!x.ok) { toast(msg(x), "error"); return; } toast(L().t("Saved.")); here();
+            }}, "Save the handover text"))] : null,
+          h("button", {type: "button", class: "btn", id: "lb-draft-make", onclick: async (e) => {
+            e.target.disabled = true; e.target.textContent = L().t("Drafting…");
+            const x = await api(`/api/logbook/${enc(area)}/draft`, "POST", {date: sh.date, shift: sh.name, lang: (window.OpcareI18n?.lang || "en") === "ar" ? "ar" : "en"});
+            if (!x.ok) { toast(msg(x), "error"); e.target.disabled = false; return; } here();
+          }}, v.draft ? "Draft it again" : "Draft the handover")) : null,
         v.signoff ? h("p", {id: "lb-signed"}, L().t("Taken over and signed by"), " ", h("b", {translate: "no"}, v.signoff.signed_by), " · ", h("span", {translate: "no"}, `${dayTxt(v.signoff.at.slice(0, 10))} ${time(v.signoff.at)}`))
           : can("operator") ? h("button", {type: "button", class: "btn primary", id: "lb-sign", onclick: async () => {
             if (!confirm(L().t("Sign that you have read this shift's notes and take over?"))) return;

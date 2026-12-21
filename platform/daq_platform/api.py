@@ -103,6 +103,29 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return data
 
     # -------------------------------------------------------------- endpoints
+    # -------------------------------------------------------------- operations assistant (6.3)
+    async def as_ask(request):
+        who = await auth(request, "viewer")
+        d = await body_obj(request)
+        return JSONResponse(await platform.assistant.ask(d.get("question"), who["user"], d.get("conversation")))
+
+    async def as_conversations(request):
+        who = await auth(request, "viewer")
+        return JSONResponse({"conversations": await platform.assistant.conversations(who["user"])})
+
+    async def as_feedback(request):
+        who = await auth(request, "viewer")
+        p = request.path_params
+        return JSONResponse(await platform.assistant.feedback(p["cid"], p["tid"], await body_obj(request), who["user"]))
+
+    async def as_settings_get(request):
+        await auth(request, "engineer")
+        return JSONResponse(platform.assistant.view_settings())
+
+    async def as_settings_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.assistant.save_settings(await body_obj(request), who["user"]))
+
     # -------------------------------------------------------------- predictive maintenance (6.2)
     def pm():
         if not platform.predictive:
@@ -1261,6 +1284,19 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         await store.run(store.audit, who["user"], "logbook.issue.close", e["area"], e["entry_id"])
         return JSONResponse(e)
 
+    async def log_draft(request):
+        who = await auth(request, "operator")
+        d = await body_obj(request)
+        area = request.path_params["area"]
+        if request.method == "PUT":
+            if not d.get("date") or not d.get("shift"):
+                raise ApiError(400, "BAD_REQUEST", "date and shift")
+            out = await prod.edit_draft(area, str(d["date"]), str(d["shift"]), str(d.get("text") or ""), who["user"])
+        else:
+            out = await platform.assistant.draft_handover(area, d.get("date") or None, d.get("shift") or None, d.get("lang") or "en", who["user"])
+        await store.run(store.audit, who["user"], "logbook.handover.draft", area, f"{out['date']} {out['shift']} ({out.get('by', 'edited')})"[:200])
+        return JSONResponse(out)
+
     async def log_sign(request):
         who = await auth(request, "operator")
         d = await body(request)
@@ -1930,6 +1966,11 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/commands/points", cmd_points, methods=["GET"]),
         Route("/api/commands/{cid}", cmd_get, methods=["GET"]),
         Route("/api/commands/{cid}/{act}", cmd_decide, methods=["POST"]),
+        Route("/api/assistant/ask", as_ask, methods=["POST"]),
+        Route("/api/assistant/conversations", as_conversations, methods=["GET"]),
+        Route("/api/assistant/conversations/{cid}/turns/{tid}/feedback", as_feedback, methods=["POST"]),
+        Route("/api/assistant/settings", as_settings_get, methods=["GET"]),
+        Route("/api/assistant/settings", as_settings_put, methods=["PUT"]),
         Route("/api/predictive", pm_list, methods=["GET"]),
         Route("/api/predictive/run", pm_run, methods=["POST"]),
         Route("/api/predictive/settings", pm_settings_get, methods=["GET"]),
@@ -2063,6 +2104,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/maintenance/gate4", mnt_gate4, methods=["GET"]),
         Route("/api/logbook/{area}", log_shift, methods=["GET"]),
         Route("/api/logbook/{area}/sign", log_sign, methods=["POST"]),
+        Route("/api/logbook/{area}/draft", log_draft, methods=["POST", "PUT"]),
         Route("/api/logbook-entries", log_add, methods=["POST"]),
         Route("/api/logbook-entries/{eid}/close", log_close, methods=["POST"]),
         Route("/api/my/alarms", my_alarms, methods=["GET"]),

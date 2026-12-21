@@ -557,3 +557,15 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .pm-chart line.pm-med { stroke: #d97706; stroke-dasharray: 4 4; }
 td.spark { width: 40%; }
 td.spark .pm-chart figcaption { display: none; }
+
+/* Assistant (roadmap 6.3) */
+.as-turns { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-direction: column; gap: 14px; }
+.as-turn { border-bottom: 1px solid var(--blue-line); padding-bottom: 10px; }
+.as-q { font-weight: 600; margin: 0 0 6px; }
+.as-answer { white-space: pre-wrap; line-height: 1.55; }
+.chip.as-verified { background: #bbf7d0; color: #14532d; }
+.chip.as-unverified { background: #fde68a; color: #713f12; }
+.as-fb .btn { margin-inline-end: 6px; }
+.panel.warn { border-inline-start: 4px solid #d97706; }
+.lb-handover-text { white-space: pre-wrap; font-family: inherit; background: var(--blue-soft); padding: 10px; border-radius: 8px; }
+#lb-draft textarea { width: 100%; }

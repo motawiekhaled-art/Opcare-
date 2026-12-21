@@ -162,6 +162,33 @@ jobs:
           name: predictive-backtest
           path: pilots/gated-community/out/predictive/
 
+  assistant-eval:
+    name: "6.3 operations assistant · 50 questions (Arabic and English) on the live twin, graded against the platform's data (GC.17)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # set these repository secrets to grade a real model; without them the oracle check runs
+      ASSISTANT_PROVIDER: ${{ secrets.ASSISTANT_PROVIDER }}
+      ASSISTANT_API_KEY: ${{ secrets.ASSISTANT_API_KEY }}
+      ASSISTANT_MODEL: ${{ secrets.ASSISTANT_MODEL }}
+      ASSISTANT_BASE_URL: ${{ secrets.ASSISTANT_BASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages
+        run: |
+          pip install starlette uvicorn jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" reportlab XlsxWriter segno openpyxl "pyhanko>=0.25,<1" numpy
+      - name: GC.17 fifty questions
+        run: python -m pytest pilots/gated-community/tests/test_gc17_assistant.py -v -s -rs
+      - name: Answers and the engineers' grading sheet
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: assistant-eval
+          path: pilots/gated-community/out/assistant/
+
   pilot:
     name: Gated Community pilot · digital twin (17 sources, 11 protocols), templates, calculations, a year of history
     runs-on: ubuntu-latest
@@ -182,7 +209,7 @@ jobs:
         env:
           OPCARE_PILOT_HISTORY_DAYS: "365"
           OPCARE_REQUIRE_LIBREOFFICE: "1"
-        run: python -m pytest pilots -v -s -rs --deselect pilots/gated-community/tests/test_gc14_sat.py --deselect pilots/gated-community/tests/test_gc15_analytics.py --deselect pilots/gated-community/tests/test_gc16_predictive.py
+        run: python -m pytest pilots -v -s -rs --deselect pilots/gated-community/tests/test_gc14_sat.py --deselect pilots/gated-community/tests/test_gc15_analytics.py --deselect pilots/gated-community/tests/test_gc16_predictive.py --deselect pilots/gated-community/tests/test_gc17_assistant.py
 
   launcher:
     name: ${{ matrix.os }} · tests + double-click launcher self-test

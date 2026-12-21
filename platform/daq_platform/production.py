@@ -105,7 +105,8 @@ class ProductionService:
         self.lines: dict[str, dict] = {}
         self.codes: dict[str, dict] = {}            # "line|start_ms" -> {code, note, by, at}
         self.entries: dict[str, dict] = {}
-        self.signoffs: dict[str, dict] = {}         # "area|date|shift" -> {signed_by, at}
+        self.signoffs: dict[str, dict] = {}         # "area|date|shift" -> {signed_by, at, handover}
+        self.drafts: dict[str, dict] = {}           # "area|date|shift" -> the handover text being written (6.3)
         self.stop_wos: dict[str, dict] = {}         # "line|start_ms" -> {wo_id} (a work order opened from the stop, Gate 4)
         self.settings: dict = {"reasons": DEFAULT_REASONS, "areas": []}
 
@@ -115,7 +116,8 @@ class ProductionService:
 
     async def load(self) -> None:
         self.stop_wos = {}
-        for kind, into in (("line", self.lines), ("code", self.codes), ("entry", self.entries), ("signoff", self.signoffs), ("stopwo", self.stop_wos)):
+        for kind, into in (("line", self.lines), ("code", self.codes), ("entry", self.entries), ("signoff", self.signoffs), ("stopwo", self.stop_wos),
+                           ("draft", self.drafts)):
             into.clear()
             for d in await self.store.run(self.store.production_docs, kind):
                 into[d["_id"]] = {k: v for k, v in d.items() if k != "_id"}
@@ -388,6 +390,24 @@ class ProductionService:
         await self.store.run(lambda: self.store.save_production_doc("entry", entry_id, e, user))
         return e
 
+    async def save_draft(self, area_id: str, day: str, shift: str, draft: dict, user: str) -> dict:
+        """The handover text of a shift, drafted by the assistant (step 6.3) or typed; edited until the handover is signed."""
+        self.area(area_id)
+        key = f"{area_id}|{day}|{shift}"
+        if key in self.signoffs:
+            raise ApiError(409, "SIGNED", "the handover is already signed")
+        text = _text(draft.get("text"), "text", 6000, required=True)
+        d = {**{k: draft.get(k) for k in ("lang", "by", "unverified", "generated", "generated_by") if draft.get(k) is not None},
+             "area": area_id, "date": day, "shift": shift, "text": text, "edited_by": draft.get("edited_by"), "saved": ms_to_iso(self.clock())}
+        await self.store.run(lambda: self.store.save_production_doc("draft", key, d, user))
+        self.drafts[key] = d
+        return d
+
+    async def edit_draft(self, area_id: str, day: str, shift: str, text: str, user: str) -> dict:
+        key = f"{area_id}|{day}|{shift}"
+        cur = self.drafts.get(key) or {}
+        return await self.save_draft(area_id, day, shift, {**cur, "text": text, "edited_by": user}, user)
+
     async def sign(self, area_id: str, day: str, shift: str, user: str) -> dict:
         a = self.area(area_id)
         sh = next((s for s in self.shift_instances(a["shifts"], date.fromisoformat(day), date.fromisoformat(day) + timedelta(days=1)) if s["name"] == shift), None)
@@ -399,6 +419,8 @@ class ProductionService:
         if key in self.signoffs:
             raise ApiError(409, "SIGNED", f"already signed by {self.signoffs[key]['signed_by']}")
         s = {"area": area_id, "date": day, "shift": shift, "signed_by": user, "at": ms_to_iso(self.clock())}
+        if key in self.drafts:                         # the handover text as it stood when signed
+            s["handover"] = self.drafts[key]["text"]
         await self.store.run(lambda: self.store.save_production_doc("signoff", key, s, user))
         self.signoffs[key] = s
         return s
@@ -431,6 +453,7 @@ class ProductionService:
         nb = lambda s: {"date": s["date"], "name": s["name"]} if s else None            # noqa: E731
         return {"area": a, "shift": sh, "entries": sorted(mine, key=lambda e: e["created"]), "carried": sorted(carried, key=lambda e: e["created"]),
                 "summary": summary, "signoff": self.signoffs.get(f"{area_id}|{sh['date']}|{sh['name']}"),
+                "draft": self.drafts.get(f"{area_id}|{sh['date']}|{sh['name']}"),
                 "previous": nb(all_sh[i - 1] if i > 0 else None), "next": nb(all_sh[i + 1] if i + 1 < len(all_sh) else None)}
 
     async def summary(self, a: dict, f: int, t: int) -> dict:
