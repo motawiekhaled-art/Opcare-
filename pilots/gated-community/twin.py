@@ -222,6 +222,18 @@ class Twin:
     def sources(self) -> list[dict]:
         return [s.config() for s in self.systems.values() if (self.with_cameras or s.type != "camera") and (self.with_chargers or s.type != "ocpp")]
 
+    def field_reading(self, tag_id: str):
+        """What the device itself shows for a tag (its local display), from the last step: for the SAT (Gate 5)."""
+        if not hasattr(self, "_points"):
+            self._points = {f"{SITE}.{p.tag}": p for sys_ in self.systems.values() for p in sys_.points}
+        p = self._points.get(tag_id)
+        if p is None or not hasattr(self, "last_v"):
+            return None
+        try:
+            return p.get(self.last_v)
+        except (KeyError, IndexError, TypeError):
+            return None
+
     def tag_count(self) -> int:
         return sum(len(c["points"]) for c in self.sources())
 
@@ -516,6 +528,7 @@ class Twin:
     def step(self, now: float, n: int = 0) -> None:
         self._take_writes()
         v = self.model.step(now)
+        self.last_v = v
         self._feed_modbus(v)
         self._feed_ua(v)
         self._feed_rtu(v)

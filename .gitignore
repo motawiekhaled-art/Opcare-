@@ -8,3 +8,4 @@ __pycache__/
 .DS_Store
 .interop/
 pilots/control-rig/out/
+pilots/gated-community/out/sat/
