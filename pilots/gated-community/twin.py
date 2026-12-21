@@ -313,6 +313,8 @@ class Twin:
         mb(ut, "sl1.p1.motor-current", "sl1", "holding_register", 2, "float32", "float", lambda v: v["sewage"]["i1"], "A")
         mb(ut, "sl1.p2.motor-current", "sl1", "holding_register", 4, "float32", "float", lambda v: v["sewage"]["i2"], "A")
         mb(ut, "sl1.pumped-total", "sl1", "holding_register", 6, "uint32", "float", lambda v: v["sewage"]["total"], "m3", 0.01)
+        mb(ut, "sl1.p1.fault", "sl1", "coil", 3, "bool", "bool", lambda v: v["sewage"]["f1"])
+        mb(ut, "sl1.p2.fault", "sl1", "coil", 4, "bool", "bool", lambda v: v["sewage"]["f2"])
         ut.connection["devices"].append({"id": "irr-main", "unit_id": 3})
         mb(ut, "irrigation.main-meter.flow", "irr-main", "holding_register", 0, "float32", "float", lambda v: v["water_meters"]["irrigation"]["flow"], "m3/h")
         mb(ut, "irrigation.main-meter.total", "irr-main", "holding_register", 2, "uint32", "float", lambda v: v["water_meters"]["irrigation"]["total"], "m3", 0.01)
@@ -474,7 +476,7 @@ class Twin:
         for gid in ("gate-1", "gate-2"):
             for key, sig, dt in (("barrier", "barrier", "string"), ("entries_today", "entries-today", "int"), ("exits_today", "exits-today", "int"),
                                  ("visitors_inside", "visitors-inside", "int"), ("last_plate", "last-plate", "string"), ("last_event", "last-event", "string"),
-                                 ("online", "online", "bool")):
+                                 ("online", "online", "bool"), ("barrier_fault", "barrier-fault", "bool"), ("cycle_time", "barrier-cycle-time", "float")):
                 ac.points.append(P(f"{gid}.{sig}", dt, (lambda v, gid=gid, key=key: v["gates"][gid][key]),
                                    {"request": "gates", "pointer": f"/gates/[id={gid}]/{key}", "time_pointer": "/ts"}))
         # perimeter (MQTT JSON)

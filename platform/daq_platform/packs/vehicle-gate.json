@@ -96,8 +96,31 @@
     "communication ok",
     "connected"
    ]
+  },
+  {
+   "role": "barrier_fault",
+   "label": "Barrier fault",
+   "data_type": "bool",
+   "match": [
+    "barrier fault",
+    "boom fault",
+    "barrier alarm"
+   ]
+  },
+  {
+   "role": "barrier_cycle_time",
+   "label": "Barrier cycle time",
+   "data_type": "number",
+   "match": [
+    "barrier cycle time",
+    "cycle time",
+    "opening time"
+   ],
+   "units": [
+    "s"
+   ]
   }
  ],
  "kind": "equipment",
- "version": 1
+ "version": 2
 }

@@ -103,6 +103,40 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return data
 
     # -------------------------------------------------------------- endpoints
+    # -------------------------------------------------------------- predictive maintenance (6.2)
+    def pm():
+        if not platform.predictive:
+            raise ApiError(503, "UNAVAILABLE", "predictive maintenance needs NumPy on the platform computer")
+        return platform.predictive
+
+    async def pm_list(request):
+        await auth(request, "viewer")
+        return JSONResponse(pm().list())
+
+    async def pm_get(request):
+        await auth(request, "viewer")
+        return JSONResponse(pm().get(request.path_params["aid"]))
+
+    async def pm_run(request):
+        await auth(request, "engineer")
+        return JSONResponse(await pm().run("manual"))
+
+    async def pm_settings_get(request):
+        await auth(request, "engineer")
+        return JSONResponse(pm().view_settings())
+
+    async def pm_settings_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await pm().save_settings(await body_obj(request), who["user"]))
+
+    async def pm_backtest_get(request):
+        await auth(request, "viewer")
+        return JSONResponse(await pm().backtest() or {})
+
+    async def pm_backtest_post(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await pm().save_backtest(await body_obj(request), who["user"]))
+
     # -------------------------------------------------------------- insights and forecasts (6.1)
     async def insights_list(request):
         await auth(request, "viewer")
@@ -1266,7 +1300,11 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
 
     async def update_work_order(request):
         who = await auth(request, "operator")
-        w = await field.update(wo_id(request), await body(request), who["user"])
+        data = await body(request)
+        cur = await field.get(wo_id(request))
+        if cur["state"] == "requested" and isinstance(data, dict) and data.get("state") and ROLES.get(who["role"], 0) < ROLES["engineer"]:
+            raise ApiError(403, "FORBIDDEN", "a request of the predictive model is approved or cancelled by a planner (engineer)")
+        w = await field.update(wo_id(request), data, who["user"])
         await store.run(store.audit, who["user"], "workorder.update", str(w["wo_id"]), w["state"])
         return JSONResponse(w)
 
@@ -1892,6 +1930,13 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/commands/points", cmd_points, methods=["GET"]),
         Route("/api/commands/{cid}", cmd_get, methods=["GET"]),
         Route("/api/commands/{cid}/{act}", cmd_decide, methods=["POST"]),
+        Route("/api/predictive", pm_list, methods=["GET"]),
+        Route("/api/predictive/run", pm_run, methods=["POST"]),
+        Route("/api/predictive/settings", pm_settings_get, methods=["GET"]),
+        Route("/api/predictive/settings", pm_settings_put, methods=["PUT"]),
+        Route("/api/predictive/backtest", pm_backtest_get, methods=["GET"]),
+        Route("/api/predictive/backtest", pm_backtest_post, methods=["POST"]),
+        Route("/api/predictive/assets/{aid}", pm_get, methods=["GET"]),
         Route("/api/insights", insights_list, methods=["GET"]),
         Route("/api/insights/{iid}", insight_get, methods=["GET"]),
         Route("/api/insights/{iid}/feedback", insight_feedback, methods=["POST"]),

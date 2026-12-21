@@ -545,3 +545,15 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 .chip.ins-dismissed { background: #fecaca; color: #7f1d1d; }
 .ins-chart { margin: 8px 0; }
 .ins-chart svg { max-width: 100%; height: auto; background: var(--blue-soft); border-radius: 8px; }
+
+/* Failure risk (roadmap 6.2) */
+.chip.pm-high { background: #fecaca; color: #7f1d1d; }
+.chip.pm-medium { background: #fde68a; color: #713f12; }
+.chip.pm-low { background: #bbf7d0; color: #14532d; }
+.chip.pm-repair, .chip.pm-unknown { background: #e5e7eb; color: #374151; }
+.pm-chart { margin: 6px 0; }
+.pm-chart svg { background: var(--blue-soft); border-radius: 8px; max-width: 100%; height: auto; }
+.pm-chart line.pm-high { stroke: #dc2626; stroke-dasharray: 4 4; }
+.pm-chart line.pm-med { stroke: #d97706; stroke-dasharray: 4 4; }
+td.spark { width: 40%; }
+td.spark .pm-chart figcaption { display: none; }

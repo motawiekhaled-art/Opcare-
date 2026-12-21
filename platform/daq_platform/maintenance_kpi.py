@@ -151,7 +151,7 @@ class MaintenanceScorecard:
 
         # ------------------------------------------------ corrective work orders on assets
         hours = (t - f) / HOUR
-        corr = [w for w in wos if not w.get("maintenance") and f <= w["created_ms"] < t and w["state"] != "cancelled"]
+        corr = [w for w in wos if not w.get("maintenance") and not w.get("prediction") and f <= w["created_ms"] < t and w["state"] != "cancelled"]
         by_asset: dict[str, dict] = {}
         for w in corr:
             a = w.get("asset_id") or ""
@@ -166,7 +166,8 @@ class MaintenanceScorecard:
         rep_h = [h for d in by_asset.values() for h in d["repair_h"]]
 
         # ------------------------------------------------ work orders opened in the period, closed in the platform
-        opened = [w for w in wos if f <= w["created_ms"] < t]
+        # (a request of the predictive model still waiting for the planner, step 6.2, is not a work order yet)
+        opened = [w for w in wos if f <= w["created_ms"] < t and w["state"] != "requested"]
         done = [w for w in opened if w["state"] == "done" and (w.get("result") or "").strip() and self.closer(w)]
         waiting = [w for w in opened if w["state"] in ("open", "in_progress") and self.due_ms(w) >= now]
         cancelled = [w for w in opened if w["state"] == "cancelled"]
@@ -174,7 +175,8 @@ class MaintenanceScorecard:
         wo = {"opened": len(opened), "done": len(done), "open_not_due": len(waiting), "cancelled": len(cancelled),
               "open_overdue": sum(1 for w in opened if w["state"] in ("open", "in_progress") and self.due_ms(w) < now),
               "closed_in_platform": _r(len(done) / counted) if counted else None, "preventive": sum(1 for w in opened if w.get("maintenance")),
-              "corrective": sum(1 for w in opened if not w.get("maintenance"))}
+              "corrective": sum(1 for w in opened if not w.get("maintenance") and not w.get("prediction")),
+              "predictive": sum(1 for w in opened if w.get("prediction"))}
         bd_total = sum(x["seconds"] for x in breakdowns)
         rel = {"breakdowns": len(breakdowns), "covered": covered, "coverage": _r(covered / len(breakdowns)) if breakdowns else None,
                "downtime_min": _r(bd_total / 60, 1), "mttr_min": _r(bd_total / 60 / len(breakdowns), 1) if breakdowns else None,

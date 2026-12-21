@@ -43,6 +43,7 @@
     if (!window.opcareMe) { const r = await api("/api/me"); if (r.ok) window.opcareMe = r.data; }
     if (hash.startsWith("#maintenance-plan-")) return planForm(root, decodeURIComponent(hash.slice(18)));
     if (hash.startsWith("#maintenance-gate")) return gate4(root);
+    if (hash.startsWith("#maintenance-risk")) return window.OpcarePredictive.route(root, hash);
     return dueList(root);
   }
 
@@ -74,6 +75,7 @@
         onclick: () => { st.filter = k; dueList(root); }}, t)), can("engineer") ? h("button", {type: "button", class: "btn small", id: "mnt-check", onclick: async () => {
           const r = await api("/api/maintenance/check", "POST"); if (!r.ok) { toast(msg(r), "error"); return; }
           toast(`${r.data.opened.length} ${L().t("work order(s) opened")}`); dueList(root); }}, "Check now") : null,
+        h("a", {class: "btn small", href: "#maintenance-risk", id: "mnt-risk-link"}, "Failure risk"),
         h("a", {class: "btn small", href: "#maintenance-gate", id: "mnt-gate-link"}, "Monthly scorecard (Gate 4)")),
       h("section", {class: "panel"}, rows.length ? h("table", {class: "grid compact", id: "mnt-due"},
         h("thead", {}, h("tr", {}, ["Equipment", "Plan", "Status", "Triggers", "Last done", "Work order", ""].map((x) => h("th", {scope: "col"}, x)))),

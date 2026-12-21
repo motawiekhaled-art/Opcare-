@@ -6,7 +6,7 @@
     meter rounds  readings typed in where there is no connection; they go into history like connector values
 
 A work order:
-    {"wo_id", "title", "asset_id", "alarm_id", "priority", "state": open | in_progress | done | cancelled, "assignee",
+    {"wo_id", "title", "asset_id", "alarm_id", "priority", "state": requested | open | in_progress | done | cancelled, "assignee",
      "created_by", "log": [{"ts", "by", "kind": created | note | state | photo | assigned, "text", "photo_id"}], "result"}
 Readings sent twice (a phone that lost the answer and sends its queue again) are kept once: each carries a client_id.
 """
@@ -18,8 +18,9 @@ import uuid
 from .services import ApiError
 from .store import iso_to_ms, ms_to_iso, now_ms
 
-STATES = ("open", "in_progress", "done", "cancelled")
-NEXT = {"open": {"in_progress", "done", "cancelled"}, "in_progress": {"open", "done", "cancelled"}, "done": {"open"}, "cancelled": {"open"}}
+STATES = ("requested", "open", "in_progress", "done", "cancelled")
+# requested: raised by the predictive model (6.2) for the planner, who approves it (open) or cancels it
+NEXT = {"requested": {"open", "cancelled"}, "open": {"in_progress", "done", "cancelled"}, "in_progress": {"open", "done", "cancelled"}, "done": {"open"}, "cancelled": {"open"}}
 PRIORITIES = ("critical", "high", "medium", "low")
 PHOTO_TYPES = {"image/jpeg", "image/png", "image/webp"}
 MAX_PHOTO = 6 * 1024 * 1024
@@ -116,6 +117,9 @@ class FieldWork:
             doc["maintenance"] = data["maintenance"]
         if data.get("lockout"):                    # a lock-out / permit to work: no command on this equipment while open (5.2)
             doc["lockout"] = True
+        if isinstance(data.get("prediction"), dict) and user == "predictive":            # a request from the predictive model (6.2)
+            doc["prediction"] = data["prediction"]
+            doc["state"] = "requested"
         if link:
             doc["link"] = link
         wo_id = await self.store.run(self.store.create_work_order, doc)
@@ -165,7 +169,7 @@ class FieldWork:
                 await self.platform.alarms.comment(w["alarm_id"], f"work order #{w['wo_id']} done by {user}: {w['result'][:200]}", user)
         if changed:
             keep = {k: w[k] for k in ("title", "asset_id", "alarm_id", "priority", "state", "assignee", "created_by", "description", "log", "result", "photos")}
-            for k in ("maintenance", "link", "lockout"):
+            for k in ("maintenance", "link", "lockout", "prediction"):
                 if w.get(k):
                     keep[k] = w[k]
             await self.store.run(self.store.update_work_order, w["wo_id"], keep)
@@ -189,7 +193,7 @@ class FieldWork:
         w["photos"] = (w.get("photos") or []) + [pid]
         w["log"].append({"ts": ms_to_iso(self.clock()), "by": user, "kind": "photo", "text": _txt(caption, 200), "photo_id": pid})
         keep = {k: w[k] for k in ("title", "asset_id", "alarm_id", "priority", "state", "assignee", "created_by", "description", "log", "result", "photos")}
-        for k in ("maintenance", "link", "lockout"):            # a photo keeps what the work order was opened from
+        for k in ("maintenance", "link", "lockout", "prediction"):            # a photo keeps what the work order was opened from
             if w.get(k):
                 keep[k] = w[k]
         await self.store.run(self.store.update_work_order, w["wo_id"], keep)

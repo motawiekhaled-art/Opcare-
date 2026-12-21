@@ -10,3 +10,4 @@ __pycache__/
 pilots/control-rig/out/
 pilots/gated-community/out/sat/
 pilots/gated-community/out/analytics/
+pilots/gated-community/out/predictive/

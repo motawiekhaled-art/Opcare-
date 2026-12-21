@@ -142,6 +142,10 @@ the technicians' app — the **Maintenance** tab.
   readings, villa leaks and network losses, tanks, bearings and bins heading for their limit, and tomorrow's energy
   demand is forecast. Statistics by default, machine learning where the backtest shows a clear gain; each insight says
   why, people confirm or dismiss it, and rules promote insights to alarms. The backtest on the twin is GC.15.
+- Predictive maintenance (step 6.2, `docs/analytics/predictive-maintenance.md`, **Maintenance › Failure risk**):
+  every pump, chiller, AHU, transformer, lift and barrier gets a daily failure risk for the next 30 days from its
+  condition (its signals against how it ran when healthy) and its type's failure history, with the reasons; a high
+  risk raises a work order request for the planner. The backtest on the twin is GC.16.
 
 ## Production (Phase 4)
 

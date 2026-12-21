@@ -52,7 +52,7 @@ WORDS = {
            "line": "الخط", "wo_mttr": "متوسط زمن إغلاق أمر عمل تصحيحي", "due": "الاستحقاق", "status": "الحالة"},
 }
 STATUS_AR = {"on_time": "في موعدها", "late": "متأخرة", "overdue": "متجاوزة الموعد", "missed": "ملغاة"}
-STATE_AR = {"open": "مفتوح", "in_progress": "قيد التنفيذ", "done": "منتهٍ", "cancelled": "ملغى"}
+STATE_AR = {"requested": "مطلوب (بانتظار المخطط)", "open": "مفتوح", "in_progress": "قيد التنفيذ", "done": "منتهٍ", "cancelled": "ملغى"}
 
 AR = re.compile(r"[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
 LTR = re.compile(r"[A-Za-z0-9]")
