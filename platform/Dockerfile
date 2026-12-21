@@ -15,7 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPCARE_SCHEMA_DIR=/opcare/schem
 # certify site acceptance test PDFs and check their signatures (Gate 5). The report font, IBM Plex Sans Arabic, is under the SIL Open Font Licence (fonts/).
 RUN pip install --no-cache-dir "starlette>=0.40" "uvicorn>=0.30" "paho-mqtt>=2.1,<3" "psycopg[binary]>=3.2" \
     "jsonschema>=4.18" "referencing>=0.30" "cryptography>=42" "tzdata>=2024.1" \
-    "reportlab>=4.1" "XlsxWriter>=3.1" "segno>=1.5" "pyhanko>=0.25,<1"
+    "reportlab>=4.1" "XlsxWriter>=3.1" "segno>=1.5" "pyhanko>=0.25,<1" "numpy>=1.26" "scikit-learn>=1.4"
 
 COPY connectors/sdk-python/opcare_connector_sdk /app/opcare_connector_sdk
 COPY platform/daq_platform /app/daq_platform

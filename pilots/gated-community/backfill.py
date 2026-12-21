@@ -35,15 +35,18 @@ def _iso(sec: float) -> str:
 
 
 async def backfill(store, model: Model, until: float | None = None, step_s: float = 3600.0, batch: int = 20000,
-                   watch: set | None = None, on_step=None) -> dict:
+                   watch: set | None = None, on_step=None, before_step=None, alter=None) -> dict:
     """watch / on_step: on_step(t, {tag: value}) after each step with the values of the watched tags (the twin's utility
-    reads its meters this way, step 3.1)."""
+    reads its meters this way, step 3.1). before_step(t, model): switch incidents on and off (the fault plan of the 6.1
+    backtest); alter(t, tag, value) -> value: what a faulty sensor reports instead."""
     until = until or time.time()
     points = history_points(model)
     t, n, rows = model.t, 0, []
     started = time.perf_counter()
     while t + step_s <= until:
         t += step_s
+        if before_step:
+            before_step(t, model)
         v = model.step(t, max_dt=step_s)
         ts = _iso(t)
         seen = {} if on_step else None
@@ -53,6 +56,8 @@ async def backfill(store, model: Model, until: float | None = None, step_s: floa
                 val = bool(val)
             elif p.dtype == "enum" or p.dtype == "int":
                 val = int(val)
+            if alter:
+                val = alter(t, p.tag, val)
             rows.append({"t": f"{T.SITE}.{p.tag}", "v": val, "q": 192, "ts": ts, "rx": ts})
             if seen is not None and rows[-1]["t"] in watch:
                 seen[rows[-1]["t"]] = val

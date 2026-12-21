@@ -103,6 +103,45 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return data
 
     # -------------------------------------------------------------- endpoints
+    # -------------------------------------------------------------- insights and forecasts (6.1)
+    async def insights_list(request):
+        await auth(request, "viewer")
+        q = request.query_params
+        return JSONResponse(platform.analytics.list(q.get("state") or "open", q.get("use_case") or None))
+
+    async def insight_get(request):
+        await auth(request, "viewer")
+        iid = request.path_params["iid"]
+        return JSONResponse({**platform.analytics.get(iid), "series": await platform.analytics.series(iid)})
+
+    async def insight_feedback(request):
+        who = await auth(request, "operator")
+        return JSONResponse(await platform.analytics.feedback(request.path_params["iid"], await body_obj(request), who["user"]))
+
+    async def forecasts_list(request):
+        await auth(request, "viewer")
+        return JSONResponse({"forecasts": list(platform.analytics.forecasts.values())})
+
+    async def analytics_settings_get(request):
+        await auth(request, "engineer")
+        return JSONResponse(platform.analytics.view_settings())
+
+    async def analytics_settings_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.analytics.save_settings(await body_obj(request), who["user"]))
+
+    async def analytics_run(request):
+        await auth(request, "engineer")
+        return JSONResponse(await platform.analytics.run("manual"))
+
+    async def analytics_backtest_get(request):
+        await auth(request, "viewer")
+        return JSONResponse(await platform.analytics.backtest() or {})
+
+    async def analytics_backtest_post(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.analytics.save_backtest(await body_obj(request), who["user"]))
+
     # -------------------------------------------------------------- site acceptance test (Gate 5)
     async def sat_list(request):
         await auth(request, "viewer")
@@ -1853,6 +1892,15 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/commands/points", cmd_points, methods=["GET"]),
         Route("/api/commands/{cid}", cmd_get, methods=["GET"]),
         Route("/api/commands/{cid}/{act}", cmd_decide, methods=["POST"]),
+        Route("/api/insights", insights_list, methods=["GET"]),
+        Route("/api/insights/{iid}", insight_get, methods=["GET"]),
+        Route("/api/insights/{iid}/feedback", insight_feedback, methods=["POST"]),
+        Route("/api/forecasts", forecasts_list, methods=["GET"]),
+        Route("/api/analytics/settings", analytics_settings_get, methods=["GET"]),
+        Route("/api/analytics/settings", analytics_settings_put, methods=["PUT"]),
+        Route("/api/analytics/run", analytics_run, methods=["POST"]),
+        Route("/api/analytics/backtest", analytics_backtest_get, methods=["GET"]),
+        Route("/api/analytics/backtest", analytics_backtest_post, methods=["POST"]),
         Route("/api/sat", sat_list, methods=["GET"]),
         Route("/api/sat", sat_create, methods=["POST"]),
         Route("/api/sat/{sid}", sat_get, methods=["GET"]),
