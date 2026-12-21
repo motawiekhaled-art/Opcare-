@@ -118,7 +118,7 @@ clears when the power returns.
 | GC.9 Shift logbooks | gate guards (2 shifts), utilities control room (3 shifts), maintenance workshop (working days) | the summary counts the shift's alarms and work orders under the area; open issues carried over and closed; handover signed once (pass) | done (twin) |
 | GC.10 Gate 4 | the compound's maintenance replayed for 30 days | PM compliance, work orders closed in the platform, MTTR from corrective work orders, monthly report accepted (pass) | done (twin) |
 | GC.11 | control / AI | each phase gate run on the community | |
-| GC.15 Anomaly detection and forecasting (6.1) | half a year of history with known faults (sensor faults, leaks, bursts, supply cuts, bearing wear); every model scored; then the live service on the same history | precision and recall ≥ 80 %, day-ahead energy error ≤ 10 %: water, tanks and bearings, energy met; abnormal values below (precision 95 %, recall 72 % tuned; 78 % / 69 % held out) | backtest done; pattern detector short of target |
+| GC.15 Anomaly detection and forecasting (6.1) | half a year of history with known faults (sensor faults, leaks, bursts, supply cuts, bearing wear); every model scored; then the live service on the same history | precision and recall ≥ 80 %, day-ahead energy error ≤ 10 %: water, tanks and bearings, energy met; abnormal values below (precision 92 %, recall 72 % tuned; 79 % / 68 % held out) | backtest done; pattern detector short of target |
 
 ## Notifications
 
@@ -292,7 +292,7 @@ See `docs/control/control-from-the-platform.md`.
 
 `analytics_backtest.py` generates the history (`backfill.py` with the fault plan of `faults.py` switched in), runs
 every model of `platform/daq_platform/analytics` over it and scores them; `tests/test_gc15_analytics.py` (a CI job
-of its own, about 10 minutes) checks the result and then runs the live service on the same history at an hour inside
+of its own, about 6 minutes) checks the result and then runs the live service on the same history at an hour inside
 a leak it found: the insight opens and its alarm is raised. The report is `out/analytics/backtest.md`.
 
 ```bash

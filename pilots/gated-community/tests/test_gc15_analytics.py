@@ -7,7 +7,7 @@ README. Then the live service runs on the same history: an hour inside one of th
 and, by the promotion rule, raises an alarm.
 
 The report goes to pilots/gated-community/out/analytics/ (a CI artifact).
-Run from the repository root:  python -m pytest pilots/gated-community/tests/test_gc15_analytics.py -s   (about 15 minutes)
+Run from the repository root:  python -m pytest pilots/gated-community/tests/test_gc15_analytics.py -s   (about 6 minutes)
 """
 import asyncio
 import pathlib

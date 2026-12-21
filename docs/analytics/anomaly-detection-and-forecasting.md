@@ -54,17 +54,18 @@ than the statistics (for forecasts: a day-ahead error at least half a point lowe
   the alert came before the crossing.
 - Forecasts: the error of each day's energy (MAPE), plus hourly and peak errors.
 
-The thresholds were tuned on fault plan 61 (182 days). Plan 63 (365 days) was not used for tuning.
+The thresholds were tuned on fault plan 61 (182 days). Plan 63 (365 days) was not used for tuning. The figures are
+from the runs of 21 December 2026 (the history ends at the hour of the run, so they move by a point or two between runs).
 
 | Use case | Model | Plan 61, 182 days (tuned) | Plan 63, 365 days (held out) | Target |
 |---|---|---|---|---|
-| Abnormal values | statistics | precision 94.8 %, recall 72.4 % (21/29) | precision 78.4 %, recall 69.1 % (47/68) | 80 % / 80 % — **not met** |
-| Abnormal values | isolation forest | precision 9.6 %, recall 58.6 % | precision 5.4 %, recall 55.9 % | not chosen |
+| Abnormal values | statistics | precision 92.3 %, recall 72.4 % (21/29) | precision 79.2 %, recall 67.6 % (46/68) | 80 % / 80 % — **not met** |
+| Abnormal values | isolation forest | precision 10.4 %, recall 72.4 % | precision 6.1 %, recall 50.0 % | not chosen |
 | Water leaks and losses | statistics | 100 % / 100 % (26/26) | 100 % / 100 % (42/42) | met |
 | Tanks and bearings | statistics | 100 % / 100 % (10/10) | 100 % / 100 % (10/10) | met |
-| Energy, day ahead | statistics | 2.8 % | 2.9 % | ≤ 10 %: met |
-| Energy, day ahead | seasonal naive | 6.5 % | 5.2 % | — |
-| Energy, day ahead | gradient boosting | ML_182 | ML_365 | chosen only if 0.5 point better |
+| Energy, day ahead | statistics | 2.8 % | 2.9 % | ≤ 10 %: met (chosen) |
+| Energy, day ahead | seasonal naive | 6.5 % | 5.3 % | — |
+| Energy, day ahead | gradient boosting | 2.8 % | 3.6 % | not chosen (no clear gain) |
 
 ### Where abnormal values fall short
 
