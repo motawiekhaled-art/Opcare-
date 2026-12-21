@@ -35,7 +35,7 @@ def _ntcip_table() -> dict:
     return out
 
 BANNER = ('<div class="demo-banner" role="note"><strong>Interactive demo</strong> &middot; simulated devices run in your '
-          'browser; changes reset when you reload. Admins manage users in the <a href="#admin">Admin</a> tab. Try <a href="#new-source">+ New source</a> &rarr; '
+          'browser; changes reset when you reload. New in step 6.1: the <a href="#insights">Insights</a> tab, with a run of the models on half a year of the gated-community twin (leaks, a tank running low, a bearing wearing out, tomorrow\'s energy). Admins manage users in the <a href="#admin">Admin</a> tab. Try <a href="#new-source">+ New source</a> &rarr; '
           '<b>Energy &amp; Utilities</b> &rarr; IEC 61850 (feeder relay, reports), IEC 104 (substation gateway) or DNP3 (feeder RTU), <b>Building Automation</b> &rarr; BACnet/IP (AHU and VAVs), <b>Video &amp; Cameras</b> &rarr; ONVIF (gate camera with events) or RTSP (loading bay), <b>Industrial PLC</b> &rarr; OPC UA (bottling line: certificate, trust, browse), <b>IT &amp; Network</b> &rarr; SNMP (switch + UPS), <b>IoT Sensors</b> &rarr; MQTT / Sparkplug B (water meters + solar plant) or UDP datagrams (GPS + weather station), '
           '<b>Databases</b> &rarr; SQL Server (plant historian: read-only queries, browse tables), <b>Web &amp; Cloud APIs</b> &rarr; REST (tank farm portal, API key), <b>Files</b> &rarr; Folder or SFTP (lab and logger exports), '
           '<b>Medical</b> &rarr; HL7 v2 (ICU monitor gateway), IEEE 11073 SDC (bed monitor), ASTM (chemistry analyzer) or FHIR R4 (hospital server; patient IDs pseudonymised), '
@@ -82,6 +82,7 @@ def build() -> str:
                    "noise": sorted(asset_templates.NOISE), "units": asset_templates.UNIT_ALIASES,
                    "address_skip": sorted(asset_templates.ADDRESS_SKIP), "type_ok": {k: sorted(v) for k, v in asset_templates.TYPE_OK.items()}},
                    ensure_ascii=False) + ";\n"
+               "window.__DEMO_INSIGHTS__ = " + (ROOT / "tools" / "demo" / "demo_insights.json").read_text(encoding="utf-8").strip() + ";\n"
                "window.__DEMO_ASSETS__ = " + (ROOT / "tools" / "demo" / "demo_assets.json").read_text(encoding="utf-8").strip() + ";")
     return ("<title>Opcare DAQ Live Demo</title>\n"
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
@@ -105,6 +106,7 @@ def build() -> str:
             + script((WEB / "energy.js").read_text(encoding="utf-8"))
             + script((WEB / "maintenance.js").read_text(encoding="utf-8"))
             + script((WEB / "production.js").read_text(encoding="utf-8"))
+            + script((WEB / "insights.js").read_text(encoding="utf-8"))
             + script((WEB / "lang-btn.js").read_text(encoding="utf-8")))
 
 

@@ -248,7 +248,7 @@ class AnalyticsService:
                 if len(pairs) >= 20:
                     fsum, asum = sum(p[0] for p in pairs if p[0] is not None), sum(p[1] for p in pairs)
                     score = {"day": prev["day"], "error_pct": round(100 * abs(fsum - asum) / abs(asum), 2) if asum else None, "hours": len(pairs)}
-            doc = {"target": target, "model": model, "made": ms_to_iso(self.clock()), "day": ms_to_iso(int(ext_times[start]))[:10],
+            doc = {"target": target, "model": model, "made": ms_to_iso(self.clock()), "day": self._local_day(int(ext_times[start])),
                    "hours": [{"ts": ms_to_iso(int(ext_times[start + k])), "ts_ms": int(ext_times[start + k]), "kw": core.r(f[k], 2)} for k in range(24)],
                    "energy_kwh": core.r(float(np.nansum(f)), 1), "peak_kw": core.r(float(np.nanmax(f)), 2) if np.any(~np.isnan(f)) else None,
                    "peak_at": ms_to_iso(int(ext_times[start + int(np.nanargmax(f))])) if np.any(~np.isnan(f)) else None,
@@ -257,6 +257,10 @@ class AnalyticsService:
             await self.store.run(self.store.save_analytics_doc, "forecast", target, doc, "analytics")
             n += 1
         return n
+
+    def _local_day(self, ms: int) -> str:
+        from datetime import datetime, timezone
+        return datetime.fromtimestamp(ms / 1000, self.store.tz or timezone.utc).date().isoformat()
 
     # ------------------------------------------------------------------ people
     def list(self, state: str | None = None, use_case: str | None = None) -> dict:

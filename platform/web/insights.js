@@ -37,7 +37,10 @@
   const T = (s) => (window.OpcareI18n?.t || ((x) => x))(s);
   const enc = (s) => encodeURIComponent(s);
   const pct = (v) => (v === null || v === undefined ? "—" : `${(100 * v).toFixed(1)} %`);
-  const when = (iso) => (iso ? iso.replace("T", " ").slice(0, 16) : "—");
+  // in the viewer's local time (the site's, on the site)
+  const pad = (n) => String(n).padStart(2, "0");
+  const when = (iso) => { if (!iso) return "—"; const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const hhmm = (iso) => (iso ? when(iso).slice(11) : "—");
   const USE = {pattern: "Abnormal values", water: "Water leaks and losses", limits: "Equipment and tanks", energy: "Energy forecast"};
   const KIND = {out_of_pattern: "Out of its usual pattern", stuck: "Reading stuck", drift: "Drifting", area_change: "Area changed its pattern", leak: "Water leak",
     network_loss: "Network losses", tank_low_soon: "Tank will run low", bearing_limit_soon: "Bearing will overheat", bin_full_soon: "Bin will be full"};
@@ -131,7 +134,7 @@
     const fs = r.data.forecasts;
     put(root, head("forecasts"), fs.length ? fs.map((f) => h("section", {class: "panel ins-forecast", "data-target": f.target},
       h("h2", {translate: "no"}, short(f.target)),
-      h("p", {class: "muted"}, `${T("Day")} ${f.day} · ${T("model")}: ${f.model} · ${T("energy")} ${f.energy_kwh ?? "—"} kWh · ${T("peak")} ${f.peak_kw ?? "—"} kW ${T("at")} ${f.peak_at ? f.peak_at.slice(11, 16) : "—"}`,
+      h("p", {class: "muted"}, `${T("Day")} ${f.hours?.length ? when(f.hours[0].ts).slice(0, 10) : f.day} · ${T("model")}: ${f.model} · ${T("energy")} ${f.energy_kwh ?? "—"} kWh · ${T("peak")} ${f.peak_kw ?? "—"} kW ${T("at")} ${hhmm(f.peak_at)}`,
         f.previous ? ` · ${T("yesterday's forecast was off by")} ${f.previous.error_pct ?? "—"} %` : ""),
       spark({tags: [f.target], times: f.hours.map((x) => x.ts_ms), values: [f.hours.map((x) => x.kw)]}))) :
       h("section", {class: "panel"}, h("p", {class: "muted"}, "No forecast yet: one is made after the first run, for each energy meter in the settings.")));
@@ -145,7 +148,7 @@
     Object.entries(b.use_cases).forEach(([uc, v]) => Object.entries(v.candidates).forEach(([m, c]) => rows.push(h("tr", {"data-uc": uc, "data-model": m},
       h("th", {scope: "row"}, T(USE[uc] || uc)), h("td", {}, m), uc === "energy" ? [h("td", {colspan: 3}, `${T("day-ahead error")} ${pct(c.mape_day)}`)] :
         [h("td", {}, pct(c.precision)), h("td", {}, pct(c.recall)), h("td", {}, `${c.found}/${c.events}`)], h("td", {}, v.chosen === m ? "✓" : ""),
-      h("td", {}, b.verdict?.[uc] === undefined ? "" : h("span", {class: `chip ${b.verdict[uc] ? "sat-pass" : "sat-fail"}`}, b.verdict[uc] ? T("Meets target") : T("Below target")))))));
+      h("td", {}, b.verdict?.[uc] === undefined || v.chosen !== m ? "" : h("span", {class: `chip ${b.verdict[uc] ? "sat-pass" : "sat-fail"}`}, b.verdict[uc] ? T("Meets target") : T("Below target")))))));
     put(root, head("backtest"), h("section", {class: "panel", id: "ins-backtest"},
       h("p", {}, `${T("Targets")}: ${T("precision")} ≥ ${pct(b.targets?.precision)}, ${T("recall")} ≥ ${pct(b.targets?.recall)}, ${T("day-ahead error")} ≤ ${pct(b.targets?.mape)}. `,
         `${b.history?.days ?? "?"} ${T("days")}${b.history?.held_out ? ` (${T("held out")})` : ""} · ${T("saved")} ${when(b.saved)} ${T("by")} ${b.saved_by}`),

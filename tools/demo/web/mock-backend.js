@@ -5694,6 +5694,10 @@
     if (path.startsWith("/api/secrets") || path === "/api/opcua-certificate" || path === "/api/sources-check" || path === "/api/sources-test" || path === "/api/sources-browse" ||
       (path.startsWith("/api/sources") && method !== "GET" && !/\/admin\/(ping|get_diagnostics)$/.test(path))) return "engineer";
     if (path === "/api/audit") return "admin";
+    if (path === "/api/analytics/settings") return method === "GET" ? "engineer" : "admin";
+    if (path === "/api/analytics/run") return "engineer";
+    if (path === "/api/analytics/backtest" && method !== "GET") return "admin";
+    if (path.startsWith("/api/insights/") && path.endsWith("/feedback")) return "operator";
     if (path.startsWith("/api/assets/") && method === "DELETE") return "admin";
     if (path.startsWith("/api/assets") && path.endsWith("/auto-bind")) return "viewer";
     if (path.startsWith("/api/assets") && method !== "GET") return "engineer";
@@ -6676,6 +6680,38 @@
   }
   alarmsReady = true;
 
+  // ---- Insights (roadmap 6.1): a snapshot of the live service run on the gated-community twin's history
+  // (182 days with known faults; pilots/gated-community/analytics_backtest.py). Confirm / dismiss work in the page.
+  const INS = window.__DEMO_INSIGHTS__ || {insights: [], forecasts: [], backtest: null, settings: {models: {}, promote: []}};
+  const insById = new Map(INS.insights.map((i) => [i.id, i]));
+  function insightsApi(method, p, body, who, url) {
+    let m;
+    if (p === "/api/insights" && method === "GET") {
+      const st = url.searchParams.get("state") || "open";
+      const all = [...insById.values()], judged = all.filter((i) => i.verdict);
+      const conf = judged.filter((i) => i.verdict === "confirmed").length;
+      return json({insights: all.filter((i) => st === "all" || i.state === st).map(({series, ...i}) => i), open: all.filter((i) => i.state === "open").length,
+        judged: judged.length, confirmed: conf, live_precision: judged.length ? Math.round(1000 * conf / judged.length) / 1000 : null, last_run: INS.settings.last_run || {}});
+    }
+    if ((m = p.match(/^\/api\/insights\/([^/]+)$/)) && method === "GET") {
+      const i = insById.get(decodeURIComponent(m[1])); return i ? json(i) : err(404, "NOT_FOUND", "no such insight");
+    }
+    if ((m = p.match(/^\/api\/insights\/([^/]+)\/feedback$/)) && method === "POST") {
+      const i = insById.get(decodeURIComponent(m[1])); if (!i) return err(404, "NOT_FOUND", "no such insight");
+      const note = String(body?.note || "").trim();
+      if (!["confirmed", "dismissed"].includes(body?.verdict)) return err(400, "BAD_REQUEST", "verdict: confirmed or dismissed, with an optional note");
+      if (body.verdict === "dismissed" && note.length < 3) return err(400, "BAD_REQUEST", "say why it is dismissed (3 characters or more): it makes the model less sensitive there");
+      i.verdict = body.verdict; i.notes = [...(i.notes || []), {by: who.username, at: iso(now()), verdict: body.verdict, note}];
+      return json(i);
+    }
+    if (p === "/api/forecasts") return json({forecasts: INS.forecasts});
+    if (p === "/api/analytics/backtest" && method === "GET") return json(INS.backtest || {});
+    if (p === "/api/analytics/settings" && method === "GET") return json(INS.settings);
+    if (p === "/api/analytics/settings" && method === "PUT") { if (Array.isArray(body?.promote)) INS.settings.promote = body.promote; return json(INS.settings); }
+    if (p === "/api/analytics/run") return err(501, "NOT_AVAILABLE", "the models run in the platform on the site's history; this page shows a run on the twin's 182 days");
+    return err(404, "NOT_FOUND", "no such route");
+  }
+
   async function handle(method, url, body, token) {
     const p = url.pathname.replace(/^.*\/api\//, "/api/");
     let m;
@@ -6695,6 +6731,7 @@
     if (p.startsWith("/api/screens") || p === "/api/values") { const r = await screensApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/reports") || p.startsWith("/api/report-runs")) { const r = await reportsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/energy")) { const r = await energyApi(method, p, body, who, url); if (r) return r; }
+    if (p.startsWith("/api/insights") || p.startsWith("/api/analytics") || p === "/api/forecasts") return insightsApi(method, p, body, who, url);
     if (p === "/api/maintenance") return json({plans: [], kinds: ["run_hours", "starts", "usage", "calendar", "condition"]});
     if (p === "/api/maintenance/due") return json({due: []});
     if (p === "/api/production") return json({lines: [], reasons: [], areas: [], areas_all: []});
