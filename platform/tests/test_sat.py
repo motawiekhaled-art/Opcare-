@@ -203,3 +203,54 @@ async def _flow():
         await s2.load()
         assert s2.get("ps-west-sat")["status"] == "signed" and s2.gate("ps-west-sat")["passed"]
         _ = time
+
+
+def test_sat_screens():
+    """The Acceptance tab: make a SAT, start it, enter a field reading, add a punch item, download the protocol."""
+    import pytest
+    pytest.importorskip("playwright")
+    asyncio.run(_gui())
+
+
+async def _gui():
+    from playwright.async_api import async_playwright
+    async with Stack() as s, async_playwright() as pw:
+        assert (await s.call("POST", f"{s.base}/api/sources", "t-admin", pump_cfg(s.sim_port)))[0] in (200, 201)
+        for _ in range(100):
+            st, tags = await s.call("GET", f"{s.base}/api/tags?source=pump-station-west", "t-view")
+            if tags and all(t.get("q") == 192 for t in tags):
+                break
+            await asyncio.sleep(0.1)
+        b = await pw.chromium.launch()
+        pg = await b.new_page(viewport={"width": 1440, "height": 1000})
+        errors = []
+        pg.on("pageerror", lambda e: errors.append(str(e)))
+        await pg.goto(f"{s.base}/?token=t-admin#sat")
+        await pg.wait_for_selector("#sat-new")
+        await pg.fill("#sat-new [name=title]", "Pump station West SAT")
+        await pg.fill("#sat-new [name=client]", "West Utilities")
+        await pg.fill("#sat-new [name=sat_id]", "west-sat")
+        await pg.click("#sat-new button[type=submit]")
+        await pg.wait_for_selector("#sat-start")
+        assert "Download the protocol (PDF)" in await pg.inner_text("#sat-pdf")
+        async with pg.expect_download() as dl:
+            await pg.click("#sat-pdf")
+        assert (await dl.value).suggested_filename == "west-sat.pdf"
+        await pg.click("#sat-start")
+        await pg.wait_for_selector("#sat-A\\.01 .sat-field")
+        field = (await s.call("GET", f"{s.base}/api/tags?source=pump-station-west", "t-view"))[1][0]["v"]
+        await pg.fill("#sat-A\\.01 .sat-field", str(field))
+        await pg.click("#sat-A\\.01 button:has-text('Record the readings')")
+        await pg.wait_for_selector("#sat-A\\.01[data-result=pass]")
+        await pg.fill("#sat-punch-form [name=text]", "Label the flow transmitter")
+        await pg.select_option("#sat-punch-form [name=cat]", "C")
+        await pg.click("#sat-punch-form button[type=submit]")
+        await pg.wait_for_selector("#sat-punch td:has-text('Label the flow transmitter')")
+        await pg.click("#sat-evaluate")
+        await pg.wait_for_selector("#sat-A\\.00[data-result=pass]")
+        await pg.goto(f"{s.base}/?token=t-admin#sat")
+        await pg.wait_for_selector("#sat-list a:has-text('Pump station West SAT')")
+        await b.close()
+        assert not errors, errors
+        d = s.platform.sat.get("west-sat")
+        assert d["punch"][0]["category"] == "C" and next(t for t in d["tests"] if t["id"] == "A.01")["points"][0]["by"] == "khaled"

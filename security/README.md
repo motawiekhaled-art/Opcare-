@@ -20,7 +20,8 @@ python security/pentest/run.py --url http://127.0.0.1:8080 --https-url https://l
 
 The test creates throwaway `pt-*` accounts and deletes them at the end, and it never writes to a device. The
 brute-force checks block the tester's address at the platform for five minutes (`--no-brute-force` skips them).
-Exit code 1 means at least one check failed; `pentest.md` lists them.
+Exit code 1 means at least one check failed; `pentest.md` lists them. During a site acceptance test, add
+`--sat <SAT id>` to attach the results to its test D.01 (Gate 5, `docs/sat/site-acceptance-test.md`).
 
 ## Where it runs automatically
 

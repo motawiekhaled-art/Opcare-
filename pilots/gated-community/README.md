@@ -286,6 +286,30 @@ The twin's street-lighting gateway accepts writes to each feeder pillar's contac
 
 See `docs/control/control-from-the-platform.md`.
 
+## GC.14 site acceptance test (Gate 5 dress rehearsal)
+
+`sat_rehearsal.py` (and `tests/test_gc14_sat.py`, which runs as a CI job of its own and keeps the PDFs as an
+artifact) runs the whole site acceptance test of `docs/sat/site-acceptance-test.md` on the twin, as it will run on
+the real compound, in about 6 minutes:
+
+- 47 tests are made from the configuration. The 173 sampled points are read on the twin's devices with the plant
+  steady, and all agree with the platform.
+- Ten alarms are brought about by incidents and cleared (fire, intrusion, pump trip, tank low and very low, forced
+  gate, leak, villa without power, bin fire, chiller). The other ten have no incident in the twin and are n/a, to be
+  tested on site.
+- The on-call people get 26 messages by WhatsApp, SMS and e-mail, the slowest in about 30 s. Every report is
+  produced.
+- **C.01:** the edge's link is lost for 45 s. The outage is seen within 3 s and every source is back within 2 s of
+  the link returning.
+- **C.02:** the platform computer loses power. Every source is back within 5 s of the window closing, and no
+  configuration is lost.
+- The penetration test passes. FP03 is switched with a reason and the duty engineer's approval.
+- The SAT is issued and signed by "Khaled (Opcare Smart Services)" and "Eng. Samir Adel" with digital IDs made
+  for the rehearsal. The signed file is uploaded and verified, and **Gate 5 is passed**.
+
+A C punch item records the one real limit the rehearsal shows: data from a link outage is not kept on the edge's
+disk. The rehearsal's in-process link keeps nothing, so on the real site C.01 measures what the MQTT link keeps.
+
 ## GC.13 security (step 5.3)
 
 `test_gc13_security.py` runs the whole compound, configured like a real site (no demo sign-in hint), and attacks it

@@ -119,6 +119,7 @@ quality, source state and events react. `--no-faults` turns that off.
 | `POST /api/templates/{id}/instantiate` | engineer | Create assets from a template, each auto-bound: `{parent_id, items: [{name, prefix \| source_id, attrs?}], require_complete?}`; all or nothing |
 | `GET /api/audit` | admin | Audit trail: sign-ins, failed sign-ins with the client address, lock-outs, account and configuration changes, commands |
 | `DELETE /api/users/{name}/sessions` | admin | Sign the user out everywhere (open live streams close within 30 s) |
+| `GET/POST /api/sat`, `/api/sat/{id}/…` | viewer / engineer / admin | Site acceptance test, Gate 5 (docs/sat/site-acceptance-test.md): made from the configuration, field readings, windows, punch list, issued PDF certified by the platform, signed PDF verified, gate verdict |
 | `POST /api/live/ticket` | viewer | One-use 30-second ticket for the live stream, so the session token never goes into a URL |
 | `GET /api/live?ticket=` | viewer | Server-Sent Events: `values`, `status`, `event` messages (scripts may use `?token=`; tokens are accepted in a URL nowhere else) |
 

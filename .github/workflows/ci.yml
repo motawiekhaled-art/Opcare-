@@ -99,6 +99,27 @@ jobs:
           OPCARE_TEST_SCALE: "1"
         run: python -m pytest platform/tests/test_history.py -k fifty -v -s -rs
 
+  sat-rehearsal:
+    name: "Gate 5 dress rehearsal · site acceptance test on the twin, issued, e-signed and verified (GC.14)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install packages
+        run: |
+          pip install starlette uvicorn jsonschema referencing pytest cryptography "paho-mqtt>=2.1,<3" reportlab XlsxWriter segno openpyxl "pyhanko>=0.25,<1"
+      - name: GC.14 site acceptance test
+        run: python -m pytest pilots/gated-community/tests/test_gc14_sat.py -v -s -rs
+      - name: SAT documents
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate5-sat-rehearsal
+          path: pilots/gated-community/out/sat/
+
   pilot:
     name: Gated Community pilot · digital twin (17 sources, 11 protocols), templates, calculations, a year of history
     runs-on: ubuntu-latest
@@ -119,7 +140,7 @@ jobs:
         env:
           OPCARE_PILOT_HISTORY_DAYS: "365"
           OPCARE_REQUIRE_LIBREOFFICE: "1"
-        run: python -m pytest pilots -v -s -rs
+        run: python -m pytest pilots -v -s -rs --deselect pilots/gated-community/tests/test_gc14_sat.py
 
   launcher:
     name: ${{ matrix.os }} · tests + double-click launcher self-test
