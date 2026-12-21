@@ -656,6 +656,40 @@ class Pilot:
             except OSError as exc:                                     # pragma: no cover
                 print(f"twin state not saved: {exc}", flush=True)
 
+    async def power_cycle(self, off_s: float = 5.0) -> None:
+        """A power cut of the platform computer (Gate 5 rehearsal, SAT test C.02): the web server, the edge agent, the
+        platform and the database connection stop; after off_s everything starts again on the same database. The devices
+        (the twin) and the broker keep running: the broker keeps its retained messages, as Mosquitto's persistence does."""
+        import uvicorn
+        self.server.should_exit = True
+        await asyncio.gather(self._srv, return_exceptions=True)
+        await self.agent.stop()
+        await self.platform.stop()
+        self.store.close()
+        await asyncio.sleep(off_s)
+        validator = SchemaValidator(find_schemas())
+        self.store = Store(self.db)
+        self.platform = Platform(self.store, self.bus, validator, available_types=set(TYPES), secrets_dir=self.secrets)
+        await self.platform.start()
+        self.agent = LocalAgent(self.bus, load_connectors(TYPES), validator, secrets_dir=self.secrets, controls=load_controls(TYPES))
+        await self.agent.start()
+        self.accounts = Accounts(self.store)
+        app = create_app(self.platform, self.tokens, accounts=self.accounts,
+                         login_hint={"username": "admin", "password": self.admin_password} if self.login_hint else None)
+        self.server = uvicorn.Server(uvicorn.Config(app, host=self.host, port=self.port, log_level="error"))
+        self._srv = asyncio.create_task(self.server.serve())
+        while not self.server.started:
+            await asyncio.sleep(0.05)
+
+    async def restart_edge(self, off_s: float = 45.0) -> None:
+        """The edge loses its link to the platform for off_s (SAT test C.01): with the in-process bus of the twin that is
+        the edge agent stopping and starting again, so nothing is buffered across the outage."""
+        await self.agent.stop()
+        await asyncio.sleep(off_s)
+        validator = SchemaValidator(find_schemas())
+        self.agent = LocalAgent(self.bus, load_connectors(TYPES), validator, secrets_dir=self.secrets, controls=load_controls(TYPES))
+        await self.agent.start()
+
     async def stop(self) -> None:
         if self._state_task:
             self._state_task.cancel()

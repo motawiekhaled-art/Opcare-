@@ -104,6 +104,8 @@ class Platform:
         self.commands = CommandService(store, self)
         from .maintenance_kpi import MaintenanceScorecard
         self.mkpi = MaintenanceScorecard(store, self)
+        from .sat import SatService
+        self.sat = SatService(store, self)
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
@@ -130,6 +132,8 @@ class Platform:
         await self.production.load()
         await self.control.republish()
         await self.commands.load()
+        await self.sat.load()
+        self.sat.start()
         self.maintenance.start()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())
@@ -146,6 +150,7 @@ class Platform:
         await self.reports.stop()
         await self.pilot.stop()
         await self.maintenance.stop()
+        await self.sat.stop()
         try:
             await self.store.run(self.store.flush_rollups)
         except Exception as exc:                                       # pragma: no cover

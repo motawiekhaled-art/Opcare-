@@ -203,6 +203,13 @@ def main(admin_dsn: str) -> None:
     st.delete_command_doc("grant", "old.user")
     st.save_command_doc("command", "c1", {"state": "pending_approval", "reason": "إغلاق القاطع"}, "op.sara")
     st.save_command_doc("command", "c1", {"state": "executed", "reason": "إغلاق القاطع"}, "eng.mona")
+    st.save_sat_doc({"sat_id": "sat-1", "status": "testing", "title": "اختبار الموقع"}, "eng.mona")
+    st.save_sat_doc({"sat_id": "sat-1", "status": "issued", "title": "اختبار الموقع"}, "khaled")
+    st.save_sat_doc({"sat_id": "sat-old", "status": "draft", "title": "old"}, "khaled")
+    st.save_sat_file("sat-1", "issued-r1.pdf", b"%PDF-1.7 first", "aa")
+    st.save_sat_file("sat-1", "issued-r1.pdf", b"%PDF-1.7 \x00\xff", "bb")
+    st.save_sat_file("sat-old", "issued-r1.pdf", b"%PDF", "cc")
+    st.delete_sat("sat-old")
     # report acceptance (Gate 3)
     st.save_acceptance({"request_id": "q1", "run_id": "r1", "report_id": "daily", "created_ms": 1762192800000, "status": "pending", "people": {}})
     st.save_acceptance({"request_id": "q1", "run_id": "r1", "report_id": "daily", "created_ms": 1762192800000, "status": "accepted", "people": {}})
@@ -239,7 +246,7 @@ def main(admin_dsn: str) -> None:
     st.list_reports(); st.report_runs(); st.report_runs("daily", 5); st.get_report_run("r1"); st.last_report_run("daily"); st.alarm_event_rows(0, 10 ** 14)
     st.bool_starts(["s1.c", "s1.a"], 0, 10 ** 14); st.get_work_order(1); st.work_orders(); st.work_orders("open"); st.work_orders("done", 0, 10 ** 14, "pump-trip|s1.c", 5)
     st.minutes(0, 10 ** 14); st.first_minute(); st.usage("2026-11-01", "2026-11-30")
-    st.energy_docs("tariff"); st.energy_docs("bill"); st.counter_tags("s1.%"); st.acceptances(10); st.maintenance_docs("state"); st.production_docs("line"); st.command_docs("grant")
+    st.energy_docs("tariff"); st.energy_docs("bill"); st.counter_tags("s1.%"); st.acceptances(10); st.maintenance_docs("state"); st.production_docs("line"); st.command_docs("grant"); st.sat_docs(); st.get_sat_file("sat-1", "issued-r1.pdf")
     st.get_photo("ph1"); st.list_rounds(); st.manual_readings(0, 10 ** 14); st.push_subscriptions(); st.push_subscriptions("ahmed")
 
     statements = [render(s, p) for s, p in st._conn.log if s != "COMMIT"]
@@ -298,6 +305,8 @@ def main(admin_dsn: str) -> None:
                                                             "code:line-1|1762192800000:changeover,entry:e1:تسريب عند الفوهة 4,line:line-1:خط التعبئة 1"),
         "command documents upserted, deleted grant gone": ("SELECT string_agg(kind || ':' || doc_id || ':' || coalesce(doc->>'state', doc->>'user'), ',' ORDER BY kind, doc_id) FROM command_docs",
                                                            "command:c1:executed,grant:op.sara:op.sara"),
+        "SAT documents upserted, deleted SAT and its files gone": ("SELECT string_agg(sat_id || ':' || (doc->>'status') || ':' || updated_by, ',') FROM sat_docs", "sat-1:issued:khaled"),
+        "SAT file upserted as bytes": ("SELECT string_agg(sat_id || ':' || sha256 || ':' || encode(data, 'hex'), ',') FROM sat_files", "sat-1:bb:255044462d312e3720" + "00ff"),
         "acceptance request upserted": ("SELECT request_id || ':' || (doc->>'status') FROM report_acceptance", "q1:accepted"),
         "energy documents upserted, deleted bill gone": ("SELECT string_agg(kind || ':' || doc_id || ':' || coalesce(doc->>'name_ar', doc->>'quantity', doc->>'tag'), ',' ORDER BY kind, doc_id) FROM energy_docs",
                                                         "bill:mv.2026-11-01:1200.5,meter:mv:s1.a,tariff:eg-mv:جهد متوسط 2026"),

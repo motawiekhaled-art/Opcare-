@@ -103,6 +103,66 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return data
 
     # -------------------------------------------------------------- endpoints
+    # -------------------------------------------------------------- site acceptance test (Gate 5)
+    async def sat_list(request):
+        await auth(request, "viewer")
+        return JSONResponse([platform.sat.summary(d) for d in platform.sat.docs.values()])
+
+    async def sat_create(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.sat.create(await body_obj(request), who["user"]), status_code=201)
+
+    async def sat_get(request):
+        await auth(request, "viewer")
+        return JSONResponse(platform.sat.get(request.path_params["sid"]))
+
+    async def sat_update(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.sat.update(request.path_params["sid"], await body_obj(request), who["user"]))
+
+    async def sat_delete(request):
+        who = await auth(request, "admin")
+        await platform.sat.delete(request.path_params["sid"], who["user"])
+        return Response(status_code=204)
+
+    async def sat_action(request):
+        sid, act = request.path_params["sid"], request.path_params["act"]
+        who = await auth(request, "engineer")
+        if act not in ("start", "evaluate", "issue", "reopen"):
+            raise ApiError(404, "NOT_FOUND", f"no action {act}")
+        if act in ("issue", "reopen"):
+            who = await auth(request, "admin")
+        s = platform.sat
+        res = await (s.begin(sid, who["user"]) if act == "start" else s.evaluate(sid, who["user"]) if act == "evaluate"
+                     else s.issue(sid, who["user"]) if act == "issue" else s.reopen(sid, await body_obj(request), who["user"]))
+        return JSONResponse(res)
+
+    async def sat_record(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.sat.record(request.path_params["sid"], request.path_params["tid"], await body_obj(request), who["user"]))
+
+    async def sat_punch_add(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.sat.punch(request.path_params["sid"], await body_obj(request), who["user"]))
+
+    async def sat_punch_update(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.sat.punch(request.path_params["sid"], await body_obj(request), who["user"], request.path_params["pid"]))
+
+    async def sat_pdf(request):
+        await auth(request, "viewer")
+        data, name = await platform.sat.pdf(request.path_params["sid"])
+        return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    async def sat_signed(request):
+        who = await auth(request, "admin")
+        data = await request.body()
+        return JSONResponse(await platform.sat.upload_signed(request.path_params["sid"], data, who["user"]))
+
+    async def sat_gate(request):
+        await auth(request, "viewer")
+        return JSONResponse(platform.sat.gate(request.path_params["sid"]))
+
     async def health(request):
         res = {"status": "ok", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "db": store.dialect}
         if login_hint:          # demo only (run_demo.py --login-hint): the sign-in box shows the demo user
@@ -1793,6 +1853,18 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/commands/points", cmd_points, methods=["GET"]),
         Route("/api/commands/{cid}", cmd_get, methods=["GET"]),
         Route("/api/commands/{cid}/{act}", cmd_decide, methods=["POST"]),
+        Route("/api/sat", sat_list, methods=["GET"]),
+        Route("/api/sat", sat_create, methods=["POST"]),
+        Route("/api/sat/{sid}", sat_get, methods=["GET"]),
+        Route("/api/sat/{sid}", sat_update, methods=["PUT"]),
+        Route("/api/sat/{sid}", sat_delete, methods=["DELETE"]),
+        Route("/api/sat/{sid}/pdf", sat_pdf, methods=["GET"]),
+        Route("/api/sat/{sid}/gate", sat_gate, methods=["GET"]),
+        Route("/api/sat/{sid}/signed", sat_signed, methods=["POST"]),
+        Route("/api/sat/{sid}/punch", sat_punch_add, methods=["POST"]),
+        Route("/api/sat/{sid}/punch/{pid}", sat_punch_update, methods=["PUT"]),
+        Route("/api/sat/{sid}/tests/{tid}", sat_record, methods=["POST"]),
+        Route("/api/sat/{sid}/{act}", sat_action, methods=["POST"]),
         Route("/api/control-grants", grants_list, methods=["GET"]),
         Route("/api/control-grants/{user}", grant_put, methods=["PUT"]),
         Route("/api/control-grants/{user}", grant_delete, methods=["DELETE"]),

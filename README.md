@@ -130,6 +130,13 @@ the technicians' app — the **Maintenance** tab.
   - the record of every command.
 
   Its FAT runs on the software rig in `pilots/control-rig`.
+- Security (step 5.3, `security/README.md`): hardening, zones and conduits, the automated penetration test and the
+  IEC 62443-3-3 SL 2 gap assessment.
+- Site acceptance (Gate 5, `docs/sat/site-acceptance-test.md`, the **Acceptance** tab): a SAT made from the site's
+  configuration and run with the client's witness. Field readings are checked against the platform, the link-loss
+  and power-cut tests are judged from the platform's records, and the platform issues and certifies a PDF that
+  Opcare and the client e-sign. The signed file is verified back. The dress rehearsal is `pilots/gated-community`
+  GC.14.
 
 ## Production (Phase 4)
 

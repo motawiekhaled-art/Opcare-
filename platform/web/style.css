@@ -525,3 +525,11 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 
 /* system use notification above the sign-in box (step 5.3, IEC 62443-3-3 SR 1.12) */
 .login-banner { background: #FFF8E6; border: 1px solid #F5C451; border-radius: 6px; padding: 8px 10px; font-size: 13px; white-space: pre-line; margin: 0 0 10px; }
+
+/* site acceptance (Gate 5) */
+.sat-test { border-top: 1px solid var(--line, #DDE3EA); padding: 10px 0; }
+.sat-test-head { display: flex; gap: 8px; align-items: center; }
+.chip.sat-pass { background: #D9F2E3; } .chip.sat-fail { background: #F9D6D5; } .chip.sat-na { background: #EEEEEE; } .chip.sat-pending { background: #FFF1CC; }
+.sat-points input { width: 7em; }
+.sat-checklist { list-style: none; padding: 0; } .sat-checklist li { margin: 4px 0; }
+#sat-gate .checks { list-style: none; padding: 0; } #sat-gate li[data-ok="0"] { color: #A3241C; }
