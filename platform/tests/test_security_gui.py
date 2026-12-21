@@ -15,7 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from test_config_screens import Stack, pump_cfg  # noqa: E402
 
 XSS = '<img src=x onerror="window.__xss=1">'
-TABS = ["live", "sources", "assets", "alarms", "screens", "reports", "energy", "maintenance", "production", "control", "sat", "admin"]
+TABS = ["live", "sources", "assets", "alarms", "screens", "reports", "energy", "maintenance", "production", "control", "insights", "sat", "admin"]
 
 
 def test_screens_work_under_the_content_security_policy():

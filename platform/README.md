@@ -120,6 +120,8 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/audit` | admin | Audit trail: sign-ins, failed sign-ins with the client address, lock-outs, account and configuration changes, commands |
 | `DELETE /api/users/{name}/sessions` | admin | Sign the user out everywhere (open live streams close within 30 s) |
 | `GET/POST /api/sat`, `/api/sat/{id}/…` | viewer / engineer / admin | Site acceptance test, Gate 5 (docs/sat/site-acceptance-test.md): made from the configuration, field readings, windows, punch list, issued PDF certified by the platform, signed PDF verified, gate verdict |
+| `GET /api/insights`, `GET /api/insights/{id}`, `POST /api/insights/{id}/feedback` | viewer / operator | Insights (step 6.1, docs/analytics/anomaly-detection-and-forecasting.md): what the models found, why, the signal around it; confirm or dismiss with a note |
+| `GET /api/forecasts` · `GET/PUT /api/analytics/settings` · `POST /api/analytics/run` · `GET/POST /api/analytics/backtest` | viewer · engineer/admin · engineer · viewer/admin | Tomorrow's energy forecast per meter · which tags each use case watches, models, promotion to alarms · run now · the backtest summary and its choice of models |
 | `POST /api/live/ticket` | viewer | One-use 30-second ticket for the live stream, so the session token never goes into a URL |
 | `GET /api/live?ticket=` | viewer | Server-Sent Events: `values`, `status`, `event` messages (scripts may use `?token=`; tokens are accepted in a URL nowhere else) |
 

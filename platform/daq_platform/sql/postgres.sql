@@ -284,3 +284,7 @@ CREATE TABLE IF NOT EXISTS command_docs (kind TEXT NOT NULL, doc_id TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS sat_docs (sat_id TEXT PRIMARY KEY, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL, updated_by TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sat_files (sat_id TEXT NOT NULL, name TEXT NOT NULL, data BYTEA NOT NULL, sha256 TEXT NOT NULL,
     created_ms BIGINT NOT NULL, PRIMARY KEY (sat_id, name));
+
+-- anomaly detection and forecasting (roadmap 6.1): insights, forecasts, backtest reports
+CREATE TABLE IF NOT EXISTS analytics_docs (kind TEXT NOT NULL, doc_id TEXT NOT NULL, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL,
+    updated_by TEXT NOT NULL, PRIMARY KEY (kind, doc_id));

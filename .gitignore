@@ -9,3 +9,4 @@ __pycache__/
 .interop/
 pilots/control-rig/out/
 pilots/gated-community/out/sat/
+pilots/gated-community/out/analytics/

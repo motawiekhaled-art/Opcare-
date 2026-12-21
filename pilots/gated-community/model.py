@@ -88,7 +88,7 @@ class Model:
     # ------------------------------------------------------------------ incidents
     def incident(self, name: str, **kw) -> None:
         """pump_trip(pump=0..2), fire_alarm, gate_forced(gate), tank_low, villa_leak(villa), power_cut(zone), intruder(zone),
-        burst, chiller_trip, bin_fire(bin)."""
+        burst, chiller_trip, bin_fire(bin), supply_cut (the bulk supply stops: the tanks drain)."""
         self.incidents[name] = {"active": True, **kw}           # never an empty (false) dict
         if name == "tank_low":
             self.tank = [0.17, 0.16]
@@ -262,7 +262,7 @@ class Model:
             self.inflow_on = True
         elif level > 0.95:
             self.inflow_on = False
-        in_m3h = (420.0 + wobble("inlet", now, 900, 12)) if self.inflow_on else 0.0
+        in_m3h = (420.0 + wobble("inlet", now, 900, 12)) if self.inflow_on and not inc.get("supply_cut") else 0.0
         for i in range(2):
             self.tank[i] = min(1.0, max(0.02, self.tank[i] + (in_m3h - out_m3h) / 2 * hr / 2500))
         self.reg["bulk.m3"] += in_m3h * hr
