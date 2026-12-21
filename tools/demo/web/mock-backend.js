@@ -5698,6 +5698,8 @@
     if (path === "/api/analytics/run") return "engineer";
     if (path === "/api/analytics/backtest" && method !== "GET") return "admin";
     if (path.startsWith("/api/insights/") && path.endsWith("/feedback")) return "operator";
+    if (path === "/api/predictive/run" || path === "/api/predictive/settings") return method === "PUT" ? "admin" : "engineer";
+    if (path.startsWith("/api/work-orders/") && method === "PATCH") return "engineer";
     if (path.startsWith("/api/assets/") && method === "DELETE") return "admin";
     if (path.startsWith("/api/assets") && path.endsWith("/auto-bind")) return "viewer";
     if (path.startsWith("/api/assets") && method !== "GET") return "engineer";
@@ -6712,6 +6714,26 @@
     return err(404, "NOT_FOUND", "no such route");
   }
 
+  // ---- Failure risk (roadmap 6.2): a daily rating of the gated-community twin's equipment, 18 days before the end of a
+  // year in which equipment wore out (pilots/gated-community/predictive_backtest.py). Approve / cancel work in the page.
+  const PMD = window.__DEMO_PREDICTIVE__ || {ratings: {}, requests: [], last_run: {}, backtest: null};
+  function predictiveApi(method, p, body, who, url) {
+    let m;
+    const items = Object.values(PMD.ratings).sort((a, b) => (b.risk ?? -1) - (a.risk ?? -1));
+    if (p === "/api/predictive") return json({assets: items, last_run: PMD.last_run,
+      counts: Object.fromEntries(["high", "medium", "low", "repair", "unknown"].map((b) => [b, items.filter((a) => a.band === b).length]))});
+    if ((m = p.match(/^\/api\/predictive\/assets\/([^/]+)$/))) { const a = PMD.ratings[decodeURIComponent(m[1])]; return a ? json(a) : err(404, "NOT_FOUND", "no rating"); }
+    if (p === "/api/predictive/backtest") return json(PMD.backtest || {});
+    if (p === "/api/predictive/run") return err(501, "NOT_AVAILABLE", "the platform rates the equipment on the site's history; this page shows a rating of the twin");
+    if (p === "/api/work-orders" && method === "GET") { const st = url.searchParams.get("state"); return json({work_orders: PMD.requests.filter((w) => !st || w.state === st)}); }
+    if ((m = p.match(/^\/api\/work-orders\/(\d+)$/)) && method === "PATCH") {
+      const w = PMD.requests.find((x) => x.wo_id === Number(m[1])); if (!w) return err(404, "NOT_FOUND", "no such work order");
+      if (!["open", "cancelled"].includes(body?.state)) return err(409, "BAD_STATE", "a request becomes open or cancelled");
+      w.state = body.state; return json(w);
+    }
+    return err(501, "NOT_AVAILABLE", "work orders are kept by the platform, not in this browser demo");
+  }
+
   async function handle(method, url, body, token) {
     const p = url.pathname.replace(/^.*\/api\//, "/api/");
     let m;
@@ -6732,6 +6754,7 @@
     if (p.startsWith("/api/reports") || p.startsWith("/api/report-runs")) { const r = await reportsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/energy")) { const r = await energyApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/insights") || p.startsWith("/api/analytics") || p === "/api/forecasts") return insightsApi(method, p, body, who, url);
+    if (p.startsWith("/api/predictive") || p.startsWith("/api/work-orders")) return predictiveApi(method, p, body, who, url);
     if (p === "/api/maintenance") return json({plans: [], kinds: ["run_hours", "starts", "usage", "calendar", "condition"]});
     if (p === "/api/maintenance/due") return json({due: []});
     if (p === "/api/production") return json({lines: [], reasons: [], areas: [], areas_all: []});

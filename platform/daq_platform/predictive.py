@@ -39,7 +39,7 @@ from .store import ms_to_iso, now_ms
 
 H, D = 3_600_000, 86_400_000
 CFG = {"ref_days": 28, "ref_hours": 168, "ref_max_days": 180, "min_hours": 2, "events_days": 7, "z_warn": 3.0, "z_limit": 10.0, "trend_days": 14, "trend_horizon_days": 21, "k": 6.0, "horizon_days": 30,
-       "high": 0.5, "medium": 0.2, "prior_failures": 0.5, "prior_years": 1.0, "smooth_days": 3, "history_days": 150}
+       "high": 0.5, "medium": 0.2, "prior_failures": 0.5, "prior_years": 1.0, "smooth_days": 3, "history_days": 365}
 
 # per template: the condition indicators (roles are the template's roles; drivers are roles of the same asset;
 # "outdoor": the site's outdoor temperature; "by_hour": an hour-of-day profile; "square": drivers squared too)
@@ -313,7 +313,7 @@ def rate_asset(h: History, asset: dict, cfg: dict, fleet: dict | None = None) ->
 def failure_rate(h: History, template: str, day_ms: int, cfg: dict) -> float:
     """λ of a template at a day: its breakdowns before the day over its asset-years so far (with a prior)."""
     ids = [a["asset_id"] for a in h.assets if a["template"] == template]
-    n = sum(1 for a in ids for (c, _) in h.breakdowns.get(a, []) if c < day_ms)
+    n = sum(1 for a in ids for (c, _) in h.breakdowns.get(a, []) if h.t0 <= c < day_ms)
     years = len(ids) * max(0.0, (day_ms - h.t0) / (365 * D))
     return (n + cfg["prior_failures"]) / (years + cfg["prior_years"])
 
@@ -341,8 +341,11 @@ def why_text(ind: dict, z: float, days_to: float | None, unit: str | None) -> st
         s = f"{ind['label']}: {z:.1f} standard deviations above their usual rate over the last 7 days"
     else:
         s = f"{ind['label']}: {z:.1f} times its usual daily spread above normal"
-    if days_to is not None and not math.isnan(days_to):
-        s += f"; at this trend it reaches the limit in about {max(1, round(days_to))} days"
+    if z >= CFG["z_limit"]:
+        s += "; past the limit"
+    elif days_to is not None and not math.isnan(days_to):
+        n = max(1, round(days_to))
+        s += f"; at this trend it reaches the limit in about {n} day{'s' if n != 1 else ''}"
     return s
 
 
@@ -595,8 +598,9 @@ class PredictiveService:
         wos = await self.store.run(lambda: self.store.work_orders(limit=2000))
         if any(w.get("asset_id") == doc["asset_id"] and w["state"] in ("requested", "open", "in_progress") for w in wos):
             return None
-        text = f"Predicted failure risk {round(100 * doc['risk'])} % in 30 days ({doc['profile']}). {doc['why'] or ''}".strip()
-        wo = await self.platform.field.create({"title": f"Check {doc['name']}: failure risk {round(100 * doc['risk'])} %"[:160], "asset_id": doc["asset_id"],
+        r = min(99, round(100 * doc["risk"]))            # a model never says certain
+        text = f"Predicted failure risk {r} % in 30 days ({doc['profile']}). {doc['why'] or ''}".strip()
+        wo = await self.platform.field.create({"title": f"Check {doc['name']}: failure risk {r} %"[:160], "asset_id": doc["asset_id"],
                                                "priority": "high", "state": "requested", "assignee": "planner", "description": text[:2000],
                                                "prediction": {"risk": doc["risk"], "health": doc["health"], "profile": doc["profile"], "rated": doc["rated"],
                                                               "indicators": [{k: x[k] for k in ("id", "label", "z", "days_to_limit")} for x in doc["indicators"][:3]]}},

@@ -32,6 +32,7 @@
   const pick = (o, k) => (o && (L().pick(o, k) || o[k])) || "";
   const enc = (s) => encodeURIComponent(s);
   const pct = (v) => (v === null || v === undefined ? "—" : `${Math.round(100 * v)} %`);
+  const riskPct = (v) => (v === null || v === undefined ? "—" : `${Math.min(99, Math.round(100 * v))} %`);   // never "certain"
   const BAND = {high: "High", medium: "Medium", low: "Low", repair: "Under repair", unknown: "Not rated"};
 
   async function route(root, hash) {
@@ -62,7 +63,7 @@
         h("thead", {}, h("tr", {}, ["Equipment", "Watched for", "Risk (30 days)", "Health", "Why", "Failures so far", "Request"].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, d.assets.map((a) => h("tr", {"data-asset": a.asset_id, "data-band": a.band},
           h("th", {scope: "row"}, h("a", {href: `#maintenance-risk-${enc(a.asset_id)}`, translate: "no"}, pick(a, "name") || a.asset_id)),
-          h("td", {}, T(a.profile)), h("td", {}, h("span", {class: `chip pm-${a.band}`}, T(BAND[a.band])), " ", h("span", {translate: "no"}, pct(a.risk))),
+          h("td", {}, T(a.profile)), h("td", {}, h("span", {class: `chip pm-${a.band}`}, T(BAND[a.band])), " ", h("span", {translate: "no"}, riskPct(a.risk))),
           h("td", {translate: "no"}, a.health ?? "—"), h("td", {class: "small"}, a.why || "—"), h("td", {translate: "no"}, a.failures),
           h("td", {translate: "no"}, a.request ? `#${a.request}` : "—"))))) : h("p", {class: "muted"}, "Nothing rated yet: equipment needs a template with a failure profile (pumps, chillers, AHUs, transformers, lifts, gates) and a few weeks of history.")));
   }
@@ -93,7 +94,7 @@
     const a = r.data;
     put(root, head(pick(a, "name") || a.asset_id, `${T(a.profile)} · ${T("failure rate of this type")}: ${a.failure_rate} ${T("per year")} · ${a.failures} ${T("failures recorded on this asset")}`),
       h("section", {class: "panel", id: "pm-detail", "data-band": a.band},
-        h("p", {}, h("span", {class: `chip pm-${a.band}`}, T(BAND[a.band])), " ", h("b", {translate: "no"}, pct(a.risk)), " ", T("risk of failure in the next 30 days"),
+        h("p", {}, h("span", {class: `chip pm-${a.band}`}, T(BAND[a.band])), " ", h("b", {translate: "no"}, riskPct(a.risk)), " ", T("risk of failure in the next 30 days"),
           a.health !== null && a.health !== undefined ? [" · ", T("health"), " ", h("b", {translate: "no"}, String(a.health))] : "",
           a.request ? [" · ", T("work order request"), " ", h("span", {translate: "no"}, `#${a.request}`)] : ""),
         a.why ? h("p", {id: "pm-why"}, a.why) : h("p", {class: "muted"}, "Every indicator is within its normal range."),
@@ -102,7 +103,7 @@
         h("table", {class: "grid compact", id: "pm-indicators"}, h("thead", {}, h("tr", {}, ["Indicator", "Now (z)", "Severity", "Limit in", ""].map((x) => h("th", {scope: "col"}, x)))),
           h("tbody", {}, a.indicators.map((i) => h("tr", {"data-ind": i.id},
             h("th", {scope: "row"}, T(i.label)), h("td", {translate: "no"}, i.z ?? "—"), h("td", {translate: "no"}, i.severity === null ? "—" : pct(i.severity)),
-            h("td", {translate: "no"}, i.days_to_limit === null ? "—" : `${i.days_to_limit} ${T("days")}`),
+            h("td", {}, i.z !== null && i.z >= 10 ? T("past the limit") : i.days_to_limit === null ? "—" : `${Math.max(1, Math.round(i.days_to_limit))} ${T(Math.max(1, Math.round(i.days_to_limit)) === 1 ? "day" : "days")}`),
             h("td", {class: "spark"}, chart(i.trend, `${T(i.label)}: z ${T("over 60 days")} (${T("warning at 3, limit at 10")})`, {min: 4, marks: [[3, "pm-med"], [10, "pm-high"]]})))))),
         h("p", {class: "muted small"}, "z: how far the signal is from what it was when the equipment was healthy, in units of its usual day-to-day spread (at least the sensor's accuracy).")));
   }

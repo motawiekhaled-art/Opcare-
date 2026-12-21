@@ -930,5 +930,7 @@ window.OpcareI18n.add("ar", {
   "oil temperature for the load and the weather": "حرارة الزيت مقابل الحمل والطقس",
   "door and controller faults": "أعطال الباب ووحدة التحكم",
   "barrier cycle time": "زمن دورة الحاجز",
-  "barrier faults": "أعطال الحاجز"
+  "barrier faults": "أعطال الحاجز",
+  "past the limit": "تجاوز الحد",
+  "day": "يوم"
 });
