@@ -38,7 +38,7 @@ from .services import ApiError
 from .store import ms_to_iso, now_ms
 
 H, D = 3_600_000, 86_400_000
-CFG = {"ref_days": 28, "ref_hours": 168, "ref_max_days": 180, "min_hours": 2, "events_days": 7, "z_warn": 3.0, "z_limit": 10.0, "trend_days": 14, "trend_horizon_days": 21, "k": 6.0, "horizon_days": 30,
+CFG = {"ref_days": 28, "ref_hours": 168, "ref_max_days": 180, "min_hours": 2, "events_days": 7, "carry_days": 3, "z_warn": 3.0, "z_limit": 10.0, "trend_days": 14, "trend_horizon_days": 21, "k": 6.0, "horizon_days": 30,
        "high": 0.5, "medium": 0.2, "prior_failures": 0.5, "prior_years": 1.0, "smooth_days": 3, "history_days": 365}
 
 # per template: the condition indicators (roles are the template's roles; drivers are roles of the same asset;
@@ -102,6 +102,8 @@ class History:
             if 0 <= j < len(self.times) and r[2]:
                 self.m[self.row[r[0]], j] = r[3] / r[2]
         self.outdoor = self.x(outdoor_tag) if outdoor_tag else None
+        have = np.where(np.any(~np.isnan(self.m), axis=0))[0]
+        self.first = int(self.times[have[0]]) if len(have) else self.t0          # the first hour with any data
         self.hod = np.array([datetime.fromtimestamp(int(t) / 1000, self.tz or timezone.utc).hour for t in self.times], dtype=np.int16)
         self.days = local_days(self.t0, t1, self.tz)
         self.day_of = np.searchsorted(self.days, self.times, side="right") - 1        # hour -> index of its local day (-1 before)
@@ -140,10 +142,10 @@ def _daily(values: np.ndarray, mask: np.ndarray, day_of: np.ndarray, n_days: int
         return np.where(n > 0, s / n, np.nan), n
 
 
-def _ref_windows(days: np.ndarray, repairs: list[int], ref_days: int) -> np.ndarray:
+def _ref_windows(days: np.ndarray, repairs: list[int], ref_days: int, first: int | None = None) -> np.ndarray:
     """For each day, the start of the reference period that rates it: the first day of history, or the end of the
     latest repair at least `ref_days` before (until then, the previous reference)."""
-    starts = [int(days[0])] + [r for r in repairs]
+    starts = [int(days[0]) if first is None else max(int(days[0]), first)] + [r for r in repairs]
     ref = np.full(len(days), starts[0], dtype=np.int64)
     for r in starts[1:]:
         ref[days >= r + ref_days * D] = r
@@ -182,7 +184,7 @@ def residual_z(h: History, aid: str, ind: dict, running: np.ndarray, cfg: dict, 
         sel = h.days >= fend
         z[sel] = zz[sel]
         info = {"model": "sister unit's reference", "spread": round(scale, 4)}
-    starts = [int(h.days[0])] + list(repairs)
+    starts = [max(int(h.days[0]), h.first)] + list(repairs)          # from the first data, and from each repair
     refs = []
     for rs in starts:
         # the reference: from rs until `ref_hours` usable hours over 7 days or more (at most ref_max_days)
@@ -235,7 +237,7 @@ def events_z(h: History, aid: str, ind: dict, cfg: dict, repairs: list[int]) -> 
     w = int(cfg["events_days"])
     k7 = np.convolve(cnt, np.ones(w), mode="full")[:len(cnt)]
     z = np.full(len(h.days), np.nan)
-    ref_start = _ref_windows(h.days, repairs, cfg["ref_days"])
+    ref_start = _ref_windows(h.days, repairs, cfg["ref_days"], h.first)
     for rs in np.unique(ref_start):
         ref_day = (h.days >= rs) & (h.days < rs + cfg["ref_days"] * D) & (n >= 12)
         if ref_day.sum() < 14:
@@ -314,7 +316,7 @@ def failure_rate(h: History, template: str, day_ms: int, cfg: dict) -> float:
     """λ of a template at a day: its breakdowns before the day over its asset-years so far (with a prior)."""
     ids = [a["asset_id"] for a in h.assets if a["template"] == template]
     n = sum(1 for a in ids for (c, _) in h.breakdowns.get(a, []) if h.t0 <= c < day_ms)
-    years = len(ids) * max(0.0, (day_ms - h.t0) / (365 * D))
+    years = len(ids) * max(0.0, (day_ms - max(h.t0, h.first)) / (365 * D))
     return (n + cfg["prior_failures"]) / (years + cfg["prior_years"])
 
 
@@ -368,15 +370,20 @@ def assess(h: History, cfg: dict | None = None) -> dict[str, dict]:
         ind = rate_asset(h, a, cfg, mine) if mine else own[a["asset_id"]]
         n = len(h.days)
         risk, bands, worst, top = [None] * n, ["unknown"] * n, np.full(n, np.nan), [None] * n
+        last = None                                       # (index, severity, indicator) of the last day with data
         for i, day in enumerate(h.days):
             day = int(day)
             if in_repair(h, a["asset_id"], day):
-                bands[i] = "repair"
+                bands[i], last = "repair", None
                 continue
             cand = [(float(v["sev"][i]), k) for k, v in ind.items() if not np.isnan(v["sev"][i])]
-            if not cand:
+            if cand:
+                s, k = max(cand)
+                last = (i, s, k)
+            elif last and i - last[0] <= cfg["carry_days"]:
+                s, k = last[1], last[2]                   # a day it stood idle (a duty/standby pump): yesterday's rating holds
+            else:
                 continue
-            s, k = max(cand)
             key = (a["template"], i)
             if key not in lam_cache:
                 lam_cache[key] = failure_rate(h, a["template"], day, cfg)
@@ -554,8 +561,10 @@ class PredictiveService:
             h = await self.store.run(lambda: History(self.store, t0, now, outdoor))
             res = await asyncio.to_thread(assess, h, cfg)
             ratings, requested = {}, []
+            # the last complete local day (today's is still filling)
+            last_i = len(h.days) - 1 if now - int(h.days[-1]) >= D else len(h.days) - 2
             for aid, r in res.items():
-                i = len(h.days) - 1
+                i = last_i
                 if i < 0:
                     continue
                 a = r["asset"]
@@ -567,7 +576,7 @@ class PredictiveService:
                                  "severity": None if np.isnan(v["sev"][i]) else round(float(v["sev"][i]), 3),
                                  "days_to_limit": None if np.isnan(v["days_to"][i]) else round(float(v["days_to"][i]), 1),
                                  "why": None if np.isnan(z) else why_text(v["ind"], float(z), None if np.isnan(v["days_to"][i]) else float(v["days_to"][i]), unit),
-                                 "trend": [None if np.isnan(x) else round(float(x), 2) for x in v["z"][-60:]]})
+                                 "trend": [None if np.isnan(x) else round(float(x), 2) for x in v["z"][max(0, i - 59):i + 1]]})
                 inds.sort(key=lambda x: -(x["severity"] or 0))
                 rk = r["risk"][i]
                 lam = failure_rate(h, a["template"], int(h.days[i]), cfg)
@@ -576,8 +585,8 @@ class PredictiveService:
                        "risk": None if rk is None else round(rk, 3),
                        "health": None if np.isnan(r["sev"][i]) else round(100 * (1 - float(r["sev"][i]))),
                        "failure_rate": round(lam, 3), "failures": len(h.breakdowns.get(aid, [])),
-                       "risk_trend": [None if x is None else round(x, 3) for x in r["risk"][-60:]],
-                       "days": [ms_to_iso(int(d))[:10] for d in h.days[-60:]], "indicators": inds,
+                       "risk_trend": [None if x is None else round(x, 3) for x in r["risk"][max(0, i - 59):i + 1]],
+                       "days": [ms_to_iso(int(d))[:10] for d in h.days[max(0, i - 59):i + 1]], "indicators": inds,
                        "why": "; ".join(x["why"] for x in inds if (x["severity"] or 0) > 0)[:600] or None, "rated": ms_to_iso(now)}
                 prev = self.ratings.get(aid, {})
                 doc["request"] = prev.get("request")
