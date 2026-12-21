@@ -32,6 +32,13 @@ jobs:
           printf 'listener 1883\nallow_anonymous true\n' > "$RUNNER_TEMP/mosquitto/mosquitto.conf"
           docker run -d --name mosquitto -p 1883:1883 \
             -v "$RUNNER_TEMP/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf" eclipse-mosquitto:2
+      - name: "Start a second Mosquitto with the site's ACL (deploy/mosquitto/acl, step 5.3 conduit C3)"
+        run: |
+          d="$RUNNER_TEMP/acl-broker"; mkdir -p "$d"; cp deploy/mosquitto/acl "$d/acl"
+          printf 'listener 1884\nallow_anonymous false\npassword_file /w/passwd\nacl_file /w/acl\nper_listener_settings false\n' > "$d/mosquitto.conf"
+          docker run --rm -v "$d:/w" eclipse-mosquitto:2 sh -c \
+            "mosquitto_passwd -b -c /w/passwd platform acl-platform-pw && mosquitto_passwd -b /w/passwd edge acl-edge-pw && chmod 644 /w/passwd /w/acl"
+          docker run -d --name acl-broker -p 1884:1884 -v "$d:/w" eclipse-mosquitto:2 mosquitto -c /w/mosquitto.conf
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -55,6 +62,7 @@ jobs:
           OPCARE_TEST_PG_DSN: postgresql://postgres:postgres@localhost:5432/opcare_ci
           OPCARE_SQL_POSTGRESQL: '{"host": "127.0.0.1", "port": 5432, "database": "postgres", "user": "postgres", "password": "postgres"}'
           OPCARE_REQUIRE_LIBREOFFICE: "1"
+          OPCARE_TEST_ACL_BROKER: 127.0.0.1:1884
         run: python -m pytest connectors platform edge -v -rs
       - name: Every database statement on PostgreSQL + TimescaleDB
         env:
@@ -959,17 +967,26 @@ jobs:
         run: |
           python tools/soak/devices.py > devices.log 2>&1 &
           python tools/soak/install_check.py --report install-check.md
+      - name: "Automated penetration test of the installation (step 5.3: HTTPS, API, broker accounts, ACL and TLS)"
+        run: |
+          pip install "paho-mqtt>=2.1,<3"
+          python security/pentest/run.py --url http://127.0.0.1:8080 --https-url https://localhost:8443 \
+            --secrets deploy/secrets --site ci-plant --mqtt 127.0.0.1:1883 --mqtt-tls 127.0.0.1:8883 --report pentest.md
       - name: Report and logs
         if: always()
         run: |
           cat install-check.md || true
+          cat pentest.md || true
           docker compose -f deploy/docker-compose.yml ps
           docker compose -f deploy/docker-compose.yml logs --tail 60 platform edge broker
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: install-check
-          path: install-check.md
+          path: |
+            install-check.md
+            pentest.md
+            pentest.json
 
   opc-classic:
     name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)

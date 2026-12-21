@@ -104,7 +104,8 @@ def build() -> str:
             + script((WEB / "reports.js").read_text(encoding="utf-8"))
             + script((WEB / "energy.js").read_text(encoding="utf-8"))
             + script((WEB / "maintenance.js").read_text(encoding="utf-8"))
-            + script((WEB / "production.js").read_text(encoding="utf-8")))
+            + script((WEB / "production.js").read_text(encoding="utf-8"))
+            + script((WEB / "lang-btn.js").read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

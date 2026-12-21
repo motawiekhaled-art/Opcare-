@@ -3,10 +3,11 @@
     python deploy/setup.py init --site plant-1 [--hostname daq.plant.local] [--http-port 8080]
     python deploy/setup.py add-edge edge-02        # account and files for a further edge node (TLS on port 8883)
     python deploy/setup.py show                    # where the files are, the first admin's password
+    python deploy/setup.py https                   # an installation from before step 5.3: give the platform its HTTPS certificate
 
 `init` writes, next to this file:
   .env                      site id, database password, ports, version (read by docker compose)
-  secrets/platform/         the platform's MQTT password and the first admin's password
+  secrets/platform/         the platform's MQTT password, the first admin's password and its HTTPS certificate (https.pem/.key)
   secrets/edge/             the main edge agent's MQTT password
   secrets/tls/              the site CA and the broker's TLS certificate (for edge nodes on other computers)
   mosquitto/passwd          the broker's password file (hashed with mosquitto_passwd from the broker image)
@@ -87,9 +88,25 @@ def tls_files(hostname: str) -> None:
     (tls / "server.pem").write_bytes(cert.public_bytes(pem))
     write_secret(tls / "server.key", key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode(),
                  uid=MOSQUITTO_UID)
+    platform_https(cert.public_bytes(pem).decode(),
+                   key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode())
     os.chmod(tls, 0o755)
     (SECRETS / "ca-key.pem").write_bytes(ca_key.private_bytes(pem, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()))
     os.chmod(SECRETS / "ca-key.pem", 0o600)
+
+
+def platform_https(cert_pem: str, key_pem: str) -> None:
+    """The platform serves HTTPS with the same site certificate as the broker (its own copy, readable by its user)."""
+    write_secret(SECRETS / "platform" / "https.pem", cert_pem)
+    write_secret(SECRETS / "platform" / "https.key", key_pem)
+
+
+def https(a) -> None:
+    if not (HERE / ".env").exists():
+        sys.exit("run `setup.py init` first")
+    tls = SECRETS / "tls"
+    platform_https((tls / "server.pem").read_text(), (tls / "server.key").read_text())
+    print("HTTPS certificate written to", SECRETS / "platform", "- restart: docker compose -f deploy/docker-compose.yml up -d")
 
 
 def mosquitto_passwd(users: dict[str, str]) -> None:
@@ -132,7 +149,7 @@ def init(a) -> None:
         shutil.rmtree(SECRETS)
     db = password()
     (HERE / ".env").write_text(f"SITE={a.site}\nEDGE_ID={a.edge_id}\nDB_PASSWORD={db}\nHTTP_PORT={a.http_port}\n"
-                               f"MQTT_TLS_PORT={a.mqtt_tls_port}\nOPCARE_VERSION={VERSION}\nADMIN_USER={a.admin}\nTIMEZONE={a.timezone}\n")
+                               f"HTTPS_PORT={a.https_port}\nMQTT_TLS_PORT={a.mqtt_tls_port}\nOPCARE_VERSION={VERSION}\nADMIN_USER={a.admin}\nTIMEZONE={a.timezone}\n")
     os.chmod(HERE / ".env", 0o600)
     admin = password(12) + "7"
     write_secret(SECRETS / "platform" / "admin_password", admin)
@@ -142,8 +159,9 @@ def init(a) -> None:
     mosquitto_passwd(accounts())
     print(f"Set up site '{a.site}' (edge node '{a.edge_id}') in {HERE}.")
     print(f"First admin: user '{a.admin}', password in {SECRETS / 'platform' / 'admin_password'}")
-    print("Next: docker compose -f deploy/docker-compose.yml up -d --build   then open http://"
-          f"{a.hostname}:{a.http_port}")
+    print("Next: docker compose -f deploy/docker-compose.yml up -d --build   then open https://"
+          f"{a.hostname}:{a.https_port}  (browsers trust it once the site CA {SECRETS / 'tls' / 'ca.pem'} is installed; "
+          f"on this computer also http://127.0.0.1:{a.http_port})")
 
 
 def add_edge(a) -> None:
@@ -181,7 +199,8 @@ def main(argv=None) -> None:
     i.add_argument("--site", required=True, help="site id, e.g. plant-1 (lower case letters, digits and dashes)")
     i.add_argument("--edge-id", default="edge-01")
     i.add_argument("--hostname", default=socket.getfqdn(), help="the name edge nodes and browsers use for this computer")
-    i.add_argument("--http-port", type=int, default=8080)
+    i.add_argument("--http-port", type=int, default=8080, help="plain HTTP, on this computer only")
+    i.add_argument("--https-port", type=int, default=8443, help="HTTPS for other computers")
     i.add_argument("--mqtt-tls-port", type=int, default=8883)
     i.add_argument("--admin", default="admin")
     i.add_argument("--timezone", default="UTC", help="IANA time zone daily history and reports use, e.g. Africa/Cairo")
@@ -190,6 +209,7 @@ def main(argv=None) -> None:
     e.add_argument("edge_id")
     e.add_argument("--hostname", default=socket.getfqdn())
     sub.add_parser("show")
+    sub.add_parser("https")
     a = ap.parse_args(argv)
     if a.cmd == "init":
         import re
@@ -198,6 +218,8 @@ def main(argv=None) -> None:
         init(a)
     elif a.cmd == "add-edge":
         add_edge(a)
+    elif a.cmd == "https":
+        https(a)
     else:
         show(a)
 

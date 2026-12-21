@@ -286,6 +286,16 @@ The twin's street-lighting gateway accepts writes to each feeder pillar's contac
 
 See `docs/control/control-from-the-platform.md`.
 
+## GC.13 security (step 5.3)
+
+`test_gc13_security.py` runs the whole compound, configured like a real site (no demo sign-in hint), and attacks it
+with the automated penetration test (`security/pentest`). The test covers every API route without a token and with
+the next lower role, stolen and reused sessions, password guessing and spraying, injection into every route, path
+traversal, oversized bodies, the security headers, and a command on a real street-lighting source by an admin
+without a control grant. Every check must pass. The first runs found real defects in the platform, which are now
+fixed: four `/api/notify/{coll}` routes answered 404 before checking the caller, and four write routes crashed (500)
+on a body that was not a JSON object.
+
 ## Gate 4 rehearsal (GC.10)
 
 `test_gate4_rehearsal.py` takes 65 days of history and replays the last 30 days' maintenance on the platform
@@ -315,6 +325,10 @@ start, so restarts do not set counters back. `test_gate2_rehearsal.py` restarts 
 
 ## Found by the pilot so far
 
+- **Pen test found two defects (fixed in step 5.3):** four `/api/notify/{coll}` routes answered 404 before checking
+  the caller, which told unauthenticated callers which routes exist. Four write routes (`/api/opcua-certificate`,
+  `/api/notify/settings`, `/api/logbook-entries/{id}/close`, `/api/push/unsubscribe`) crashed with 500 on a body that
+  was not a JSON object. Both are now regression checks (PT-01, PT-06b).
 - **False leak alarms in 276 of 300 villas (fixed in the screens PR):** the twin's households drew water as a steady
   trickle, so every occupied villa's meter saw flow for more than two hours and flagged a leak. Found by the simulated
   staff session (the alarm badge read 276). Household water now comes in bursts; only real leaks flag.

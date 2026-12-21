@@ -5728,6 +5728,7 @@
       return json({token: tok, expires_ms: now() + 12 * 3600e3, user: name, name: u.name, role: u.role, must_change_password: u.must_change_password, kind: "session"});
     }
     if (p === "/api/logout") { sessions.delete(token); audit.unshift({ts: iso(now()), user: who.username, action: "logout", target: who.username, detail: ""}); return json(null, 204); }
+    if (p === "/api/live/ticket") return json({ticket: "demo", expires_s: 30});
     if (p === "/api/me") return json({user: who.username, name: who.name, role: who.role, must_change_password: who.must_change_password, kind: "session"});
     if (p === "/api/me/password") {
       if (body?.current !== who.password) return err(400, "BAD_PASSWORD", "the current password is not correct");

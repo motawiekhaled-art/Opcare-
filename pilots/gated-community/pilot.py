@@ -370,14 +370,15 @@ def meter_round() -> dict:
 class Pilot:
     def __init__(self, db: str = "sqlite://:memory:", port: int | None = None, cameras: bool = True, chargers: bool = True,
                  admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True, alarms: bool = True, screens: bool = True, host: str = "127.0.0.1",
-                 state_path: str | None = None, ecm_days: float | None = None, wear: dict | None = None):
+                 state_path: str | None = None, ecm_days: float | None = None, wear: dict | None = None, login_hint: bool = True):
         """history_days: run the model through that many past days (hourly) before going live, so there is history (only when
         the database has none: a pilot that restarts on its database keeps its history).
         state_path: a file where the twin keeps its meters (energy, water and gas registers, pump hours…) across restarts, so
         counters never go back after a restart (Gate 2 rehearsal: 30 days on one database).
         ecm_days: the energy conservation measures (LED street lighting, a lower pump pressure set-point; step 3.2) took
         effect that many days ago, at local midnight; the baselines are fitted on the days before.
-        wear: {pump index: (days ago, mm/s per day)} — a pump bearing wearing since then (step 4.1)."""
+        wear: {pump index: (days ago, mm/s per day)} — a pump bearing wearing since then (step 4.1).
+        login_hint: the demo's sign-in box shows the admin's password; False for a real installation (step 5.3)."""
         self.state_path = pathlib.Path(state_path) if state_path else None
         self._state_task = None
         self.db, self.port, self.host = db, port or free_port(), host
@@ -389,6 +390,7 @@ class Pilot:
         self.twin = T.Twin(cameras=cameras, chargers=chargers)
         self.admin_password = admin_password
         self.tokens = tokens or {}
+        self.login_hint = login_hint
 
     async def __aenter__(self):
         return await self.start()
@@ -434,7 +436,8 @@ class Pilot:
         await self.agent.start()
         self.accounts = Accounts(self.store)
         await self.accounts.ensure_admin("admin", self.admin_password, "Facility manager")
-        app = create_app(self.platform, self.tokens, accounts=self.accounts, login_hint={"username": "admin", "password": self.admin_password})
+        app = create_app(self.platform, self.tokens, accounts=self.accounts,
+                         login_hint={"username": "admin", "password": self.admin_password} if self.login_hint else None)
         self.server = uvicorn.Server(uvicorn.Config(app, host=self.host, port=self.port, log_level="error"))
         self._srv = asyncio.create_task(self.server.serve())
         if self.state_path:

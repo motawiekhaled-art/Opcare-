@@ -2,8 +2,10 @@
 
 - Passwords are stored only as salted scrypt hashes (RFC 7914, Python standard library).
 - Signing in returns a random session token; the database keeps only its SHA-256, so a stolen database
-  does not give working sessions. Sessions last 12 hours and are extended while in use.
-- Five wrong passwords for one user name lock that name for 5 minutes (answered with 429).
+  does not give working sessions. A session ends after OPCARE_SESSION_IDLE_MIN minutes without use (default 60;
+  0 = no idle limit) and at the latest 12 hours after sign-in (IEC 62443-3-3 SR 2.5 session lock).
+- Five wrong passwords for one user name lock that name for 5 minutes (answered with 429); the lock is audited.
+  Failed sign-ins are audited with the client's address. Admins can end all sessions of a user (SR 2.6).
 - Rules that keep the platform manageable: there is always at least one active admin, and admins cannot
   disable, demote or delete themselves.
 - Static API tokens (OPCARE_API_TOKENS_FILE, tests, the demo) still work for machines and scripts.
@@ -13,6 +15,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import os
 import re
 import secrets
 import time
@@ -25,8 +28,16 @@ ROLE_TEXT = {"viewer": "Sees live values, history and events",
              "engineer": "Operator + adds and changes data sources",
              "admin": "Engineer + deletes sources and manages users"}
 USERNAME = re.compile(r"[a-z0-9][a-z0-9._-]{1,31}")
-SESSION_MS = 12 * 3600 * 1000
-EXTEND_WHEN_LEFT_MS = 6 * 3600 * 1000
+SESSION_MS = 12 * 3600 * 1000                     # absolute limit after sign-in
+
+
+def idle_ms() -> int:
+    """Idle limit of a session in ms (OPCARE_SESSION_IDLE_MIN, default 60; 0 = only the 12-hour limit)."""
+    try:
+        minutes = float(os.environ.get("OPCARE_SESSION_IDLE_MIN", "60"))
+    except ValueError:
+        minutes = 60
+    return int(minutes * 60000) if minutes > 0 else SESSION_MS
 MAX_FAILURES, LOCK_S = 5, 300
 _N, _R, _P = 2 ** 14, 8, 1
 
@@ -96,37 +107,54 @@ class Accounts:
         self._failures[username] = recent
         return len(recent) >= MAX_FAILURES
 
-    async def login(self, username, password) -> dict:
+    async def login(self, username, password, client: str = "") -> dict:
         username = str(username or "").strip().lower()
+        where = f"from {client}" if client else ""
         if self._locked(username):
             raise AccountError(429, "LOCKED", f"too many wrong passwords; try again in {LOCK_S // 60} minutes")
         user = await self.store.run(self.store.get_user, username) if USERNAME.fullmatch(username) else None
         ok = verify_password(str(password or ""), user["password_hash"] if user else _DUMMY_HASH)  # same time either way
         if not (user and ok and user["active"]):
             self._failures.setdefault(username, []).append(time.monotonic())
-            await self.store.run(self.store.audit, username or "?", "login_failed", username or "?", "")
+            await self.store.run(self.store.audit, username or "?", "login_failed", username or "?", where)
+            if self._locked(username):
+                await self.store.run(self.store.audit, username or "?", "account_locked", username or "?",
+                                     f"{MAX_FAILURES} wrong passwords, locked {LOCK_S // 60} min {where}".strip())
             raise AccountError(401, "LOGIN_FAILED", "user name or password is not correct")
         self._failures.pop(username, None)
         token = secrets.token_urlsafe(32)
-        expires = now_ms() + SESSION_MS
+        now = now_ms()
+        expires = now + min(idle_ms(), SESSION_MS)
         await self.store.run(self.store.create_session, token_hash(token), username, expires)
         await self.store.run(self.store.touch_login, username)
-        await self.store.run(self.store.audit, username, "login", username, "")
+        await self.store.run(self.store.audit, username, "login", username, where)
         user.pop("password_hash")
         return {"token": token, "expires_ms": expires, **self.me(user)}
 
     async def session(self, token: str) -> dict | None:
-        """The signed-in user for a session token, or None. Extends sessions that are in use."""
+        """The signed-in user for a session token, or None. Use moves the idle limit on (at most once a minute),
+        never past 12 hours after sign-in."""
         if not token:
             return None
         h = token_hash(token)
         found = await self.store.run(self.store.get_session, h)
         if not found:
             return None
-        user, expires = found
-        if expires - now_ms() < EXTEND_WHEN_LEFT_MS:
-            await self.store.run(self.store.extend_session, h, now_ms() + SESSION_MS)
+        user, expires, created = found
+        now = now_ms()
+        if now >= created + SESSION_MS:                  # 12 hours after sign-in, however busy
+            await self.store.run(self.store.delete_session, h)
+            return None
+        target = min(now + idle_ms(), created + SESSION_MS)
+        if target - expires > 60000:
+            await self.store.run(self.store.extend_session, h, target)
         return user
+
+    async def end_sessions(self, admin: str, username: str) -> None:
+        """Sign a user out everywhere (remote session termination)."""
+        await self._existing(username)
+        await self.store.run(self.store.delete_user_sessions, username, None)
+        await self.store.run(self.store.audit, admin, "end_sessions", username, "")
 
     async def logout(self, token: str) -> None:
         await self.store.run(self.store.delete_session, token_hash(token))

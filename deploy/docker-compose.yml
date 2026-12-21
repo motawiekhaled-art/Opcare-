@@ -21,6 +21,7 @@ services:
 
   broker:
     image: ${BROKER_IMAGE:-eclipse-mosquitto:2}
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - ./mosquitto:/mosquitto/config:ro
       - ./secrets/tls:/mosquitto/tls:ro
@@ -45,11 +46,18 @@ services:
       OPCARE_ADMIN_PASSWORD_FILE: /run/opcare/admin_password
       OPCARE_SECRETS_DIR: /secrets
       OPCARE_TIMEZONE: ${TIMEZONE:-UTC}
+      OPCARE_HTTPS_CERT: /run/opcare/https.pem
+      OPCARE_HTTPS_KEY: /run/opcare/https.key
+      OPCARE_SESSION_IDLE_MIN: ${SESSION_IDLE_MIN:-60}
+      OPCARE_LOGIN_BANNER: ${LOGIN_BANNER:-}
     volumes:
       - ./secrets/platform:/run/opcare:ro
       - devicesecrets:/secrets
     ports:
-      - "${HTTP_PORT:-8080}:8080"         # put the site's HTTPS reverse proxy in front for access from other computers
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080"   # plain HTTP on this computer only (docs/security/zones-and-conduits.md, C2)
+      - "${HTTPS_PORT:-8443}:8443"            # HTTPS for people and systems on other computers
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     depends_on:
       db:
         condition: service_healthy
@@ -70,6 +78,8 @@ services:
     network_mode: host                  # listeners (UDP, HL7, SRT …), multicast and broadcast discovery reach the plant network
     command: ["--broker", "mqtt://127.0.0.1:1883", "--site", "${SITE:?run deploy/setup.py init first}", "--edge-id", "${EDGE_ID:-edge-01}",
               "--username", "edge", "--password-file", "/run/opcare/mqtt_password", "--log-level", "${LOG_LEVEL:-info}"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     volumes:
       - ./secrets/edge:/run/opcare:ro
       - devicesecrets:/secrets

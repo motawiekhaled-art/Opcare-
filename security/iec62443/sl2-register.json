@@ -1,0 +1,772 @@
+{
+ "standard": "IEC 62443-3-3:2013",
+ "target": "SL 2",
+ "system": "Opcare Data Acquisition Platform (single-box and multi-node installations)",
+ "statuses": {
+  "met": "Met by the product, with evidence",
+  "partial": "Partly met: gap and action listed",
+  "gap": "Not met yet",
+  "site": "Belongs to the site (asset owner / integrator); the product supports it",
+  "na": "Not selected at SL 2"
+ },
+ "requirements": [
+  {
+   "sr": "SR 1.1",
+   "title": "Human user identification and authentication",
+   "sl2": "SR 1.1 + RE 1",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Every person signs in with a named account (user name + password, scrypt-hashed). RE 1: unique identification of all human users on every interface (web screens, API, technicians' app). Static API tokens identify machines (wallboards, scripts), never people.",
+   "evidence": [
+    "T:platform/tests/test_users.py::test_accounts_api_flow",
+    "PT-01",
+    "PT-04"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 1.2",
+   "title": "Software process and device identification and authentication",
+   "sl2": "SR 1.2",
+   "status": "partial",
+   "responsibility": "shared",
+   "implementation": "Edge agents and connectors sign in to the site broker with their own account and password; the platform has its own account. Edge nodes on other computers connect over TLS and check the broker's certificate. OPC UA uses application certificates.",
+   "evidence": [
+    "PT-30",
+    "PT-31",
+    "PT-34",
+    "C:deploy/setup.py"
+   ],
+   "gap": "Edge nodes authenticate with passwords, not certificates. Most field protocols (Modbus, BACnet, M-Bus) have no device authentication at all.",
+   "action": "Per-node client certificates for edge nodes (mutual TLS, broker require_certificate). Field devices without authentication stay inside zone Z1 behind the edge node (compensating countermeasure, zones document).",
+   "when": "Phase 6 backlog"
+  },
+  {
+   "sr": "SR 1.3",
+   "title": "Account management",
+   "sl2": "SR 1.3",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Admins create, change roles of, disable and delete accounts (screens and API). The platform always keeps one active admin; admins cannot disable or demote themselves. Every change is audited.",
+   "evidence": [
+    "T:platform/tests/test_users.py::test_accounts_api_flow",
+    "T:platform/tests/test_users.py::test_screens_sign_in_admin_adds_user_who_must_change_password",
+    "PT-13"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 1.4",
+   "title": "Identifier management",
+   "sl2": "SR 1.4",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "User names are unique, lower case and validated; roles viewer < operator < engineer < admin; broker accounts are named per edge node (edge-<node>).",
+   "evidence": [
+    "T:platform/tests/test_users.py::test_accounts_api_flow",
+    "C:deploy/setup.py"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 1.5",
+   "title": "Authenticator management",
+   "sl2": "SR 1.5",
+   "status": "partial",
+   "responsibility": "product",
+   "implementation": "No default passwords: the first admin's password is random (setup.py) and people given a password by an admin must change it. Passwords are stored as salted scrypt hashes, session tokens only as SHA-256 hashes, broker passwords hashed by mosquitto_passwd; secret files are readable only by the container's user. Hashes are never returned by the API.",
+   "evidence": [
+    "T:platform/tests/test_users.py::test_password_hashing_and_policy",
+    "PT-11b",
+    "C:deploy/setup.py"
+   ],
+   "gap": "Static API tokens (OPCARE_API_TOKENS_FILE) are kept in clear text in their file.",
+   "action": "Store static API tokens hashed, like session tokens.",
+   "when": "Gate 5"
+  },
+  {
+   "sr": "SR 1.6",
+   "title": "Wireless access management",
+   "sl2": "SR 1.6 + RE 1",
+   "status": "site",
+   "responsibility": "site",
+   "implementation": "The platform runs no wireless network. Wireless field networks (LoRaWAN, Zigbee, BLE gateways) are read through their gateways' own authenticated interfaces.",
+   "evidence": [
+    "D:docs/security/zones-and-conduits.md"
+   ],
+   "gap": "",
+   "action": "Site: wireless access points in Z1/Z2 with WPA2/3-Enterprise and unique identification of wireless users (site security plan).",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 1.7",
+   "title": "Strength of password-based authentication",
+   "sl2": "SR 1.7 + RE 1",
+   "status": "partial",
+   "responsibility": "product",
+   "implementation": "Passwords need at least 10 characters with letters and a digit, must not contain the user name, and must differ from the current one.",
+   "evidence": [
+    "T:platform/tests/test_users.py::test_password_hashing_and_policy",
+    "PT-04b"
+   ],
+   "gap": "RE 1 (password lifetime and re-use restrictions) is not implemented: no maximum password age, no password history.",
+   "action": "Configurable maximum password age and a history of the last 5 hashes.",
+   "when": "Gate 5"
+  },
+  {
+   "sr": "SR 1.8",
+   "title": "Public key infrastructure certificates",
+   "sl2": "SR 1.8 (+ RE 1 per the secondary reference: to confirm)",
+   "status": "partial",
+   "responsibility": "shared",
+   "implementation": "deploy/setup.py creates a site CA and issues the broker's and the platform's TLS certificate from it (ECDSA P-256, 825 days); edge nodes and browsers check them against the site CA.",
+   "evidence": [
+    "C:deploy/setup.py",
+    "PT-20",
+    "PT-34"
+   ],
+   "gap": "No certificate revocation and no renewal command; a site with its own company PKI must install its certificates by hand.",
+   "action": "setup.py renew, and support for certificates from the company PKI (documented).",
+   "when": "Gate 5"
+  },
+  {
+   "sr": "SR 1.9",
+   "title": "Strength of public key authentication",
+   "sl2": "SR 1.9 (+ RE 1 per the secondary reference: to confirm)",
+   "status": "partial",
+   "responsibility": "product",
+   "implementation": "TLS clients validate the certificate chain to the site CA and the host name; TLS 1.2 or newer only.",
+   "evidence": [
+    "PT-20",
+    "PT-34"
+   ],
+   "gap": "Private keys are files on disk (no hardware protection).",
+   "action": "If the confirmed SL 2 selection includes RE 1 (hardware security for keys): keys of the platform and edge nodes in a TPM.",
+   "when": "After confirming the standard"
+  },
+  {
+   "sr": "SR 1.10",
+   "title": "Authenticator feedback",
+   "sl2": "SR 1.10",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Password fields are masked; a failed sign-in says only 'user name or password is not correct', in the same time whether the user exists or not.",
+   "evidence": [
+    "T:platform/tests/test_users.py::test_lockout_after_five_wrong_passwords",
+    "PT-05"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 1.11",
+   "title": "Unsuccessful login attempts",
+   "sl2": "SR 1.11",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Five wrong passwords lock the user name for 5 minutes; 20 failures from one address in 5 minutes block that address (password spraying). Both are audited.",
+   "evidence": [
+    "T:platform/tests/test_users.py::test_lockout_after_five_wrong_passwords",
+    "PT-05",
+    "PT-05b",
+    "PT-13"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 1.12",
+   "title": "System use notification",
+   "sl2": "SR 1.12",
+   "status": "met",
+   "responsibility": "shared",
+   "implementation": "OPCARE_LOGIN_BANNER (deploy/.env LOGIN_BANNER) shows the site's notice above the sign-in box.",
+   "evidence": [
+    "T:platform/tests/test_security_pentest.py::test_hardening_details",
+    "D:docs/security/hardening.md"
+   ],
+   "gap": "",
+   "action": "Site: approve the wording of the notice.",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 1.13",
+   "title": "Access via untrusted networks",
+   "sl2": "SR 1.13 + RE 1",
+   "status": "partial",
+   "responsibility": "shared",
+   "implementation": "From other computers the platform is reachable only by HTTPS (8443) and the broker only by TLS (8883); plain HTTP and MQTT are bound to the platform computer itself. The zones document routes all remote access through the DMZ conduit C5.",
+   "evidence": [
+    "PT-20",
+    "PT-34",
+    "C:deploy/docker-compose.yml",
+    "D:docs/security/zones-and-conduits.md"
+   ],
+   "gap": "RE 1 (explicit approval of each remote access request) needs the site's remote-access gateway or VPN; the platform has no remote-access approval workflow.",
+   "action": "Site: remote access only through the DMZ jump host with per-session approval (zones document, conduit C5).",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 2.1",
+   "title": "Authorization enforcement",
+   "sl2": "SR 2.1 + RE 1 + RE 2",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Every API route checks the caller's role (viewer < operator < engineer < admin) and machine accounts are confined by the broker ACL (RE 1: all users, people, processes and devices). Permissions are mapped to roles (RE 2). Control needs a named grant on top of the role: nobody can command a device by default, admins included; critical points need a second person's approval.",
+   "evidence": [
+    "PT-01",
+    "PT-02",
+    "PT-02b",
+    "PT-12",
+    "PT-32",
+    "PT-33",
+    "T:platform/tests/test_commands.py::test_grants_interlocks_four_eyes_and_record"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 2.2",
+   "title": "Wireless use control",
+   "sl2": "SR 2.2",
+   "status": "site",
+   "responsibility": "site",
+   "implementation": "No wireless interface in the platform.",
+   "evidence": [
+    "D:docs/security/zones-and-conduits.md"
+   ],
+   "gap": "",
+   "action": "Site: wireless use policy for Z1/Z2.",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 2.3",
+   "title": "Use control for portable and mobile devices",
+   "sl2": "SR 2.3",
+   "status": "partial",
+   "responsibility": "shared",
+   "implementation": "The technicians' app on phones uses the same accounts, roles and session limits as the screens.",
+   "evidence": [
+    "T:platform/tests/test_users.py::test_accounts_api_flow"
+   ],
+   "gap": "USB and laptop use on the plant network is outside the platform.",
+   "action": "Site: portable-media policy for Z1/Z2 computers.",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 2.4",
+   "title": "Mobile code",
+   "sl2": "SR 2.4",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "The Content-Security-Policy allows scripts only from the platform itself: no inline scripts, no eval, no other sites; no plug-ins (object-src 'none').",
+   "evidence": [
+    "PT-09",
+    "T:platform/tests/test_security_gui.py::test_screens_work_under_the_content_security_policy"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 2.5",
+   "title": "Session lock",
+   "sl2": "SR 2.5",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "A session ends after OPCARE_SESSION_IDLE_MIN idle minutes (default 60) and at the latest 12 hours after sign-in; the screen then asks to sign in again.",
+   "evidence": [
+    "T:platform/tests/test_security_pentest.py::test_hardening_details"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 2.6",
+   "title": "Remote session termination",
+   "sl2": "SR 2.6",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Sessions end at sign-out, after the idle or 12-hour limit, when the password is changed or reset, when an account is disabled, and when an admin ends all sessions of a user (DELETE /api/users/{name}/sessions). An open live stream closes within 30 s.",
+   "evidence": [
+    "PT-04",
+    "T:platform/tests/test_security_pentest.py::test_live_stream_ends_when_the_session_is_ended"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 2.7",
+   "title": "Concurrent session control",
+   "sl2": "not selected at SL 2",
+   "status": "na",
+   "responsibility": "product",
+   "implementation": "Not required at SL 2.",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 2.8",
+   "title": "Auditable events",
+   "sl2": "SR 2.8",
+   "status": "met",
+   "responsibility": "shared",
+   "implementation": "The audit log records sign-in, failed sign-in (with the client address), lock-outs, blocked addresses, sign-out, account and role changes, session termination, configuration changes, secrets stored (never the value), control documents, grants and every command with its reason and outcome.",
+   "evidence": [
+    "PT-13",
+    "T:platform/tests/test_control.py::test_control_document_admin_write_audit_and_back_to_read_only"
+   ],
+   "gap": "Broker and operating system events are in the container and host logs, not in the platform's audit log.",
+   "action": "Site: forward host and broker logs to the site's syslog/SIEM.",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 2.9",
+   "title": "Audit storage capacity",
+   "sl2": "SR 2.9",
+   "status": "partial",
+   "responsibility": "product",
+   "implementation": "The audit log is a database table on the platform's database volume.",
+   "evidence": [],
+   "gap": "No retention setting and no warning when the database volume fills.",
+   "action": "Audit retention setting and a disk-space alarm on the platform computer.",
+   "when": "Gate 5"
+  },
+  {
+   "sr": "SR 2.10",
+   "title": "Response to audit processing failures",
+   "sl2": "SR 2.10",
+   "status": "partial",
+   "responsibility": "product",
+   "implementation": "An audited change and its audit record are written by the same request: if the record cannot be written, the request fails (fail closed).",
+   "evidence": [],
+   "gap": "No alarm is raised when audit writing fails.",
+   "action": "Raise a platform alarm on audit write failures.",
+   "when": "Gate 5"
+  },
+  {
+   "sr": "SR 2.11",
+   "title": "Timestamps",
+   "sl2": "SR 2.11",
+   "status": "met",
+   "responsibility": "shared",
+   "implementation": "Every audit record and value carries a UTC timestamp in milliseconds from the platform computer's clock.",
+   "evidence": [
+    "D:docs/INSTALL.md"
+   ],
+   "gap": "Clock accuracy depends on the host's time synchronisation.",
+   "action": "Site: NTP from the site time source on every platform and edge computer.",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 2.12",
+   "title": "Non-repudiation",
+   "sl2": "not selected at SL 2",
+   "status": "na",
+   "responsibility": "product",
+   "implementation": "Not required at SL 2 (commands are nevertheless recorded with the requester and approver).",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 3.1",
+   "title": "Communication integrity",
+   "sl2": "SR 3.1",
+   "status": "partial",
+   "responsibility": "shared",
+   "implementation": "TLS (1.2 or newer) protects the conduits that leave the platform computer: browsers and systems (HTTPS 8443) and edge nodes (MQTT over TLS 8883).",
+   "evidence": [
+    "PT-20",
+    "PT-34",
+    "D:docs/security/zones-and-conduits.md"
+   ],
+   "gap": "Field protocols in conduit C1 (Modbus, BACnet/IP, IEC 104 without TLS…) have no integrity protection.",
+   "action": "Compensating countermeasures in the zones document: read-only connector images, field networks only inside Z1, control through the command service with readback. IEC 62351 / secure variants where the devices support them.",
+   "when": "Site design"
+  },
+  {
+   "sr": "SR 3.2",
+   "title": "Malicious code protection",
+   "sl2": "SR 3.2 + RE 1",
+   "status": "site",
+   "responsibility": "shared",
+   "implementation": "The platform executes no uploaded files; photos are checked as images; containers run as non-root without capabilities.",
+   "evidence": [
+    "D:docs/security/hardening.md"
+   ],
+   "gap": "No malware scanning in the platform.",
+   "action": "Site: endpoint protection on the platform and edge computers (entry and exit points, RE 1).",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 3.3",
+   "title": "Security functionality verification",
+   "sl2": "SR 3.3",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "The automated penetration test runs on every change (CI) against a test platform and against a real single-box installation, and on demand against a site (security/pentest/run.py).",
+   "evidence": [
+    "T:platform/tests/test_security_pentest.py::test_automated_pentest_passes_against_the_platform",
+    "T:pilots/gated-community/tests/test_gc13_security.py::test_the_compound_withstands_the_automated_pentest",
+    "C:.github/workflows/ci.yml"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 3.4",
+   "title": "Software and information integrity",
+   "sl2": "SR 3.4",
+   "status": "partial",
+   "responsibility": "product",
+   "implementation": "The read-only connector images are checked against a hash manifest on every change; configurations carry revisions and are validated against the connector schemas.",
+   "evidence": [
+    "T:connectors/sdk-control/tests/test_readonly_images.py::test_read_only_images_unchanged"
+   ],
+   "gap": "Container images are not signed and not verified at installation.",
+   "action": "Sign release images and verify them in setup.py.",
+   "when": "v1.0.0 release"
+  },
+  {
+   "sr": "SR 3.5",
+   "title": "Input validation",
+   "sl2": "SR 3.5",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Configurations are validated against JSON schemas; the API refuses malformed input with 4xx. The pen test injects SQL, template and path payloads into every route and malformed bodies into every write route.",
+   "evidence": [
+    "PT-06",
+    "PT-06b",
+    "PT-08"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 3.6",
+   "title": "Deterministic output",
+   "sl2": "SR 3.6",
+   "status": "met",
+   "responsibility": "shared",
+   "implementation": "The platform never drives an output on its own: only a granted, reasoned, interlocked command writes, once, and reads back. Commands expire (≤ 120 s); if the platform or link fails, the device keeps its own state.",
+   "evidence": [
+    "T:platform/tests/test_commands.py::test_grants_interlocks_four_eyes_and_record",
+    "D:docs/control/command-service.md"
+   ],
+   "gap": "",
+   "action": "Site: define each controlled device's fail-safe state in the device itself.",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 3.7",
+   "title": "Error handling",
+   "sl2": "SR 3.7",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Errors are answered as short JSON messages, without stack traces or internal paths.",
+   "evidence": [
+    "PT-11",
+    "PT-06b"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 3.8",
+   "title": "Session integrity",
+   "sl2": "SR 3.8",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Session tokens are 256-bit random values, stored hashed, sent only in the Authorization header (never in a URL or cookie); the live stream opens with a one-use 30-second ticket.",
+   "evidence": [
+    "PT-03",
+    "PT-03b",
+    "PT-04",
+    "PT-09c"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 3.9",
+   "title": "Protection of audit information",
+   "sl2": "SR 3.9",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Only admins can read the audit log; there is no API to change or delete it.",
+   "evidence": [
+    "PT-13b"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 4.1",
+   "title": "Information confidentiality",
+   "sl2": "SR 4.1 + RE 1",
+   "status": "partial",
+   "responsibility": "shared",
+   "implementation": "Information crossing zone boundaries is encrypted (HTTPS, MQTT over TLS, RE 1); passwords and tokens are hashed; device secrets are files readable only by the container user; API answers are not cached.",
+   "evidence": [
+    "PT-20",
+    "PT-34",
+    "PT-09",
+    "PT-11b"
+   ],
+   "gap": "The database and the secrets volume are not encrypted at rest.",
+   "action": "Site: full-disk encryption on the platform computer; option for database encryption at rest.",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 4.2",
+   "title": "Information persistence",
+   "sl2": "SR 4.2",
+   "status": "gap",
+   "responsibility": "shared",
+   "implementation": "—",
+   "evidence": [],
+   "gap": "No documented procedure to purge data and secrets when a platform or edge computer is decommissioned.",
+   "action": "Decommissioning procedure (database volume, secrets, broker data, edge buffers) in docs/INSTALL.md.",
+   "when": "Gate 5"
+  },
+  {
+   "sr": "SR 4.3",
+   "title": "Use of cryptography",
+   "sl2": "SR 4.3",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Standard algorithms from maintained libraries only: scrypt (RFC 7914), SHA-256, TLS 1.2/1.3, ECDSA P-256 (Python standard library, OpenSSL, cryptography).",
+   "evidence": [
+    "PT-20",
+    "PT-34",
+    "T:platform/tests/test_users.py::test_password_hashing_and_policy"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 5.1",
+   "title": "Network segmentation",
+   "sl2": "SR 5.1 + RE 1",
+   "status": "partial",
+   "responsibility": "shared",
+   "implementation": "The zones-and-conduits design separates field (Z1), edge (Z2), operations (Z3), DMZ (Z4) and enterprise (Z5). Containers are separate; read-only and control connectors are separate images.",
+   "evidence": [
+    "D:docs/security/zones-and-conduits.md"
+   ],
+   "gap": "The single-box installation puts the edge agent (Z2) and the platform (Z3) on one computer, joined by the host network.",
+   "action": "For SL 2 sites: edge agents on their own node behind the Z2/Z3 firewall (setup.py add-edge), the platform computer without an interface on the plant network (RE 1).",
+   "when": "Site design"
+  },
+  {
+   "sr": "SR 5.2",
+   "title": "Zone boundary protection",
+   "sl2": "SR 5.2 + RE 1",
+   "status": "partial",
+   "responsibility": "shared",
+   "implementation": "Deny by default at the platform's own boundaries: the broker ACL grants each account only its topics; plain HTTP and MQTT are bound to the platform computer; only HTTPS and MQTT/TLS are published; no cross-origin access.",
+   "evidence": [
+    "PT-32",
+    "PT-33",
+    "PT-09b",
+    "C:deploy/mosquitto/acl",
+    "C:deploy/docker-compose.yml"
+   ],
+   "gap": "The firewalls between zones belong to the site.",
+   "action": "Site: firewall rule set of the zones document, deny by default (RE 1).",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 5.3",
+   "title": "General purpose person-to-person communication restrictions",
+   "sl2": "SR 5.3",
+   "status": "met",
+   "responsibility": "shared",
+   "implementation": "Notifications (e-mail, SMS, WhatsApp) leave the platform outbound only; inbound replies are accepted only with the provider's signature.",
+   "evidence": [
+    "PT-01b",
+    "D:docs/security/zones-and-conduits.md"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 5.4",
+   "title": "Application partitioning",
+   "sl2": "SR 5.4",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Database, broker, platform and edge agent run as separate containers with separate accounts; the web screens are static files; control runs only in separate control images.",
+   "evidence": [
+    "C:deploy/docker-compose.yml",
+    "T:connectors/sdk-control/tests/test_readonly_images.py::test_no_read_only_dockerfile_copies_control_parts"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 6.1",
+   "title": "Audit log accessibility",
+   "sl2": "SR 6.1",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Admins read the audit log in the screens and through GET /api/audit (read only).",
+   "evidence": [
+    "PT-13"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 6.2",
+   "title": "Continuous monitoring",
+   "sl2": "SR 6.2",
+   "status": "partial",
+   "responsibility": "shared",
+   "implementation": "The platform watches every source's status and raises alarms; failed sign-ins, lock-outs and blocked addresses are audited.",
+   "evidence": [
+    "PT-13"
+   ],
+   "gap": "Security events do not raise alarms and are not forwarded to a SIEM.",
+   "action": "Security alarms (lock-out, blocked address, ACL denial) and syslog forwarding of the audit log.",
+   "when": "Phase 6 (6.3)"
+  },
+  {
+   "sr": "SR 7.1",
+   "title": "Denial of service protection",
+   "sl2": "SR 7.1 + RE 1",
+   "status": "partial",
+   "responsibility": "product",
+   "implementation": "Request bodies over 32 MB are refused before they are read; sign-in is throttled per user and per address; connectors poll at configured rates; the broker caps queued messages.",
+   "evidence": [
+    "PT-10",
+    "PT-05b",
+    "C:deploy/mosquitto/mosquitto.conf"
+   ],
+   "gap": "No general request-rate limit per client.",
+   "action": "Per-client request-rate limit on the API (RE 1).",
+   "when": "Gate 5"
+  },
+  {
+   "sr": "SR 7.2",
+   "title": "Resource management",
+   "sl2": "SR 7.2",
+   "status": "partial",
+   "responsibility": "product",
+   "implementation": "Bounded memory in the security throttles; history and buffers are bounded by configuration.",
+   "evidence": [],
+   "gap": "The containers have no CPU or memory limits.",
+   "action": "CPU and memory limits in deploy/docker-compose.yml.",
+   "when": "Gate 5"
+  },
+  {
+   "sr": "SR 7.3",
+   "title": "Control system backup",
+   "sl2": "SR 7.3 + RE 1",
+   "status": "partial",
+   "responsibility": "shared",
+   "implementation": "docs/INSTALL.md section 7 gives the backup of the database, secrets and device secrets.",
+   "evidence": [
+    "D:docs/INSTALL.md"
+   ],
+   "gap": "Backups are manual; RE 1 (verifying that a backup restores) is not automated.",
+   "action": "Scheduled backup with an automatic restore check.",
+   "when": "Gate 5"
+  },
+  {
+   "sr": "SR 7.4",
+   "title": "Control system recovery and reconstitution",
+   "sl2": "SR 7.4",
+   "status": "met",
+   "responsibility": "shared",
+   "implementation": "The release install check stops and restarts the broker, the platform and the whole installation and proves no configuration is lost; restore is documented.",
+   "evidence": [
+    "C:tools/soak/install_check.py",
+    "D:docs/INSTALL.md"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 7.5",
+   "title": "Emergency power",
+   "sl2": "SR 7.5",
+   "status": "site",
+   "responsibility": "site",
+   "implementation": "The platform can monitor UPSs over SNMP and raise alarms.",
+   "evidence": [],
+   "gap": "",
+   "action": "Site: UPS for the platform, edge and network equipment.",
+   "when": "Site acceptance"
+  },
+  {
+   "sr": "SR 7.6",
+   "title": "Network and security configuration settings",
+   "sl2": "SR 7.6",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "The hardening guide lists every security setting and its default; setup.py applies the secure defaults.",
+   "evidence": [
+    "D:docs/security/hardening.md",
+    "C:deploy/setup.py"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 7.7",
+   "title": "Least functionality",
+   "sl2": "SR 7.7",
+   "status": "met",
+   "responsibility": "product",
+   "implementation": "Slim images, non-root users, all Linux capabilities dropped, no-new-privileges, only HTTPS and MQTT/TLS published, no shell or SSH service in the containers.",
+   "evidence": [
+    "C:deploy/docker-compose.yml",
+    "PT-09"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "sr": "SR 7.8",
+   "title": "Control system component inventory",
+   "sl2": "SR 7.8",
+   "status": "partial",
+   "responsibility": "product",
+   "implementation": "The platform lists every source, edge node and connector type with its status; the read-only image manifest lists the connector images.",
+   "evidence": [
+    "C:docs/connector-spec/readonly-images.json"
+   ],
+   "gap": "No software bill of materials (SBOM) of the images.",
+   "action": "CycloneDX SBOM generated in CI for each release image.",
+   "when": "v1.0.0 release"
+  }
+ ]
+}
