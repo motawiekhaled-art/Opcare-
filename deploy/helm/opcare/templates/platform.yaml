@@ -18,6 +18,24 @@ spec:
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext: {runAsUser: 10002, runAsNonRoot: true, fsGroup: 10002}
+      initContainers:
+        - name: wait-for-broker-and-database      # start once both answer, instead of failing and restarting
+          image: "{{ .Values.image.platform }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - python
+            - -c
+            - |
+              import socket, time, urllib.parse
+              db = {{ .Values.database.external.url | default (printf "postgresql://opcare@%s-db:5432/opcare" .Release.Name) | quote }}
+              u = urllib.parse.urlsplit(db)
+              for host, port in ((u.hostname, u.port or 5432), ("{{ .Release.Name }}-broker", 1883)):
+                  for _ in range(600):
+                      try:
+                          socket.create_connection((host, port), 2).close(); print(host, "answers"); break
+                      except OSError:
+                          time.sleep(1)
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
       containers:
         - name: platform
           image: "{{ .Values.image.platform }}:{{ .Values.image.tag }}"
