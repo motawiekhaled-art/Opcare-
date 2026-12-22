@@ -1,0 +1,126 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-broker
+  labels: {{- include "opcare.labels" . | nindent 4 }}
+data:
+  mosquitto.conf: |
+    per_listener_settings false
+    allow_anonymous false
+    password_file /mosquitto/auth/passwd
+    acl_file /mosquitto/config/acl
+    persistence true
+    persistence_location /mosquitto/data/
+    max_queued_messages 100000
+    log_dest stdout
+    log_type error
+    log_type warning
+    log_type notice
+    listener 1883
+    listener 8883
+    cafile /mosquitto/tls/ca.pem
+    certfile /mosquitto/tls/server.pem
+    keyfile /mosquitto/tls/server.key
+    tls_version tlsv1.2
+  # deny by default. The platform: the whole tree. Each edge gateway: only its own site (several customers share this broker).
+  acl: |
+    user platform
+    topic readwrite opcare/#
+    {{- range .Values.edgeGateways }}
+
+    user edge-{{ .id }}
+    topic write opcare/v1/{{ .site }}/data/+
+    topic write opcare/v1/{{ .site }}/event/+
+    topic write opcare/v1/{{ .site }}/status/+
+    topic write opcare/v1/{{ .site }}/admin/+/res
+    topic read opcare/v1/{{ .site }}/config/+
+    topic read opcare/v1/{{ .site }}/control/+
+    topic read opcare/v1/{{ .site }}/admin/+/req
+    {{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-broker
+  labels: {{- include "opcare.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.broker.storageClass }}
+  storageClassName: {{ .Values.broker.storageClass }}
+  {{- end }}
+  resources: {requests: {storage: {{ .Values.broker.storage }}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-broker
+  labels: {{- include "opcare.labels" . | nindent 4 }}
+    app.kubernetes.io/component: broker
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: broker}
+  template:
+    metadata:
+      labels: {{- include "opcare.labels" . | nindent 8 }}
+        app.kubernetes.io/component: broker
+      annotations:
+        checksum/acl: {{ toJson .Values.edgeGateways | sha256sum }}
+    spec:
+      initContainers:
+        - name: passwords     # hash the accounts with the broker's own mosquitto_passwd
+          image: {{ .Values.broker.image }}
+          command: ["sh", "-c", "for f in /accounts/mqtt_*; do u=${f#/accounts/mqtt_}; printf '%s:%s\\n' \"$u\" \"$(cat $f)\"; done > /mosquitto/auth/passwd && mosquitto_passwd -U /mosquitto/auth/passwd && chmod 0700 /mosquitto/auth/passwd && chown 1883:1883 /mosquitto/auth/passwd"]
+          volumeMounts:
+            - {name: accounts, mountPath: /accounts, readOnly: true}
+            - {name: auth, mountPath: /mosquitto/auth}
+      containers:
+        - name: mosquitto
+          image: {{ .Values.broker.image }}
+          ports: [{containerPort: 1883, name: mqtt}, {containerPort: 8883, name: mqtts}]
+          readinessProbe: {tcpSocket: {port: 8883}, periodSeconds: 5}
+          securityContext: {allowPrivilegeEscalation: false}
+          volumeMounts:
+            - {name: config, mountPath: /mosquitto/config, readOnly: true}
+            - {name: tls, mountPath: /mosquitto/tls, readOnly: true}
+            - {name: auth, mountPath: /mosquitto/auth, readOnly: true}
+            - {name: data, mountPath: /mosquitto/data}
+      volumes:
+        - {name: config, configMap: {name: {{ .Release.Name }}-broker}}
+        - {name: tls, secret: {secretName: {{ .Release.Name }}-broker-tls}}
+        - name: accounts
+          secret:
+            secretName: {{ .Release.Name }}-secrets
+            items:
+              - {key: mqtt_platform, path: mqtt_platform}
+              {{- range .Values.edgeGateways }}
+              - {key: {{ printf "mqtt_edge-%s" .id }}, path: {{ printf "mqtt_edge-%s" .id }}}
+              {{- end }}
+        - {name: auth, emptyDir: {}}
+        - {name: data, persistentVolumeClaim: {claimName: {{ .Release.Name }}-broker}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-broker
+  labels: {{- include "opcare.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: broker}
+  ports: [{name: mqtt, port: 1883}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-broker-tls
+  labels: {{- include "opcare.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.broker.service.type }}
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: broker}
+  ports:
+    - name: mqtts
+      port: {{ .Values.broker.service.tlsPort }}
+      targetPort: 8883
+      {{- if and (eq .Values.broker.service.type "NodePort") .Values.broker.service.nodePort }}
+      nodePort: {{ .Values.broker.service.nodePort }}
+      {{- end }}

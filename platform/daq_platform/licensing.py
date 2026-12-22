@@ -35,6 +35,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import time
 import urllib.error
 import urllib.request
@@ -130,6 +131,18 @@ class Licensing:
         self.problems_seen = await st.run(st.get_setting, "licence.problems") or {}
         self.renewal = await st.run(st.get_setting, "licence.renewal") or {}
         f = await st.run(st.get_setting, "licence.file")
+        path = os.environ.get("OPCARE_LICENCE_FILE")       # a file handed to the installation (Helm, Windows installer)
+        if path and os.path.isfile(path):
+            try:
+                given = json.loads(open(path, encoding="utf-8").read())
+                if not f or given.get("signature") != f.get("signature"):
+                    lic, _ = verify(given)
+                    if not f or lic["issued"] >= (f.get("licence") or {}).get("issued", ""):
+                        await st.run(st.set_setting, "licence.file", given, "installer")
+                        await st.run(st.audit, "installer", "licence.install", lic["licence_id"], f"file {path}")
+                        f = given
+            except (ApiError, ValueError, OSError) as e:
+                log.error("licence file %s not installed: %s", path, getattr(e, "message", e))
         if f:
             try:
                 self.lic, self.kind = verify(f)

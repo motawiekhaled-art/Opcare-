@@ -1,0 +1,6 @@
+apiVersion: v2
+name: opcare
+description: Opcare Data Acquisition Platform — cloud (roadmap 7.2) - platform, TimescaleDB, MQTT broker for edge gateways, optional licence server
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

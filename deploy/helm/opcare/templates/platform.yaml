@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-platform
+  labels: {{- include "opcare.labels" . | nindent 4 }}
+    app.kubernetes.io/component: platform
+spec:
+  replicas: {{ .Values.platform.replicas }}
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: platform}
+  template:
+    metadata:
+      labels: {{- include "opcare.labels" . | nindent 8 }}
+        app.kubernetes.io/component: platform
+    spec:
+      {{- with .Values.image.pullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {runAsUser: 10002, runAsNonRoot: true, fsGroup: 10002}
+      containers:
+        - name: platform
+          image: "{{ .Values.image.platform }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: OPCARE_DB_URL
+              value: {{ .Values.database.external.url | default (printf "postgresql://opcare@%s-db:5432/opcare" .Release.Name) | quote }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  {{- if .Values.database.external.passwordSecret }}
+                  {name: {{ .Values.database.external.passwordSecret }}, key: password}
+                  {{- else }}
+                  {name: {{ .Release.Name }}-secrets, key: db_password}
+                  {{- end }}
+            - {name: OPCARE_MQTT_URL, value: "mqtt://{{ .Release.Name }}-broker:1883"}
+            - {name: OPCARE_MQTT_USERNAME, value: platform}
+            - {name: OPCARE_MQTT_PASSWORD_FILE, value: /run/opcare/mqtt_platform}
+            - {name: OPCARE_ADMIN_USER, value: {{ .Values.admin.user | quote }}}
+            - {name: OPCARE_ADMIN_PASSWORD_FILE, value: /run/opcare/admin_password}
+            - {name: OPCARE_TIMEZONE, value: {{ .Values.timezone | quote }}}
+            - {name: OPCARE_SESSION_IDLE_MIN, value: {{ .Values.sessionIdleMinutes | quote }}}
+            - {name: OPCARE_LOGIN_BANNER, value: {{ .Values.loginBanner | quote }}}
+            {{- if .Values.licence.file }}
+            - {name: OPCARE_LICENCE_FILE, value: /run/opcare-licence/licence.json}
+            {{- end }}
+          ports: [{containerPort: 8080, name: http}]
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            initialDelaySeconds: 120
+            periodSeconds: 30
+          resources: {{- toYaml .Values.platform.resources | nindent 12 }}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: secrets, mountPath: /run/opcare, readOnly: true}
+            {{- if .Values.licence.file }}
+            - {name: licence, mountPath: /run/opcare-licence, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ .Release.Name }}-secrets
+            items: [{key: admin_password, path: admin_password}, {key: mqtt_platform, path: mqtt_platform}]
+        {{- if .Values.licence.file }}
+        - {name: licence, secret: {secretName: {{ .Release.Name }}-licence}}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-platform
+  labels: {{- include "opcare.labels" . | nindent 4 }}
+spec:
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: platform}
+  ports: [{name: http, port: 8080, targetPort: http}]
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "opcare.labels" . | nindent 4 }}
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"     # the live stream stays open
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-body-size: "32m"
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}{{ if .Values.licenceServer.host }}, {{ .Values.licenceServer.host | quote }}{{ end }}]
+      secretName: {{ .Values.ingress.tlsSecret | default (printf "%s-tls" .Release.Name) }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths: [{path: /, pathType: Prefix, backend: {service: {name: {{ .Release.Name }}-platform, port: {name: http}}}}]
+    {{- if and .Values.licenceServer.enabled .Values.licenceServer.host }}
+    - host: {{ .Values.licenceServer.host | quote }}
+      http:
+        paths: [{path: /api/, pathType: Prefix, backend: {service: {name: {{ .Release.Name }}-licences, port: {name: http}}}}]
+    {{- end }}
+{{- end }}

@@ -18,6 +18,7 @@ Environment:
   OPCARE_LOGIN_BANNER  optional system use notification shown above the sign-in box
   OPCARE_MAX_BODY_MB   largest request body accepted (default 32)
   OPCARE_LOGIN_IP_FAILURES  failed sign-ins from one address in 5 minutes before it is blocked for 5 minutes (default 20)
+  OPCARE_LICENCE_FILE  optional: a licence file Opcare issued, installed at start when newer than the one installed (7.2)
 """
 from __future__ import annotations
 
