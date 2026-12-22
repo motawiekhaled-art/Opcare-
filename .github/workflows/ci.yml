@@ -219,7 +219,7 @@ jobs:
   pilot:
     name: Gated Community pilot · digital twin (17 sources, 11 protocols), templates, calculations, a year of history
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40       # the pilot grows with every step (GC.1 ... GC.20)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
