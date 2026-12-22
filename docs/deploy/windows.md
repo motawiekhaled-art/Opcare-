@@ -21,7 +21,7 @@ The folder holds:
 
 ```powershell
 D:\opcare-1.0.0-windows\opcare\deploy\windows\install.ps1 -Bundle D:\opcare-1.0.0-windows -Site plant-1 -Hostname daq.plant.local `
-    [-Db postgresql://opcare@dbserver/opcare -DbPasswordFile .\dbpass] [-Licence .\plant-1.opcare-licence] [-TimeZone "Africa/Cairo"]
+    [-DbUrl postgresql://opcare@dbserver/opcare -DbPasswordFile .\dbpass] [-Licence .\plant-1.opcare-licence] [-TimeZone "Africa/Cairo"]
 ```
 
 What the installer does:
@@ -45,7 +45,7 @@ Then open `https://daq.plant.local:8443`. The first admin's password is in
 - **Logs:** `C:\ProgramData\Opcare\logs\` (`platform.log`, `edge.log`, `mosquitto.log`) and the Windows event log.
 - **Services:** `Restart-Service OpcarePlatform`, `Get-Service Opcare*`.
 - **Database:** SQLite in `C:\ProgramData\Opcare\daq.db` by default. Back it up with the services stopped, or use
-  PostgreSQL (`-Db`) for more than about 20,000 tags.
+  PostgreSQL (`-DbUrl`) for more than about 20,000 tags.
 - **Remove:** `deploy\windows\uninstall.ps1`. Data is kept unless you add `-RemoveData`.
 
 **CI:** job `fresh-install-windows` on `windows-latest`:

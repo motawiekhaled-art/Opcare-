@@ -24,7 +24,7 @@ Licences are the same file for every target: [licensing.md](licensing.md).
   for remote areas or other buildings.
 - **Many sites, or the customer wants Opcare to run it:** cloud, with one edge gateway per site.
 - **IT will not run Linux or Docker:** Windows Server. It uses SQLite by default; give it a PostgreSQL server
-  (`-Db`) beyond about 20,000 tags.
+  (`-DbUrl`) beyond about 20,000 tags.
 - **A machine builder or a single plant cell:** one edge gateway, reporting to Opcare's cloud.
 
 ## The day of a fresh install

@@ -2,14 +2,14 @@
   Opcare DAQ on Windows Server 2019 / 2022 / 2025 (roadmap 7.2). Run as administrator; downloads nothing.
 
       .\install.ps1 -Bundle D:\opcare-1.0.0-windows -Site plant-1 -Hostname daq.plant.local `
-          [-Db postgresql://opcare@dbserver/opcare -DbPasswordFile .\dbpass]  [-Licence .\plant.opcare-licence]
+          [-DbUrl postgresql://opcare@dbserver/opcare -DbPasswordFile .\dbpass]  [-Licence .\plant.opcare-licence]
 
   Installs, from the media build_bundle.ps1 made:
     C:\Opcare\python      Python (private copy, not on PATH)        C:\Opcare\venv   its packages (from the wheelhouse)
     C:\Opcare\app         the platform, the connectors, the edge agent, the web pages
     Mosquitto             the site broker, as its Windows service "mosquitto" (TLS on 8883 for edge gateways)
     services              OpcarePlatform and OpcareEdge (automatic start, restart on failure)
-    data                  C:\ProgramData\Opcare: database (SQLite unless -Db), secrets, logs, the edge agent's buffer
+    data                  C:\ProgramData\Opcare: database (SQLite unless -DbUrl), secrets, logs, the edge agent's buffer
     firewall              inbound 8443 (people, HTTPS) and 8883 (edge gateways, MQTT over TLS)
   Running it again upgrades in place: settings, secrets and data are kept.
 #>
@@ -18,7 +18,7 @@ param(
     [Parameter(Mandatory = $true)] [string]$Site,
     [string]$Hostname = ([System.Net.Dns]::GetHostEntry($env:COMPUTERNAME).HostName),
     [string]$InstallDir = "C:\Opcare",
-    [string]$Db,
+    [string]$DbUrl,
     [string]$DbPasswordFile,
     [string]$Licence,
     [string]$TimeZone = "UTC"
@@ -80,7 +80,7 @@ if (-not (Get-Service mosquitto -ErrorAction SilentlyContinue)) { & "$mosq\mosqu
 Write-Host "5/7 Settings, secrets and certificates"
 $args_ = @("$src\deploy\windows\winsetup.py", "--site", $Site, "--hostname", $Hostname, "--mosquitto", $mosq, "--app", $app,
            "--schemas", "$InstallDir\schemas", "--python", $vpy, "--timezone", $TimeZone)
-if ($Db) { $args_ += @("--db", $Db) }
+if ($DbUrl) { $args_ += @("--db", $DbUrl) }
 if ($DbPasswordFile) { $args_ += @("--db-password-file", (Resolve-Path $DbPasswordFile).Path) }
 if ($Licence) { $args_ += @("--licence", (Resolve-Path $Licence).Path) }
 & $vpy @args_
