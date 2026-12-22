@@ -5,8 +5,8 @@ pywin32 (PSF licence). deploy/windows/install.ps1 registers them:
     OpcareEdge       python -m edge_agent.bridge --main ...   (after the broker service "mosquitto")
 
 Each service runs its program as a child process with the environment from C:\ProgramData\Opcare\server.json, restarts
-it when it stops by itself (after 10 s), and on Stop-Service sends it Ctrl+Break (a clean shutdown) and, after 30 s,
-ends it. Logs: C:\ProgramData\Opcare\logs\<service>.log (rotated, 5 x 5 MB) and the Windows event log.
+it when it stops by itself (after 10 s), and on Stop-Service sends it Ctrl+Break (a clean shutdown) and,
+after 8 s, ends it. Logs: C:\ProgramData\Opcare\logs\<service>.log (rotated, 5 x 5 MB) and the Windows event log.
 """
 from __future__ import annotations
 
