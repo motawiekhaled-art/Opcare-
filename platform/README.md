@@ -36,6 +36,7 @@ quality, source state and events react. `--no-faults` turns that off.
 |---|---|---|
 | `GET /api/health` | none | Liveness |
 | `GET /api/me` | viewer | Who am I (a customer's person: also the customer and the roles on equipment) |
+| `GET /api/licence` · `PUT /api/licence` · `POST /api/licence/renew` | admin | The licence: state, sites and tiers, add-ons, install a file, renew online (step 7.2, `docs/deploy/licensing.md`) |
 | `GET /api/tenants` · `PUT/DELETE /api/tenants/{code}` · `PUT /api/users/{name}/access` | admin | Customers and a person's roles on equipment (step 7.1, `docs/security/multi-site-and-sso.md`) |
 | `GET /api/sso/options?tenant=` · `GET /api/sso/start/{code}/{provider}` · `POST /api/sso/ldap` · `POST /api/sso/redeem` | none | Single sign-on for customers' people: OpenID Connect, SAML 2.0, LDAP / Active Directory |
 | `GET /api/sources` · `GET /api/sources/{id}` | viewer | Sources with live status · one source's configuration and status |

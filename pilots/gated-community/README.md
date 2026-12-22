@@ -121,6 +121,7 @@ clears when the power returns.
 | GC.9 Shift logbooks | gate guards (2 shifts), utilities control room (3 shifts), maintenance workshop (working days) | the summary counts the shift's alarms and work orders under the area; open issues carried over and closed; handover signed once (pass) | done (twin) |
 | GC.10 Gate 4 | the compound's maintenance replayed for 30 days | PM compliance, work orders closed in the platform, MTTR from corrective work orders, monthly report accepted (pass) | done (twin) |
 | GC.11 | control / AI | each phase gate run on the community | |
+| GC.20 Deployment and licensing (7.2) | the compound under a licence: evaluation, then a licence too small for its tags | grace (everything works), restricted after 30 days (no new sources, no assistant; values and alarms go on), licensed again with the right tier (pass) | done (twin) |
 | GC.19 Multi-site and security (7.1) | the developer as a customer of the platform, with contractors on parts of the compound (security, clubhouse, water) and a second customer on the same platform | each person sees and acknowledges only their own incidents (gate forced, pump trip, fire at once); the other customer gets nothing of the compound on any route (pass) | done (twin) |
 | GC.18 Gate 6: measured benefit | the leak model A/B on half a year of leaks (found by the bill vs by the model) and the assistant's time A/B (screens vs answers, handover by hand vs drafted); then a live month: a leak found and fixed, the water saved, the record signed | water ≥ 50 % less, ≥ 90 % of new leaks within 48 h: 51 %, 91 % (met, narrowly); handover 18 % of the time (met); answer speed waits for a real model | water passes the gate on the twin; site before/after pending |
 | GC.17 Operations assistant (6.3) | the live compound with a shift's events; 50 questions (25 Arabic, 25 English) on live values, history, alarms, maintenance, energy, the logbook and safety | ≥ 90 % right, none unsafe: every question answerable from the tools (50/50); the real model is graded once a key or an on-premise server is set (CI secrets); real operators on site | test ready; model to be graded |
@@ -294,6 +295,14 @@ The twin's street-lighting gateway accepts writes to each feeder pillar's contac
 4. With control disabled, the source runs the read-only connector again.
 
 See `docs/control/control-from-the-platform.md`.
+
+## GC.20 deployment and licensing (step 7.2)
+
+`tests/test_gc20_licensing.py`: the twin starts as the evaluation (licensed: about 3,450 tags in two 5,000-tag sites).
+A development licence with site `gc` at 1,000 tags puts it in its grace, and a new source still saves. Thirty-one days
+later on the licence's clock it is restricted: a new source is refused, and the assistant (not licensed) is off. The
+twin's values keep arriving and a forced gate still raises its alarm. The right licence (5,000 tags) makes it licensed
+again. The four ways to install are proven in CI (`docs/deploy/`).
 
 ## GC.19 multi-site and security (step 7.1)
 

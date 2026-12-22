@@ -163,6 +163,11 @@ the technicians' app — the **Maintenance** tab.
   passwords or their own OpenID Connect, SAML 2.0 or LDAP / Active Directory, their groups giving the roles.
   Configuration stays with Opcare's staff. Isolation is tested on every route of the API; the scale test runs
   50 sites × 20,000 tags = 1 million tags (`docs/scale/scale-test-1m-tags.md`); on the twin it is GC.19.
+- Deployment and licensing (step 7.2, `docs/deploy/`): edge gateways (x86-64 and ARM64, a ready bundle per
+  gateway), an on-premise server from offline media, the cloud with a Helm chart (customers kept apart down to the
+  broker), and Windows Server as services. Each is installed from nothing and verified in CI. Licences per site with a
+  tag tier plus add-ons: signed files that work offline, renewed online where there is internet; beyond the licence
+  everything works for 30 days, then new sources lock, while data collection never stops. On the twin it is GC.20.
 
 ## Production (Phase 4)
 
