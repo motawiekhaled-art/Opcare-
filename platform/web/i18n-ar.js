@@ -709,8 +709,42 @@ window.OpcareI18n.add("ar", {
   "Save the grant": "احفظ الصلاحية",
   "No active alarm on": "لا إنذار نشط على",
   "No lock-out on": "لا عزل (قفل أمان) على",
-  "the site": "الموقع"
-});
+  "the site": "الموقع",
+  // licence (7.2)
+  "Licence": "الترخيص",
+  "Licensed": "مرخّص",
+  "Attention": "تنبيه",
+  "Beyond the licence: grace period": "تجاوز الترخيص: فترة سماح",
+  "Restricted": "مقيّد",
+  "Evaluation": "تقييم",
+  "Development licence — not for customer use.": "ترخيص تطوير — ليس لاستخدام العملاء.",
+  "Valid": "الصلاحية",
+  "This installation": "هذا التثبيت",
+  "Online renewal": "التجديد عبر الإنترنت",
+  "Site": "الموقع",
+  "Tags": "الوسوم",
+  "Tier": "الفئة",
+  "Use": "الاستخدام",
+  "not licensed": "غير مرخّص",
+  "No sources yet.": "لا توجد مصادر بعد.",
+  "Add-ons: ": "الإضافات: ",
+  "Install a licence file": "تثبيت ملف ترخيص",
+  "Check for a renewal now": "التحقق من التجديد الآن",
+  "Sites and their tag tiers": "المواقع وفئات وسومها",
+  "Grace over: new sources and unlicensed add-ons are locked": "انتهت فترة السماح: المصادر الجديدة والإضافات غير المرخّصة مقفلة",
+  "This is not an Opcare licence file.": "هذا ليس ملف ترخيص من Opcare.",
+  "Licence details": "تفاصيل الترخيص",
+  "Data collection, viewing, alarms and control never stop because of the licence. Beyond it, everything works for the grace period; then new sources lock until a licence covers the installation. Give Opcare the installation id above to have a licence bound to this installation.": "جمع البيانات والعرض والإنذارات والتحكم لا تتوقف أبدًا بسبب الترخيص. عند تجاوزه يعمل كل شيء خلال فترة السماح، ثم تُقفل المصادر الجديدة حتى يغطي ترخيصٌ التثبيت. أعطِ Opcare معرّف التثبيت أعلاه ليُربط الترخيص بهذا التثبيت.",
+  "1,000 tags": "1,000 وسم",
+  "5,000 tags": "5,000 وسم",
+  "20,000 tags": "20,000 وسم",
+  "100,000 tags": "100,000 وسم",
+  "unlimited tags": "وسوم غير محدودة",
+  "Evaluation licence.": "ترخيص تقييم."
+}, [
+  ["^(\\d+) days of grace left$", "متبقٍ $1 يومًا من فترة السماح"],
+  [" · (\\d+) days left$", " · متبقٍ $1 يومًا"]
+]);
 
 // Gate 4: the maintenance scorecard
 window.OpcareI18n.add("ar", {

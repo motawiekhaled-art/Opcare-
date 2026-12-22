@@ -358,6 +358,18 @@
     received = 0; lastRateCheck = now;
   }, 1000);
 
+  function showLicenceBanner(l) {                // Opcare's staff only (7.2): customers never see Opcare's licence
+    const b = $("licence-banner");
+    const show = l && l.banner && (l.state !== "ok" || l.development);
+    b.hidden = !show;
+    if (!show) return;
+    b.className = `licence-banner ${l.state}`;
+    b.textContent = (l.development ? "Development licence — not for customer use. " : "") + (l.state === "ok" ? "" : l.banner);
+    if (window.opcareMe?.role === "admin") {
+      const a = document.createElement("a"); a.href = "#admin"; a.textContent = " Licence details"; b.append(a);
+    }
+  }
+  window.opcareLicenceRefresh = () => api("/api/me").then((me) => showLicenceBanner(me.licence)).catch(() => {});
   async function start(me) {
     window.opcareMe = me;
     const customer = !!me.tenant;                  // a customer's person (7.1): their sites only, no configuration
@@ -365,6 +377,7 @@
     const org = customer ? ((window.OpcareI18n?.lang === "ar" && me.tenant.name_ar) || me.tenant.name) : "";
     $("user").textContent = customer ? `${me.name || me.user} · ${org}` : `${me.name || me.user} · ${me.role}`;
     $("user").title = me.kind === "session" ? "Change my password" : "Signed in with an access token";
+    showLicenceBanner(me.licence);
     const tenantAdmin = customer && (me.roles || []).some((r) => r.asset === "*" && r.role === "admin");
     $("tab-admin").hidden = customer ? !tenantAdmin : me.role !== "admin";
     if (customer && document.querySelector(`.tab.staff-only[href="${location.hash || "#live"}"]`)) location.hash = "#live";

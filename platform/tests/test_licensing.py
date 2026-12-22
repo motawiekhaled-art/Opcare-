@@ -182,3 +182,59 @@ def test_online_renewal_from_opcares_licence_server(tmp_path):
             srv.should_exit = True
             await asyncio.gather(task, return_exceptions=True)
     asyncio.run(run())
+
+
+def test_licence_panel_and_banner_in_a_browser(tmp_path):
+    pw = pytest.importorskip("playwright.async_api")
+    shots = pathlib.Path("/tmp/opcare-7-2")
+    shots.mkdir(exist_ok=True)
+
+    async def run():
+        async with Stack() as s, pw.async_playwright() as p:
+            from test_tenancy import PW, setup
+            tok = await setup(s)
+            await add_site(s, "zqa", 600)
+            await add_site(s, "bet", 950)
+            await add_site(s, "third", 40)
+            f = tmp_path / "zq.opcare-licence"
+            f.write_text(json.dumps(licence()))
+            browser = await p.chromium.launch()
+            errors = []
+
+            async def page(user, lang="en"):
+                ctx = await browser.new_context(viewport={"width": 1440, "height": 1100})
+                if lang == "ar":
+                    await ctx.add_init_script("try { localStorage.setItem('opcare-lang', 'ar'); } catch (e) {}")
+                pg = await ctx.new_page()
+                pg.on("pageerror", lambda e: errors.append(str(e)))
+                await pg.goto(s.base + "/")
+                await pg.fill("#login-user", user)
+                await pg.fill("#login-pass", PW)
+                await pg.click("#login-btn")
+                await pg.wait_for_selector("#login", state="hidden")
+                return pg
+            pg = await page("admin")
+            await pg.goto(s.base + "/#admin")
+            await pg.wait_for_selector("#licence-state")
+            assert (await pg.inner_text("#licence-state")) == "Evaluation"
+            await pg.set_input_files("#licence-file", str(f))
+            await pg.wait_for_function("document.querySelector('#licence-state')?.innerText.includes('grace')")
+            await pg.wait_for_selector("#licence-banner:not([hidden])")
+            banner = await pg.inner_text("#licence-banner")
+            assert "Development licence" in banner and "Site third is not in the licence" in banner and "30 more days" in banner
+            assert "not licensed" in (await pg.inner_text('[data-addon="assistant"]')).lower()
+            assert "95 %" in await pg.inner_text('tr[data-site="bet"]')
+            await pg.screenshot(path=str(shots / "licence-panel.png"), full_page=True)
+            # customers never see Opcare's licence
+            pg2 = await page("acme-admin")
+            assert await pg2.is_hidden("#licence-banner")
+            await pg2.goto(s.base + "/#admin")
+            await pg2.wait_for_selector('tr[data-user="acme-op"]')
+            assert await pg2.locator("#h-licence").count() == 0
+            pg3 = await page("admin", "ar")
+            await pg3.goto(s.base + "/#admin")
+            await pg3.wait_for_selector("#licence-state")
+            await pg3.screenshot(path=str(shots / "licence-panel-ar.png"), full_page=True)
+            await browser.close()
+            assert not errors, errors
+    asyncio.run(run())

@@ -238,7 +238,7 @@ class Licensing:
             await self.store.run(self.store.set_setting, "licence.problems", self.problems_seen, "platform")
         grace = int(lic.get("grace_days") or 30)
         plist = [{"key": k, "text": t, "since": self.problems_seen[k], "grace_until": self.problems_seen[k] + grace * DAY_MS,
-                  "days_left": max(0, int((self.problems_seen[k] + grace * DAY_MS - now) // DAY_MS))} for k, t in problems.items()]
+                  "days_left": max(0, -(-(self.problems_seen[k] + grace * DAY_MS - now) // DAY_MS))} for k, t in problems.items()]
         days_to_end = (end - today).days
         notes = []
         if not problems and days_to_end <= WARN_DAYS:

@@ -588,3 +588,25 @@ body.customer .staff-only { display: none !important; }
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
 .sso-provider .wide { grid-column: 1 / -1; }
 .sso-provider textarea { font-family: var(--mono, monospace); font-size: 12px; min-height: 70px; }
+
+/* licence (7.2) */
+.licence-banner { padding: 6px 16px; font-size: 13px; background: #fff7e0; color: #5c4400; border-bottom: 1px solid #f0d98a; }
+.licence-banner.grace { background: #fff0e0; color: #6b3500; border-color: #f2c48d; }
+.licence-banner.restricted { background: #fde8e8; color: #7a1010; border-color: #f0b4b4; }
+.licence-banner a { color: inherit; font-weight: 600; margin-inline-start: 6px; }
+.licence-state { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: #e6f4ea; color: #145a2a; }
+.licence-state.warning { background: #fff7e0; color: #5c4400; }
+.licence-state.grace { background: #fff0e0; color: #6b3500; }
+.licence-state.restricted { background: #fde8e8; color: #7a1010; }
+.licence-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 8px 0; }
+.licence-facts dt { color: var(--muted, #667); }
+.licence-facts dd { margin: 0; }
+.licence-problems li { color: #7a1010; }
+.usebar { position: relative; height: 16px; background: #eef0f3; border-radius: 4px; min-width: 120px; }
+.usebar span { position: absolute; inset: 0 auto 0 0; background: #3b82c4; border-radius: 4px; }
+.usebar span.near { background: #d39b1a; }
+.usebar span.over { background: #c43b3b; }
+.usebar b { position: relative; font-size: 11px; padding-inline-start: 6px; line-height: 16px; }
+.chip.off { opacity: .55; text-decoration: line-through; }
+.licence-panel table { width: 100%; max-width: 760px; margin: 8px 0 12px; }
+.licence-panel table th, .licence-panel table td { padding: 6px 10px; text-align: start; }

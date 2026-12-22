@@ -39,7 +39,7 @@
     "calcs.create": "Added calculation", "calcs.update": "Changed calculation", "calcs.delete": "Deleted calculation", "calcs.backfill": "Calculated history",
     "history.settings": "Changed history retention", "tenant.save": "Changed customer", "tenant.delete": "Deleted customer",
     "user.access": "Changed roles on equipment", "sso.login": "Signed in (single sign-on)", "sso.provisioned": "Account made at first sign-on",
-    "sso.refused": "Single sign-on refused"};
+    "sso.refused": "Single sign-on refused", "licence.install": "Installed a licence", "licence.state": "Licence state changed"};
 
   function generatePassword() {
     const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz", dig = "23456789", all = abc + dig;
@@ -59,8 +59,9 @@
     const root = $("view-admin");
     if (me().role && me().role !== "admin") { root.replaceChildren(h("p", {class: "error"}, "Only administrators can manage users.")); return; }
     const staff = !customer();
-    const [u, a, hs, t, as] = await Promise.all([api("/api/users"), staff ? api("/api/audit") : null, staff ? api("/api/history-settings") : null,
-      staff ? api("/api/tenants") : null, api("/api/assets")]);
+    const [u, a, hs, t, as, lic] = await Promise.all([api("/api/users"), staff ? api("/api/audit") : null, staff ? api("/api/history-settings") : null,
+      staff ? api("/api/tenants") : null, api("/api/assets"), staff ? api("/api/licence") : null]);
+    state.licence = lic?.ok ? lic.data : null;
     if (!u.ok) { root.replaceChildren(h("p", {class: "error"}, msg(u))); return; }
     state.users = u.data.users; state.roles = u.data.roles; state.audit = a?.ok ? a.data : []; state.history = hs?.ok ? hs.data : null;
     state.tenantList = u.data.tenants || [];
@@ -75,7 +76,8 @@
       h("div", {class: "page-head"}, h("div", {}, h("h1", {}, customer() ? `People of ${(window.OpcareI18n?.lang === "ar" && me().tenant.name_ar) || me().tenant.name}` : "Administration"),
         h("p", {class: "muted"}, customer() ? "Who in your organization can sign in, and what each person may see and do on which equipment."
           : "Who can sign in to the platform, what each person may do, and what was changed."))),
-      h("div", {class: "admin-grid"}, usersPanel(), customer() ? null : tenantsPanel(), customer() ? null : auditPanel(), state.history ? historyPanel() : null));
+      h("div", {class: "admin-grid"}, state.licence ? licencePanel() : null, usersPanel(), customer() ? null : tenantsPanel(), customer() ? null : auditPanel(),
+        state.history ? historyPanel() : null));
   }
 
   // ------------------------------------------------------------------ users
@@ -319,6 +321,61 @@
   }
 
   // ------------------------------------------------------------------ history retention (roadmap 1.3)
+  // ------------------------------------------------------------------ licence (roadmap 7.2)
+  const STATE_TEXT = {ok: "Licensed", warning: "Attention", grace: "Beyond the licence: grace period", restricted: "Restricted"};
+  const TIER_TEXT = {"1k": "1,000 tags", "5k": "5,000 tags", "20k": "20,000 tags", "100k": "100,000 tags", unlimited: "unlimited tags"};
+  function licencePanel() {
+    const L = state.licence, lic = L.licence;
+    const day = (ms) => ms ? new Date(ms).toISOString().slice(0, 10) : "—";
+    return h("section", {class: "panel licence-panel", "aria-labelledby": "h-licence", "data-state": L.state},
+      h("div", {class: "panel-head"}, h("h2", {id: "h-licence"}, "Licence"),
+        h("span", {class: `licence-state ${L.state}`, id: "licence-state"}, L.evaluation ? "Evaluation" : STATE_TEXT[L.state])),
+      L.development ? h("p", {class: "error"}, "Development licence — not for customer use.") : null,
+      h("dl", {class: "licence-facts"},
+        h("dt", {}, "Customer"), h("dd", {}, lic.customer),
+        h("dt", {}, "Licence"), h("dd", {}, lic.licence_id),
+        h("dt", {}, "Valid"), h("dd", {}, `${lic.valid_from} to ${lic.valid_until}`, L.days_to_end >= 0 ? h("span", {class: "muted"}, ` · ${L.days_to_end} days left`) : null),
+        h("dt", {}, "This installation"), h("dd", {}, h("code", {id: "installation-id"}, L.installation_id)),
+        L.renewal.url ? [h("dt", {}, "Online renewal"), h("dd", {}, L.renewal.error ? h("span", {class: "error"}, L.renewal.error)
+          : L.renewal.last_ok ? `last checked ${day(L.renewal.last_ok)}: ${L.renewal.last_result || "ok"}` : "not checked yet")] : null),
+      L.problems.length ? h("ul", {class: "licence-problems"}, L.problems.map((p) => h("li", {},
+        p.text, ". ", h("b", {}, p.days_left > 0 ? `${p.days_left} days of grace left` : "Grace over: new sources and unlicensed add-ons are locked")))) : null,
+      L.notes.length ? h("ul", {class: "licence-notes"}, L.notes.map((n) => h("li", {}, n))) : null,
+      h("table", {class: "users"}, h("caption", {class: "sr-only"}, "Sites and their tag tiers"),
+        h("thead", {}, h("tr", {}, ["Site", "Tags", "Tier", "Use"].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, L.sites.length ? L.sites.map((r) => h("tr", {"data-site": r.site},
+          h("td", {}, r.site), h("td", {}, r.tags.toLocaleString("en")), h("td", {}, r.tier ? TIER_TEXT[r.tier] : h("span", {class: "error"}, "not licensed")),
+          h("td", {}, r.share == null ? (r.tier ? "—" : "") : h("div", {class: "usebar", title: `${Math.round(r.share * 100)} %`},
+            h("span", {style: `width:${Math.min(100, Math.round(r.share * 100))}%`, class: r.share > 1 ? "over" : r.share >= 0.9 ? "near" : ""}),
+            h("b", {}, `${Math.round(r.share * 100)} %`)))))
+          : h("tr", {}, h("td", {colspan: 4, class: "muted"}, "No sources yet.")))),
+      h("p", {class: "small"}, h("b", {}, "Add-ons: "), Object.entries(L.add_ons).map(([k, a]) => h("span", {class: `chip ${a.licensed ? "" : "off"}`, "data-addon": k},
+        `${a.name}${a.licensed ? "" : " · not licensed"}`))),
+      h("div", {class: "actions"},
+        h("label", {class: "btn primary"}, "Install a licence file", h("input", {type: "file", id: "licence-file", accept: ".opcare-licence,.json", hidden: true, onchange: installLicence})),
+        L.renewal.url ? h("button", {type: "button", class: "btn", id: "licence-renew", onclick: renewLicence}, "Check for a renewal now") : null),
+      h("p", {class: "muted small"}, "Data collection, viewing, alarms and control never stop because of the licence. Beyond it, everything works for the grace period; "
+        + "then new sources lock until a licence covers the installation. Give Opcare the installation id above to have a licence bound to this installation."));
+  }
+  async function installLicence(ev) {
+    const f = ev.target.files[0];
+    if (!f) return;
+    let doc;
+    try { doc = JSON.parse(await f.text()); } catch (e) { toast("This is not an Opcare licence file.", "error"); return; }
+    const r = await api("/api/licence", "PUT", doc);
+    if (!r.ok) { toast(msg(r), "error"); return; }
+    toast(`Licence ${r.data.licence.licence_id} installed for ${r.data.licence.customer}, until ${r.data.licence.valid_until}.`);
+    window.opcareLicenceRefresh?.();
+    await open();
+  }
+  async function renewLicence() {
+    const r = await api("/api/licence/renew", "POST");
+    if (!r.ok) { toast(msg(r), "error"); await open(); return; }
+    const res = r.data.renewal.last_result || "checked";
+    toast(res[0].toUpperCase() + res.slice(1) + ".");
+    await open();
+  }
+
   function historyPanel() {
     const hs = state.history;
     const field = (id, label, help) => h("label", {class: "field"}, h("span", {}, label),
