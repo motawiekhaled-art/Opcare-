@@ -187,8 +187,9 @@ class Tree:
 
 
 class Tenancy:
-    def __init__(self, store):
+    def __init__(self, store, licensing=None):
         self.store = store
+        self.licensing = licensing
         self.tree = Tree(store)
         self.tenants: dict[str, dict] = {}
         self.access: dict[str, dict] = {}
@@ -222,6 +223,10 @@ class Tenancy:
     async def save_tenant(self, tid: str, body: dict, user: str) -> dict:
         if not TENANT_ID.fullmatch(tid or ""):
             raise ApiError(400, "BAD_REQUEST", "tenant id: 2 to 40 lowercase letters, digits and dashes")
+        if self.licensing and tid not in self.tenants:
+            self.licensing.require("multisite")                # roadmap 7.2: an add-on of the licence
+        if self.licensing and (body or {}).get("sso") and not (self.tenants.get(tid) or {}).get("sso"):
+            self.licensing.require("sso")
         if not isinstance(body, dict) or not str(body.get("name") or "").strip():
             raise ApiError(400, "BAD_REQUEST", "name")
         sites = [str(s) for s in body.get("sites") or []]

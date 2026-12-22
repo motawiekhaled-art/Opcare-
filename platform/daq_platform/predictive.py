@@ -553,6 +553,8 @@ class PredictiveService:
                 "last_run": self.last_run}
 
     async def run(self, trigger: str = "manual") -> dict:
+        if getattr(self.platform, "licensing", None):          # roadmap 7.2: an add-on of the licence
+            self.platform.licensing.require("predictive")
         async with self._lock:
             now = self.clock()
             cfg = {**CFG, **self.settings.get("cfg", {})}

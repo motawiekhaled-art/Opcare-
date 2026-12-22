@@ -624,6 +624,8 @@ class AssistantService:
         q = str(question or "").strip()
         if not q or len(q) > 2000:
             raise ApiError(400, "BAD_REQUEST", "question: 1 to 2000 characters")
+        if getattr(self.platform, "licensing", None):          # roadmap 7.2: an add-on of the licence
+            self.platform.licensing.require("assistant")
         m = model or self.model()
         if m is None:
             raise ApiError(409, "NOT_CONFIGURED", "no language model is set up: an administrator chooses Claude (with its key) or an on-premise server in the assistant's settings")
