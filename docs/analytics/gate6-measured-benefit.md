@@ -162,3 +162,24 @@ How the record is filled and signed:
 - `pilots/gated-community/tests/test_gc18_gate6.py` (CI job "gate6-benefit") runs the A/B on the twin, then the live
   month on the same history. The leak model finds a villa leak, a work order fixes it, the month counts the water saved,
   and the record is signed.
+
+## How robust is the water result (found in step 7.2)
+
+The twin's half-year used to end at the hour the job ran, so Gate 6 gave a different answer on different days. With the
+same seed (61):
+
+| Half-year ending | Water lost, less | New leaks found within 48 h | W1 / W2 |
+|---|---|---|---|
+| 2026-12-22 09:00 UTC (signed off) | 51 % | 91 % (10 of 11) | pass / pass |
+| 2026-12-22 21:00 UTC | 50 % | 82 % (9 of 11) | pass / fail |
+| 2026-12-23 (CI on `main`) | 51 % | 82 % | pass / fail |
+| 2026-12-15 00:00 UTC | 38 % | 82 % | fail / fail |
+
+The history now ends at a fixed hour (`HISTORY_END` in `pilots/gated-community/analytics_backtest.py`), so the gate is
+reproducible. The table shows two things:
+- **Water:** the 50 % target holds for some windows and not others. The leak model's benefit is real but close to the
+  target.
+- **Within 48 h:** with only 11 new leaks, one leak found late moves the share by 9 points.
+
+Before quoting the figure to a customer, run more windows and seeds (`OPCARE_BACKTEST_UNTIL`, `seed=`) and report the
+range. The site before/after (still pending) is the real measure.

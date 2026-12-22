@@ -16,6 +16,7 @@ import json
 import pathlib
 import sys
 import tempfile
+import os
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -47,8 +48,24 @@ def site_config() -> dict:
                        "outdoor": f"{s}.clubhouse.weather.outdoor-temp", "bins": f"{s}.waste.bin-*.fill"}}
 
 
+# The simulated history ends at a fixed hour, so a backtest or gate gives the same result whatever day it runs: the
+# season, the hour of day and where the faults fall all depend on the dates. 2026-12-22 09:00 UTC is the window Gate 6
+# was signed off on (51 % less water, 10 of 11 new leaks found within 48 h). Other windows with the same seed gave 38-51 %
+# (docs/analytics/gate6-measured-benefit.md, "How robust"). OPCARE_BACKTEST_UNTIL=now gives a window ending now; an ISO
+# time (2027-03-01T00:00) moves the anchor.
+HISTORY_END = "2026-12-22T09:00"
+
+
+def history_end() -> float:
+    import datetime as _dt
+    v = os.environ.get("OPCARE_BACKTEST_UNTIL", HISTORY_END)
+    if v == "now":
+        return time.time() - time.time() % 3600
+    return _dt.datetime.fromisoformat(v).replace(tzinfo=_dt.timezone.utc).timestamp()
+
+
 async def make_history(db: str, days: int, seed: int = 61, log=print) -> tuple[Store, FaultPlan, float, float]:
-    until = time.time() - time.time() % 3600
+    until = history_end()
     start = until - days * 86400
     model = Model(now=start)
     plan = FaultPlan(start, until, seed=seed, community=model.c, scales=spreads(start))
