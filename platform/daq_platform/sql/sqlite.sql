@@ -150,3 +150,4 @@ CREATE TABLE IF NOT EXISTS tenants (tenant_id TEXT PRIMARY KEY, doc TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS user_access (username TEXT PRIMARY KEY, tenant TEXT NOT NULL, assignments TEXT NOT NULL, source TEXT NOT NULL,
     external_id TEXT, updated_ms INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS user_access_ext ON user_access (source, external_id);
+CREATE INDEX IF NOT EXISTS tags_site ON tags (site_id);

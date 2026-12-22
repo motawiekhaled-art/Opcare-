@@ -332,6 +332,7 @@ class Platform:
         sid = doc["source_id"]
         await self.store.run(self.store.save_source, doc, user)
         self.bus.publish(f"opcare/v1/{doc['site']}/config/{sid}", json.dumps(doc), retain=True)
+        self.tenancy.tree.invalidate()                       # its tags may belong to a tenant (7.1)
         await self.store.run(self.store.audit, user, "create_source" if create else "update_source", sid,
                              f"revision {doc['revision']}")
         return doc
@@ -342,6 +343,7 @@ class Platform:
             raise ApiError(404, "NOT_FOUND", f"source {source_id} not found")
         await self.store.run(self.store.delete_source, source_id)
         self.bus.publish(f"opcare/v1/{cfg['site']}/config/{source_id}", b"", retain=True)  # spec 5.2: deleted
+        self.tenancy.tree.invalidate()
         await self.control.clear(source_id, cfg["site"], user)                            # spec 12a: no control left
         await self.store.run(self.store.audit, user, "delete_source", source_id, "")
 

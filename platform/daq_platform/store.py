@@ -437,7 +437,7 @@ class Store:
                 (ev["id"], ev["src"], ev["type"], ev["severity"], iso_to_ms(ev["ts"]), ev["message"], json.dumps(ev)))
 
     # ------------------------------------------------------------ queries
-    def list_tags(self, source_id: str | None = None, search: str | None = None, limit: int = 5000, prefix: str | None = None) -> list[dict]:
+    def list_tags(self, source_id: str | None = None, search: str | None = None, limit: int = 5000, site: str | None = None) -> list[dict]:
         sql = """SELECT t.tag_id, t.source_id, t.site_id, t.data_type, t.unit, l.v, l.q, l.ts_ms, l.rx_ms, l.flags
                  FROM tags t LEFT JOIN latest l ON l.tag_id = t.tag_id WHERE 1 = 1"""
         params: list = []
@@ -447,9 +447,9 @@ class Store:
         if search:
             sql += " AND t.tag_id LIKE ?"
             params.append(f"%{search}%")
-        if prefix:                                       # a tenant's site (7.1): tags from prefix up to prefix + the highest character
-            sql += " AND t.tag_id >= ? AND t.tag_id < ?"
-            params += [prefix, prefix + "\uffff"]
+        if site:                                         # a tenant's site (7.1)
+            sql += " AND t.site_id = ?"
+            params.append(site)
         sql += " ORDER BY t.tag_id LIMIT ?"
         params.append(limit)
         out = []
@@ -1176,6 +1176,10 @@ class Store:
 
     def delete_access(self, username: str) -> int:
         return self._x("DELETE FROM user_access WHERE username = ?", (username,))
+
+    def tag_site_exceptions(self) -> dict[str, str]:
+        """Tags whose id does not start with their site's name: tag -> site (tenants, 7.1). Usually few or none."""
+        return dict(self._q("SELECT tag_id, site_id FROM tags WHERE substr(tag_id, 1, length(site_id) + 1) <> site_id || '.'"))
 
     def all_tag_assets(self) -> dict[str, str]:
         """tag -> the asset it is bound to (for the tenant scopes)."""

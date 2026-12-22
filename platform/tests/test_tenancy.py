@@ -33,8 +33,11 @@ from test_config_screens import VALIDATOR, free_port, http  # noqa: E402
 PW = "Tenancy-test-2026!"
 MARK = "zq"                                  # in every id of tenant A
 LEAK = re.compile(r"zqa|\bzq[ -]")              # tenant A's ids and names (not two random letters in a key)
-A_TAGS = [("zqa.p1.fault", "bool"), ("zqa.p1.flow", "float"), ("zqa.p2.fault", "bool"), ("zqa.tank.level", "float"), ("zqa.gate.forced", "bool")]
-B_TAGS = [("bet.p1.fault", "bool"), ("bet.p1.flow", "float"), ("bet.tank.level", "float")]
+A_TAGS = [("zqa.p1.fault", "bool"), ("zqa.p1.flow", "float"), ("zqa.p2.fault", "bool"), ("zqa.tank.level", "float"), ("zqa.gate.forced", "bool"),
+          ("common.meter", "float")]             # a tag id need not start with its site: the site it is published under decides
+B_TAGS = [("bet.p1.fault", "bool"), ("bet.p1.flow", "float"), ("bet.tank.level", "float"),
+          ("zqa.spoof", "float")]                # tenant B's tag, named like tenant A's: still B's
+SITE_OF = {**{t: "zqa" for t, _ in A_TAGS}, **{t: "bet" for t, _ in B_TAGS}}
 ASSETS = {"assets": [
     {"asset_id": "zqa", "kind": "site", "name": "Zq Compound"},
     {"asset_id": "zqa-ps", "kind": "area", "name": "Zq pump station", "parent_id": "zqa"},
@@ -91,7 +94,7 @@ class Stack:
         before = self.platform.stats["batches"]
         by_site = {}
         for t, v in values:
-            by_site.setdefault(t.split(".")[0], []).append((t, v))
+            by_site.setdefault(SITE_OF[t], []).append((t, v))
         for site, vals in by_site.items():
             iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(now / 1000)) + f".{now % 1000:03d}Z"
             batch = {"spec": "1.0", "src": f"plc-{site}", "boot": "b1", "seq": self.seq,
@@ -129,7 +132,7 @@ async def setup(s: Stack) -> dict:
         st, r = await s.call("POST", "/api/alarm-rules", staff, {"rule_id": rid, "name": f"{rid} alarm", "target": {"tag": tag}, "condition": cond, "priority": "high"})
         assert st == 201, r
     await s.send([("zqa.p1.fault", True), ("zqa.p1.flow", 12.5), ("zqa.p2.fault", False), ("zqa.tank.level", 80.0), ("zqa.gate.forced", True),
-                  ("bet.p1.fault", True), ("bet.p1.flow", 7.0), ("bet.tank.level", 20.0)])
+                  ("common.meter", 3.0), ("bet.p1.fault", True), ("bet.p1.flow", 7.0), ("bet.tank.level", 20.0), ("zqa.spoof", 1.0)])
     tok = {"staff": staff, "machine": "t-machine"}
     for u in people:
         tok[u] = await s.login(u)
@@ -143,6 +146,9 @@ def test_roles_on_assets_are_inherited():
 
         def all_tag_assets(self):
             return {b["tag_id"]: aid for aid, bs in ASSETS["bindings"].items() for b in bs}
+
+        def tag_site_exceptions(self):
+            return {"common.meter": "zqa", "zqa.spoof": "bet"}
     tree = Tree(St()).fresh()
     t = {"tenant_id": "acme", "sites": ["zqa"], "roots": ["zqa"]}
     op = Scope(t, [{"asset": "zqa-ps", "role": "operator"}, {"asset": "zqa-p2", "role": "engineer"}], tree)
@@ -152,6 +158,8 @@ def test_roles_on_assets_are_inherited():
     assert op.tag("zqa.p1.flow") and not op.tag("zqa.gate.forced")
     assert not op.tag("zqa.tank.level")                    # bound to no asset: needs a role on the whole tenant
     assert not op.tag("bet.p1.flow") and not op.site("zqa")
+    wide_a = Scope(t, [{"asset": "*", "role": "viewer"}], tree)
+    assert wide_a.tag("common.meter") and not wide_a.tag("zqa.spoof")
     wide = Scope(t, [{"asset": "*", "role": "viewer"}], tree)
     assert wide.tag("zqa.tank.level") and wide.site("zqa") and not wide.tag("zqa.tank.level", "operator")
     assert not wide.asset("bet-p1") and not wide.tag("bet.tank.level")
@@ -179,7 +187,7 @@ def test_every_route_keeps_tenants_apart():
                     continue
                 assert r["tenant"], f"{r['path']}: a route that does not filter by tenant answered a customer ({st})"
                 served.append(r["path"])
-                if st < 400 and LEAK.search(text.lower()):     # an error may echo the probe id it was asked for; data must never carry A's
+                if st < 400 and (LEAK.search(text.lower().replace("zqa.spoof", "")) or "common.meter" in text):     # an error may echo the probe id it was asked for; data must never carry A's
                     leaks.append((r["path"], st, text[:300]))
                 elif st >= 400 and any(m in text.lower() for m in ("zq compound", "zq pump", "zq gates", "zq developments")):
                     leaks.append((r["path"], st, text[:300]))
@@ -188,6 +196,12 @@ def test_every_route_keeps_tenants_apart():
             # what tenant B does see is its own
             st, tags = await s.call("GET", "/api/tags", b)
             assert {t["tag_id"] for t in tags} == {t for t, _ in B_TAGS}
+            st, tags = await s.call("GET", "/api/tags", tok["acme-admin"])
+            assert {t["tag_id"] for t in tags} == {t for t, _ in A_TAGS}           # common.meter yes, zqa.spoof no
+            st, v = await s.call("GET", "/api/values?tags=zqa.spoof,common.meter", tok["acme-admin"])
+            assert set(v) == {"common.meter"}
+            st, r = await s.call("GET", "/api/tags/zqa.spoof/history", tok["acme-admin"])
+            assert st == 404
             st, al = await s.call("GET", "/api/alarms", b)
             assert [a["tag_id"] for a in al["alarms"]] == ["bet.p1.fault"] and al["summary"]["active"] == 1
             st, tree = await s.call("GET", "/api/assets", b)

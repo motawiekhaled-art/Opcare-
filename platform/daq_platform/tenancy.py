@@ -8,7 +8,8 @@ and its people, who sign in with a local password or through the tenant's single
 A tenant's user holds roles on assets: [{"asset": "<asset id>" | "*", "role": viewer|operator|engineer|admin}].
 A role on an asset holds for everything under it (an operator on the pump station operates its pumps); "*" is the
 whole tenant. The user's role somewhere is the highest that applies there; nowhere means they do not see it.
-A tag is seen through the asset it is bound to; a tag bound to no asset needs a tenant-wide role (or one on a root).
+A tag is seen through the asset it is bound to; a tag bound to no asset needs a tenant-wide role (or one on a root), and
+belongs to the site its source publishes under (tags.site_id: tag ids need not start with the site's name).
 An admin of the whole tenant ("*") manages the tenant's own users.
 
 Opcare staff (users with no tenant, and the API tokens of machines) see every tenant, with their platform role.
@@ -67,14 +68,16 @@ class Scope:
         """The site is the tenant's and the person has a role somewhere in it."""
         return bool(site) and site in self.sites and bool(self.assignments)
 
-    def tag(self, tag: str | None, need: str = "viewer") -> bool:
-        if not tag or tag.split(".", 1)[0] not in self.sites:
+    def tag(self, tag: str | None, need: str = "viewer", site: str | None = None) -> bool:
+        if not tag:
             return False
         aid = self.tree.asset_of_tag(tag)
-        return self.level(aid) >= ROLES[need] if aid else self.wide >= ROLES[need]
+        if aid:                                          # bound: the asset decides (it is in one of the tenant's trees or not)
+            return self.level(aid) >= ROLES[need]
+        return (site or self.tree.site_of(tag)) in self.sites and self.wide >= ROLES[need]
 
     def tags(self, items, key="tag_id", need: str = "viewer") -> list:
-        return [x for x in items if self.tag(x.get(key) if isinstance(x, dict) else x, need)]
+        return [x for x in items if (self.tag(x.get(key), need, x.get("site_id") or x.get("site")) if isinstance(x, dict) else self.tag(x, need))]
 
     def max_role(self) -> str | None:
         best = max((ROLES[a["role"]] for a in self.assignments), default=0)
@@ -130,14 +133,19 @@ class Tree:
         self.at = 0.0
         self.parent: dict[str, str | None] = {}
         self.bound: dict[str, str] = {}
+        self.odd_site: dict[str, str] = {}            # tags whose id does not start with their site
 
     def fresh(self) -> "Tree":
         if time.monotonic() - self.at > self.TTL:
             assets = self.store.list_assets()
             self.parent = {a["asset_id"]: a.get("parent_id") for a in assets}
             self.bound = self.store.all_tag_assets()
+            self.odd_site = self.store.tag_site_exceptions()
             self.at = time.monotonic()
         return self
+
+    def site_of(self, tag: str) -> str:
+        return self.odd_site.get(tag) or tag.split(".", 1)[0]
 
     def invalidate(self) -> None:
         self.at = 0.0

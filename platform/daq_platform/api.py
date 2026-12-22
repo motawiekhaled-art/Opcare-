@@ -728,8 +728,8 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         if sc.everything:
             return JSONResponse(await store.run(store.list_tags, qp.get("source"), qp.get("q"), limit))
         rows = []
-        for site in sorted(sc.sites):                     # a tenant's tags all start with its site names
-            rows += sc.tags(await store.run(store.list_tags, qp.get("source"), qp.get("q") or None, limit, f"{site}."))
+        for site in sorted(sc.sites):                     # the tags its sources publish
+            rows += sc.tags(await store.run(store.list_tags, qp.get("source"), qp.get("q") or None, limit, site))
         return JSONResponse(rows[:limit])
 
     async def history(request):
