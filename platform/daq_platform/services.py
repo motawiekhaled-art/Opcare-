@@ -113,6 +113,8 @@ class Platform:
         self.analytics = AnalyticsService(store, self)
         from .assistant import AssistantService
         self.assistant = AssistantService(store, self)
+        from .tenancy import Tenancy
+        self.tenancy = Tenancy(store)
         from .benefit import BenefitService
         self.benefit = BenefitService(store, self)
         try:
@@ -129,6 +131,7 @@ class Platform:
         for pattern in ("opcare/v1/+/data/+", "opcare/v1/+/event/+", "opcare/v1/+/status/+",
                         "opcare/v1/+/admin/+/res"):
             self._subs.append(self.bus.subscribe(pattern, self._on_message))
+        await self.tenancy.load()
         await self.calcs.load()
         await self.alarms.load()
         await self.notify.load()

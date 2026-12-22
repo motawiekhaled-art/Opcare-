@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 
 def iso_to_ms(ts: str) -> int:
@@ -437,7 +437,7 @@ class Store:
                 (ev["id"], ev["src"], ev["type"], ev["severity"], iso_to_ms(ev["ts"]), ev["message"], json.dumps(ev)))
 
     # ------------------------------------------------------------ queries
-    def list_tags(self, source_id: str | None = None, search: str | None = None, limit: int = 5000) -> list[dict]:
+    def list_tags(self, source_id: str | None = None, search: str | None = None, limit: int = 5000, prefix: str | None = None) -> list[dict]:
         sql = """SELECT t.tag_id, t.source_id, t.site_id, t.data_type, t.unit, l.v, l.q, l.ts_ms, l.rx_ms, l.flags
                  FROM tags t LEFT JOIN latest l ON l.tag_id = t.tag_id WHERE 1 = 1"""
         params: list = []
@@ -447,6 +447,9 @@ class Store:
         if search:
             sql += " AND t.tag_id LIKE ?"
             params.append(f"%{search}%")
+        if prefix:                                       # a tenant's site (7.1): tags from prefix up to prefix + the highest character
+            sql += " AND t.tag_id >= ? AND t.tag_id < ?"
+            params += [prefix, prefix + "\uffff"]
         sql += " ORDER BY t.tag_id LIMIT ?"
         params.append(limit)
         out = []
@@ -518,7 +521,8 @@ class Store:
         self._conn.commit()
 
     def count_admins(self) -> int:
-        rows = self._q("SELECT count(*) FROM users WHERE role = ? AND active = ?", ("admin", True))
+        rows = self._q("SELECT count(*) FROM users WHERE role = ? AND active = ? AND username NOT IN (SELECT username FROM user_access)",
+                       ("admin", True))                       # Opcare's admins: a customer's admin does not count (7.1)
         return rows[0][0] if rows else 0
 
     def count_users(self) -> int:
@@ -1147,6 +1151,35 @@ class Store:
 
     def delete_command_doc(self, kind: str, doc_id: str) -> int:
         return self._x("DELETE FROM command_docs WHERE kind = ? AND doc_id = ?", (kind, doc_id))
+
+    # ------------------------------------------------------------ tenants (roadmap 7.1)
+    def list_tenants(self) -> list[dict]:
+        return [self._json(d) for (d,) in self._q("SELECT doc FROM tenants ORDER BY tenant_id")]
+
+    def save_tenant(self, tid: str, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO tenants (tenant_id, doc, updated_ms, updated_by) VALUES (?, {J}, ?, ?)
+                   ON CONFLICT (tenant_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (tid, json.dumps(doc), now_ms(), user))
+
+    def delete_tenant(self, tid: str) -> int:
+        return self._x("DELETE FROM tenants WHERE tenant_id = ?", (tid,))
+
+    def list_access(self) -> list[dict]:
+        return [{"username": u, "tenant": t, "assignments": self._json(a), "source": s, "external_id": e}
+                for u, t, a, s, e in self._q("SELECT username, tenant, assignments, source, external_id FROM user_access")]
+
+    def save_access(self, doc: dict) -> None:
+        self._x("""INSERT INTO user_access (username, tenant, assignments, source, external_id, updated_ms) VALUES (?, ?, {J}, ?, ?, ?)
+                   ON CONFLICT (username) DO UPDATE SET tenant = excluded.tenant, assignments = excluded.assignments, source = excluded.source,
+                   external_id = excluded.external_id, updated_ms = excluded.updated_ms""",
+                (doc["username"], doc["tenant"], json.dumps(doc["assignments"]), doc.get("source") or "local", doc.get("external_id"), now_ms()))
+
+    def delete_access(self, username: str) -> int:
+        return self._x("DELETE FROM user_access WHERE username = ?", (username,))
+
+    def all_tag_assets(self) -> dict[str, str]:
+        """tag -> the asset it is bound to (for the tenant scopes)."""
+        return dict((t, a) for a, t in self._q("SELECT asset_id, tag_id FROM asset_tags"))
 
     # ------------------------------------------------------------ analytics (roadmap 6.1)
     def analytics_docs(self, kind: str) -> list[dict]:

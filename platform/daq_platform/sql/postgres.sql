@@ -288,3 +288,9 @@ CREATE TABLE IF NOT EXISTS sat_files (sat_id TEXT NOT NULL, name TEXT NOT NULL, 
 -- anomaly detection and forecasting (roadmap 6.1): insights, forecasts, backtest reports
 CREATE TABLE IF NOT EXISTS analytics_docs (kind TEXT NOT NULL, doc_id TEXT NOT NULL, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL,
     updated_by TEXT NOT NULL, PRIMARY KEY (kind, doc_id));
+
+-- tenants and roles per asset (roadmap 7.1): who belongs to which customer, with which roles where
+CREATE TABLE IF NOT EXISTS tenants (tenant_id TEXT PRIMARY KEY, doc JSONB NOT NULL, updated_ms BIGINT NOT NULL, updated_by TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS user_access (username TEXT PRIMARY KEY, tenant TEXT NOT NULL, assignments JSONB NOT NULL, source TEXT NOT NULL,
+    external_id TEXT, updated_ms BIGINT NOT NULL);
+CREATE INDEX IF NOT EXISTS user_access_ext ON user_access (source, external_id);
