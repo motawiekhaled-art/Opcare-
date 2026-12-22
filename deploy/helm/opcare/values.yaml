@@ -38,7 +38,7 @@ database:
     requests: {cpu: 500m, memory: 1Gi}
 
 broker:
-  image: eclipse-mosquitto:2.1.4   # pinned: a new release must not change a running cloud by itself
+  image: eclipse-mosquitto:2.0.22  # pinned: a new release must not change a running cloud by itself
   # edge gateways connect here over TLS (user name and password): give it a stable public name
   hostname: mqtt.example.com
   service:
