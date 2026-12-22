@@ -21,7 +21,7 @@ services:
     volumes:
       - ./mqtt_password:/run/opcare/mqtt_password:ro
       - ./site-ca.pem:/run/opcare/site-ca.pem:ro
-      - ./device-secrets:/secrets:ro
+      - ./device-secrets:/secrets          # device passwords for this gateway's sources (the agent also keeps a file here)
       - edgedata:/data
     restart: unless-stopped
     logging:
