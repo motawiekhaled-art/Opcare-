@@ -1260,7 +1260,9 @@ jobs:
         run: |
           kubectl get secret opcare-broker-tls -n opcare -o jsonpath='{.data.ca\.pem}' | base64 -d > ca.pem
           kubectl get secret opcare-secrets -n opcare -o jsonpath='{.data.mqtt_edge-ci-edge}' | base64 -d > edge-pw
-          python tools/deploy/check_broker_acl.py --host localhost --port 8883 --ca ca.pem --user edge-ci-edge --password-file edge-pw --site ci-cloud
+          kubectl get secret opcare-secrets -n opcare -o jsonpath='{.data.mqtt_platform}' | base64 -d > platform-pw
+          python tools/deploy/check_broker_acl.py --host localhost --port 8883 --ca ca.pem --user edge-ci-edge --password-file edge-pw \
+            --platform-password-file platform-pw --site ci-cloud --other-site another-customer
       - name: An edge gateway from its bundle, at the "site" (this runner), through the cloud broker
         run: |
           python deploy/helm/edge_bundle.py --release opcare -n opcare ci-edge --broker mqtts://localhost:8883 --out "$RUNNER_TEMP"
