@@ -120,14 +120,13 @@ class Licensing:
 
     async def load(self) -> None:
         st = self.store
-        self.installation_id = await st.run(st.get_setting, "licence.installation")
-        if not self.installation_id:
-            self.installation_id = str(uuid.uuid4())
-            await st.run(st.set_setting, "licence.installation", self.installation_id, "platform")
-        self.first_start = await st.run(st.get_setting, "licence.first_start")
-        if not self.first_start:
-            self.first_start = self.clock()
-            await st.run(st.set_setting, "licence.first_start", self.first_start, "platform")
+        # settings are JSON objects: PostgreSQL's jsonb returns a bare string or number already decoded
+        inst = await st.run(st.get_setting, "licence.installation") or {}
+        self.installation_id, self.first_start = inst.get("id"), inst.get("first_start_ms")
+        if not self.installation_id or not self.first_start:
+            self.installation_id = self.installation_id or str(uuid.uuid4())
+            self.first_start = self.first_start or self.clock()
+            await st.run(st.set_setting, "licence.installation", {"id": self.installation_id, "first_start_ms": self.first_start}, "platform")
         self.problems_seen = await st.run(st.get_setting, "licence.problems") or {}
         self.renewal = await st.run(st.get_setting, "licence.renewal") or {}
         f = await st.run(st.get_setting, "licence.file")
