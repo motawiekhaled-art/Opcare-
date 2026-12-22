@@ -26,6 +26,8 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+for _p in ("platform", "connectors/sdk-python"):
+    sys.path.insert(0, str(HERE.parents[1] / _p))
 
 import community as C  # noqa: E402
 
