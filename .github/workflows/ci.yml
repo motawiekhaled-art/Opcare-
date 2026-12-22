@@ -1162,6 +1162,176 @@ jobs:
             pentest.md
             pentest.json
 
+  fresh-install-onprem-edge:
+    name: "Fresh install (7.2) · on-premise from offline media + an edge gateway from its bundle, verified and timed"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Opcare side — the offline media (images, deploy/, docs, checksums)
+        run: |
+          pip install cryptography "paho-mqtt>=2.1,<3"
+          python deploy/offline.py bundle --out "$RUNNER_TEMP/media"
+          docker image rm -f opcare/daq-platform:1.0.0 opcare/edge-agent:1.0.0 timescale/timescaledb:latest-pg16 eclipse-mosquitto:2
+          docker image prune -af > /dev/null
+      - name: Customer side — load, set up, start (nothing downloaded)
+        run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP/media"
+          python offline.py load
+          python deploy/setup.py init --site ci-plant --hostname localhost
+          docker compose -f deploy/docker-compose.yml up -d --no-build --pull never
+      - name: An edge gateway from its bundle (TLS to the broker, its own account)
+        run: |
+          cd "$RUNNER_TEMP/media"
+          python deploy/setup.py add-edge edge-02 --bundle --hostname localhost
+          docker compose -f deploy/docker-compose.yml restart broker
+          cd deploy/secrets/edge-nodes/edge-02 && docker compose up -d --pull never
+      - name: Verify (devices, values through both edge agents, licence) and time it
+        run: |
+          python tools/soak/devices.py > devices.log 2>&1 &
+          M="$RUNNER_TEMP/media"
+          python tools/deploy/verify_install.py --target on-premise --url http://127.0.0.1:8080 --password-file "$M/deploy/secrets/platform/admin_password" \
+            --site ci-plant --started "$STARTED" --report fresh-onprem.md
+          python tools/deploy/verify_install.py --target edge --url http://127.0.0.1:8080 --password-file "$M/deploy/secrets/platform/admin_password" \
+            --site ci-plant --edge-id edge-02 --skip-licence --started "$STARTED" --report fresh-edge.md
+      - name: Logs
+        if: always()
+        run: |
+          M="$RUNNER_TEMP/media"
+          docker compose -f "$M/deploy/docker-compose.yml" logs --tail 60 platform edge broker || true
+          (cd "$M/deploy/secrets/edge-nodes/edge-02" && docker compose logs --tail 60) || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fresh-install-onprem-edge
+          path: fresh-*.md
+
+  edge-arm64:
+    name: "Edge gateway image (7.2) · linux/arm64 and linux/amd64 (buildx, QEMU), connectors load on ARM"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build for both architectures (the image counts its connectors at build time)
+        run: docker buildx build --platform linux/amd64,linux/arm64 -f edge/Dockerfile -t opcare/edge-agent:1.0.0 .
+      - name: The ARM image starts and loads every connector
+        run: |
+          docker buildx build --platform linux/arm64 --load -f edge/Dockerfile -t opcare/edge-agent:arm64 .
+          docker run --rm --platform linux/arm64 --entrypoint python opcare/edge-agent:arm64 -c \
+            "import platform; from edge_agent.bridge import load_connectors; n = len(load_connectors(['all'])); print(platform.machine(), n, 'connectors'); assert n >= 60"
+
+  fresh-install-cloud:
+    name: "Fresh install (7.2) · cloud: Helm chart in Kubernetes (kind) + an edge gateway over TLS, per-site broker ACL"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: azure/setup-helm@v4
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: opcare
+      - name: Opcare side — images into the cluster's registry
+        run: |
+          pip install cryptography "paho-mqtt>=2.1,<3"
+          docker build -f platform/Dockerfile -t opcare/daq-platform:1.0.0 .
+          docker build -f edge/Dockerfile -t opcare/edge-agent:1.0.0 .
+          kind load docker-image opcare/daq-platform:1.0.0 --name opcare
+          helm lint deploy/helm/opcare --set broker.hostname=localhost
+      - name: Install the chart (platform, TimescaleDB, broker, licence server)
+        run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          helm install opcare deploy/helm/opcare -n opcare --create-namespace --wait --timeout 15m \
+            --set broker.hostname=localhost --set broker.service.type=ClusterIP --set licenceServer.enabled=true \
+            --set "edgeGateways[0].id=ci-edge" --set "edgeGateways[0].site=ci-cloud" --set "edgeGateways[1].id=other-edge" --set "edgeGateways[1].site=another-customer"
+          kubectl get pods -n opcare
+          kubectl port-forward -n opcare svc/opcare-platform 8080:8080 > pf1.log 2>&1 &
+          kubectl port-forward -n opcare svc/opcare-broker-tls 8883:8883 > pf2.log 2>&1 &
+          sleep 5
+      - name: The broker keeps customers apart (an edge account reads only its own site)
+        run: |
+          kubectl get secret opcare-broker-tls -n opcare -o jsonpath='{.data.ca\.pem}' | base64 -d > ca.pem
+          kubectl get secret opcare-secrets -n opcare -o jsonpath='{.data.mqtt_edge-ci-edge}' | base64 -d > edge-pw
+          python tools/deploy/check_broker_acl.py --host localhost --port 8883 --ca ca.pem --user edge-ci-edge --password-file edge-pw --site ci-cloud
+      - name: An edge gateway from its bundle, at the "site" (this runner), through the cloud broker
+        run: |
+          python deploy/helm/edge_bundle.py --release opcare -n opcare ci-edge --broker mqtts://localhost:8883 --out "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/ci-edge" && docker compose up -d --pull never
+      - name: Verify and time it
+        run: |
+          python tools/soak/devices.py > devices.log 2>&1 &
+          kubectl get secret opcare-secrets -n opcare -o jsonpath='{.data.admin_password}' | base64 -d > admin-pw
+          python tools/deploy/verify_install.py --target cloud --url http://127.0.0.1:8080 --password-file admin-pw \
+            --site ci-cloud --edge-id ci-edge --started "$STARTED" --report fresh-cloud.md
+          kubectl get pods -n opcare -l app.kubernetes.io/component=licences
+      - name: Logs
+        if: always()
+        run: |
+          kubectl get pods -n opcare -o wide || true
+          kubectl logs -n opcare deploy/opcare-platform --tail 80 || true
+          kubectl logs -n opcare deploy/opcare-broker --tail 40 || true
+          (cd "$RUNNER_TEMP/ci-edge" && docker compose logs --tail 60) || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fresh-install-cloud
+          path: fresh-*.md
+
+  fresh-install-windows:
+    name: "Fresh install (7.2) · Windows Server: offline media, Python + Mosquitto + services, verified and timed"
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Opcare side — the Windows media
+        shell: pwsh
+        run: .\deploy\windows\build_bundle.ps1 -Out "$env:RUNNER_TEMP\media"
+      - name: Customer side — install (downloads nothing)
+        shell: pwsh
+        run: |
+          "STARTED=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" | Out-File -Append -Encoding ascii $env:GITHUB_ENV
+          & "$env:RUNNER_TEMP\media\opcare\deploy\windows\install.ps1" -Bundle "$env:RUNNER_TEMP\media" -Site ci-win -Hostname localhost
+          Get-Service OpcarePlatform, OpcareEdge, mosquitto | Format-Table Name, Status, StartType
+      - name: Verify and time it
+        shell: pwsh
+        run: |
+          pip install cryptography
+          Start-Process -NoNewWindow python -ArgumentList "tools\soak\devices.py" -RedirectStandardOutput devices.log -RedirectStandardError devices.err
+          python tools\deploy\verify_install.py --target windows --url http://127.0.0.1:8080 --password-file "$env:ProgramData\Opcare\secrets\platform\admin_password" `
+            --site ci-win --started $env:STARTED --report fresh-windows.md
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Restart the services (they come back)
+        shell: pwsh
+        run: |
+          Restart-Service OpcarePlatform, OpcareEdge -Force
+          $ok = $false
+          foreach ($i in 1..60) { try { if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8080/api/health -TimeoutSec 3).StatusCode -eq 200) { $ok = $true; break } } catch {} ; Start-Sleep 2 }
+          if (-not $ok) { exit 1 }
+          Get-Service OpcarePlatform, OpcareEdge | Format-Table Name, Status
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Content "$env:ProgramData\Opcare\logs\platform.log" -Tail 60 -ErrorAction SilentlyContinue
+          Get-Content "$env:ProgramData\Opcare\logs\edge.log" -Tail 60 -ErrorAction SilentlyContinue
+          Get-Content "$env:ProgramData\Opcare\logs\mosquitto.log" -Tail 30 -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fresh-install-windows
+          path: fresh-*.md
+
   opc-classic:
     name: OPC Classic · DA over COM vs the OPC Foundation test server, HDA vs Opcare's comtypes test server (Windows)
     runs-on: windows-latest

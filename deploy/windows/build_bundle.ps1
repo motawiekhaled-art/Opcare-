@@ -1,6 +1,6 @@
 <#
   Opcare DAQ - Windows Server installation media (roadmap 7.2). Run on a Windows computer with internet, in the
-  repository at the release tag, with Python 3.12 (64-bit):
+  repository at the release tag, with Python 3.12 (64-bit) on PATH:
 
       .\deploy\windows\build_bundle.ps1 -Out C:\opcare-1.0.0-windows
 
@@ -24,7 +24,7 @@ New-Item -ItemType Directory -Force -Path $Out, "$Out\wheelhouse", "$Out\opcare"
 $Out = (Resolve-Path $Out).Path
 Invoke-WebRequest "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-amd64.exe" -OutFile "$Out\python-$PythonVersion-amd64.exe"
 Invoke-WebRequest "https://mosquitto.org/files/binary/win64/mosquitto-$MosquittoVersion-install-windows-x64.exe" -OutFile "$Out\mosquitto-$MosquittoVersion-install-windows-x64.exe"
-py -3.12 -m pip download --disable-pip-version-check -q -r "$PSScriptRoot\requirements.txt" pip setuptools wheel -d "$Out\wheelhouse"
+python -m pip download --disable-pip-version-check -q -r "$PSScriptRoot\requirements.txt" pip setuptools wheel -d "$Out\wheelhouse"
 if ($LASTEXITCODE) { throw "pip download failed" }
 foreach ($d in @("platform\daq_platform", "platform\web", "connectors", "edge\edge_agent", "docs\connector-spec\schemas", "docs\connector-spec\schemas-control",
                  "deploy\windows", "deploy\mosquitto", "deploy\setup.py", "tools\soak", "tools\simulators", "tools\licensing", "tools\deploy")) {

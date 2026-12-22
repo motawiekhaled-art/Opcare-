@@ -294,7 +294,7 @@
         h("textarea", {oninput: (ev) => { p.mapping = ev.target.value.split("\n").map((l) => l.split(",").map((x) => x.trim())).filter((x) => x[0])
           .map(([group, asset, role]) => ({group, asset: asset || "*", role: role || "viewer"})); }}, mapText)),
       h("div", {class: "actions wide"},
-        h("label", {class: "inline"}, h("input", {type: "checkbox", checked: p.enabled ? true : undefined, onchange: (ev) => { p.enabled = ev.target.checked; }}), " On"),
+        h("label", {class: "inline"}, h("input", {type: "checkbox", checked: p.enabled ? true : undefined, onchange: (ev) => { p.enabled = ev.target.checked; }}), " Enabled"),
         h("button", {type: "button", class: "btn danger-ghost", onclick: () => { t.sso.splice(i, 1); render(); }}, "Remove")));
   }
   async function saveTenant(ev) {
@@ -334,7 +334,7 @@
       h("dl", {class: "licence-facts"},
         h("dt", {}, "Customer"), h("dd", {}, lic.customer),
         h("dt", {}, "Licence"), h("dd", {}, lic.licence_id),
-        h("dt", {}, "Valid"), h("dd", {}, `${lic.valid_from} to ${lic.valid_until}`, L.days_to_end >= 0 ? h("span", {class: "muted"}, ` · ${L.days_to_end} days left`) : null),
+        h("dt", {}, "Validity"), h("dd", {}, `${lic.valid_from} to ${lic.valid_until}`, L.days_to_end >= 0 ? h("span", {class: "muted"}, ` · ${L.days_to_end} days left`) : null),
         h("dt", {}, "This installation"), h("dd", {}, h("code", {id: "installation-id"}, L.installation_id)),
         L.renewal.url ? [h("dt", {}, "Online renewal"), h("dd", {}, L.renewal.error ? h("span", {class: "error"}, L.renewal.error)
           : L.renewal.last_ok ? `last checked ${day(L.renewal.last_ok)}: ${L.renewal.last_result || "ok"}` : "not checked yet")] : null),
@@ -342,7 +342,7 @@
         p.text, ". ", h("b", {}, p.days_left > 0 ? `${p.days_left} days of grace left` : "Grace over: new sources and unlicensed add-ons are locked")))) : null,
       L.notes.length ? h("ul", {class: "licence-notes"}, L.notes.map((n) => h("li", {}, n))) : null,
       h("table", {class: "users"}, h("caption", {class: "sr-only"}, "Sites and their tag tiers"),
-        h("thead", {}, h("tr", {}, ["Site", "Tags", "Tier", "Use"].map((x) => h("th", {scope: "col"}, x)))),
+        h("thead", {}, h("tr", {}, ["Site", "Tags", "Tier", "Use of the tier"].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, L.sites.length ? L.sites.map((r) => h("tr", {"data-site": r.site},
           h("td", {}, r.site), h("td", {}, r.tags.toLocaleString("en")), h("td", {}, r.tier ? TIER_TEXT[r.tier] : h("span", {class: "error"}, "not licensed")),
           h("td", {}, r.share == null ? (r.tier ? "—" : "") : h("div", {class: "usebar", title: `${Math.round(r.share * 100)} %`},

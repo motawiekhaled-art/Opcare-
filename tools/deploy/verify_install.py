@@ -40,6 +40,7 @@ def main() -> int:
     ap.add_argument("--modbus-port", type=int, default=15020)
     ap.add_argument("--started", type=float, help="unix time the install began")
     ap.add_argument("--report", default="verify.md")
+    ap.add_argument("--skip-licence", action="store_true", help="the licence was checked by an earlier run on this installation")
     a = ap.parse_args()
     pw = a.password or pathlib.Path(a.password_file).read_text().strip()
     rows: list[tuple[str, bool, str]] = []
@@ -83,15 +84,20 @@ def main() -> int:
         body = (mine.get("status") or {})
         check(f"edge gateway {a.edge_id} reports the source's status", mine.get("state") == "running",
               f"state {mine.get('state') or body.get('state')}")
+    if a.skip_licence:
+        return finish(a, rows)
     st, lic = api.call("GET", "/api/licence")
     check("the licence starts as the evaluation", st == 200 and lic.get("evaluation"), f"{st} {lic.get('state') if isinstance(lic, dict) else lic}")
     sys.path.insert(0, str(ROOT / "platform"))
     sys.path.insert(0, str(ROOT / "connectors" / "sdk-python"))
+    st, srcs = api.call("GET", "/api/sources")
+    sites = sorted({x["site"] for x in srcs or [] if x.get("site")} | {a.site})
     try:
         out = pathlib.Path(a.report).with_suffix(".opcare-licence")
         subprocess.run([sys.executable, str(ROOT / "tools" / "licensing" / "opcare_licence.py"), "issue", "--id", f"OPC-CI-{a.target}",
                         "--customer", f"CI {a.target}", "--until", time.strftime("%Y-%m-%d", time.gmtime(time.time() + 60 * 86400)),
-                        "--site", f"{a.site}=5k", "--add-on", "analytics", "--deployment", a.target, "--out", str(out)], check=True, capture_output=True)
+                        *[x for site in sites for x in ("--site", f"{site}=5k")], "--add-on", "analytics", "--deployment", a.target,
+                        "--out", str(out)], check=True, capture_output=True)
         st, lic = api.call("PUT", "/api/licence", json.loads(out.read_text()))
         ok = st == 200 and not lic["evaluation"] and lic["state"] in ("ok", "warning") and any(s["site"] == a.site and s["tier"] == "5k" for s in lic["sites"])
         check("a licence file installs and covers the site", ok, f"{st} {lic.get('state') if isinstance(lic, dict) else lic}")
