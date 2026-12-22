@@ -172,7 +172,7 @@ same seed (61):
 |---|---|---|---|
 | 2026-12-22 09:00 UTC (signed off) | 51 % | 91 % (10 of 11) | pass / pass |
 | 2026-12-22 21:00 UTC | 50 % | 82 % (9 of 11) | pass / fail |
-| 2026-12-23 (CI on `main`) | 51 % | 82 % | pass / fail |
+| 2026-12-22 18:00 UTC (CI on `main`) | 51 % | 82 % | pass / fail |
 | 2026-12-15 00:00 UTC | 38 % | 82 % | fail / fail |
 
 The history now ends at a fixed hour (`HISTORY_END` in `pilots/gated-community/analytics_backtest.py`), so the gate is
