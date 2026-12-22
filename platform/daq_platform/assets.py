@@ -36,22 +36,19 @@ class AssetService:
         self.templates = templates or tpl.TemplateService(store)
 
     # ------------------------------------------------------------------ reading
-    async def tree(self) -> dict:
-        assets = await self.store.run(self.store.list_assets)
+    async def tree(self, roots: list[str] | None = None) -> dict:
+        assets = await self.store.run(self.store.list_assets, roots)
         return {"assets": assets, "count": len(assets), "kinds": [{"id": k, "name": KIND_TEXT[k], "parents": sorted(p or "" for p in PARENTS[k])}
                                                                      for k in KINDS]}
 
     async def detail(self, asset_id: str) -> dict:
-        assets = {a["asset_id"]: a for a in await self.store.run(self.store.list_assets)}
-        a = assets.get(asset_id)
-        if a is None:
+        fam = await self.store.run(self.store.asset_family, asset_id)
+        if fam is None:
             raise ApiError(404, "NOT_FOUND", f"asset {asset_id} not found")
-        path, p = [], a["parent_id"]
-        while p and p in assets and len(path) < 50:
-            path.insert(0, {"asset_id": p, "name": assets[p]["name"], "name_ar": assets[p].get("name_ar"), "kind": assets[p]["kind"]})
-            p = assets[p]["parent_id"]
+        a = fam["asset"]
+        path = [{"asset_id": p["asset_id"], "name": p["name"], "name_ar": p.get("name_ar"), "kind": p["kind"]} for p in fam["path"]]
         children = [{"asset_id": c["asset_id"], "name": c["name"], "name_ar": c.get("name_ar"), "kind": c["kind"], "tags": c["tags"]}
-                    for c in assets.values() if c["parent_id"] == asset_id]
+                    for c in fam["children"]]
         tags = (await self.store.run(self.store.asset_tags, [asset_id])).get(asset_id, [])
         out = {**a, "path": path, "children": sorted(children, key=lambda c: c["name"].lower()), "tag_bindings": tags,
                "allowed_children": [k for k in KINDS if a["kind"] in PARENTS[k]]}

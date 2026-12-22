@@ -35,7 +35,9 @@ quality, source state and events react. `--no-faults` turns that off.
 | Method and path | Role | Purpose |
 |---|---|---|
 | `GET /api/health` | none | Liveness |
-| `GET /api/me` | viewer | Who am I |
+| `GET /api/me` | viewer | Who am I (a customer's person: also the customer and the roles on equipment) |
+| `GET /api/tenants` · `PUT/DELETE /api/tenants/{code}` · `PUT /api/users/{name}/access` | admin | Customers and a person's roles on equipment (step 7.1, `docs/security/multi-site-and-sso.md`) |
+| `GET /api/sso/options?tenant=` · `GET /api/sso/start/{code}/{provider}` · `POST /api/sso/ldap` · `POST /api/sso/redeem` | none | Single sign-on for customers' people: OpenID Connect, SAML 2.0, LDAP / Active Directory |
 | `GET /api/sources` · `GET /api/sources/{id}` | viewer | Sources with live status · one source's configuration and status |
 | `POST /api/sources` · `PUT /api/sources/{id}` | engineer | Create · update (validated against the connector schema; revision +1; pushed to the connector) |
 | `DELETE /api/sources/{id}` | admin | Delete (connector receives the empty retained configuration) |
@@ -397,6 +399,14 @@ phone's browser, "Add to Home screen", and it starts like an app, Arabic by defa
   shows the alarm even with the app closed (Web Push, RFC 8291 encryption, VAPID; the push service sees only
   encrypted bytes). The server's push key is made on first use.
 
+## Customers, roles on equipment and single sign-on (step 7.1)
+
+One platform, several customers: each sees only its own sites, its people hold roles on parts of its asset tree
+(inherited downwards), and sign in with a platform password or their own OpenID Connect, SAML 2.0 or LDAP / Active
+Directory. Routes serve customer accounts only where the handler filters by customer (`auth(…, tenant=True)`); every
+other route refuses them (403 `TENANT_FORBIDDEN`). `docs/security/multi-site-and-sso.md`; the scale test
+(50 sites × 20,000 tags) is `tools/scale/scale_test.py`.
+
 ## Language (English, Arabic)
 
 `web/i18n.js` and `web/i18n-ar.js`. The language button in the header switches the whole interface to Arabic, right
@@ -438,6 +448,7 @@ with no script errors.
   through proxies, and it needs no extra library. Video overlays (later) may still use WebSocket.
 - **Starlette instead of FastAPI** for this slice, because FastAPI could not be installed where it was built.
   Starlette is the framework FastAPI is built on, so moving later is mechanical.
-- **Not done yet:** LDAP/AD login and multi-factor login (tokens for now), HTTPS termination (use the site's
+- **Not done yet:** multi-factor login for platform passwords (customers' single sign-on, step 7.1, brings their
+  provider's), HTTPS termination (use the site's
   reverse proxy), threshold alarms and e-mail, OPC UA server and MQTT northbound, CSV export, configuration forms
   for protocols other than Modbus (they appear once their connectors exist).

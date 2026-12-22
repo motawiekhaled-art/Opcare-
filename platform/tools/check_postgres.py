@@ -231,7 +231,13 @@ def main(admin_dsn: str) -> None:
     ids = [i or n + 1 for n, i in enumerate(ids)]           # recorded, not run: the ids a fresh table gives
     st.update_message(ids[0], status="sent", attempts=1, latency_ms=812, provider_ref="wamid.1", error=None)
     st.update_message(ids[1], status="failed", attempts=3, error="HTTP 500")
+    st.save_tenant("acme", {"tenant_id": "acme", "name": "O'Brien Developments", "sites": ["s1"], "roots": ["pump-1"], "sso": []}, "khaled")   # 7.1
+    st.save_tenant("gone", {"tenant_id": "gone", "name": "Gone", "sites": [], "roots": []}, "khaled"); st.delete_tenant("gone")
+    st.save_access({"username": "ahmed", "tenant": "acme", "assignments": [{"asset": "*", "role": "viewer"}], "source": "oidc:acme:okta", "external_id": "u-1"})
+    st.save_access({"username": "gone", "tenant": "acme", "assignments": [], "source": "local"}); st.delete_access("gone")
     queries = len(st._conn.log)
+    st.list_tenants(); st.list_access(); st.tag_site_exceptions(); st.all_tag_assets(); st.list_assets(["pump-1"]); st.asset_family("pump-1")
+    st.list_tags(None, None, 10, "s1")
     st.list_sources(); st.list_tags(); st.list_tags("src", "s1.", 10); st.history("s1.a", 0, 10 ** 14, 100)
     st.events(10, 0); st.seq_stats(); st.audit_log(10); st.get_source("src")
     st.list_users(); st.get_user("ahmed"); st.count_admins(); st.count_users(); st.get_session("tokenhash1")
@@ -294,6 +300,9 @@ def main(admin_dsn: str) -> None:
         "outbox ids returned and updated": ("SELECT string_agg(channel || ':' || status || ':' || attempts || ':' || coalesce(latency_ms::text, '-'), ',' ORDER BY id) FROM notify_log",
                                             "whatsapp:sent:1:812,sms:failed:3:-"),
         "asset name in Arabic kept": ("SELECT name_ar FROM assets WHERE asset_id = 'pump-1'", "مضخة 1"),
+        "tenant upserted, deleted one gone; access upserted with its roles": (
+            "SELECT string_agg(doc->>'name', ',') || ' ' || (SELECT tenant || ':' || (assignments->0->>'role') || ':' || external_id FROM user_access) FROM tenants",
+            "O'Brien Developments acme:viewer:u-1"),
         "report upserted, deleted one gone; run upserted": ("SELECT string_agg(doc->>'name_ar', ',') || ' ' || (SELECT jsonb_array_length(delivery) FROM report_runs WHERE run_id = 'r1') FROM report_defs", "التقرير اليومي 2"),
         "work order closed with its photo": ("SELECT w.wo_id || ':' || w.state || ':' || (w.closed_ms IS NOT NULL)::text || ':' || length(p.data) FROM work_orders w JOIN work_order_photos p USING (wo_id)", "1:done:true:17"),
         "manual tag registered, connector tag kept, readings stored": (

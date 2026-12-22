@@ -58,7 +58,7 @@
       token = body.token;
       try { sessionStorage.setItem("opcare-token", token); } catch (e) {}
       $("login").hidden = true;
-      start(body);
+      api("/api/me").then(start).catch(() => start(body));     // /api/me also says the customer and roles (7.1)
     } catch (e) { showLogin("The platform cannot be reached."); }
     finally { $("login-btn").disabled = false; }
   });
@@ -360,14 +360,68 @@
 
   async function start(me) {
     window.opcareMe = me;
-    $("user").textContent = `${me.name || me.user} · ${me.role}`;
+    const customer = !!me.tenant;                  // a customer's person (7.1): their sites only, no configuration
+    document.body.classList.toggle("customer", customer);
+    const org = customer ? ((window.OpcareI18n?.lang === "ar" && me.tenant.name_ar) || me.tenant.name) : "";
+    $("user").textContent = customer ? `${me.name || me.user} · ${org}` : `${me.name || me.user} · ${me.role}`;
     $("user").title = me.kind === "session" ? "Change my password" : "Signed in with an access token";
-    $("tab-admin").hidden = me.role !== "admin";
+    const tenantAdmin = customer && (me.roles || []).some((r) => r.asset === "*" && r.role === "admin");
+    $("tab-admin").hidden = customer ? !tenantAdmin : me.role !== "admin";
+    if (customer && document.querySelector(`.tab.staff-only[href="${location.hash || "#live"}"]`)) location.hash = "#live";
     window.dispatchEvent(new CustomEvent("opcare:signed-in", {detail: me}));
     if (me.must_change_password) { afterPassword = () => start({...me, must_change_password: false}); openPassword(true); return; }
-    await loadEvents();
+    try { await loadEvents(); } catch (e) { /* the list stays empty */ }
     connectLive();            // sources and tags load on the stream's hello, then live updates apply
   }
+  // ------------------------------------------------------------------ single sign-on (7.1)
+  async function ssoFromAddress() {
+    const frag = new URLSearchParams(location.hash.slice(1));
+    if (!frag.has("sso") && !frag.has("sso-error")) return false;
+    history.replaceState(null, "", location.pathname + "#live");
+    if (frag.has("sso-error")) { showLogin(cap(frag.get("sso-error")) + "."); $("sso-box").open = true; return true; }
+    const res = await fetch("/api/sso/redeem", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code: frag.get("sso")})});
+    const body = await res.json().catch(() => null);
+    if (!res.ok) { showLogin(cap(body?.error?.message || "Sign-in failed") + "."); return true; }
+    token = body.token; try { sessionStorage.setItem("opcare-token", token); } catch (e) {}
+    $("login").hidden = true;
+    api("/api/me").then(start).catch(() => showLogin());
+    return true;
+  }
+  async function ssoFind() {
+    const org = $("sso-org").value.trim().toLowerCase(), box = $("sso-choices");
+    box.replaceChildren(); $("sso-error").hidden = true;
+    if (!org) return;
+    try { localStorage.setItem("opcare-org", org); } catch (e) {}
+    const r = await fetch(`/api/sso/options?tenant=${encodeURIComponent(org)}`).then((x) => x.json()).catch(() => ({providers: []}));
+    if (!r.providers.length) { $("sso-error").textContent = "No sign-in is set up for this organization code."; $("sso-error").hidden = false; return; }
+    r.providers.forEach((p) => {
+      if (p.kind !== "ldap") {
+        const b = document.createElement("a"); b.className = "btn primary"; b.href = `/api/sso/start/${encodeURIComponent(org)}/${encodeURIComponent(p.id)}`;
+        b.textContent = p.name; box.append(b); return;
+      }
+      const f = document.createElement("div"); f.className = "sso-ldap";
+      f.innerHTML = '<b></b><input class="u" autocomplete="username" autocapitalize="none" spellcheck="false"><input class="p" type="password" autocomplete="current-password"><button type="button" class="btn primary"></button>';
+      f.querySelector("b").textContent = p.name;
+      f.querySelector(".u").placeholder = "User name (as at work)"; f.querySelector(".p").placeholder = "Password";
+      f.querySelector("button").textContent = "Sign in";
+      f.querySelector("button").addEventListener("click", async () => {
+        const res = await fetch("/api/sso/ldap", {method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({tenant: org, provider: p.id, username: f.querySelector(".u").value.trim(), password: f.querySelector(".p").value})});
+        const body = await res.json().catch(() => null);
+        if (!res.ok) { $("sso-error").textContent = cap(body?.error?.message || "Sign-in failed") + "."; $("sso-error").hidden = false; return; }
+        token = body.token; try { sessionStorage.setItem("opcare-token", token); } catch (e) {}
+        $("login").hidden = true; api("/api/me").then(start).catch(() => showLogin());
+      });
+      box.append(f);
+    });
+  }
+  $("sso-find").addEventListener("click", ssoFind);
+  $("sso-org").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ssoFind(); } });
+  try { const org = localStorage.getItem("opcare-org"); if (org) $("sso-org").value = org; } catch (e) {}
+
   initToken();
-  if (!token) showLogin(); else api("/api/me").then(start).catch(() => showLogin());
+  ssoFromAddress().then((handled) => {
+    if (handled) return;
+    if (!token) showLogin(); else api("/api/me").then(start).catch(() => showLogin());
+  });
 })();

@@ -16,12 +16,13 @@ import os
 import re
 import pathlib
 import time
+import urllib.parse
 from datetime import date, datetime, timedelta
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -32,6 +33,8 @@ from .catalog import TEMPLATES
 from .catalog import catalog as build_catalog
 from .security import LoginThrottle, SecurityMiddleware, StreamTickets
 from .services import ApiError, Platform
+from .tenancy import ALL, alarm_visible, insight_visible
+from .sso import SSO
 from .store import iso_to_ms, ms_to_iso, now_ms
 
 ROLES = {"viewer": 1, "operator": 2, "engineer": 3, "admin": 4}
@@ -68,7 +71,9 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
     def client_ip(request: Request) -> str:
         return request.client.host if request.client else "?"
 
-    async def auth(request: Request, need: str) -> dict:
+    async def auth(request: Request, need: str, tenant: bool = False) -> dict:
+        """The caller, or 401/403. tenant=True: the route filters by tenant (7.1) and serves customer accounts too;
+        every other route serves only Opcare staff and machines (deny by default)."""
         token = bearer(request)
         who = tokens.get(token)
         if who:
@@ -80,10 +85,33 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             who = {**Accounts.me(user), "token": token}
             if user["must_change_password"] and request.url.path not in PASSWORD_CHANGE_ALLOWED:
                 raise ApiError(403, "PASSWORD_CHANGE_REQUIRED", "change your password first")
+        who["scope"] = await platform.tenancy.scope_async(who.get("user"), who.get("kind", "user"))
+        if not who["scope"].everything and not tenant:
+            raise ApiError(403, "TENANT_FORBIDDEN", "this part of the platform is for Opcare staff, not for customer accounts")
         if ROLES.get(who["role"], 0) < ROLES[need]:
             raise ApiError(403, "FORBIDDEN", f"role {who['role']} cannot do this (needs {need})")
         platform.pilot.seen(who, request.method)          # daily use, for the pilot's gate (people only, not tokens)
         return who
+
+    def scope_of(who):
+        return who.get("scope") or ALL
+
+    def visible_asset(who, aid, need="viewer"):
+        """404 for what the caller's tenant cannot see, 403 for a role too low there."""
+        sc = scope_of(who)
+        if sc.everything:
+            return
+        if not sc.asset(aid, "viewer"):
+            raise ApiError(404, "NOT_FOUND", f"asset {aid} not found")
+        if not sc.asset(aid, need):
+            raise ApiError(403, "FORBIDDEN", f"your role on {aid} cannot do this (needs {need})")
+
+    def wo_visible(sc, w, need="viewer"):
+        if sc.everything:
+            return True
+        if w.get("asset_id"):
+            return sc.asset(w["asset_id"], need)
+        return sc.site(next(iter(sc.sites), None), need) and w.get("created_by") in {u for u, x in platform.tenancy.access.items() if x.get("tenant") == sc.tenant_id}
 
     async def body(request: Request) -> dict:
         try:
@@ -133,16 +161,16 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
 
     # -------------------------------------------------------------- operations assistant (6.3)
     async def as_ask(request):
-        who = await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         d = await body_obj(request)
-        return JSONResponse(await platform.assistant.ask(d.get("question"), who["user"], d.get("conversation")))
+        return JSONResponse(await platform.assistant.ask(d.get("question"), who["user"], d.get("conversation"), scope=scope_of(who)))
 
     async def as_conversations(request):
-        who = await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         return JSONResponse({"conversations": await platform.assistant.conversations(who["user"])})
 
     async def as_feedback(request):
-        who = await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         p = request.path_params
         return JSONResponse(await platform.assistant.feedback(p["cid"], p["tid"], await body_obj(request), who["user"]))
 
@@ -161,11 +189,17 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return platform.predictive
 
     async def pm_list(request):
-        await auth(request, "viewer")
-        return JSONResponse(pm().list())
+        who = await auth(request, "viewer", tenant=True)
+        out = pm().list()
+        sc = scope_of(who)
+        if not sc.everything:
+            items = [a for a in out["assets"] if sc.asset(a["asset_id"])]
+            out = {"assets": items, "last_run": out["last_run"], "counts": {b: sum(a["band"] == b for a in items) for b in out["counts"]}}
+        return JSONResponse(out)
 
     async def pm_get(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
+        visible_asset(who, request.path_params["aid"])
         return JSONResponse(pm().get(request.path_params["aid"]))
 
     async def pm_run(request):
@@ -190,22 +224,34 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
 
     # -------------------------------------------------------------- insights and forecasts (6.1)
     async def insights_list(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         q = request.query_params
-        return JSONResponse(platform.analytics.list(q.get("state") or "open", q.get("use_case") or None))
+        out = platform.analytics.list(q.get("state") or "open", q.get("use_case") or None)
+        sc = scope_of(who)
+        if not sc.everything:
+            out = {"insights": [i for i in out["insights"] if insight_visible(sc, i)], "last_run": out.get("last_run")}
+            out["open"] = sum(i["state"] == "open" for i in out["insights"])
+            judged = [i for i in out["insights"] if i.get("verdict") in ("confirmed", "dismissed")]
+            out.update(judged=len(judged), confirmed=sum(i["verdict"] == "confirmed" for i in judged),
+                       live_precision=round(sum(i["verdict"] == "confirmed" for i in judged) / len(judged), 3) if judged else None)
+        return JSONResponse(out)
 
     async def insight_get(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         iid = request.path_params["iid"]
+        if not insight_visible(scope_of(who), platform.analytics.get(iid)):
+            raise ApiError(404, "NOT_FOUND", f"no insight {iid}")
         return JSONResponse({**platform.analytics.get(iid), "series": await platform.analytics.series(iid)})
 
     async def insight_feedback(request):
-        who = await auth(request, "operator")
+        who = await auth(request, "operator", tenant=True)
+        if not insight_visible(scope_of(who), platform.analytics.get(request.path_params["iid"])):
+            raise ApiError(404, "NOT_FOUND", "no such insight")
         return JSONResponse(await platform.analytics.feedback(request.path_params["iid"], await body_obj(request), who["user"]))
 
     async def forecasts_list(request):
-        await auth(request, "viewer")
-        return JSONResponse({"forecasts": list(platform.analytics.forecasts.values())})
+        who = await auth(request, "viewer", tenant=True)
+        return JSONResponse({"forecasts": [f for f in platform.analytics.forecasts.values() if scope_of(who).tag(f["target"])]})
 
     async def analytics_settings_get(request):
         await auth(request, "engineer")
@@ -287,6 +333,69 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         await auth(request, "viewer")
         return JSONResponse(platform.sat.gate(request.path_params["sid"]))
 
+    # -- single sign-on for customers' people (7.1). Public by design: the identity provider vouches for the person
+    sso = SSO(platform, accounts) if accounts else None
+
+    def base_url(request) -> str:
+        return (platform.notify.public_url or str(request.base_url)).rstrip("/")
+
+    def sso_landing(code: str | None = None, error: str | None = None):
+        frag = f"sso={code}" if code else "sso-error=" + urllib.parse.quote(str(error or "sign-in failed")[:300])
+        return RedirectResponse(f"/#{frag}", status_code=303)
+
+    async def sso_options(request):
+        """The sign-in choices of one organization (its tenant id, typed on the sign-in page): none for an unknown one."""
+        tid = (request.query_params.get("tenant") or "").strip().lower()
+        if not sso:
+            return JSONResponse({"providers": []})
+        return JSONResponse({"providers": [{k: p[k] for k in ("id", "kind", "name", "tenant_name", "tenant_name_ar")} for p in sso.public_options() if p["tenant"] == tid]})
+
+    async def sso_start(request):
+        if not sso:
+            raise ApiError(404, "NOT_FOUND", "single sign-on is not set up")
+        tid, pid = request.path_params["tid"], request.path_params["pid"]
+        _, prov = sso.provider(tid, pid)
+        if prov["kind"] == "oidc":
+            return RedirectResponse(sso.oidc_start(tid, pid, base_url(request) + "/api/sso/oidc/callback"), status_code=302)
+        if prov["kind"] == "saml":
+            return RedirectResponse(sso.saml_start(tid, pid, base_url(request)), status_code=302)
+        raise ApiError(400, "BAD_REQUEST", "a directory (LDAP) sign-in takes a user name and password: POST /api/sso/ldap")
+
+    async def sso_oidc_callback(request):
+        q = request.query_params
+        try:
+            session = await sso.oidc_callback(q.get("state"), q.get("code"), q.get("error"), client_ip(request))
+        except ApiError as e:
+            return sso_landing(error=e.message)
+        return sso_landing(sso.issue_code(session))
+
+    async def sso_saml_acs(request):
+        form = dict(urllib.parse.parse_qsl((await request.body()).decode("utf-8", "replace"), keep_blank_values=True))   # no multipart package needed
+        try:
+            session = await sso.saml_acs(str(form.get("SAMLResponse") or ""), str(form.get("RelayState") or ""), client_ip(request))
+        except ApiError as e:
+            return sso_landing(error=e.message)
+        return sso_landing(sso.issue_code(session))
+
+    async def sso_saml_metadata(request):
+        return Response(sso.saml_metadata(base_url(request)), media_type="application/samlmetadata+xml")
+
+    async def sso_ldap(request):
+        ip = client_ip(request)
+        if throttle.blocked(ip):
+            raise ApiError(429, "LOCKED", "too many failed sign-ins from this address; try again in 5 minutes")
+        d = await body_obj(request)
+        try:
+            return JSONResponse(await sso.ldap_login(str(d.get("tenant") or ""), str(d.get("provider") or ""), d.get("username"), d.get("password"), ip))
+        except ApiError as e:
+            if e.status == 401:
+                throttle.failed(ip)
+            raise
+
+    async def sso_redeem(request):
+        d = await body_obj(request)
+        return JSONResponse(sso.redeem(d.get("code")))
+
     async def health(request):
         res = {"status": "ok", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "db": store.dialect}
         if login_hint:          # demo only (run_demo.py --login-hint): the sign-in box shows the demo user
@@ -296,8 +405,13 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return JSONResponse(res)
 
     async def me(request):
-        who = await auth(request, "viewer")
-        return JSONResponse({k: v for k, v in who.items() if k != "token"})
+        who = await auth(request, "viewer", tenant=True)
+        out = {k: v for k, v in who.items() if k not in ("token", "scope")}
+        sc = scope_of(who)
+        if not sc.everything:
+            out["tenant"] = {"tenant_id": sc.tenant_id, "name": sc.tenant.get("name"), "name_ar": sc.tenant.get("name_ar")}
+            out["roles"] = sc.assignments
+        return JSONResponse(out)
 
     # -------------------------------------------------------------- sign in, sign out, own password
     async def login(request):
@@ -317,14 +431,14 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             raise
 
     async def logout(request):
-        who = await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         if who.get("kind") == "session":
             await accounts.logout(who["token"])
             await store.run(store.audit, who["user"], "logout", who["user"], "")
         return Response(status_code=204)
 
     async def change_password(request):
-        who = await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         if who.get("kind") != "session":
             raise ApiError(400, "BAD_REQUEST", "access tokens have no password")
         data = await body(request)
@@ -333,37 +447,128 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return Response(status_code=204)
 
     # -------------------------------------------------------------- users (admins)
+    # -- people. Opcare's admins manage everyone; an admin of a whole tenant ("*") manages that tenant's people (7.1)
+    def tenant_admin(who) -> bool:
+        sc = scope_of(who)
+        return sc.everything or any(a["asset"] == "*" and a["role"] == "admin" for a in sc.assignments)
+
+    async def people_admin(request, target: str | None = None):
+        who = await auth(request, "admin", tenant=True)
+        sc = scope_of(who)
+        if not tenant_admin(who):
+            raise ApiError(403, "FORBIDDEN", "only an admin of the whole tenant manages its people")
+        if target is not None and not sc.everything:
+            acc = platform.tenancy.access.get(target)
+            if not acc or acc.get("tenant") != sc.tenant_id:
+                raise ApiError(404, "NOT_FOUND", f"user {target} not found")
+        return who
+
+    def with_access(u: dict) -> dict:
+        acc = platform.tenancy.access.get(u["username"])
+        return {**u, "tenant": acc and acc["tenant"], "roles": acc and acc["assignments"], "source": (acc or {}).get("source") or "local"}
+
     async def list_users(request):
-        await auth(request, "admin")
-        return JSONResponse({"users": await accounts.list_users(), "roles": ROLE_TEXT})
+        who = await people_admin(request)
+        sc = scope_of(who)
+        users = [with_access(u) for u in await accounts.list_users()]
+        if not sc.everything:
+            users = [u for u in users if u["tenant"] == sc.tenant_id]
+        return JSONResponse({"users": users, "roles": ROLE_TEXT, "tenants": [{"tenant_id": t["tenant_id"], "name": t["name"]} for t in platform.tenancy.tenants.values()]
+                             if sc.everything else [{"tenant_id": sc.tenant_id, "name": sc.tenant.get("name")}]})
 
     async def create_user(request):
-        who = await auth(request, "admin")
-        return JSONResponse(await accounts.create_user(who["user"], await body(request)), status_code=201)
+        who = await people_admin(request)
+        sc = scope_of(who)
+        data = await body(request)
+        data = data if isinstance(data, dict) else {}
+        tenant = data.get("tenant") or None if sc.everything else sc.tenant_id
+        roles = None
+        if tenant:                                         # check the roles before the account exists
+            t = platform.tenancy.tenants.get(tenant)
+            if not t:
+                raise ApiError(400, "BAD_REQUEST", f"no tenant {tenant}")
+            await platform.tenancy.tree.ready()
+            roles = platform.tenancy.check_assignments(t, data.get("roles"))
+            data = {**data, "role": platform.tenancy.top_role(roles)}
+        u = await accounts.create_user(who["user"], data)
+        if tenant:
+            await platform.tenancy.set_access(u["username"], tenant, roles, who["user"], sc)
+        return JSONResponse(with_access(u), status_code=201)
 
     async def update_user(request):
-        who = await auth(request, "admin")
-        return JSONResponse(await accounts.update_user(who["user"], request.path_params["name"], await body(request)))
+        name = request.path_params["name"]
+        who = await people_admin(request, name)
+        data = await body(request)
+        data = data if isinstance(data, dict) else {}
+        acc = platform.tenancy.access.get(name)
+        if acc:                                            # a customer's person: the role follows their roles on assets
+            data = {**data, "role": platform.tenancy.top_role(acc["assignments"])}
+        return JSONResponse(with_access(await accounts.update_user(who["user"], name, data)))
+
+    async def set_user_access(request):
+        """PUT {tenant: id | null, roles: [{asset, role}]}: which customer a person belongs to and their roles on assets."""
+        name = request.path_params["name"]
+        who = await auth(request, "admin", tenant=True)
+        sc = scope_of(who)
+        if not tenant_admin(who):
+            raise ApiError(403, "FORBIDDEN", "only an admin of the whole tenant manages its people")
+        u = await store.run(store.get_user, name)
+        cur = platform.tenancy.access.get(name)
+        if not u or (not sc.everything and (cur or {}).get("tenant") != sc.tenant_id):
+            raise ApiError(404, "NOT_FOUND", f"user {name} not found")
+        data = await body_obj(request)
+        tenant = data.get("tenant") if sc.everything else sc.tenant_id
+        if name == who["user"] and not sc.everything and not any(a.get("asset") == "*" and a.get("role") == "admin" for a in data.get("roles") or []):
+            raise ApiError(400, "SELF", "you cannot remove your own admin role on the whole tenant")
+        if not tenant and u["role"] == "admin" and not sc.everything:
+            raise ApiError(403, "FORBIDDEN", "only Opcare's admins make someone Opcare staff")
+        doc = await platform.tenancy.set_access(name, tenant or None, data.get("roles"), who["user"], sc, (cur or {}).get("source") or "local", (cur or {}).get("external_id"))
+        role = platform.tenancy.top_role(doc["assignments"]) if doc else ("viewer" if cur else u["role"])
+        if role != u["role"]:
+            await store.run(store.update_user, name, u["name"], u["email"], role, u["active"])
+        await store.run(store.delete_user_sessions, name, None)   # the new roles apply from the next sign-in
+        return JSONResponse(with_access(await accounts._public(name)))
 
     async def reset_password(request):
-        who = await auth(request, "admin")
+        who = await people_admin(request, request.path_params["name"])
         data = await body(request)
         await accounts.reset_password(who["user"], request.path_params["name"], data.get("password") if isinstance(data, dict) else None)
         return Response(status_code=204)
 
     async def end_sessions(request):
-        who = await auth(request, "admin")
+        who = await people_admin(request, request.path_params["name"])
         await accounts.end_sessions(who["user"], request.path_params["name"])
         return Response(status_code=204)
 
     async def delete_user(request):
+        name = request.path_params["name"]
+        who = await people_admin(request, name)
+        await accounts.delete_user(who["user"], name)
+        if name in platform.tenancy.access:
+            await store.run(store.delete_access, name)
+            platform.tenancy.access.pop(name, None)
+        return Response(status_code=204)
+
+    # -- tenants (Opcare's admins)
+    async def list_tenants(request):
+        await auth(request, "admin")
+        sites = sorted({s.get("site") for s in await store.run(store.list_sources) if s.get("site")})
+        roots = [{"asset_id": a["asset_id"], "name": a["name"], "kind": a["kind"]} for a in await store.run(store.list_assets) if not a.get("parent_id")]
+        return JSONResponse({"tenants": [platform.tenancy.view(t) for t in platform.tenancy.tenants.values()], "sites": sites, "roots": roots})
+
+    async def put_tenant(request):
         who = await auth(request, "admin")
-        await accounts.delete_user(who["user"], request.path_params["name"])
+        return JSONResponse(await platform.tenancy.save_tenant(request.path_params["tid"], await body_obj(request), who["user"]))
+
+    async def delete_tenant(request):
+        who = await auth(request, "admin")
+        await platform.tenancy.delete_tenant(request.path_params["tid"], who["user"])
         return Response(status_code=204)
 
     async def list_sources(request):
-        await auth(request, "viewer")
-        return JSONResponse(await store.run(store.list_sources))
+        who = await auth(request, "viewer", tenant=True)
+        sc = scope_of(who)
+        return JSONResponse([x for x in await store.run(store.list_sources) if sc.site_visible(x.get("site"))])
 
     async def get_source(request):
         await auth(request, "viewer")
@@ -517,13 +722,21 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return JSONResponse(res)
 
     async def tags(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         qp = request.query_params
-        return JSONResponse(await store.run(store.list_tags, qp.get("source"), qp.get("q"),
-                                            min(int(qp.get("limit", 5000)), 20000)))
+        sc = scope_of(who)
+        limit = min(int(qp.get("limit", 5000)), 20000)
+        if sc.everything:
+            return JSONResponse(await store.run(store.list_tags, qp.get("source"), qp.get("q"), limit))
+        rows = []
+        for site in sorted(sc.sites):                     # the tags its sources publish
+            rows += sc.tags(await store.run(store.list_tags, qp.get("source"), qp.get("q") or None, limit, site))
+        return JSONResponse(rows[:limit])
 
     async def history(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
+        if not scope_of(who).tag(request.path_params["tag"]):
+            raise ApiError(404, "NOT_FOUND", "no such tag")
         qp = request.query_params
         to_ms = iso_to_ms(qp["to"]) if "to" in qp else now_ms()
         from_ms = iso_to_ms(qp["from"]) if "from" in qp else to_ms - int(qp.get("minutes", 60)) * 60000
@@ -533,7 +746,12 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
 
     # -------------------------------------------------------------- history queries, retention, calculated tags (step 1.3)
     async def history_query(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
+        sc = scope_of(who)
+        if not sc.everything:
+            asked = [t for t in (request.query_params.get("tags") or "").split(",") if t]
+            if not asked or any(not sc.tag(t) for t in asked):
+                raise ApiError(404, "NOT_FOUND", "no such tag")
         res = await platform.history.query(request.query_params)
         if request.query_params.get("format") == "csv":
             return Response(platform.history.to_csv(res), media_type="text/csv; charset=utf-8",
@@ -624,15 +842,25 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
 
     # -------------------------------------------------------------- alarms (roadmap step 2.1)
     async def list_alarms(request):
-        await auth(request, "viewer")
-        return JSONResponse(platform.alarms.list(request.query_params))
+        who = await auth(request, "viewer", tenant=True)
+        sc = scope_of(who)
+        if sc.everything:
+            return JSONResponse(platform.alarms.list(request.query_params))
+        out = platform.alarms.list({**dict(request.query_params), "limit": 100000})
+        mine = [a for a in out["alarms"] if alarm_visible(sc, a)]
+        lim = min(int(request.query_params.get("limit") or 500), 100000)
+        return JSONResponse({"alarms": mine[:lim], "total": len(mine), "summary": platform.alarms.summary_of(mine)})
 
     async def alarm_summary(request):
-        await auth(request, "viewer")
-        return JSONResponse(platform.alarms.summary())
+        who = await auth(request, "viewer", tenant=True)
+        sc = scope_of(who)
+        if sc.everything:
+            return JSONResponse(platform.alarms.summary())
+        return JSONResponse(platform.alarms.summary_of([platform.alarms.view(a) for a in platform.alarms.alarms.values() if alarm_visible(sc, a)]))
 
     async def ack_alarms(request):
-        who = await auth(request, "operator")
+        who = await auth(request, "operator", tenant=True)
+        sc = scope_of(who)
         data = await body(request)
         data = data if isinstance(data, dict) else {}
         if data.get("all"):
@@ -642,32 +870,49 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             ids = data.get("ids")
             if not isinstance(ids, list) or not ids:
                 raise ApiError(400, "BAD_REQUEST", "ids: a list of alarm ids, or all: true")
+        if not sc.everything:                          # only alarms the caller may operate
+            ids = [i for i in ids if (a := platform.alarms.alarms.get(str(i))) and alarm_visible(sc, a, "operator")]
         n = await platform.alarms.ack([str(i) for i in ids][:10000], who["user"], str(data.get("comment") or "")[:500] or None)
         return JSONResponse({"acknowledged": n})
 
     async def shelve_alarm(request):
-        who = await auth(request, "operator")
+        who = await auth(request, "operator", tenant=True)
+        alarm_for(who, request.path_params["aid"], "operator")
         data = await body(request)
         data = data if isinstance(data, dict) else {}
         return JSONResponse(await platform.alarms.shelve(request.path_params["aid"], data.get("minutes"), data.get("reason"), who["user"]))
 
     async def unshelve_alarm(request):
-        who = await auth(request, "operator")
+        who = await auth(request, "operator", tenant=True)
+        alarm_for(who, request.path_params["aid"], "operator")
         return JSONResponse(await platform.alarms.unshelve(request.path_params["aid"], who["user"]))
 
     async def comment_alarm(request):
-        who = await auth(request, "operator")
+        who = await auth(request, "operator", tenant=True)
+        alarm_for(who, request.path_params["aid"], "operator")
         data = await body(request)
         await platform.alarms.comment(request.path_params["aid"], (data or {}).get("text") if isinstance(data, dict) else None, who["user"])
         return JSONResponse({"ok": True})
 
+    def alarm_for(who, aid, need):
+        sc = scope_of(who)
+        a = platform.alarms.alarms.get(aid)
+        if not sc.everything and (not a or not alarm_visible(sc, a)):
+            raise ApiError(404, "NOT_FOUND", f"no alarm {aid}")
+        if not sc.everything and not alarm_visible(sc, a, need):
+            raise ApiError(403, "FORBIDDEN", f"your role there cannot do this (needs {need})")
+
     async def alarm_history(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
+        sc = scope_of(who)
         qp = request.query_params
         to_ms = iso_to_ms(qp["to"]) if qp.get("to") else now_ms() + 1
         from_ms = iso_to_ms(qp["from"]) if qp.get("from") else to_ms - int(float(qp.get("hours") or 24) * 3600_000)
-        return JSONResponse(await store.run(store.alarm_events, from_ms, to_ms, qp.get("alarm"), qp.get("tag"), qp.get("asset"), qp.get("event"),
-                                            min(int(qp.get("limit") or 1000), 20000)))
+        rows = await store.run(store.alarm_events, from_ms, to_ms, qp.get("alarm"), qp.get("tag"), qp.get("asset"), qp.get("event"),
+                               min(int(qp.get("limit") or 1000), 20000) if sc.everything else 20000)
+        if not sc.everything:
+            rows = [r for r in rows if alarm_visible(sc, r)][:min(int(qp.get("limit") or 1000), 20000)]
+        return JSONResponse(rows)
 
     async def alarm_kpis(request):
         await auth(request, "viewer")
@@ -798,9 +1043,15 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return JSONResponse(energy.overview())
 
     async def energy_usage(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         f, t = period_of(request)
         ids = [x for x in (request.query_params.get("meters") or "").split(",") if x] or None
+        sc = scope_of(who)
+        if not sc.everything:
+            mine = [m for m, d in energy.meters.items() if d.get("asset_id") and sc.asset(d["asset_id"])]
+            ids = [m for m in (ids or mine) if m in mine]
+            if not ids:
+                return JSONResponse({"meters": [], "from": ms_to_iso(f), "to": ms_to_iso(t)})
         return JSONResponse(await energy.usage(f, t, ids))
 
     async def energy_monthly(request):
@@ -1156,9 +1407,10 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         return JSONResponse({"plans": sorted(mnt.plans.values(), key=lambda p: p["name"].lower()), "kinds": ["run_hours", "starts", "usage", "calendar", "condition"]})
 
     async def mnt_due(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         q = request.query_params
-        return JSONResponse({"due": await mnt.due_list(q.get("plan") or None, q.get("asset") or None)})
+        sc = scope_of(who)
+        return JSONResponse({"due": [r for r in await mnt.due_list(q.get("plan") or None, q.get("asset") or None) if sc.asset(r["asset_id"])]})
 
     async def mnt_save_plan(request):
         who = await auth(request, "engineer")
@@ -1199,7 +1451,8 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         return JSONResponse(r)
 
     async def mnt_history(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
+        visible_asset(who, request.path_params["aid"])
         return JSONResponse(await mnt.history(request.path_params["aid"]))
 
     # -------------------------------------------------------------- production: OEE, downtime, shift logbook (roadmap 4.2)
@@ -1295,25 +1548,44 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         return JSONResponse(s)
 
     async def log_shift(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
+        area_for(who, request.path_params["area"], "viewer")
         q = request.query_params
         return JSONResponse(await prod.shift_view(request.path_params["area"], q.get("date") or None, q.get("shift") or None))
 
+    def area_for(who, area_id, need):
+        sc = scope_of(who)
+        if sc.everything:
+            return
+        a = next((x for x in prod.areas() if x["area_id"] == area_id), None)
+        if not a or not a.get("asset_id") or not sc.asset(a["asset_id"]):
+            raise ApiError(404, "NOT_FOUND", f"no logbook {area_id}")
+        if not sc.asset(a["asset_id"], need):
+            raise ApiError(403, "FORBIDDEN", f"your role there cannot do this (needs {need})")
+
     async def log_add(request):
-        who = await auth(request, "operator")
-        e = await prod.add_entry(await body(request), who["user"])
+        who = await auth(request, "operator", tenant=True)
+        data = await body(request)
+        area_for(who, str((data or {}).get("area") or "") if isinstance(data, dict) else "", "operator")
+        e = await prod.add_entry(data, who["user"])
         await store.run(store.audit, who["user"], "logbook.entry", e["area"], f"{e['date']} {e['shift']}: {e['text'][:200]}")
         return JSONResponse(e, status_code=201)
 
     async def log_close(request):
-        who = await auth(request, "operator")
+        who = await auth(request, "operator", tenant=True)
+        ent = prod.entries.get(request.path_params["eid"])
+        if not scope_of(who).everything:
+            if not ent:
+                raise ApiError(404, "NOT_FOUND", "no such entry")
+            area_for(who, ent["area"], "operator")
         d = await body_obj(request)
         e = await prod.close_issue(request.path_params["eid"], (d or {}).get("note"), who["user"])
         await store.run(store.audit, who["user"], "logbook.issue.close", e["area"], e["entry_id"])
         return JSONResponse(e)
 
     async def log_draft(request):
-        who = await auth(request, "operator")
+        who = await auth(request, "operator", tenant=True)
+        area_for(who, request.path_params["area"], "operator")
         d = await body_obj(request)
         area = request.path_params["area"]
         if request.method == "PUT":
@@ -1326,7 +1598,8 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         return JSONResponse(out)
 
     async def log_sign(request):
-        who = await auth(request, "operator")
+        who = await auth(request, "operator", tenant=True)
+        area_for(who, request.path_params["area"], "operator")
         d = await body(request)
         if not isinstance(d, dict):
             raise ApiError(400, "BAD_REQUEST", "body must be an object")
@@ -1338,17 +1611,30 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
     field = platform.field
 
     async def my_alarms(request):
-        who = await auth(request, "viewer")
-        return JSONResponse(field.my_alarms(who["user"], request.query_params.get("all") in ("1", "true")))
+        who = await auth(request, "viewer", tenant=True)
+        sc = scope_of(who)
+        out = field.my_alarms(who["user"], request.query_params.get("all") in ("1", "true"))
+        if not sc.everything and isinstance(out, dict) and "alarms" in out:
+            out["alarms"] = [a for a in out["alarms"] if alarm_visible(sc, a)]
+        return JSONResponse(out)
 
     async def list_work_orders(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         q = request.query_params
-        return JSONResponse({"work_orders": await field.list(q.get("state") or None, q.get("mine") or None)})
+        sc = scope_of(who)
+        return JSONResponse({"work_orders": [w for w in await field.list(q.get("state") or None, q.get("mine") or None) if wo_visible(sc, w)]})
 
     async def create_work_order(request):
-        who = await auth(request, "operator")
-        w = await field.create(await body(request), who["user"])
+        who = await auth(request, "operator", tenant=True)
+        data = await body(request)
+        sc = scope_of(who)
+        if not sc.everything:
+            if not isinstance(data, dict) or not data.get("asset_id"):
+                raise ApiError(400, "BAD_REQUEST", "asset_id: the equipment the work order is for")
+            visible_asset(who, data["asset_id"], "operator")
+            if data.get("alarm_id"):
+                alarm_for(who, str(data["alarm_id"]), "operator")
+        w = await field.create(data, who["user"])
         await store.run(store.audit, who["user"], "workorder.create", str(w["wo_id"]), w["title"][:200])
         return JSONResponse(w, status_code=201)
 
@@ -1358,41 +1644,57 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         except ValueError:
             raise ApiError(404, "NOT_FOUND", "no such work order") from None
 
+    async def wo_for(request, who, need):
+        w = await field.get(wo_id(request))
+        if not wo_visible(scope_of(who), w):
+            raise ApiError(404, "NOT_FOUND", "no such work order")
+        if not wo_visible(scope_of(who), w, need):
+            raise ApiError(403, "FORBIDDEN", f"your role there cannot do this (needs {need})")
+        return w
+
     async def get_work_order(request):
-        await auth(request, "viewer")
-        return JSONResponse(await field.get(wo_id(request)))
+        who = await auth(request, "viewer", tenant=True)
+        return JSONResponse(await wo_for(request, who, "viewer"))
 
     async def update_work_order(request):
-        who = await auth(request, "operator")
+        who = await auth(request, "operator", tenant=True)
         data = await body(request)
-        cur = await field.get(wo_id(request))
-        if cur["state"] == "requested" and isinstance(data, dict) and data.get("state") and ROLES.get(who["role"], 0) < ROLES["engineer"]:
+        cur = await wo_for(request, who, "operator")
+        if cur["state"] == "requested" and isinstance(data, dict) and data.get("state") and (ROLES.get(who["role"], 0) < ROLES["engineer"]
+                                                                                          or not wo_visible(scope_of(who), cur, "engineer")):
             raise ApiError(403, "FORBIDDEN", "a request of the predictive model is approved or cancelled by a planner (engineer)")
         w = await field.update(wo_id(request), data, who["user"])
         await store.run(store.audit, who["user"], "workorder.update", str(w["wo_id"]), w["state"])
         return JSONResponse(w)
 
     async def add_photo(request):
-        who = await auth(request, "operator")
+        who = await auth(request, "operator", tenant=True)
+        await wo_for(request, who, "operator")
         data = await request.body()
         w = await field.add_photo(wo_id(request), data, request.headers.get("content-type", ""), who["user"], request.query_params.get("caption", ""))
         return JSONResponse(w, status_code=201)
 
     async def get_photo(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         p = await store.run(store.get_photo, request.path_params["pid"])
         if not p:
             raise ApiError(404, "NOT_FOUND", "no such photo")
+        if not scope_of(who).everything:
+            w = await field.get(int(p[0])) if str(p[0]).isdigit() else None
+            if not w or not wo_visible(scope_of(who), w):
+                raise ApiError(404, "NOT_FOUND", "no such photo")
         return Response(p[2], media_type=p[1], headers={"Cache-Control": "private, max-age=86400"})
 
     async def asset_card(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
+        visible_asset(who, request.path_params["aid"])
         return JSONResponse(await field.asset_card(request.path_params["aid"]))
 
     async def asset_qr(request):
         """SVG QR code of the app's page for an asset (?base= the address phones use, default this server's)."""
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         aid = request.path_params["aid"]
+        visible_asset(who, aid)
         if aid not in await store.run(store.asset_names):
             raise ApiError(404, "NOT_FOUND", f"no asset {aid}")
         base = (request.query_params.get("base") or platform.notify.public_url or str(request.base_url)).rstrip("/")
@@ -1466,12 +1768,12 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         return JSONResponse(res)
 
     async def push_key(request):
-        await auth(request, "viewer")
+        await auth(request, "viewer", tenant=True)
         ch = platform.notify.channels.get("push") or {}
         return JSONResponse({"public_key": (await platform.notify.vapid())["public"], "enabled": bool(ch.get("enabled"))})
 
     async def push_subscribe(request):
-        who = await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         data = await body(request)
         sub = (data or {}).get("subscription") if isinstance(data, dict) else None
         local = re.match(r"http://(127\.0\.0\.1|localhost)[:/]", str((sub or {}).get("endpoint", "")) if isinstance(sub, dict) else "")   # tests, a lab
@@ -1483,7 +1785,7 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         return JSONResponse({"subscribed": True, "user": who["user"]})
 
     async def push_unsubscribe(request):
-        await auth(request, "viewer")
+        await auth(request, "viewer", tenant=True)
         data = await body_obj(request)
         await store.run(store.delete_push_subscription, str((data or {}).get("endpoint") or ""))
         return JSONResponse({"subscribed": False})
@@ -1742,8 +2044,8 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
                              "assets": {a: {"name": names[a][0], "parent_id": names[a][1], "name_ar": names[a][2]} for a in dict.fromkeys(assets) if a in names}})
 
     async def values(request):
-        await auth(request, "viewer")
-        tags = [t for t in (request.query_params.get("tags") or "").split(",") if t][:5000]
+        who = await auth(request, "viewer", tenant=True)
+        tags = scope_of(who).tags([t for t in (request.query_params.get("tags") or "").split(",") if t][:5000], key=None)
         return JSONResponse(await store.run(store.tag_values, tags) if tags else {})
 
     async def create_screen(request):
@@ -1829,10 +2131,15 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         return JSONResponse({"deleted": request.path_params["rid"]})
 
     async def events(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         qp = request.query_params
         since = iso_to_ms(qp["since"]) if "since" in qp else 0
-        return JSONResponse(await store.run(store.events, min(int(qp.get("limit", 100)), 1000), since))
+        sc = scope_of(who)
+        if sc.everything:
+            return JSONResponse(await store.run(store.events, min(int(qp.get("limit", 100)), 1000), since))
+        site = {x["source_id"]: x.get("site") for x in await store.run(store.list_sources)}
+        rows = [e for e in await store.run(store.events, 1000, since) if sc.site_visible(site.get(e.get("source_id") or e.get("src")))]
+        return JSONResponse(rows[:min(int(qp.get("limit", 100)), 1000)])
 
     async def audit(request):
         await auth(request, "admin")
@@ -1844,7 +2151,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
                              "live_clients": len(platform.hub.clients), "dropped_clients": platform.hub.dropped_clients})
 
     async def live_ticket(request):
-        who = await auth(request, "viewer")
+        await auth(request, "viewer", tenant=True)
         return JSONResponse({"ticket": tickets.issue(bearer(request)), "expires_s": tickets.TTL_S})
 
     async def still_valid(who: dict) -> bool:
@@ -1853,8 +2160,27 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         return bool(await accounts.session(who["token"]))
 
     async def live(request):
-        who = await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
+        sc = scope_of(who)
         q = platform.hub.subscribe()
+        source_site = {s["source_id"]: s.get("site") for s in await store.run(store.list_sources)} if not sc.everything else {}
+
+        def for_tenant(msg):
+            """The part of a live message the caller's tenant may see (None: nothing)."""
+            if sc.everything:
+                return msg
+            kind = msg.get("type")
+            if kind == "values":
+                vals = [v for v in msg["values"] if sc.tag(v.get("t"))]
+                return {**msg, "values": vals} if vals else None
+            if kind == "alarm":
+                a = msg.get("alarm") or {"tag_id": str(msg.get("alarm_id", "")).split("|", 1)[-1]}
+                return msg if alarm_visible(sc, a) else None
+            if kind in ("status", "event"):
+                ev = msg.get("event") or {}
+                src = msg.get("source_id") or ev.get("source_id") or ev.get("src")
+                return msg if src and sc.site_visible(source_site.get(src)) else None
+            return None
 
         async def stream():
             checked = time.monotonic()
@@ -1867,8 +2193,9 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
                             yield "event: bye\ndata: {}\n\n"
                             return
                     try:
-                        msg = await asyncio.wait_for(q.get(), SSE_KEEPALIVE_S)
-                        yield f"data: {json.dumps(msg, separators=(',', ':'))}\n\n"
+                        msg = for_tenant(await asyncio.wait_for(q.get(), SSE_KEEPALIVE_S))
+                        if msg is not None:
+                            yield f"data: {json.dumps(msg, separators=(',', ':'))}\n\n"
                     except asyncio.TimeoutError:
                         yield ": keep-alive\n\n"
             finally:
@@ -1879,29 +2206,56 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
 
     # -------------------------------------------------------------- assets (ISA-95 hierarchy, roadmap step 1.1)
     async def list_assets(request):
-        await auth(request, "viewer")
-        return JSONResponse(await assets.tree())
+        who = await auth(request, "viewer", tenant=True)
+        sc = scope_of(who)
+        out = await assets.tree(None if sc.everything else sorted(sc.roots))
+        if not sc.everything:
+            parent = {a["asset_id"]: a["parent_id"] for a in out["assets"]}
+            keep = set()
+            for a in out["assets"]:
+                if sc.asset(a["asset_id"]):
+                    x = a["asset_id"]
+                    while x and x not in keep and sc.mine(x):     # the way down to it, as context
+                        keep.add(x)
+                        x = parent.get(x)
+            out["assets"] = [a if sc.asset(a["asset_id"]) else {k: a.get(k) for k in ("asset_id", "parent_id", "kind", "name", "name_ar", "sort")} | {"context": True}
+                             for a in out["assets"] if a["asset_id"] in keep]
+            out["count"] = len(out["assets"])
+        return JSONResponse(out)
 
     async def get_asset(request):
-        await auth(request, "viewer")
-        return JSONResponse(await assets.detail(request.path_params["aid"]))
+        who = await auth(request, "viewer", tenant=True)
+        visible_asset(who, request.path_params["aid"])
+        d = await assets.detail(request.path_params["aid"])
+        sc = scope_of(who)
+        if not sc.everything:
+            d["children"] = [c for c in d["children"] if sc.asset(c["asset_id"])]
+            d["path"] = [x for x in d["path"] if sc.mine(x["asset_id"])]
+        return JSONResponse(d)
 
     async def create_asset(request):
         who = await auth(request, "engineer")
-        return JSONResponse(await assets.create(await body(request), who["user"]), status_code=201)
+        res = JSONResponse(await assets.create(await body(request), who["user"]), status_code=201)
+        platform.tenancy.tree.invalidate()
+        return res
 
     async def update_asset(request):
         who = await auth(request, "engineer")
-        return JSONResponse(await assets.update(request.path_params["aid"], await body(request), who["user"]))
+        res = JSONResponse(await assets.update(request.path_params["aid"], await body(request), who["user"]))
+        platform.tenancy.tree.invalidate()
+        return res
 
     async def set_asset_tags(request):
         who = await auth(request, "engineer")
         data = await body(request)
-        return JSONResponse(await assets.set_tags(request.path_params["aid"], data.get("tags") if isinstance(data, dict) else None, who["user"]))
+        res = JSONResponse(await assets.set_tags(request.path_params["aid"], data.get("tags") if isinstance(data, dict) else None, who["user"]))
+        platform.tenancy.tree.invalidate()
+        return res
 
     async def delete_asset(request):
         who = await auth(request, "admin")
         n = await assets.delete(request.path_params["aid"], who["user"], request.query_params.get("recursive") in ("1", "true"))
+        platform.tenancy.tree.invalidate()
         return JSONResponse({"deleted": n})
 
     async def export_assets(request):
@@ -1910,7 +2264,9 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
 
     async def import_assets(request):
         who = await auth(request, "engineer")
-        return JSONResponse(await assets.import_(await body(request), who["user"]))
+        res = JSONResponse(await assets.import_(await body(request), who["user"]))
+        platform.tenancy.tree.invalidate()
+        return res
 
     # -------------------------------------------------------------- asset templates (roadmap step 1.2)
     async def list_templates(request):
@@ -1936,14 +2292,18 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
 
     async def instantiate_template(request):
         who = await auth(request, "engineer")
-        return JSONResponse(await assets.instantiate(request.path_params["tid"], await body(request), who["user"]), status_code=201)
+        res = JSONResponse(await assets.instantiate(request.path_params["tid"], await body(request), who["user"]), status_code=201)
+        platform.tenancy.tree.invalidate()
+        return res
 
     async def auto_bind(request):
         who = await auth(request, "viewer")
         data = await body(request)
         if isinstance(data, dict) and data.get("apply"):
             who = await auth(request, "engineer")
-        return JSONResponse(await assets.auto_bind(request.path_params["aid"], data, who["user"]))
+        res = JSONResponse(await assets.auto_bind(request.path_params["aid"], data, who["user"]))
+        platform.tenancy.tree.invalidate()
+        return res
 
     async def index(request):
         return FileResponse(WEB_DIR / "index.html")
@@ -1965,6 +2325,13 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/health", health),
         Route("/api/me", me),
         Route("/api/login", login, methods=["POST"]),
+        Route("/api/sso/options", sso_options, methods=["GET"]),
+        Route("/api/sso/start/{tid}/{pid}", sso_start, methods=["GET"]),
+        Route("/api/sso/oidc/callback", sso_oidc_callback, methods=["GET"]),
+        Route("/api/sso/saml/acs", sso_saml_acs, methods=["POST"]),
+        Route("/api/sso/saml/metadata", sso_saml_metadata, methods=["GET"]),
+        Route("/api/sso/ldap", sso_ldap, methods=["POST"]),
+        Route("/api/sso/redeem", sso_redeem, methods=["POST"]),
         Route("/api/logout", logout, methods=["POST"]),
         Route("/api/me/password", change_password, methods=["POST"]),
         Route("/api/users", list_users, methods=["GET"]),
@@ -1973,6 +2340,10 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/users/{name}", delete_user, methods=["DELETE"]),
         Route("/api/users/{name}/password", reset_password, methods=["POST"]),
         Route("/api/users/{name}/sessions", end_sessions, methods=["DELETE"]),
+        Route("/api/users/{name}/access", set_user_access, methods=["PUT"]),
+        Route("/api/tenants", list_tenants, methods=["GET"]),
+        Route("/api/tenants/{tid}", put_tenant, methods=["PUT"]),
+        Route("/api/tenants/{tid}", delete_tenant, methods=["DELETE"]),
         Route("/api/sources", list_sources, methods=["GET"]),
         Route("/api/sources", create_source, methods=["POST"]),
         Route("/api/catalog", get_catalog),
@@ -2200,5 +2571,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/", index),
         Mount("/static", StaticFiles(directory=WEB_DIR), name="static"),
     ]
-    return Starlette(routes=routes, exception_handlers={ApiError: api_error, AccountError: account_error, ValueError: bad_value},
-                     middleware=[Middleware(SecurityMiddleware)])
+    app = Starlette(routes=routes, exception_handlers={ApiError: api_error, AccountError: account_error, ValueError: bad_value},
+                    middleware=[Middleware(SecurityMiddleware)])
+    app.state.sso = sso                                  # tests point it at fake identity providers
+    return app

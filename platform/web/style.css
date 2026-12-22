@@ -569,3 +569,22 @@ td.spark .pm-chart figcaption { display: none; }
 .panel.warn { border-inline-start: 4px solid #d97706; }
 .lb-handover-text { white-space: pre-wrap; font-family: inherit; background: var(--blue-soft); padding: 10px; border-radius: 8px; }
 #lb-draft textarea { width: 100%; }
+
+/* customers' people (7.1): their sites only, no configuration */
+body.customer .staff-only { display: none !important; }
+.sso-box { margin-top: 4px; border-top: 1px solid var(--line, #e3e6ea); padding-top: 10px; }
+.sso-box summary { cursor: pointer; font-weight: 600; }
+.sso-org-row { display: flex; gap: 8px; }
+.sso-org-row input { flex: 1; }
+.sso-choices { display: grid; gap: 8px; margin-top: 10px; }
+.sso-choices .btn { text-align: center; text-decoration: none; }
+.sso-ldap { display: grid; gap: 6px; }
+.tenant-card { border: 1px solid var(--line, #e3e6ea); border-radius: 8px; padding: 12px; margin: 8px 0; }
+.tenant-card h3 { margin: 0 0 4px; font-size: 1rem; }
+.role-rows { display: grid; gap: 6px; }
+.role-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.role-row select { min-width: 140px; }
+.sso-provider { border: 1px dashed var(--line, #d0d5db); border-radius: 6px; padding: 10px; margin: 8px 0; display: grid; gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.sso-provider .wide { grid-column: 1 / -1; }
+.sso-provider textarea { font-family: var(--mono, monospace); font-size: 12px; min-height: 70px; }

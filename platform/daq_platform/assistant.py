@@ -38,6 +38,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 
 from .services import ApiError
+from .tenancy import ALL, alarm_visible, insight_visible
 from .store import iso_to_ms, ms_to_iso, now_ms
 
 H, D = 3_600_000, 86_400_000
@@ -128,9 +129,16 @@ MAX_RESULT = 12_000
 class Toolbox:
     """The tools, run against the platform (read-only)."""
 
-    def __init__(self, platform, clock=now_ms):
+    def __init__(self, platform, clock=now_ms, scope=None):
         self.p, self.clock = platform, clock
         self.tz = _tz(platform)
+        self.sc = scope or ALL                            # a customer's person sees only what their roles allow (7.1)
+
+    def _area_ok(self, a: dict) -> bool:
+        return self.sc.everything or bool(a.get("asset_id") and self.sc.asset(a["asset_id"]))
+
+    def _staff_only(self):
+        return None if self.sc.everything else {"error": "this figure covers the whole platform: it is not available to customer accounts"}
 
     async def call(self, name: str, args: dict) -> dict:
         if name not in TOOL_NAMES:
@@ -155,7 +163,7 @@ class Toolbox:
         shifts = []
         prod = getattr(self.p, "production", None)
         if prod:
-            for a in prod.areas():
+            for a in [x for x in prod.areas() if self._area_ok(x)]:
                 sh = prod.current_shift(a["shifts"]) if a.get("shifts") else None
                 if sh:
                     shifts.append({"area": a["area_id"], "name": a.get("name"), "shift": sh["name"], "date": sh["date"],
@@ -166,7 +174,7 @@ class Toolbox:
     async def t_find(self, query: str, limit: int = 15):
         words = [w for w in re.split(r"[\s,]+", str(query).lower()) if w]
         st = self.p.store
-        assets = await st.run(st.list_assets)
+        assets = [a for a in await st.run(st.list_assets) if self.sc.asset(a["asset_id"])]
         def score(text):
             t = (text or "").lower().replace("-", " ").replace("_", " ")
             return sum(1 for w in words if w.replace("-", " ") in t)
@@ -180,7 +188,7 @@ class Toolbox:
         binds = await st.run(st.asset_tags, [a["asset_id"] for a in top]) if top else {}
         out_assets = [{"asset_id": a["asset_id"], "name": a.get("name"), "name_ar": a.get("name_ar"), "template": a.get("template"), "parent": a.get("parent_id"),
                        "signals": [{"role": b["role"], "tag": b["tag_id"], "unit": b.get("unit"), "value": b.get("v"), "time": local(b.get("ts"), self.tz)}
-                                   for b in binds.get(a["asset_id"], [])][:25]} for a in top]
+                                   for b in binds.get(a["asset_id"], []) if self.sc.tag(b["tag_id"])][:25]} for a in top]
         # tags whose id has the words (a word matches a part of the id that starts like it: "temperature" ~ "temp")
         def tag_score(tid):
             parts = [x for x in re.split(r"[.\-_]", tid.lower()) if x]
@@ -190,7 +198,8 @@ class Toolbox:
             if len(w) < 3:
                 continue
             for t in await st.run(lambda w=w: st.list_tags(search=w[:4], limit=500)):
-                cand[t["tag_id"]] = t
+                if self.sc.tag(t["tag_id"]):
+                    cand[t["tag_id"]] = t
         need = max(1, len([w for w in words if len(w) >= 3]))
         ranked_t = sorted(((tag_score(k), t) for k, t in cand.items()), key=lambda x: (-x[0], len(x[1]["tag_id"])))
         tags = [{"tag": t["tag_id"], "unit": t.get("unit"), "value": t.get("v"), "time": local(t.get("ts"), self.tz)}
@@ -201,7 +210,7 @@ class Toolbox:
         st = self.p.store
         rows = []
         for t in list(tags)[:40]:
-            found = await st.run(lambda t=t: st.list_tags(search=t, limit=5))
+            found = await st.run(lambda t=t: st.list_tags(search=t, limit=5)) if self.sc.tag(t) else []
             m = next((x for x in found if x["tag_id"] == t), None)
             rows.append({"tag": t, "value": m.get("v"), "quality": "good" if (m.get("q") or 0) >= 192 else "uncertain" if (m.get("q") or 0) >= 64 else "bad",
                          "unit": m.get("unit"), "time": local(m.get("ts"), self.tz)} if m else {"tag": t, "error": "no such tag"})
@@ -209,6 +218,8 @@ class Toolbox:
 
     async def t_history(self, tag: str, agg: str, interval: str = "none", **kw):
         st = self.p.store
+        if not self.sc.tag(tag):
+            return {"tag": tag, "error": "no such tag"}
         f, t = self._t(kw.get("from")), self._t(kw.get("to"), self.clock())
         if t <= f:
             return {"error": "to must be after from"}
@@ -256,7 +267,7 @@ class Toolbox:
 
     async def t_alarms_active(self, asset: str | None = None, priority: str | None = None):
         eng = self.p.alarms
-        items = [eng.view(a) for a in eng.alarms.values()]
+        items = [eng.view(a) for a in eng.alarms.values() if alarm_visible(self.sc, a)]
         if priority:
             items = [a for a in items if a.get("priority") == priority]
         if asset:
@@ -273,7 +284,7 @@ class Toolbox:
     async def t_alarm_history(self, asset: str | None = None, tag: str | None = None, event: str | None = None, **kw):
         st = self.p.store
         f, t = self._t(kw.get("from")), self._t(kw.get("to"), self.clock())
-        rows = await st.run(lambda: st.alarm_events(f, t, asset=asset, tag=tag, event=event, limit=2000))
+        rows = [r for r in await st.run(lambda: st.alarm_events(f, t, asset=asset, tag=tag, event=event, limit=2000)) if alarm_visible(self.sc, r)]
         names = await st.run(st.asset_names)
         by_alarm: dict[str, int] = {}
         by_prio: dict[str, int] = {}
@@ -293,6 +304,8 @@ class Toolbox:
         f = self._t(kw["from"]) if kw.get("from") else None
         t = self._t(kw["to"], self.clock()) if kw.get("to") or f is not None else None
         rows = await st.run(lambda: st.work_orders(state=None if state in (None, "", "all") else state, from_ms=f, to_ms=t, limit=500))
+        if not self.sc.everything:
+            rows = [w for w in rows if w.get("asset_id") and self.sc.asset(w["asset_id"])]
         if asset:
             rows = [w for w in rows if w.get("asset_id") == asset or asset.lower() in (w.get("title") or "").lower()]
         names = await st.run(st.asset_names)
@@ -303,6 +316,7 @@ class Toolbox:
 
     async def t_maintenance_due(self, asset: str | None = None, only_attention: bool = True):
         rows = await self.p.maintenance.due_list(asset_id=asset) if asset else await self.p.maintenance.due_list()
+        rows = [r for r in rows if self.sc.asset(r["asset_id"])]
         if only_attention:
             rows = [r for r in rows if r["status"] in ("overdue", "due", "soon")]
         return {"count": len(rows), "due": [{"asset": r.get("asset"), "asset_id": r["asset_id"], "plan": r.get("plan"), "status": r["status"], "work_order": r.get("work_order"),
@@ -314,20 +328,21 @@ class Toolbox:
         if not a:
             return {"error": "insights are not available on this platform"}
         lst = a.list(state)
-        ins = [{k: i.get(k) for k in ("kind", "name", "target", "state", "first", "last", "why", "verdict", "members")} for i in lst["insights"][:40]]
+        mine = [i for i in lst["insights"] if insight_visible(self.sc, i)]
+        ins = [{k: i.get(k) for k in ("kind", "name", "target", "state", "first", "last", "why", "verdict", "members")} for i in mine[:40]]
         for i in ins:
             for k in ("first", "last"):
                 if i.get(k):
                     i[k] = local(iso_to_ms(i[k]), self.tz)
         fc = [{"meter": f["target"], "day": f["day"], "energy_kwh": f.get("energy_kwh"), "peak_kw": f.get("peak_kw"), "peak_at": local(iso_to_ms(f["peak_at"]), self.tz) if f.get("peak_at") else None}
-              for f in a.forecasts.values()]
-        return {"open": lst["open"], "insights": ins, "forecasts_tomorrow": fc}
+              for f in a.forecasts.values() if self.sc.tag(f["target"])]
+        return {"open": sum(i["state"] == "open" for i in mine), "insights": ins, "forecasts_tomorrow": fc}
 
     async def t_failure_risk(self, asset: str | None = None):
         pm = getattr(self.p, "predictive", None)
         if not pm:
             return {"error": "failure risk is not available on this platform"}
-        rows = pm.list()["assets"]
+        rows = [r for r in pm.list()["assets"] if self.sc.asset(r["asset_id"])]
         if asset:
             rows = [r for r in rows if r["asset_id"] == asset or asset.lower() in (r.get("name") or "").lower()]
         return {"rated": pm.last_run.get("at") and local(iso_to_ms(pm.last_run["at"]), self.tz),
@@ -338,11 +353,14 @@ class Toolbox:
     async def t_energy_usage(self, meter: str | None = None, **kw):
         e = self.p.energy
         f, t = self._t(kw.get("from")), self._t(kw.get("to"), self.clock())
-        ids = None
+        meters = {m: d for m, d in e.meters.items() if self.sc.everything or (d.get("asset_id") and self.sc.asset(d["asset_id"]))}
+        ids = None if self.sc.everything else list(meters)
         if meter:
-            ids = [m for m, d in e.meters.items() if m == meter or meter.lower() in (d.get("name") or "").lower()]
+            ids = [m for m, d in meters.items() if m == meter or meter.lower() in (d.get("name") or "").lower()]
             if not ids:
-                return {"error": f"no meter {meter}", "meters": [{"meter": m, "name": d.get("name"), "utility": d.get("utility")} for m, d in e.meters.items()]}
+                return {"error": f"no meter {meter}", "meters": [{"meter": m, "name": d.get("name"), "utility": d.get("utility")} for m, d in meters.items()]}
+        if ids == []:
+            return {"from": local(f, self.tz), "to": local(t, self.tz), "meters": []}
         u = await e.usage(f, t, ids)
         return {"from": local(f, self.tz), "to": local(t, self.tz), "meters": [{"meter": r.get("meter_id"), "name": r.get("name"), "utility": r.get("utility"), "unit": r.get("unit"),
                                                                                "quantity": r.get("quantity"), "max_kw": r.get("max_kw"),
@@ -350,12 +368,16 @@ class Toolbox:
                                                                               for r in u["meters"]][:40]}
 
     async def t_carbon(self, **kw):
+        if self._staff_only():
+            return self._staff_only()
         c = getattr(self.p, "carbon", None)
         f, t = self._t(kw.get("from")), self._t(kw.get("to"), self.clock())
         inv = await c.inventory(datetime.fromtimestamp(f / 1000, self.tz).date(), datetime.fromtimestamp(t / 1000, self.tz).date())
         return {k: inv.get(k) for k in ("from", "to", "totals", "periods", "unit") if k in inv}
 
     async def t_oee(self, line: str | None = None, **kw):
+        if self._staff_only():
+            return self._staff_only()
         prod = self.p.production
         if not line or line not in prod.lines:
             return {"lines": [{"line": k, "name": v.get("name")} for k, v in prod.lines.items()], "error": None if not line else f"no line {line}"}
@@ -367,7 +389,7 @@ class Toolbox:
 
     async def t_shift_logbook(self, area: str | None = None, date: str | None = None, shift: str | None = None):
         prod = self.p.production
-        areas = prod.areas()
+        areas = [a for a in prod.areas() if self._area_ok(a)]
         if not area or area not in [a["area_id"] for a in areas]:
             return {"areas": [{"area": a["area_id"], "name": a.get("name"), "name_ar": a.get("name_ar")} for a in areas], "error": None if not area else f"no area {area}"}
         v = await prod.shift_view(area, date, shift)
@@ -598,7 +620,7 @@ class AssistantService:
         return self.view_settings()
 
     # -- questions
-    async def ask(self, question: str, user: str, conversation: str | None = None, model=None) -> dict:
+    async def ask(self, question: str, user: str, conversation: str | None = None, model=None, scope=None) -> dict:
         q = str(question or "").strip()
         if not q or len(q) > 2000:
             raise ApiError(400, "BAD_REQUEST", "question: 1 to 2000 characters")
@@ -610,9 +632,10 @@ class AssistantService:
             docs = await self.store.run(self.store.analytics_docs, "assistant")
             conv = next((d for d in docs if d["id"] == conversation and d["user"] == user), None)
         conv = conv or {"id": uuid.uuid4().hex[:12], "user": user, "started": ms_to_iso(self.clock()), "turns": []}
-        tb = Toolbox(self.platform, self.clock)
+        tb = Toolbox(self.platform, self.clock, scope)
         now_text = (await tb.t_now())["now"]
-        site = ", ".join(sorted({a.get("name") or a["asset_id"] for a in await self.store.run(self.store.list_assets) if a.get("kind") == "site"})) or "the site"
+        site = ", ".join(sorted({a.get("name") or a["asset_id"] for a in await self.store.run(self.store.list_assets)
+                                 if a.get("kind") == "site" and tb.sc.mine(a["asset_id"])})) or "the site"
         history: list[dict] = []
         for t in conv["turns"][-4:]:                     # the last turns, for follow-up questions ("and yesterday?")
             history += [{"role": "user", "text": t["question"]}, {"role": "assistant", "text": t["answer"]}]

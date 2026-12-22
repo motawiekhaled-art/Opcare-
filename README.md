@@ -155,6 +155,15 @@ the technicians' app — the **Maintenance** tab.
   signed Gate 6 record. On the twin (GC.18) the leak model gives 51 % less water lost and finds 91 % of new leaks within
   48 hours; the assistant's answer times wait for a real model.
 
+## Multi-site and security (Phase 7)
+
+- Customers, roles on equipment and single sign-on (step 7.1, `docs/security/multi-site-and-sso.md`, **Admin**): one
+  platform serves several customers; each sees only its own sites, and its people hold roles on parts of its asset
+  tree (an operator of the pump station operates its pumps, nothing else). Customers sign in with the platform's
+  passwords or their own OpenID Connect, SAML 2.0 or LDAP / Active Directory, their groups giving the roles.
+  Configuration stays with Opcare's staff. Isolation is tested on every route of the API; the scale test runs
+  50 sites × 20,000 tags = 1 million tags (`docs/scale/scale-test-1m-tags.md`); on the twin it is GC.19.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:

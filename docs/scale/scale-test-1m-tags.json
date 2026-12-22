@@ -1,0 +1,123 @@
+{
+  "sites": 50,
+  "tags_per_site": 20000,
+  "tags": 1000000,
+  "bound_share": 0.5,
+  "db": "sqlite",
+  "cpus": 2,
+  "build": {
+    "seconds": 9.4
+  },
+  "scope_refresh_s": 2.13,
+  "bindings": 500000,
+  "ingest": {
+    "values": 1000000,
+    "seconds": 42.2,
+    "values_per_s": 23689,
+    "latest_rows": 1000000,
+    "complete": true
+  },
+  "api_ms": {
+    "me": {
+      "n": 20,
+      "p50": 2.7,
+      "p95": 3.8,
+      "max": 4.2,
+      "largest_answer_kb": 0.2
+    },
+    "tags (all of a site)": {
+      "n": 20,
+      "p50": 482.9,
+      "p95": 574.7,
+      "max": 750.8,
+      "largest_answer_kb": 3665.2
+    },
+    "values of 100 tags": {
+      "n": 20,
+      "p50": 5.6,
+      "p95": 12.4,
+      "max": 157.2,
+      "largest_answer_kb": 5.0
+    },
+    "history of a tag (1 h)": {
+      "n": 40,
+      "p50": 3.2,
+      "p95": 5.2,
+      "max": 5.4,
+      "largest_answer_kb": 0.1
+    },
+    "alarms": {
+      "n": 20,
+      "p50": 4.0,
+      "p95": 5.7,
+      "max": 6.0,
+      "largest_answer_kb": 0.9
+    },
+    "alarm summary": {
+      "n": 20,
+      "p50": 3.2,
+      "p95": 4.5,
+      "max": 4.7,
+      "largest_answer_kb": 0.2
+    },
+    "asset tree": {
+      "n": 20,
+      "p50": 217.2,
+      "p95": 305.5,
+      "max": 407.3,
+      "largest_answer_kb": 222.2
+    },
+    "asset detail": {
+      "n": 40,
+      "p50": 5.8,
+      "p95": 13.6,
+      "max": 17.4,
+      "largest_answer_kb": 18.4
+    },
+    "staff: values of 100 tags": {
+      "n": 10,
+      "p50": 6.1,
+      "p95": 7.3,
+      "max": 8.0,
+      "largest_answer_kb": 10.0
+    },
+    "staff: tags (search)": {
+      "n": 10,
+      "p50": 118.5,
+      "p95": 219.7,
+      "max": 230.6,
+      "largest_answer_kb": 366.6
+    }
+  },
+  "tenants_checked": 10,
+  "leaks": [],
+  "rss_mb": 675,
+  "checks": [
+    {
+      "check": "every tag ingested",
+      "passed": true,
+      "detail": "1,000,000 of 1,000,000 tags have a value"
+    },
+    {
+      "check": "customer API p95 <= 1000 ms",
+      "passed": true,
+      "detail": "slowest p95: tags (all of a site)"
+    },
+    {
+      "check": "customer API max <= 5000 ms",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "check": "no isolation leaks",
+      "passed": true,
+      "detail": "10 tenants x 2 people, every answer their own"
+    },
+    {
+      "check": "scope refresh <= 10 s",
+      "passed": true,
+      "detail": "2.13 s for 500,000 bindings"
+    }
+  ],
+  "passed": true
+}

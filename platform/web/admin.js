@@ -29,12 +29,17 @@
   }
   const fmt = (iso) => iso ? new Date(iso).toLocaleString(window.OpcareI18n?.locale, {dateStyle: "medium", timeStyle: "short"}) : "never";
   const ROLE_ORDER = ["viewer", "operator", "engineer", "admin"];
+  const CUSTOMER_ROLES = {viewer: "Sees live values, alarms and history of the equipment",       // what a role means for a customer's person (7.1)
+    operator: "Viewer + acknowledges alarms, writes the logbook and opens work orders", engineer: "Operator + approves maintenance requests",
+    admin: "Engineer + manages the organization's people (on all its sites)"};
   const ACTION_TEXT = {login: "Signed in", logout: "Signed out", login_failed: "Failed sign-in", change_password: "Changed own password",
     create_user: "Added user", update_user: "Changed user", reset_password: "Reset password", delete_user: "Deleted user",
     create_source: "Added source", update_source: "Changed source", delete_source: "Deleted source", store_secret: "Stored device password",
     "assets.save": "Changed assets", "templates.create": "Added template", "templates.update": "Changed template", "templates.delete": "Deleted template",
     "calcs.create": "Added calculation", "calcs.update": "Changed calculation", "calcs.delete": "Deleted calculation", "calcs.backfill": "Calculated history",
-    "history.settings": "Changed history retention"};
+    "history.settings": "Changed history retention", "tenant.save": "Changed customer", "tenant.delete": "Deleted customer",
+    "user.access": "Changed roles on equipment", "sso.login": "Signed in (single sign-on)", "sso.provisioned": "Account made at first sign-on",
+    "sso.refused": "Single sign-on refused"};
 
   function generatePassword() {
     const abc = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz", dig = "23456789", all = abc + dig;
@@ -44,24 +49,33 @@
     return chars.join("");
   }
 
-  let state = {users: [], roles: {}, adding: false, resetting: null, deleting: null, formError: null, audit: [], history: null, historyError: null};
+  let state = {users: [], roles: {}, adding: false, resetting: null, deleting: null, formError: null, audit: [], history: null, historyError: null,
+    tenants: [], tenantList: [], sites: [], roots: [], assets: [], editingRoles: null, roleDraft: [], newTenant: "", newRoles: [{asset: "*", role: "viewer"}],
+    editingTenant: null, tenantError: null};
+  const customer = () => !!me().tenant;
   const me = () => window.opcareMe || {};
 
   async function open() {
     const root = $("view-admin");
     if (me().role && me().role !== "admin") { root.replaceChildren(h("p", {class: "error"}, "Only administrators can manage users.")); return; }
-    const [u, a, hs] = await Promise.all([api("/api/users"), api("/api/audit"), api("/api/history-settings")]);
+    const staff = !customer();
+    const [u, a, hs, t, as] = await Promise.all([api("/api/users"), staff ? api("/api/audit") : null, staff ? api("/api/history-settings") : null,
+      staff ? api("/api/tenants") : null, api("/api/assets")]);
     if (!u.ok) { root.replaceChildren(h("p", {class: "error"}, msg(u))); return; }
-    state.users = u.data.users; state.roles = u.data.roles; state.audit = a.ok ? a.data : []; state.history = hs.ok ? hs.data : null;
+    state.users = u.data.users; state.roles = u.data.roles; state.audit = a?.ok ? a.data : []; state.history = hs?.ok ? hs.data : null;
+    state.tenantList = u.data.tenants || [];
+    if (t?.ok) { state.tenants = t.data.tenants; state.sites = t.data.sites; state.roots = t.data.roots; }
+    state.assets = as.ok ? as.data.assets.filter((x) => !x.context) : [];
     render();
   }
 
   function render() {
     const root = $("view-admin");
     root.replaceChildren(
-      h("div", {class: "page-head"}, h("div", {}, h("h1", {}, "Administration"),
-        h("p", {class: "muted"}, "Who can sign in to the platform, what each person may do, and what was changed."))),
-      h("div", {class: "admin-grid"}, usersPanel(), auditPanel(), state.history ? historyPanel() : null));
+      h("div", {class: "page-head"}, h("div", {}, h("h1", {}, customer() ? `People of ${(window.OpcareI18n?.lang === "ar" && me().tenant.name_ar) || me().tenant.name}` : "Administration"),
+        h("p", {class: "muted"}, customer() ? "Who in your organization can sign in, and what each person may see and do on which equipment."
+          : "Who can sign in to the platform, what each person may do, and what was changed."))),
+      h("div", {class: "admin-grid"}, usersPanel(), customer() ? null : tenantsPanel(), customer() ? null : auditPanel(), state.history ? historyPanel() : null));
   }
 
   // ------------------------------------------------------------------ users
@@ -72,19 +86,24 @@
         state.adding ? null : h("button", {type: "button", class: "btn primary", id: "add-user", onclick: () => { state.adding = true; state.formError = null; render(); $("u-name")?.focus(); }}, "Add user")),
       state.adding ? addForm() : null,
       h("div", {class: "table-wrap plain"}, h("table", {class: "grid users", id: "users-table"},
-        h("thead", {}, h("tr", {}, ["User", "Role", "Status", "Last sign-in", ""].map((x) => h("th", {scope: "col"}, x)))),
+        h("thead", {}, h("tr", {}, ["User", "Role", "Customer and roles on equipment", "Status", "Last sign-in", ""].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, state.users.map(userRow)))),
-      h("div", {class: "roles"}, ROLE_ORDER.map((r) => h("div", {}, h("b", {}, r), " — ", state.roles[r] || ""))));
+      h("div", {class: "roles"}, ROLE_ORDER.map((r) => h("div", {}, h("b", {}, customer() ? roleName(r) : r), " — ", customer() ? T(CUSTOMER_ROLES[r]) : (state.roles[r] || "")))));
   }
 
   function addForm() {
     const pw = state.newPassword = state.newPassword || generatePassword();
+    const d = state.userDraft || {};
     return h("form", {class: "user-form", id: "user-form", onsubmit: createUser},
-      h("label", {}, "Full name", h("input", {id: "u-name", required: true, placeholder: "e.g. Ahmed Hassan", maxlength: 100})),
+      h("label", {}, "Full name", h("input", {id: "u-name", required: true, placeholder: "e.g. Ahmed Hassan", maxlength: 100, value: d.name})),
       h("label", {}, "User name (to sign in)", h("input", {id: "u-user", required: true, pattern: "[a-z0-9][a-z0-9._\\-]{1,31}", placeholder: "e.g. ahmed.hassan",
-        autocapitalize: "none", spellcheck: "false", title: "2-32 lower case letters, digits, dot, dash or underscore"})),
-      h("label", {}, "E-mail (optional)", h("input", {id: "u-email", type: "email", maxlength: 200})),
-      h("label", {}, "Role", h("select", {id: "u-role"}, ROLE_ORDER.map((r) => { const o = h("option", {value: r}, r[0].toUpperCase() + r.slice(1)); if (r === "viewer") o.selected = true; return o; }))),
+        autocapitalize: "none", spellcheck: "false", title: "2-32 lower case letters, digits, dot, dash or underscore", value: d.user})),
+      h("label", {}, "E-mail (optional)", h("input", {id: "u-email", type: "email", maxlength: 200, value: d.email})),
+      customer() ? null : h("label", {}, "Customer", h("select", {id: "u-tenant", onchange: (e) => { keepDraft(); state.newTenant = e.target.value; render(); }},
+        h("option", {value: ""}, "Opcare staff (all sites)"), state.tenantList.map((t) => h("option", {value: t.tenant_id, selected: state.newTenant === t.tenant_id ? true : undefined}, t.name)))),
+      (customer() || state.newTenant) ? h("div", {style: "grid-column: 1 / -1"}, h("span", {class: "muted small"}, "Roles on equipment (a role holds for everything under it)"),
+        roleRows(state.newRoles, customer() ? me().tenant.tenant_id : state.newTenant))
+        : h("label", {}, "Role", h("select", {id: "u-role"}, ROLE_ORDER.map((r) => { const o = h("option", {value: r}, r[0].toUpperCase() + r.slice(1)); if (r === "viewer") o.selected = true; return o; }))),
       h("label", {}, "Temporary password", h("input", {id: "u-pass", required: true, minlength: 10, value: pw, autocomplete: "off"})),
       h("label", {}, " ", h("button", {type: "button", class: "btn", onclick: () => { state.newPassword = generatePassword(); $("u-pass").value = state.newPassword; }}, "New random password")),
       h("p", {class: "muted small", style: "grid-column: 1 / -1; margin: 0"},
@@ -92,17 +111,24 @@
       state.formError ? h("p", {class: "error", role: "alert", style: "grid-column: 1 / -1; margin: 0"}, state.formError) : null,
       h("div", {class: "actions", style: "grid-column: 1 / -1"},
         h("button", {type: "submit", class: "btn primary", id: "u-create"}, "Create user"),
-        h("button", {type: "button", class: "btn ghost", onclick: () => { state.adding = false; state.newPassword = null; render(); }}, "Cancel")));
+        h("button", {type: "button", class: "btn ghost", onclick: () => { state.adding = false; state.newPassword = null; state.userDraft = null; render(); }}, "Cancel")));
+  }
+
+  function keepDraft() {                         // a re-render (choosing the customer, adding a role) keeps what was typed
+    state.userDraft = {name: $("u-name")?.value, user: $("u-user")?.value, email: $("u-email")?.value};
+    if ($("u-pass")) state.newPassword = $("u-pass").value;
   }
 
   async function createUser(ev) {
     ev.preventDefault();
+    const tenant = customer() ? me().tenant.tenant_id : state.newTenant;
     const body = {name: $("u-name").value.trim(), username: $("u-user").value.trim().toLowerCase(), email: $("u-email").value.trim() || undefined,
-      role: $("u-role").value, password: $("u-pass").value, must_change_password: true};
+      role: tenant ? "viewer" : $("u-role").value, password: $("u-pass").value, must_change_password: true,
+      ...(tenant ? {tenant, roles: state.newRoles} : {})};
     const r = await api("/api/users", "POST", body);
     if (!r.ok) { state.formError = msg(r); render(); return; }
-    state.adding = false; state.newPassword = null; state.formError = null;
-    toast(`${r.data.name} (${r.data.username}) can now sign in as ${r.data.role}.`);
+    state.adding = false; state.newPassword = null; state.formError = null; state.newRoles = [{asset: "*", role: "viewer"}]; state.newTenant = ""; state.userDraft = null;
+    toast(`${r.data.name} (${r.data.username}) can now sign in${r.data.tenant ? "" : ` as ${r.data.role}`}.`);
     await open();
   }
 
@@ -129,7 +155,8 @@
     }
     return h("tr", {"data-user": u.username},
       h("td", {class: "who"}, h("b", {}, u.name, self ? h("span", {class: "you"}, "you") : null), h("small", {}, u.username + (u.email ? ` · ${u.email}` : ""))),
-      h("td", {}, role), h("td", {}, status), h("td", {}, fmt(u.last_login)), h("td", {class: "actions"}, actions));
+      h("td", {}, u.tenant ? h("span", {class: "muted small", title: "Follows the roles on equipment"}, roleName(u.role)) : role), h("td", {}, accessCell(u)), h("td", {}, status),
+      h("td", {}, fmt(u.last_login)), h("td", {class: "actions"}, actions));
   }
 
   async function update(u, change) {
@@ -153,6 +180,129 @@
     state.deleting = null;
     if (r.status !== 204) { toast(msg(r), "error"); await open(); return; }
     toast(`${u.username} was deleted.`);
+    await open();
+  }
+
+  // ------------------------------------------------------------------ customers and roles on equipment (roadmap 7.1)
+  const ROLE_AR = {viewer: "مشاهد", operator: "مشغّل", engineer: "مهندس", admin: "مسؤول"};
+  const roleName = (r) => window.OpcareI18n?.lang === "ar" ? ROLE_AR[r] : r[0].toUpperCase() + r.slice(1);
+  const T = (x) => window.OpcareI18n?.t ? window.OpcareI18n.t(x) : x;
+  function tenantAssets(tid) {
+    if (customer()) return state.assets;
+    const t = state.tenants.find((x) => x.tenant_id === tid);
+    const roots = new Set(t?.roots || []), parent = new Map(state.assets.map((a) => [a.asset_id, a.parent_id]));
+    const rootOf = (id) => { let x = id, n = 0; while (parent.get(x) && n++ < 50) x = parent.get(x); return x; };
+    return state.assets.filter((a) => roots.has(rootOf(a.asset_id)));
+  }
+  function assetLabel(id) {
+    if (id === "*") return T("All of the organization's sites");
+    const a = state.assets.find((x) => x.asset_id === id);
+    return a ? (window.OpcareI18n?.lang === "ar" && a.name_ar ? a.name_ar : a.name) : id;
+  }
+  function roleRows(rows, tid) {
+    const assets = tenantAssets(tid), depth = new Map();
+    const byId = new Map(assets.map((a) => [a.asset_id, a]));
+    const d = (a) => { let n = 0, x = a; while (x && byId.get(x.parent_id) && n < 10) { n++; x = byId.get(x.parent_id); } return n; };
+    assets.forEach((a) => depth.set(a.asset_id, d(a)));
+    return h("div", {class: "role-rows"}, rows.map((r, i) => h("div", {class: "role-row"},
+      h("select", {"aria-label": "Equipment", onchange: (e) => { r.asset = e.target.value; }},
+        h("option", {value: "*", selected: r.asset === "*" ? true : undefined}, "All of the organization's sites"),
+        assets.map((a) => h("option", {value: a.asset_id, selected: r.asset === a.asset_id ? true : undefined}, "\u00a0\u00a0".repeat(depth.get(a.asset_id)) + assetLabel(a.asset_id)))),
+      h("select", {"aria-label": "Role", onchange: (e) => { r.role = e.target.value; }}, ROLE_ORDER.map((x) => h("option", {value: x, selected: r.role === x ? true : undefined}, roleName(x)))),
+      rows.length > 1 ? h("button", {type: "button", class: "btn ghost", "aria-label": "Remove this role", onclick: () => { if ($("u-name")) keepDraft(); rows.splice(i, 1); render(); }}, "Remove") : null)),
+      h("button", {type: "button", class: "btn", onclick: () => { if ($("u-name")) keepDraft(); rows.push({asset: "*", role: "viewer"}); render(); }}, "Add a role"));
+  }
+  function accessCell(u) {
+    if (!u.tenant) return h("span", {class: "muted"}, "Opcare staff");
+    const tname = (state.tenantList.find((t) => t.tenant_id === u.tenant) || {}).name || u.tenant;
+    if (state.editingRoles === u.username) {
+      return h("div", {}, roleRows(state.roleDraft, u.tenant), h("div", {class: "actions", style: "margin-top:6px"},
+        h("button", {type: "button", class: "btn primary", onclick: () => saveRoles(u)}, "Save roles"), " ",
+        h("button", {type: "button", class: "btn ghost", onclick: () => { state.editingRoles = null; render(); }}, "Cancel")));
+    }
+    const sso = u.source && u.source !== "local";
+    return h("div", {}, customer() ? null : h("b", {}, tname),
+      h("div", {}, (u.roles || []).map((r) => h("span", {class: "chip"}, `${roleName(r.role)} · ${assetLabel(r.asset)}`))),
+      sso ? h("span", {class: "muted small", title: "The roles follow the person's groups at each sign-in"}, `Single sign-on (${u.source.split(":")[0].toUpperCase()})`)
+        : h("button", {type: "button", class: "btn ghost", onclick: () => { state.editingRoles = u.username; state.roleDraft = (u.roles || []).map((r) => ({...r})); render(); }}, "Edit roles"));
+  }
+  async function saveRoles(u) {
+    const r = await api(`/api/users/${encodeURIComponent(u.username)}/access`, "PUT", {tenant: u.tenant, roles: state.roleDraft});
+    if (!r.ok) { toast(msg(r), "error"); return; }
+    state.editingRoles = null;
+    toast(`${u.username}: roles saved. They apply from the person's next sign-in.`);
+    await open();
+  }
+
+  // -- customers (Opcare's admins)
+  const blankProvider = (kind) => ({id: kind === "oidc" ? "sso" : kind, kind, name: "", enabled: true, mapping: [{group: "", asset: "*", role: "viewer"}]});
+  const PROVIDER_FIELDS = {
+    oidc: [["issuer", "Issuer (https://…)"], ["client_id", "Client id"], ["client_secret", "Client secret", "password"], ["groups_claim", "Groups claim (default groups)"],
+      ["username_claim", "User name claim (default preferred_username)"]],
+    saml: [["idp_sso_url", "IdP sign-in address"], ["idp_entity_id", "IdP entity id"], ["groups_attribute", "Groups attribute (default groups)"],
+      ["idp_cert", "IdP signing certificate (PEM)", "textarea"]],
+    ldap: [["url", "Server (ldaps://host:636)"], ["bind_dn", "Service account DN"], ["bind_password", "Service account password", "password"], ["user_base", "People base DN"],
+      ["user_filter", "Filter, e.g. (sAMAccountName={username})"], ["groups_attribute", "Groups attribute (default memberOf)"]]};
+  function tenantsPanel() {
+    const e = state.editingTenant;
+    return h("section", {class: "panel", "aria-labelledby": "h-tenants"},
+      h("div", {class: "panel-head"}, h("h2", {id: "h-tenants"}, `Customers · ${state.tenants.length}`),
+        e ? null : h("button", {type: "button", class: "btn primary", id: "add-tenant", onclick: () => {
+          state.editingTenant = {isNew: true, tenant_id: "", name: "", name_ar: "", sites: [], roots: [], sso: []}; state.tenantError = null; render(); }}, "Add customer")),
+      h("p", {class: "muted small"}, "Each customer sees only its own sites and equipment. Configuration (sources, rules, screens, reports) stays with Opcare's staff."),
+      e ? tenantForm(e) : null,
+      state.tenants.length ? state.tenants.map((t) => h("div", {class: "tenant-card", "data-tenant": t.tenant_id},
+        h("h3", {}, t.name, t.name_ar ? h("span", {class: "muted", lang: "ar"}, ` · ${t.name_ar}`) : null),
+        h("p", {class: "muted small"}, `Code ${t.tenant_id} · sites ${t.sites.join(", ") || "none"} · asset trees ${t.roots.map(assetLabel).join(", ") || "none"} · ${t.users} people`),
+        h("p", {class: "small"}, t.sso.length ? t.sso.map((p) => h("span", {class: "chip"}, `${p.kind.toUpperCase()} · ${p.name || p.id}${p.enabled ? "" : " (off)"}`)) : h("span", {class: "muted"}, "Platform passwords only")),
+        h("button", {type: "button", class: "btn", onclick: () => { state.editingTenant = JSON.parse(JSON.stringify(t)); state.tenantError = null; render(); }}, "Edit")))
+        : h("p", {class: "muted"}, "No customers yet: every account is Opcare staff and sees everything."));
+  }
+  function tenantForm(t) {
+    const check = (list, value, label) => h("label", {class: "inline"}, h("input", {type: "checkbox", checked: list.includes(value) ? true : undefined,
+      onchange: (ev) => { const i = list.indexOf(value); if (ev.target.checked && i < 0) list.push(value); if (!ev.target.checked && i >= 0) list.splice(i, 1); }}), " ", label);
+    return h("form", {class: "user-form", id: "tenant-form", onsubmit: saveTenant},
+      h("label", {}, "Code (sign-in and links)", h("input", {id: "t-id", value: t.tenant_id, required: true, pattern: "[a-z0-9][a-z0-9\\-]{1,39}", disabled: t.isNew ? undefined : true,
+        oninput: (ev) => { t.tenant_id = ev.target.value.trim().toLowerCase(); }})),
+      h("label", {}, "Name", h("input", {value: t.name, required: true, oninput: (ev) => { t.name = ev.target.value; }})),
+      h("label", {}, "Name in Arabic", h("input", {value: t.name_ar || "", lang: "ar", dir: "rtl", oninput: (ev) => { t.name_ar = ev.target.value; }})),
+      h("div", {style: "grid-column: 1 / -1"}, h("b", {}, "Sites (their sources and tags)"), h("div", {}, state.sites.map((x) => check(t.sites, x, x)))),
+      h("div", {style: "grid-column: 1 / -1"}, h("b", {}, "Asset trees"), h("div", {}, state.roots.map((x) => check(t.roots, x.asset_id, x.name)))),
+      h("div", {style: "grid-column: 1 / -1"}, h("b", {}, "Single sign-on"),
+        t.sso.map((p, i) => providerForm(t, p, i)),
+        h("div", {class: "actions"}, ["oidc", "saml", "ldap"].map((k) => h("button", {type: "button", class: "btn", onclick: () => { t.sso.push(blankProvider(k)); render(); }},
+          {oidc: "Add OpenID Connect", saml: "Add SAML 2.0", ldap: "Add LDAP / Active Directory"}[k])))),
+      state.tenantError ? h("p", {class: "error", role: "alert", style: "grid-column: 1 / -1"}, state.tenantError) : null,
+      h("div", {class: "actions", style: "grid-column: 1 / -1"}, h("button", {type: "submit", class: "btn primary", id: "t-save"}, "Save customer"),
+        h("button", {type: "button", class: "btn ghost", onclick: () => { state.editingTenant = null; render(); }}, "Cancel")));
+  }
+  function providerForm(t, p, i) {
+    const field = ([k, label, type]) => h("label", {class: type === "textarea" ? "wide" : ""}, label,
+      type === "textarea" ? h("textarea", {oninput: (ev) => { p[k] = ev.target.value; }}, p[k] || "")
+        : h("input", {type: type || "text", value: type === "password" ? "" : (p[k] || ""), placeholder: type === "password" && p.has_secret ? "stored: leave empty to keep" : undefined,
+          autocomplete: "off", oninput: (ev) => { p[k] = ev.target.value; }}));
+    const mapText = (p.mapping || []).map((m) => `${m.group}, ${m.asset}, ${m.role}`).join("\n");
+    return h("div", {class: "sso-provider"},
+      h("b", {class: "wide"}, {oidc: "OpenID Connect", saml: "SAML 2.0", ldap: "LDAP / Active Directory"}[p.kind]),
+      h("label", {}, "Id", h("input", {value: p.id, oninput: (ev) => { p.id = ev.target.value.trim().toLowerCase(); }})),
+      h("label", {}, "Button text", h("input", {value: p.name || "", oninput: (ev) => { p.name = ev.target.value; }})),
+      PROVIDER_FIELDS[p.kind].map(field),
+      p.kind === "ldap" ? h("label", {class: "inline"}, h("input", {type: "checkbox", checked: p.start_tls ? true : undefined, onchange: (ev) => { p.start_tls = ev.target.checked; }}), " StartTLS (with ldap://)") : null,
+      h("label", {class: "wide"}, "Groups to roles: one per line, group, asset id or *, role",
+        h("textarea", {oninput: (ev) => { p.mapping = ev.target.value.split("\n").map((l) => l.split(",").map((x) => x.trim())).filter((x) => x[0])
+          .map(([group, asset, role]) => ({group, asset: asset || "*", role: role || "viewer"})); }}, mapText)),
+      h("div", {class: "actions wide"},
+        h("label", {class: "inline"}, h("input", {type: "checkbox", checked: p.enabled ? true : undefined, onchange: (ev) => { p.enabled = ev.target.checked; }}), " On"),
+        h("button", {type: "button", class: "btn danger-ghost", onclick: () => { t.sso.splice(i, 1); render(); }}, "Remove")));
+  }
+  async function saveTenant(ev) {
+    ev.preventDefault();
+    const t = state.editingTenant;
+    const r = await api(`/api/tenants/${encodeURIComponent(t.tenant_id)}`, "PUT", {name: t.name, name_ar: t.name_ar, sites: t.sites, roots: t.roots,
+      sso: t.sso.map(({has_secret, ...p}) => p)});
+    if (!r.ok) { state.tenantError = msg(r); render(); return; }
+    state.editingTenant = null; state.tenantError = null;
+    toast(`${r.data.name} saved.`);
     await open();
   }
 

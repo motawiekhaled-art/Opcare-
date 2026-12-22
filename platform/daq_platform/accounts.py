@@ -131,6 +131,19 @@ class Accounts:
         user.pop("password_hash")
         return {"token": token, "expires_ms": expires, **self.me(user)}
 
+    async def open_session(self, username: str, where: str = "") -> dict:
+        """A session for someone an identity provider signed in (single sign-on, 7.1): no password here."""
+        user = await self.store.run(self.store.get_user, username)
+        if not user or not user["active"]:
+            raise AccountError(403, "DISABLED", "this account is disabled")
+        token = secrets.token_urlsafe(32)
+        expires = now_ms() + min(idle_ms(), SESSION_MS)
+        await self.store.run(self.store.create_session, token_hash(token), username, expires)
+        await self.store.run(self.store.touch_login, username)
+        await self.store.run(self.store.audit, username, "login", username, where)
+        user.pop("password_hash")
+        return {"token": token, "expires_ms": expires, **self.me(user)}
+
     async def session(self, token: str) -> dict | None:
         """The signed-in user for a session token, or None. Use moves the idle limit on (at most once a minute),
         never past 12 hours after sign-in."""

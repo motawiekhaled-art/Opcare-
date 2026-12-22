@@ -20,19 +20,19 @@
       <div class="app-sub" id="app-sub">Live values</div>
     </div>
     <nav class="tabs" aria-label="Main">
-      <a href="#screens" id="tab-screens" class="tab">Screens</a>
+      <a href="#screens" id="tab-screens" class="tab staff-only">Screens</a>
       <a href="#live" id="tab-live" class="tab">Live values</a>
       <a href="#alarms" id="tab-alarms" class="tab">Alarms <span id="alarm-badge" class="alarm-badge" hidden aria-live="polite"></span></a>
-      <a href="#reports" id="tab-reports" class="tab">Reports</a>
-      <a href="#energy" id="tab-energy" class="tab">Energy</a>
-      <a href="#maintenance" id="tab-maintenance" class="tab">Maintenance</a>
-      <a href="#production" id="tab-production" class="tab">Production</a>
-      <a href="#control" id="tab-control" class="tab">Control</a>
+      <a href="#reports" id="tab-reports" class="tab staff-only">Reports</a>
+      <a href="#energy" id="tab-energy" class="tab staff-only">Energy</a>
+      <a href="#maintenance" id="tab-maintenance" class="tab staff-only">Maintenance</a>
+      <a href="#production" id="tab-production" class="tab staff-only">Production</a>
+      <a href="#control" id="tab-control" class="tab staff-only">Control</a>
       <a href="#insights" id="tab-insights" class="tab">Insights</a>
       <a href="#assistant" id="tab-assistant" class="tab">Assistant</a>
-      <a href="#sat" id="tab-sat" class="tab">Acceptance</a>
-      <a href="#assets" id="tab-assets" class="tab">Assets</a>
-      <a href="#sources" id="tab-sources" class="tab">Sources</a>
+      <a href="#sat" id="tab-sat" class="tab staff-only">Acceptance</a>
+      <a href="#assets" id="tab-assets" class="tab staff-only">Assets</a>
+      <a href="#sources" id="tab-sources" class="tab staff-only">Sources</a>
       <a href="#admin" id="tab-admin" class="tab" hidden>Admin</a>
     </nav>
   </div>
@@ -139,6 +139,14 @@
     <p class="muted" id="login-hint" hidden></p>
     <button type="submit" class="btn primary" id="login-btn">Sign in</button>
     <p class="muted small">Forgot your password? Ask an administrator to reset it.</p>
+    <details class="sso-box" id="sso-box">
+      <summary>Sign in with your organization</summary>
+      <label for="sso-org">Organization code</label>
+      <div class="sso-org-row"><input id="sso-org" autocapitalize="none" spellcheck="false" placeholder="e.g. zq-developments">
+        <button type="button" class="btn" id="sso-find">Continue</button></div>
+      <div id="sso-choices" class="sso-choices"></div>
+      <p class="error" id="sso-error" role="alert" hidden></p>
+    </details>
   </form>
 </div>
 
