@@ -200,8 +200,8 @@ class MaintenanceService:
                         slope, at_now = t_
                         r.update(slope_per_day=round(slope, 5), trend_value=round(at_now, 4))
                         gap = tr["limit"] - at_now
-                        if (tr["op"] == ">" and slope > 0 and gap > 0) or (tr["op"] == "<" and slope < 0 and gap < 0):
-                            d = gap / slope
+                        if ((tr["op"] == ">" and slope > 0 and gap > 0) or (tr["op"] == "<" and slope < 0 and gap < 0)) and gap / slope <= 3650:
+                            d = gap / slope                     # a nearly flat trend reaches its limit beyond 10 years: not projected
                             r["projected"] = ms_to_iso(now + int(d * DAY))
                             r["days_to_limit"] = round(d, 1)
                         elif (tr["op"] == ">" and gap <= 0) or (tr["op"] == "<" and gap >= 0):
