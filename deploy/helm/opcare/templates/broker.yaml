@@ -7,7 +7,7 @@ data:
   mosquitto.conf: |
     per_listener_settings false
     allow_anonymous false
-    password_file /mosquitto/auth/passwd
+    password_file /mosquitto/config/passwd
     acl_file /mosquitto/config/acl
     persistence true
     persistence_location /mosquitto/data/
@@ -69,12 +69,29 @@ spec:
         checksum/acl: {{ toJson .Values.edgeGateways | sha256sum }}
     spec:
       initContainers:
-        - name: passwords     # hash the accounts with the broker's own mosquitto_passwd
+        # plain files owned by the broker's user (Mosquitto 2.1 refuses the symlinked files of ConfigMap and Secret
+        # volumes), and the accounts hashed with the broker's own mosquitto_passwd
+        - name: prepare
           image: {{ .Values.broker.image }}
-          command: ["sh", "-c", "for f in /accounts/mqtt_*; do u=${f#/accounts/mqtt_}; printf '%s:%s\\n' \"$u\" \"$(cat $f)\"; done > /mosquitto/auth/passwd && mosquitto_passwd -U /mosquitto/auth/passwd && chmod 0700 /mosquitto/auth/passwd && chown 1883:1883 /mosquitto/auth/passwd"]
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              cp /cm/mosquitto.conf /cm/acl /mosquitto/config/
+              cp /tls-src/ca.pem /tls-src/server.pem /tls-src/server.key /mosquitto/tls/
+              for f in /accounts/mqtt_*; do u=${f#/accounts/mqtt_}; printf '%s:%s\n' "$u" "$(cat $f)"; done > /mosquitto/config/passwd
+              mosquitto_passwd -U /mosquitto/config/passwd
+              chown -R 1883:1883 /mosquitto/config /mosquitto/tls /mosquitto/data
+              chmod 0600 /mosquitto/config/passwd /mosquitto/config/acl /mosquitto/tls/server.key
+              chmod 0644 /mosquitto/config/mosquitto.conf /mosquitto/tls/ca.pem /mosquitto/tls/server.pem
           volumeMounts:
+            - {name: cm, mountPath: /cm, readOnly: true}
+            - {name: tls-src, mountPath: /tls-src, readOnly: true}
             - {name: accounts, mountPath: /accounts, readOnly: true}
-            - {name: auth, mountPath: /mosquitto/auth}
+            - {name: config, mountPath: /mosquitto/config}
+            - {name: tls, mountPath: /mosquitto/tls}
+            - {name: data, mountPath: /mosquitto/data}
       containers:
         - name: mosquitto
           image: {{ .Values.broker.image }}
@@ -82,13 +99,14 @@ spec:
           readinessProbe: {tcpSocket: {port: 8883}, periodSeconds: 5}
           securityContext: {allowPrivilegeEscalation: false}
           volumeMounts:
-            - {name: config, mountPath: /mosquitto/config, readOnly: true}
-            - {name: tls, mountPath: /mosquitto/tls, readOnly: true}
-            - {name: auth, mountPath: /mosquitto/auth, readOnly: true}
+            - {name: config, mountPath: /mosquitto/config}
+            - {name: tls, mountPath: /mosquitto/tls}
             - {name: data, mountPath: /mosquitto/data}
       volumes:
-        - {name: config, configMap: {name: {{ .Release.Name }}-broker}}
-        - {name: tls, secret: {secretName: {{ .Release.Name }}-broker-tls}}
+        - {name: cm, configMap: {name: {{ .Release.Name }}-broker}}
+        - {name: tls-src, secret: {secretName: {{ .Release.Name }}-broker-tls}}
+        - {name: config, emptyDir: {}}
+        - {name: tls, emptyDir: {}}
         - name: accounts
           secret:
             secretName: {{ .Release.Name }}-secrets
@@ -97,7 +115,6 @@ spec:
               {{- range .Values.edgeGateways }}
               - {key: {{ printf "mqtt_edge-%s" .id }}, path: {{ printf "mqtt_edge-%s" .id }}}
               {{- end }}
-        - {name: auth, emptyDir: {}}
         - {name: data, persistentVolumeClaim: {claimName: {{ .Release.Name }}-broker}}
 ---
 apiVersion: v1

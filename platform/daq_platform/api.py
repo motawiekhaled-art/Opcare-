@@ -411,7 +411,7 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         if not sc.everything:
             out["tenant"] = {"tenant_id": sc.tenant_id, "name": sc.tenant.get("name"), "name_ar": sc.tenant.get("name_ar")}
             out["roles"] = sc.assignments
-        else:                                                    # Opcare's staff see the licence banner (7.2); customers do not
+        elif who.get("kind") != "token":                         # Opcare's staff see the licence banner (7.2); customers and machines do not
             st = await platform.licensing.status()
             out["licence"] = {"state": st["state"], "banner": st["banner"], "development": st["development"], "evaluation": st["evaluation"]}
         return JSONResponse(out)
