@@ -1189,7 +1189,7 @@ jobs:
           cd "$RUNNER_TEMP/media"
           python deploy/setup.py add-edge edge-02 --bundle --hostname localhost
           docker compose -f deploy/docker-compose.yml restart broker
-          cd deploy/secrets/edge-nodes/edge-02 && docker compose up -d --pull never
+          cd deploy/secrets/edge-nodes/edge-02 && sudo ./install.sh
       - name: Verify (devices, values through both edge agents, licence) and time it
         run: |
           python tools/soak/devices.py > devices.log 2>&1 &
@@ -1264,7 +1264,7 @@ jobs:
       - name: An edge gateway from its bundle, at the "site" (this runner), through the cloud broker
         run: |
           python deploy/helm/edge_bundle.py --release opcare -n opcare ci-edge --broker mqtts://localhost:8883 --out "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/ci-edge" && docker compose up -d --pull never
+          cd "$RUNNER_TEMP/ci-edge" && sudo ./install.sh
       - name: Verify and time it
         run: |
           python tools/soak/devices.py > devices.log 2>&1 &

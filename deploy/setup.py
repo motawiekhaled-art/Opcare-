@@ -184,12 +184,14 @@ def add_edge(a) -> None:
         (node / ".env").write_text(f"BROKER={broker}\nSITE={env['SITE']}\nEDGE_ID={a.edge_id}\nOPCARE_VERSION={env.get('OPCARE_VERSION', VERSION)}\n"
                                    f"CONNECTORS=all\nLOG_LEVEL=info\n")
         shutil.copy(HERE / "edge" / "docker-compose.yml", node / "docker-compose.yml")
+        shutil.copy(HERE / "edge" / "install.sh", node / "install.sh")
+        os.chmod(node / "install.sh", 0o755)
         (node / "device-secrets").mkdir(exist_ok=True)
         if getattr(a, "with_image", False):
             subprocess.run(["docker", "save", "-o", str(node / "opcare-edge.tar"), f"opcare/edge-agent:{env.get('OPCARE_VERSION', VERSION)}"], check=True)
         archive = shutil.make_archive(str(node), "zip", node)
         print(f"Edge gateway '{a.edge_id}': bundle {archive}\n"
-              f"  on the gateway (Docker 24+, x86-64 or ARM64): unzip it, then in that folder: docker compose up -d\n"
+              f"  on the gateway (Docker 24+, x86-64 or ARM64): unzip it, then in that folder: sudo ./install.sh\n"
               f"  it connects to {broker} (open port {env.get('MQTT_TLS_PORT', '8883')} from the gateway to this computer)\n"
               "Then restart the broker here: docker compose -f deploy/docker-compose.yml restart broker")
         return

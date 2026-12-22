@@ -64,6 +64,8 @@ def main() -> int:
     if a.edge_id:
         src["edge_id"] = a.edge_id
         src["source_id"] = f"soak-modbus-{a.edge_id}"
+        for pnt in src["points"]:                          # its own tags (a tag belongs to one source)
+            pnt["tag_id"] = pnt["tag_id"].replace(".soak.", f".soak-{a.edge_id}.")
     st, r = api.call("POST", "/api/sources", src)
     if st == 409:
         st, r = api.call("PUT", f"/api/sources/{src['source_id']}", src)

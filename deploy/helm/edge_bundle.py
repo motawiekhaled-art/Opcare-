@@ -47,9 +47,11 @@ def main() -> None:
     (node / "site-ca.pem").write_bytes(base64.b64decode(tls["ca.pem"]))
     (node / ".env").write_text(f"BROKER={broker}\nSITE={a.site or gw['site']}\nEDGE_ID={a.edge_id}\nOPCARE_VERSION={a.version}\nCONNECTORS=all\nLOG_LEVEL=info\n")
     shutil.copy(HERE.parent / "edge" / "docker-compose.yml", node / "docker-compose.yml")
+    shutil.copy(HERE.parent / "edge" / "install.sh", node / "install.sh")
+    (node / "install.sh").chmod(0o755)
     (node / "device-secrets").mkdir()
     (node / "mqtt_password").chmod(0o600)
-    print(f"bundle {shutil.make_archive(str(node), 'zip', node)}: on the gateway, unzip and run `docker compose up -d` (connects to {broker})")
+    print(f"bundle {shutil.make_archive(str(node), 'zip', node)}: on the gateway, unzip and run `sudo ./install.sh` (connects to {broker})")
 
 
 if __name__ == "__main__":
