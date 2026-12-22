@@ -103,6 +103,139 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return data
 
     # -------------------------------------------------------------- endpoints
+    # -------------------------------------------------------------- predictive maintenance (6.2)
+    def pm():
+        if not platform.predictive:
+            raise ApiError(503, "UNAVAILABLE", "predictive maintenance needs NumPy on the platform computer")
+        return platform.predictive
+
+    async def pm_list(request):
+        await auth(request, "viewer")
+        return JSONResponse(pm().list())
+
+    async def pm_get(request):
+        await auth(request, "viewer")
+        return JSONResponse(pm().get(request.path_params["aid"]))
+
+    async def pm_run(request):
+        await auth(request, "engineer")
+        return JSONResponse(await pm().run("manual"))
+
+    async def pm_settings_get(request):
+        await auth(request, "engineer")
+        return JSONResponse(pm().view_settings())
+
+    async def pm_settings_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await pm().save_settings(await body_obj(request), who["user"]))
+
+    async def pm_backtest_get(request):
+        await auth(request, "viewer")
+        return JSONResponse(await pm().backtest() or {})
+
+    async def pm_backtest_post(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await pm().save_backtest(await body_obj(request), who["user"]))
+
+    # -------------------------------------------------------------- insights and forecasts (6.1)
+    async def insights_list(request):
+        await auth(request, "viewer")
+        q = request.query_params
+        return JSONResponse(platform.analytics.list(q.get("state") or "open", q.get("use_case") or None))
+
+    async def insight_get(request):
+        await auth(request, "viewer")
+        iid = request.path_params["iid"]
+        return JSONResponse({**platform.analytics.get(iid), "series": await platform.analytics.series(iid)})
+
+    async def insight_feedback(request):
+        who = await auth(request, "operator")
+        return JSONResponse(await platform.analytics.feedback(request.path_params["iid"], await body_obj(request), who["user"]))
+
+    async def forecasts_list(request):
+        await auth(request, "viewer")
+        return JSONResponse({"forecasts": list(platform.analytics.forecasts.values())})
+
+    async def analytics_settings_get(request):
+        await auth(request, "engineer")
+        return JSONResponse(platform.analytics.view_settings())
+
+    async def analytics_settings_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.analytics.save_settings(await body_obj(request), who["user"]))
+
+    async def analytics_run(request):
+        await auth(request, "engineer")
+        return JSONResponse(await platform.analytics.run("manual"))
+
+    async def analytics_backtest_get(request):
+        await auth(request, "viewer")
+        return JSONResponse(await platform.analytics.backtest() or {})
+
+    async def analytics_backtest_post(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.analytics.save_backtest(await body_obj(request), who["user"]))
+
+    # -------------------------------------------------------------- site acceptance test (Gate 5)
+    async def sat_list(request):
+        await auth(request, "viewer")
+        return JSONResponse([platform.sat.summary(d) for d in platform.sat.docs.values()])
+
+    async def sat_create(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.sat.create(await body_obj(request), who["user"]), status_code=201)
+
+    async def sat_get(request):
+        await auth(request, "viewer")
+        return JSONResponse(platform.sat.get(request.path_params["sid"]))
+
+    async def sat_update(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.sat.update(request.path_params["sid"], await body_obj(request), who["user"]))
+
+    async def sat_delete(request):
+        who = await auth(request, "admin")
+        await platform.sat.delete(request.path_params["sid"], who["user"])
+        return Response(status_code=204)
+
+    async def sat_action(request):
+        sid, act = request.path_params["sid"], request.path_params["act"]
+        who = await auth(request, "engineer")
+        if act not in ("start", "evaluate", "issue", "reopen"):
+            raise ApiError(404, "NOT_FOUND", f"no action {act}")
+        if act in ("issue", "reopen"):
+            who = await auth(request, "admin")
+        s = platform.sat
+        res = await (s.begin(sid, who["user"]) if act == "start" else s.evaluate(sid, who["user"]) if act == "evaluate"
+                     else s.issue(sid, who["user"]) if act == "issue" else s.reopen(sid, await body_obj(request), who["user"]))
+        return JSONResponse(res)
+
+    async def sat_record(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.sat.record(request.path_params["sid"], request.path_params["tid"], await body_obj(request), who["user"]))
+
+    async def sat_punch_add(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.sat.punch(request.path_params["sid"], await body_obj(request), who["user"]))
+
+    async def sat_punch_update(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.sat.punch(request.path_params["sid"], await body_obj(request), who["user"], request.path_params["pid"]))
+
+    async def sat_pdf(request):
+        await auth(request, "viewer")
+        data, name = await platform.sat.pdf(request.path_params["sid"])
+        return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    async def sat_signed(request):
+        who = await auth(request, "admin")
+        data = await request.body()
+        return JSONResponse(await platform.sat.upload_signed(request.path_params["sid"], data, who["user"]))
+
+    async def sat_gate(request):
+        await auth(request, "viewer")
+        return JSONResponse(platform.sat.gate(request.path_params["sid"]))
+
     async def health(request):
         res = {"status": "ok", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "db": store.dialect}
         if login_hint:          # demo only (run_demo.py --login-hint): the sign-in box shows the demo user
@@ -1167,7 +1300,11 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
 
     async def update_work_order(request):
         who = await auth(request, "operator")
-        w = await field.update(wo_id(request), await body(request), who["user"])
+        data = await body(request)
+        cur = await field.get(wo_id(request))
+        if cur["state"] == "requested" and isinstance(data, dict) and data.get("state") and ROLES.get(who["role"], 0) < ROLES["engineer"]:
+            raise ApiError(403, "FORBIDDEN", "a request of the predictive model is approved or cancelled by a planner (engineer)")
+        w = await field.update(wo_id(request), data, who["user"])
         await store.run(store.audit, who["user"], "workorder.update", str(w["wo_id"]), w["state"])
         return JSONResponse(w)
 
@@ -1793,6 +1930,34 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/commands/points", cmd_points, methods=["GET"]),
         Route("/api/commands/{cid}", cmd_get, methods=["GET"]),
         Route("/api/commands/{cid}/{act}", cmd_decide, methods=["POST"]),
+        Route("/api/predictive", pm_list, methods=["GET"]),
+        Route("/api/predictive/run", pm_run, methods=["POST"]),
+        Route("/api/predictive/settings", pm_settings_get, methods=["GET"]),
+        Route("/api/predictive/settings", pm_settings_put, methods=["PUT"]),
+        Route("/api/predictive/backtest", pm_backtest_get, methods=["GET"]),
+        Route("/api/predictive/backtest", pm_backtest_post, methods=["POST"]),
+        Route("/api/predictive/assets/{aid}", pm_get, methods=["GET"]),
+        Route("/api/insights", insights_list, methods=["GET"]),
+        Route("/api/insights/{iid}", insight_get, methods=["GET"]),
+        Route("/api/insights/{iid}/feedback", insight_feedback, methods=["POST"]),
+        Route("/api/forecasts", forecasts_list, methods=["GET"]),
+        Route("/api/analytics/settings", analytics_settings_get, methods=["GET"]),
+        Route("/api/analytics/settings", analytics_settings_put, methods=["PUT"]),
+        Route("/api/analytics/run", analytics_run, methods=["POST"]),
+        Route("/api/analytics/backtest", analytics_backtest_get, methods=["GET"]),
+        Route("/api/analytics/backtest", analytics_backtest_post, methods=["POST"]),
+        Route("/api/sat", sat_list, methods=["GET"]),
+        Route("/api/sat", sat_create, methods=["POST"]),
+        Route("/api/sat/{sid}", sat_get, methods=["GET"]),
+        Route("/api/sat/{sid}", sat_update, methods=["PUT"]),
+        Route("/api/sat/{sid}", sat_delete, methods=["DELETE"]),
+        Route("/api/sat/{sid}/pdf", sat_pdf, methods=["GET"]),
+        Route("/api/sat/{sid}/gate", sat_gate, methods=["GET"]),
+        Route("/api/sat/{sid}/signed", sat_signed, methods=["POST"]),
+        Route("/api/sat/{sid}/punch", sat_punch_add, methods=["POST"]),
+        Route("/api/sat/{sid}/punch/{pid}", sat_punch_update, methods=["PUT"]),
+        Route("/api/sat/{sid}/tests/{tid}", sat_record, methods=["POST"]),
+        Route("/api/sat/{sid}/{act}", sat_action, methods=["POST"]),
         Route("/api/control-grants", grants_list, methods=["GET"]),
         Route("/api/control-grants/{user}", grant_put, methods=["PUT"]),
         Route("/api/control-grants/{user}", grant_delete, methods=["DELETE"]),

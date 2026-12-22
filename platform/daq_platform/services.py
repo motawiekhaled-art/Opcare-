@@ -104,6 +104,18 @@ class Platform:
         self.commands = CommandService(store, self)
         from .maintenance_kpi import MaintenanceScorecard
         self.mkpi = MaintenanceScorecard(store, self)
+        from .sat import SatService
+        self.sat = SatService(store, self)
+        try:
+            from .analytics.service import AnalyticsService
+        except ImportError:                                   # NumPy is not installed: the rest of the platform runs
+            from .analytics.unavailable import AnalyticsUnavailable as AnalyticsService
+        self.analytics = AnalyticsService(store, self)
+        try:
+            from .predictive import PredictiveService
+            self.predictive = PredictiveService(store, self)
+        except ImportError:                                   # NumPy is not installed
+            self.predictive = None
         self.stats["calculated"] = 0
 
     # ------------------------------------------------------------ lifecycle
@@ -130,6 +142,13 @@ class Platform:
         await self.production.load()
         await self.control.republish()
         await self.commands.load()
+        await self.sat.load()
+        self.sat.start()
+        await self.analytics.load()
+        self.analytics.start()
+        if self.predictive:
+            await self.predictive.load()
+            self.predictive.start()
         self.maintenance.start()
         self._task = asyncio.create_task(self._consume())
         self._alarm_task = asyncio.create_task(self._alarm_clock())
@@ -146,6 +165,10 @@ class Platform:
         await self.reports.stop()
         await self.pilot.stop()
         await self.maintenance.stop()
+        await self.sat.stop()
+        await self.analytics.stop()
+        if self.predictive:
+            await self.predictive.stop()
         try:
             await self.store.run(self.store.flush_rollups)
         except Exception as exc:                                       # pragma: no cover

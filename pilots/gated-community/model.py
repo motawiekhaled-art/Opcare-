@@ -51,6 +51,12 @@ class Model:
         self.ecm: dict[str, float] = {}
         # wear (step 4.1): pump index -> (since, mm/s per day): the bearing's vibration (and temperature) grow while it runs
         self.wear: dict[int, tuple[float, float]] = {}
+        # degradation (step 6.2): equipment -> 0 (as new) .. 1 (about to fail), and the equipment that has failed and is
+        # out until repaired. Keys: pump-0..2 (bearing), sewage-0..1 (impeller clogging), chiller-0..1 (condenser
+        # fouling), ahu-0..3 (fan belt), tx-t1 / tx-t2 (transformer cooling), lift-0..1 (door operator),
+        # barrier-gate-1 / barrier-gate-2 (barrier motor). Set by a fault plan (pilots/gated-community/wear.py).
+        self.deg: dict[str, float] = {}
+        self.failed: set[str] = set()
         # control (step 5.1): pillar index -> on / off set from the street-lighting gateway (a Modbus write to its coil)
         self.light_override: dict[int, bool] = {}
         rnd = lambda key, lo, hi: lo + (zlib.crc32(key.encode()) % 10000) / 10000 * (hi - lo)   # noqa: E731
@@ -88,7 +94,7 @@ class Model:
     # ------------------------------------------------------------------ incidents
     def incident(self, name: str, **kw) -> None:
         """pump_trip(pump=0..2), fire_alarm, gate_forced(gate), tank_low, villa_leak(villa), power_cut(zone), intruder(zone),
-        burst, chiller_trip, bin_fire(bin)."""
+        burst, chiller_trip, bin_fire(bin), supply_cut (the bulk supply stops: the tanks drain)."""
         self.incidents[name] = {"active": True, **kw}           # never an empty (false) dict
         if name == "tank_low":
             self.tank = [0.17, 0.16]
@@ -175,21 +181,36 @@ class Model:
         open_club = 6 <= h < 23
         club_cool = (90 + 18 * max(0.0, temp - 20)) * (1.0 if open_club else 0.35)        # kW of cooling
         chillers = []
+        down = [bool(inc.get("chiller_trip")) and i == 0 or f"chiller-{i}" in self.failed for i in range(2)]
         for i in range(2):
-            need = club_cool if i == 0 else max(0.0, club_cool - 300)
-            run = need > 0 and not (inc.get("chiller_trip") and i == 0)
-            if inc.get("chiller_trip") and i == 1:
-                need, run = club_cool, True
+            need = club_cool if (i == 0 or down[0]) and not down[i] else max(0.0, club_cool - 300)
+            if down[i]:
+                need = 0.0
+            elif i == 1 and down[0]:
+                need = club_cool
+            elif i == 0 and down[1]:
+                need = club_cool
+            run = need > 0 and not down[i]
             load = min(1.0, need / 350) if run else 0.0
-            chillers.append({"running": run, "chws": round(7.0 + (0.4 if load > 0.9 else 0) + wobble(f"ch{i}", now, 900, 0.15), 2),
-                             "chwr": round(7.0 + 5.0 * load + wobble(f"ch{i}r", now, 900, 0.2), 2) if run else round(temp - 2, 2),
-                             "kw": round(load * 350 / 4.6, 2), "load_pct": round(load * 100, 1), "alarm": bool(inc.get("chiller_trip")) and i == 0})
+            foul = self.deg.get(f"chiller-{i}", 0.0)       # a fouled condenser: more power for the same cooling, warmer water
+            chillers.append({"running": run, "chws": round(7.0 + (0.4 if load > 0.9 else 0) + 1.8 * foul * load + wobble(f"ch{i}", now, 900, 0.15), 2),
+                             "chwr": round(7.0 + 5.0 * load + 1.8 * foul * load + wobble(f"ch{i}r", now, 900, 0.2), 2) if run else round(temp - 2, 2),
+                             "kw": round(load * 350 / 4.6 * (1 + 0.5 * foul), 2), "load_pct": round(load * 100, 1), "alarm": down[i]})
         occ = (0.3 + 0.7 * bump(h, 18.5, 2.5)) if open_club else 0.0
-        ahus = [{"fan": open_club, "sat": round(13.5 + wobble(f"ahu{i}", now, 600, 0.4), 2), "rat": round(23.5 + 1.5 * occ + wobble(f"ahu{i}r", now, 600, 0.3), 2),
-                 "co2": round(430 + 600 * occ * (0.8 + 0.1 * i) + wobble(f"ahu{i}c", now, 300, 25))} for i in range(4)]
+        ahus = []
+        for i in range(4):                                  # a slipping fan belt: less air, so the room gets warmer and staler
+            belt, out = self.deg.get(f"ahu-{i}", 0.0), f"ahu-{i}" in self.failed
+            ahus.append({"fan": open_club and not out, "sat": round(13.5 + 2.0 * belt * open_club + wobble(f"ahu{i}", now, 600, 0.4), 2),
+                         "rat": round(23.5 + 1.5 * occ + (2.5 * belt + 4.0 * out) * occ + wobble(f"ahu{i}r", now, 600, 0.3), 2),
+                         "co2": round(430 + 600 * occ * (0.8 + 0.1 * i) * (1 + 0.8 * belt + 1.5 * out) + wobble(f"ahu{i}c", now, 300, 25))})
         pool = {"pump": True, "temp": round(27.6 + wobble("pool", now, 3600, 0.4), 2), "cl": round(1.6 + wobble("poolcl", now, 1800, 0.25), 2),
                 "ph": round(7.4 + wobble("poolph", now, 2400, 0.08), 2)}
-        lifts = [{"in_service": True, "fault": False, "floor": int(abs(wobble(f"lift{i}", now, 40, 1.99))) if open_club else 0} for i in range(2)]
+        lifts = []
+        for i in range(2):                                  # a worn door operator: door faults more and more often
+            d, out = self.deg.get(f"lift-{i}", 0.0), f"lift-{i}" in self.failed
+            p = (0.015 + 0.35 * d * d) * (1 if open_club else 0.3)
+            fault = out or zlib.crc32(f"lift{i}|{int(now // 3600)}".encode()) % 10000 < p * 10000
+            lifts.append({"in_service": not out, "fault": fault, "floor": int(abs(wobble(f"lift{i}", now, 40, 1.99))) if open_club and not out else 0})
         fire = bool(inc.get("fire_alarm"))
         club_light = [open_club and (i < 2 or sun < 0.15) for i in range(4)]
         club_kw = sum(c["kw"] for c in chillers) + 4 * 5.5 * open_club + 7.5 + 3.2 * sum(club_light) + 18 * occ + 6
@@ -262,12 +283,12 @@ class Model:
             self.inflow_on = True
         elif level > 0.95:
             self.inflow_on = False
-        in_m3h = (420.0 + wobble("inlet", now, 900, 12)) if self.inflow_on else 0.0
+        in_m3h = (420.0 + wobble("inlet", now, 900, 12)) if self.inflow_on and not inc.get("supply_cut") else 0.0
         for i in range(2):
             self.tank[i] = min(1.0, max(0.02, self.tank[i] + (in_m3h - out_m3h) / 2 * hr / 2500))
         self.reg["bulk.m3"] += in_m3h * hr
         trip = inc.get("pump_trip", {}).get("pump")
-        avail = [i for i in range(C.PUMPS) if i != trip]
+        avail = [i for i in range(C.PUMPS) if i != trip and f"pump-{i}" not in self.failed]
         lead = lt.toordinal() % C.PUMPS
         order = sorted(avail, key=lambda i: (i - lead) % C.PUMPS)
         n = min(len(order), max(1, math.ceil(out_m3h / 140)))
@@ -290,8 +311,8 @@ class Model:
                 q = head = kw = hz = 0.0
             station_kw += kw
             w0, rate = self.wear.get(i, (now, 0.0))
-            worn = rate * max(0.0, now - w0) / 86400 if run else 0.0
-            pumps.append({"running": run, "fault": trip == i, "flow": round(q, 2), "discharge_p": round(suction + head * 0.0981 + wobble(f"pd{i}", now, 120, 0.03), 3) if run else round(suction, 3),
+            worn = (rate * max(0.0, now - w0) / 86400 + 7.0 * self.deg.get(f"pump-{i}", 0.0)) if run else 0.0
+            pumps.append({"running": run, "fault": trip == i or f"pump-{i}" in self.failed, "flow": round(q, 2), "discharge_p": round(suction + head * 0.0981 + wobble(f"pd{i}", now, 120, 0.03), 3) if run else round(suction, 3),
                           "suction_p": round(suction, 3), "current": round(kw * 1000 / (1.732 * 400 * 0.88), 1), "power": round(kw, 2), "speed_hz": round(hz, 2),
                           "bearing_t": round(temp + 8 + 25 * (kw / 75) + 2.5 * worn + wobble(f"bt{i}", now, 1800, 0.6), 1), "vibration": round((1.6 + 1.2 * (kw / 75) + worn + wobble(f"vb{i}", now, 300, 0.15)) if run else 0.05, 2),
                           "hours": round(self.reg[f"p{i}.hours"], 2), "kwh": round(self.reg[f"p{i}.kwh"], 1)})
@@ -305,18 +326,26 @@ class Model:
         # --- sewage lift station
         sew_in = 0.8 * (domestic_lpm + club_lpm + mosque_lpm + school_lpm) * 0.06      # m3/h
         pumping = 0.0
+        sdown = [f"sewage-{i}" in self.failed for i in range(2)]
+        self.sewage_pump = [on and not sdown[i] for i, on in enumerate(self.sewage_pump)]
         if self.wet_well > 2.2 and not any(self.sewage_pump):
-            self.sewage_pump[lt.toordinal() % 2] = True
+            duty = lt.toordinal() % 2
+            if sdown[duty]:
+                duty = 1 - duty
+            if not sdown[duty]:
+                self.sewage_pump[duty] = True
         if self.wet_well < 0.8:
             self.sewage_pump = [False, False]
+        clog = [self.deg.get(f"sewage-{i}", 0.0) for i in range(2)]     # a clogging impeller: less flow, more current
         if any(self.sewage_pump):
-            pumping = 120.0
+            pumping = sum(120.0 * (1 - 0.35 * clog[i]) for i in range(2) if self.sewage_pump[i])
         self.wet_well = max(0.3, min(3.2, self.wet_well + (sew_in - pumping) * hr / 30))       # 30 m2 well
         self.reg["sewage.m3"] += pumping * hr
         sew_kw = 15.0 * any(self.sewage_pump)
         v["sewage"] = {"level": round(self.wet_well, 3), "p1": self.sewage_pump[0], "p2": self.sewage_pump[1],
-                       "i1": round(28.0 + wobble("s1", now, 60, 0.8), 1) if self.sewage_pump[0] else 0.0,
-                       "i2": round(28.0 + wobble("s2", now, 60, 0.8), 1) if self.sewage_pump[1] else 0.0,
+                       "i1": round(28.0 * (1 + 0.4 * clog[0]) + wobble("s1", now, 60, 0.8), 1) if self.sewage_pump[0] else 0.0,
+                       "i2": round(28.0 * (1 + 0.4 * clog[1]) + wobble("s2", now, 60, 0.8), 1) if self.sewage_pump[1] else 0.0,
+                       "f1": sdown[0], "f2": sdown[1],
                        "high": self.wet_well > 2.7, "total": round(self.reg["sewage.m3"], 2)}
 
         # --- street lighting
@@ -346,7 +375,7 @@ class Model:
             load = kva / 1500
             tx[name] = {"p": round(kw, 2), "q": round(kw * math.tan(math.acos(pf)), 2), "v": round(400.5 - 6 * load + wobble(name + "v", now, 200, 0.8), 1),
                         "i": round(kva * 1000 / (1.732 * 400), 1), "pf": round(pf, 3), "kwh": round(self.reg[f"{name}.kwh"], 1),
-                        "hz": round(50.0 + wobble("hz", now, 60, 0.03), 3), "oil": round(temp + 8 + 42 * load ** 1.6, 1), "wdg": round(temp + 12 + 55 * load ** 1.6, 1),
+                        "hz": round(50.0 + wobble("hz", now, 60, 0.03), 3), "oil": round(temp + 8 + 42 * load ** 1.6 + 0.5 * self._hot(name, load), 1), "wdg": round(temp + 12 + 55 * load ** 1.6 + self._hot(name, load), 1),
                         "load_pct": round(load * 100, 1)}
         v["tx"] = tx
         mv_kw = (t1_kw + t2_kw) * 1.015
@@ -386,7 +415,12 @@ class Model:
                 g["last_plate"] = f"{'ABDEHKMNRSTY'[code % 12]}{'ABDEHKMNRSTY'[(code >> 4) % 12]}{'ABDEHKMNRSTY'[(code >> 8) % 12]} {code % 9000 + 1000}"
                 g["barrier"] = "open"
             forced = inc.get("gate_forced", {}).get("gate") == gid
-            gates[gid] = {"barrier": "forced" if forced else g["barrier"], "entries_today": g["entries"], "exits_today": g["exits"],
+            wear_b, out = self.deg.get(f"barrier-{gid}", 0.0), f"barrier-{gid}" in self.failed     # a tiring barrier motor: slower, faults
+            bfault = out or zlib.crc32(f"{gid}|{int(now // 3600)}".encode()) % 10000 < (0.01 + 0.3 * wear_b * wear_b) * 10000
+            if out:
+                g["barrier"] = "fault"
+            gates[gid] = {"barrier": "forced" if forced else g["barrier"], "barrier_fault": bfault,
+                          "cycle_time": round(4.2 + 5.0 * wear_b ** 1.5 + wobble(f"bct{gid}", now, 900, 0.25), 2), "entries_today": g["entries"], "exits_today": g["exits"],
                           "visitors_inside": g["visitors"], "last_plate": g["last_plate"], "last_event": "forced_open" if forced else g["last_event"],
                           "online": True}
         v["gates"] = gates
@@ -395,6 +429,11 @@ class Model:
         v["perimeter_panel"] = {"armed": True, "mains": True, "battery_v": 13.6}
         self.v = v
         return v
+
+    def _hot(self, name: str, load: float) -> float:
+        """Transformer cooling going (fans, radiators): the windings run hotter for the same load (°C)."""
+        d = self.deg.get(f"tx-{name}", 0.0)
+        return (5 + 25 * load ** 1.6) * d + ((8 + 30 * load ** 1.6) if f"tx-{name}" in self.failed else 0.0)
 
     # ------------------------------------------------------------------ checks
     def balances(self) -> dict:

@@ -525,3 +525,35 @@ ul.plain { list-style: none; padding: 0; margin: 0; }
 
 /* system use notification above the sign-in box (step 5.3, IEC 62443-3-3 SR 1.12) */
 .login-banner { background: #FFF8E6; border: 1px solid #F5C451; border-radius: 6px; padding: 8px 10px; font-size: 13px; white-space: pre-line; margin: 0 0 10px; }
+
+/* site acceptance (Gate 5) */
+.sat-test { border-top: 1px solid var(--line, #DDE3EA); padding: 10px 0; }
+.sat-test-head { display: flex; gap: 8px; align-items: center; }
+.chip.sat-pass { background: #D9F2E3; } .chip.sat-fail { background: #F9D6D5; } .chip.sat-na { background: #EEEEEE; } .chip.sat-pending { background: #FFF1CC; }
+.sat-points input { width: 7em; }
+.sat-checklist { list-style: none; padding: 0; } .sat-checklist li { margin: 4px 0; }
+#sat-gate .checks { list-style: none; padding: 0; } #sat-gate li[data-ok="0"] { color: #A3241C; }
+
+/* Insights (roadmap 6.1) */
+.subtabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+.subtab { padding: 6px 12px; border-radius: 999px; background: var(--blue-soft); color: inherit; text-decoration: none; }
+.subtab.active { background: var(--blue, #1d4ed8); color: #fff; }
+.insights-page .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: center; }
+.chip.ins-open { background: #fde68a; color: #713f12; }
+.chip.ins-ended { background: #e5e7eb; color: #374151; }
+.chip.ins-confirmed { background: #bbf7d0; color: #14532d; }
+.chip.ins-dismissed { background: #fecaca; color: #7f1d1d; }
+.ins-chart { margin: 8px 0; }
+.ins-chart svg { max-width: 100%; height: auto; background: var(--blue-soft); border-radius: 8px; }
+
+/* Failure risk (roadmap 6.2) */
+.chip.pm-high { background: #fecaca; color: #7f1d1d; }
+.chip.pm-medium { background: #fde68a; color: #713f12; }
+.chip.pm-low { background: #bbf7d0; color: #14532d; }
+.chip.pm-repair, .chip.pm-unknown { background: #e5e7eb; color: #374151; }
+.pm-chart { margin: 6px 0; }
+.pm-chart svg { background: var(--blue-soft); border-radius: 8px; max-width: 100%; height: auto; }
+.pm-chart line.pm-high { stroke: #dc2626; stroke-dasharray: 4 4; }
+.pm-chart line.pm-med { stroke: #d97706; stroke-dasharray: 4 4; }
+td.spark { width: 40%; }
+td.spark .pm-chart figcaption { display: none; }

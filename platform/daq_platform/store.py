@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 SQL_DIR = pathlib.Path(__file__).with_name("sql")
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 16
 
 
 def iso_to_ms(ts: str) -> int:
@@ -1147,3 +1147,37 @@ class Store:
 
     def delete_command_doc(self, kind: str, doc_id: str) -> int:
         return self._x("DELETE FROM command_docs WHERE kind = ? AND doc_id = ?", (kind, doc_id))
+
+    # ------------------------------------------------------------ analytics (roadmap 6.1)
+    def analytics_docs(self, kind: str) -> list[dict]:
+        return [self._json(d) for (d,) in self._q("SELECT doc FROM analytics_docs WHERE kind = ? ORDER BY doc_id", (kind,))]
+
+    def save_analytics_doc(self, kind: str, doc_id: str, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO analytics_docs (kind, doc_id, doc, updated_ms, updated_by) VALUES (?, ?, {J}, ?, ?)
+                   ON CONFLICT (kind, doc_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (kind, doc_id, json.dumps(doc), now_ms(), user))
+
+    def delete_analytics_doc(self, kind: str, doc_id: str) -> int:
+        return self._x("DELETE FROM analytics_docs WHERE kind = ? AND doc_id = ?", (kind, doc_id))
+
+    # ------------------------------------------------------------ site acceptance test (roadmap Gate 5)
+    def sat_docs(self) -> list[dict]:
+        return [self._json(d) for (d,) in self._q("SELECT doc FROM sat_docs ORDER BY sat_id")]
+
+    def save_sat_doc(self, doc: dict, user: str) -> None:
+        self._x("""INSERT INTO sat_docs (sat_id, doc, updated_ms, updated_by) VALUES (?, {J}, ?, ?)
+                   ON CONFLICT (sat_id) DO UPDATE SET doc = excluded.doc, updated_ms = excluded.updated_ms, updated_by = excluded.updated_by""",
+                (doc["sat_id"], json.dumps(doc), now_ms(), user))
+
+    def delete_sat(self, sat_id: str) -> int:
+        self._x("DELETE FROM sat_files WHERE sat_id = ?", (sat_id,), commit=False)
+        return self._x("DELETE FROM sat_docs WHERE sat_id = ?", (sat_id,))
+
+    def save_sat_file(self, sat_id: str, name: str, data: bytes, sha256: str) -> None:
+        self._x("""INSERT INTO sat_files (sat_id, name, data, sha256, created_ms) VALUES (?, ?, ?, ?, ?)
+                   ON CONFLICT (sat_id, name) DO UPDATE SET data = excluded.data, sha256 = excluded.sha256, created_ms = excluded.created_ms""",
+                (sat_id, name, data, sha256, now_ms()))
+
+    def get_sat_file(self, sat_id: str, name: str) -> bytes | None:
+        rows = self._q("SELECT data FROM sat_files WHERE sat_id = ? AND name = ?", (sat_id, name))
+        return bytes(rows[0][0]) if rows else None

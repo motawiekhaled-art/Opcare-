@@ -130,6 +130,7 @@ class AlarmEngine:
         self.units: dict[str, str | None] = {}
         self.stats = {"activations": 0, "evaluations": 0}
         self.listeners: list = []          # fn([(event, alarm view)]) after every commit (notifications, roadmap 2.2)
+        self.external: dict[str, Rule] = {}   # rules raised by other services, not by values (analytics insights, 6.1)
 
     # ------------------------------------------------------------------ model
     async def load(self) -> None:
@@ -140,11 +141,12 @@ class AlarmEngine:
     async def rebuild(self) -> None:
         """Rules from the database, expanded to the tags they watch (template rules: every asset of the template)."""
         rules = {d["rule_id"]: Rule(d) for d in await self.store.run(self.store.list_alarm_rules)}
+        rules.update(self.external)
         index: dict[str, list] = {}
         tag_rules = [r for r in rules.values() if r.enabled and "tag" in r.target]
         owners = await self.store.run(self.store.tag_assets, sorted({r.target["tag"] for r in tag_rules})) if tag_rules else {}
         for r in rules.values():
-            if not r.enabled:
+            if not r.enabled or r.id in self.external:
                 continue
             if "tag" in r.target:
                 index.setdefault(r.target["tag"], []).append((r, owners.get(r.target["tag"])))
@@ -156,8 +158,8 @@ class AlarmEngine:
         self.units = {t: i.get("unit") for t, i in info.items()}
         self.rules, self.index = rules, index
         # alarms whose rule went away (deleted, disabled, the asset changed) leave the list
-        gone = [aid for aid, a in self.alarms.items() if a["rule_id"] not in rules or not rules[a["rule_id"]].enabled
-                or not any(r.id == a["rule_id"] for r, _ in index.get(a["tag_id"], []))]
+        gone = [aid for aid, a in self.alarms.items() if a["rule_id"] not in self.external and (
+                a["rule_id"] not in rules or not rules[a["rule_id"]].enabled or not any(r.id == a["rule_id"] for r, _ in index.get(a["tag_id"], [])))]
         if gone:
             for aid in gone:
                 self.alarms.pop(aid, None)
@@ -299,6 +301,30 @@ class AlarmEngine:
                     fn(out)
                 except Exception as exc:                       # a listener must never break the alarm engine
                     log.warning("alarm listener: %s", exc)
+
+    # ------------------------------------------------------------------ alarms raised by other services
+    def register_external(self, doc: dict) -> Rule:
+        """A rule that no value drives: another service (the analytics, 6.1) raises and clears its alarms."""
+        r = Rule({"target": {"external": True}, "condition": {"type": "equals", "value": True}, **doc})
+        self.external[r.id] = r
+        self.rules[r.id] = r
+        return r
+
+    async def raise_external(self, rule_id: str, target: str, asset: str | None, active: bool, message: str | None = None,
+                             value=None) -> None:
+        """Active or cleared, journaled and notified like any alarm (the message replaces the rule's text)."""
+        rule = self.external[rule_id]
+        aid = f"{rule_id}|{target}"
+        cur = self.alarms.get(aid)
+        if bool(cur and cur["active"]) == active:
+            return
+        changes, gone, events = {}, [], []
+        self._transition(aid, rule, target, asset, active, value, now_ms(), changes, gone, events)
+        a = self.alarms.get(aid)
+        if a is not None and active and message:
+            a["message"] = message
+            events[-1] = events[-1][:9] + (message,) + events[-1][10:]
+        await self._commit(changes, gone, events)
 
     # ------------------------------------------------------------------ operator actions
     def _get(self, aid: str) -> dict:

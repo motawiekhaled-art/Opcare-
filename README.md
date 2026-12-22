@@ -130,6 +130,22 @@ the technicians' app — the **Maintenance** tab.
   - the record of every command.
 
   Its FAT runs on the software rig in `pilots/control-rig`.
+- Security (step 5.3, `security/README.md`): hardening, zones and conduits, the automated penetration test and the
+  IEC 62443-3-3 SL 2 gap assessment.
+- Site acceptance (Gate 5, `docs/sat/site-acceptance-test.md`, the **Acceptance** tab): a SAT made from the site's
+  configuration and run with the client's witness. Field readings are checked against the platform, the link-loss
+  and power-cut tests are judged from the platform's records, and the platform issues and certifies a PDF that
+  Opcare and the client e-sign. The signed file is verified back. The dress rehearsal is `pilots/gated-community`
+  GC.14.
+- Anomaly detection and forecasting (step 6.1, `docs/analytics/anomaly-detection-and-forecasting.md`, the
+  **Insights** tab): every hour the history is checked for values out of their usual pattern, stuck or drifting
+  readings, villa leaks and network losses, tanks, bearings and bins heading for their limit, and tomorrow's energy
+  demand is forecast. Statistics by default, machine learning where the backtest shows a clear gain; each insight says
+  why, people confirm or dismiss it, and rules promote insights to alarms. The backtest on the twin is GC.15.
+- Predictive maintenance (step 6.2, `docs/analytics/predictive-maintenance.md`, **Maintenance › Failure risk**):
+  every pump, chiller, AHU, transformer, lift and barrier gets a daily failure risk for the next 30 days from its
+  condition (its signals against how it ran when healthy) and its type's failure history, with the reasons; a high
+  risk raises a work order request for the planner. The backtest on the twin is GC.16.
 
 ## Production (Phase 4)
 
