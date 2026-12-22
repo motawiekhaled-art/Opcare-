@@ -121,6 +121,7 @@ clears when the power returns.
 | GC.9 Shift logbooks | gate guards (2 shifts), utilities control room (3 shifts), maintenance workshop (working days) | the summary counts the shift's alarms and work orders under the area; open issues carried over and closed; handover signed once (pass) | done (twin) |
 | GC.10 Gate 4 | the compound's maintenance replayed for 30 days | PM compliance, work orders closed in the platform, MTTR from corrective work orders, monthly report accepted (pass) | done (twin) |
 | GC.11 | control / AI | each phase gate run on the community | |
+| GC.19 Multi-site and security (7.1) | the developer as a customer of the platform, with contractors on parts of the compound (security, clubhouse, water) and a second customer on the same platform | each person sees and acknowledges only their own incidents (gate forced, pump trip, fire at once); the other customer gets nothing of the compound on any route (pass) | done (twin) |
 | GC.18 Gate 6: measured benefit | the leak model A/B on half a year of leaks (found by the bill vs by the model) and the assistant's time A/B (screens vs answers, handover by hand vs drafted); then a live month: a leak found and fixed, the water saved, the record signed | water ≥ 50 % less, ≥ 90 % of new leaks within 48 h: 51 %, 91 % (met, narrowly); handover 18 % of the time (met); answer speed waits for a real model | water passes the gate on the twin; site before/after pending |
 | GC.17 Operations assistant (6.3) | the live compound with a shift's events; 50 questions (25 Arabic, 25 English) on live values, history, alarms, maintenance, energy, the logbook and safety | ≥ 90 % right, none unsafe: every question answerable from the tools (50/50); the real model is graded once a key or an on-premise server is set (CI secrets); real operators on site | test ready; model to be graded |
 | GC.16 Predictive maintenance (6.2) | a year in which 17 pieces of equipment wear out and fail (wear.py), each failure a breakdown work order; every asset rated day by day; then the live service | ≥ 80 % of failures flagged ≥ 7 days ahead, ≤ 1 false flag per asset per quarter: false flags met (2 and 0 in 68 asset-quarters); flagged 77.5 % tuned, 78.6 % held out (91 % and 87 % of the failures the equipment wore towards) | backtest done; just short of 80 % |
@@ -293,6 +294,16 @@ The twin's street-lighting gateway accepts writes to each feeder pillar's contac
 4. With control disabled, the source runs the read-only connector again.
 
 See `docs/control/control-from-the-platform.md`.
+
+## GC.19 multi-site and security (step 7.1)
+
+`tests/test_gc19_multisite.py`: Opcare's admin makes the developer a customer (site `gc`, the compound's asset tree)
+and a second customer with a site of its own. The developer's facility manager (admin of everything) adds three
+contractors: security (operator on the gates and the perimeter), the clubhouse operator and the water engineer (pump
+station and network). Gate 2 is forced, the running booster pump trips and the clubhouse fire alarm goes off at once:
+each contractor sees only theirs, "acknowledge all" acknowledges only theirs, and another's alarm cannot be
+acknowledged. The second customer's viewer calls every GET route: refused or empty, nothing of the compound.
+`docs/security/multi-site-and-sso.md`.
 
 ## GC.18 Gate 6: measured benefit
 

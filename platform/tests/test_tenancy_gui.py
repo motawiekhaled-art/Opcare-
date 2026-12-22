@@ -100,3 +100,48 @@ def test_customers_roles_and_sign_in_in_a_browser():
             await browser.close()
             assert not errors, errors
     asyncio.run(run())
+
+
+def test_hosted_demo_customers_panel(tmp_path):
+    """The hosted demo (tools/demo/web/mock-backend.js, no server): Opcare's admin adds a customer and a person with
+    roles on equipment (single sign-on itself needs the real platform)."""
+    pw = pytest.importorskip("playwright.async_api")
+    import importlib.util
+    root = pathlib.Path(__file__).resolve().parents[2]
+    spec = importlib.util.spec_from_file_location("build_web_demo", root / "tools" / "demo" / "build_web_demo.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    page_file = tmp_path / "demo.html"
+    page_file.write_text("<!DOCTYPE html><html><head><meta charset='utf-8'></head><body>" + mod.build() + "</body></html>", encoding="utf-8")
+
+    async def run():
+        async with pw.async_playwright() as p:
+            browser = await p.chromium.launch()
+            pg = await browser.new_page(viewport={"width": 1440, "height": 1000})
+            errors = []
+            pg.on("pageerror", lambda e: errors.append(str(e)))
+            await pg.goto(page_file.as_uri())
+            if await pg.locator("#login-user").is_visible():
+                await pg.fill("#login-user", "admin")
+                await pg.fill("#login-pass", "Opcare@2026")
+                await pg.click("#login-btn")
+            await pg.wait_for_selector("#source-list")
+            await pg.click("#tab-admin")
+            await pg.wait_for_selector("#add-tenant")
+            await pg.click("#add-tenant")
+            await pg.fill("#t-id", "giza-power")
+            form = pg.locator("#tenant-form")
+            await form.locator("label:has-text('Name') input").first.fill("Giza Power")
+            await form.locator("input[type=checkbox]").first.check()
+            await pg.click("#t-save")
+            await pg.wait_for_selector('[data-tenant="giza-power"]')
+            await pg.click("#add-user")
+            await pg.fill("#u-name", "Hany Operator")
+            await pg.fill("#u-user", "hany")
+            await pg.select_option("#u-tenant", "giza-power")
+            await pg.click("#u-create")
+            await pg.wait_for_selector('tr[data-user="hany"]')
+            assert "giza power" in (await pg.inner_text('tr[data-user="hany"]')).lower()
+            await browser.close()
+            assert not errors, errors
+    asyncio.run(run())

@@ -93,12 +93,13 @@
 
   function addForm() {
     const pw = state.newPassword = state.newPassword || generatePassword();
+    const d = state.userDraft || {};
     return h("form", {class: "user-form", id: "user-form", onsubmit: createUser},
-      h("label", {}, "Full name", h("input", {id: "u-name", required: true, placeholder: "e.g. Ahmed Hassan", maxlength: 100})),
+      h("label", {}, "Full name", h("input", {id: "u-name", required: true, placeholder: "e.g. Ahmed Hassan", maxlength: 100, value: d.name})),
       h("label", {}, "User name (to sign in)", h("input", {id: "u-user", required: true, pattern: "[a-z0-9][a-z0-9._\\-]{1,31}", placeholder: "e.g. ahmed.hassan",
-        autocapitalize: "none", spellcheck: "false", title: "2-32 lower case letters, digits, dot, dash or underscore"})),
-      h("label", {}, "E-mail (optional)", h("input", {id: "u-email", type: "email", maxlength: 200})),
-      customer() ? null : h("label", {}, "Customer", h("select", {id: "u-tenant", onchange: (e) => { state.newTenant = e.target.value; render(); }},
+        autocapitalize: "none", spellcheck: "false", title: "2-32 lower case letters, digits, dot, dash or underscore", value: d.user})),
+      h("label", {}, "E-mail (optional)", h("input", {id: "u-email", type: "email", maxlength: 200, value: d.email})),
+      customer() ? null : h("label", {}, "Customer", h("select", {id: "u-tenant", onchange: (e) => { keepDraft(); state.newTenant = e.target.value; render(); }},
         h("option", {value: ""}, "Opcare staff (all sites)"), state.tenantList.map((t) => h("option", {value: t.tenant_id, selected: state.newTenant === t.tenant_id ? true : undefined}, t.name)))),
       (customer() || state.newTenant) ? h("div", {style: "grid-column: 1 / -1"}, h("span", {class: "muted small"}, "Roles on equipment (a role holds for everything under it)"),
         roleRows(state.newRoles, customer() ? me().tenant.tenant_id : state.newTenant))
@@ -110,7 +111,12 @@
       state.formError ? h("p", {class: "error", role: "alert", style: "grid-column: 1 / -1; margin: 0"}, state.formError) : null,
       h("div", {class: "actions", style: "grid-column: 1 / -1"},
         h("button", {type: "submit", class: "btn primary", id: "u-create"}, "Create user"),
-        h("button", {type: "button", class: "btn ghost", onclick: () => { state.adding = false; state.newPassword = null; render(); }}, "Cancel")));
+        h("button", {type: "button", class: "btn ghost", onclick: () => { state.adding = false; state.newPassword = null; state.userDraft = null; render(); }}, "Cancel")));
+  }
+
+  function keepDraft() {                         // a re-render (choosing the customer, adding a role) keeps what was typed
+    state.userDraft = {name: $("u-name")?.value, user: $("u-user")?.value, email: $("u-email")?.value};
+    if ($("u-pass")) state.newPassword = $("u-pass").value;
   }
 
   async function createUser(ev) {
@@ -121,7 +127,7 @@
       ...(tenant ? {tenant, roles: state.newRoles} : {})};
     const r = await api("/api/users", "POST", body);
     if (!r.ok) { state.formError = msg(r); render(); return; }
-    state.adding = false; state.newPassword = null; state.formError = null; state.newRoles = [{asset: "*", role: "viewer"}]; state.newTenant = "";
+    state.adding = false; state.newPassword = null; state.formError = null; state.newRoles = [{asset: "*", role: "viewer"}]; state.newTenant = ""; state.userDraft = null;
     toast(`${r.data.name} (${r.data.username}) can now sign in${r.data.tenant ? "" : ` as ${r.data.role}`}.`);
     await open();
   }
@@ -203,8 +209,8 @@
         h("option", {value: "*", selected: r.asset === "*" ? true : undefined}, "All of the organization's sites"),
         assets.map((a) => h("option", {value: a.asset_id, selected: r.asset === a.asset_id ? true : undefined}, "\u00a0\u00a0".repeat(depth.get(a.asset_id)) + assetLabel(a.asset_id)))),
       h("select", {"aria-label": "Role", onchange: (e) => { r.role = e.target.value; }}, ROLE_ORDER.map((x) => h("option", {value: x, selected: r.role === x ? true : undefined}, roleName(x)))),
-      rows.length > 1 ? h("button", {type: "button", class: "btn ghost", "aria-label": "Remove this role", onclick: () => { rows.splice(i, 1); render(); }}, "Remove") : null)),
-      h("button", {type: "button", class: "btn", onclick: () => { rows.push({asset: "*", role: "viewer"}); render(); }}, "Add a role"));
+      rows.length > 1 ? h("button", {type: "button", class: "btn ghost", "aria-label": "Remove this role", onclick: () => { if ($("u-name")) keepDraft(); rows.splice(i, 1); render(); }}, "Remove") : null)),
+      h("button", {type: "button", class: "btn", onclick: () => { if ($("u-name")) keepDraft(); rows.push({asset: "*", role: "viewer"}); render(); }}, "Add a role"));
   }
   function accessCell(u) {
     if (!u.tenant) return h("span", {class: "muted"}, "Opcare staff");

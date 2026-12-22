@@ -125,18 +125,23 @@ def insight_visible(sc, i: dict) -> bool:
 
 
 class Tree:
-    """The asset tree and the tag bindings, read from the store and kept for a few seconds."""
-    TTL = 10.0
+    """The asset tree, the tag bindings and the tags named unlike their site, read from the store. A change through the
+    platform (assets, bindings, sources) marks it dirty: it is read again before the next check. Every TTL seconds it
+    is also read again in the background (a safety net), while checks go on with what is loaded."""
+    TTL = 300.0
 
     def __init__(self, store):
         self.store = store
         self.at = 0.0
+        self.dirty = True
+        self._bg = None
         self.parent: dict[str, str | None] = {}
         self.bound: dict[str, str] = {}
         self.odd_site: dict[str, str] = {}            # tags whose id does not start with their site
 
     def fresh(self) -> "Tree":
-        if time.monotonic() - self.at > self.TTL:
+        if self.dirty or time.monotonic() - self.at > self.TTL:
+            self.dirty = False
             assets = self.store.list_assets()
             self.parent = {a["asset_id"]: a.get("parent_id") for a in assets}
             self.bound = self.store.all_tag_assets()
@@ -148,7 +153,22 @@ class Tree:
         return self.odd_site.get(tag) or tag.split(".", 1)[0]
 
     def invalidate(self) -> None:
-        self.at = 0.0
+        self.dirty = True
+
+    async def ready(self) -> "Tree":
+        """Up to date for a check: read now if dirty; if only old, read again in the background."""
+        import asyncio
+        if self.dirty:
+            await self.store.run(self.fresh)
+        elif time.monotonic() - self.at > self.TTL and (self._bg is None or self._bg.done()):
+            self.at = time.monotonic()                   # one background read at a time
+            self.dirty = False
+
+            async def again():
+                self.at = 0.0
+                await self.store.run(self.fresh)
+            self._bg = asyncio.ensure_future(again())
+        return self
 
     def ancestors(self, aid: str) -> list[str]:
         out, seen = [], set()
@@ -185,11 +205,11 @@ class Tenancy:
         if not acc or not acc.get("tenant"):
             return ALL
         t = self.tenants.get(acc["tenant"]) or {"tenant_id": acc["tenant"], "sites": [], "roots": []}
-        return Scope(t, acc.get("assignments") or [], self.tree.fresh())
+        return Scope(t, acc.get("assignments") or [], self.tree)
 
     async def scope_async(self, username: str | None, kind: str = "user"):
-        if kind != "token" and username in self.access and time.monotonic() - self.tree.at > self.tree.TTL:
-            await self.store.run(self.tree.fresh)
+        if kind != "token" and (self.access.get(username) or {}).get("tenant"):
+            await self.tree.ready()
         return self.scope(username, kind)
 
     # -- tenants (Opcare staff)
@@ -236,7 +256,7 @@ class Tenancy:
     def check_assignments(self, tenant: dict, items) -> list[dict]:
         if not isinstance(items, list) or not items:
             raise ApiError(400, "BAD_REQUEST", "roles: at least one {asset, role}")
-        tree = self.tree.fresh()
+        tree = self.tree                                  # callers make it ready() first
         out = []
         for a in items:
             if not isinstance(a, dict) or a.get("role") not in ROLES or not a.get("asset"):
@@ -259,6 +279,7 @@ class Tenancy:
         t = self.tenants.get(tenant_id)
         if not t:
             raise ApiError(400, "BAD_REQUEST", f"no tenant {tenant_id}")
+        await self.tree.ready()
         asg = self.check_assignments(t, assignments)
         doc = {"username": username, "tenant": tenant_id, "assignments": asg, "source": source, "external_id": external_id}
         await self.store.run(self.store.save_access, doc)

@@ -14,7 +14,8 @@ Accounts made this way have no password on the platform (their password lives wi
           part is read afterwards (no signature wrapping); then the destination, audience, validity window and
           InResponseTo of a request this platform sent, each request id used once.
     LDAP  the platform binds with a service account, finds the person with the provider's filter, binds as them with
-          the password they typed, and reads their groups (memberOf). ldaps:// or StartTLS (ldap3, LGPL, as a library).
+          the password they typed, and reads their groups (memberOf, or with group_base a search for the groups that
+          list them). ldaps:// or StartTLS (ldap3, LGPL, as a library).
 
 The browser flows end with a one-use code in the address fragment (never sent to a server): the page swaps it for a
 session at POST /api/sso/redeem within 60 seconds.
@@ -169,6 +170,7 @@ class SSO:
         if not roles:
             await st.run(st.audit, username_hint or "?", "sso.refused", tenant["tenant_id"], f"{where}: none of the mapped groups ({len(list(groups or []))} groups)")
             raise ApiError(403, "SSO_NO_ROLE", "you signed in, but none of your groups gives you a role on this platform: ask your administrator")
+        await self.p.tenancy.tree.ready()
         roles = self.p.tenancy.check_assignments(tenant, roles)
         acc = next((a for a in self.p.tenancy.access.values() if a.get("source") == source and a.get("external_id") == external_id), None)
         if acc:
@@ -407,6 +409,12 @@ class SSO:
             attrs = [a for a in (gattr, prov.get("name_attribute") or "cn", prov.get("email_attribute") or "mail", prov.get("id_attribute") or "entryUUID")]
             svc.search(prov["user_base"], prov["user_filter"].replace("{username}", escape_filter_chars(username)), attributes=attrs, size_limit=2)
             found = list(svc.entries)
+            group_names = []
+            if len(found) == 1 and prov.get("group_base"):     # directories without memberOf: the groups that list the person
+                flt = (prov.get("group_filter") or "(|(member={dn})(uniqueMember={dn})(memberUid={username}))")
+                flt = flt.replace("{dn}", escape_filter_chars(found[0].entry_dn)).replace("{username}", escape_filter_chars(username))
+                svc.search(prov["group_base"], flt, attributes=["cn"], size_limit=500)
+                group_names = [str(g["cn"].value) for g in svc.entries if "cn" in g]
         finally:
             svc.unbind()
         if len(found) != 1:
@@ -426,7 +434,7 @@ class SSO:
             except (KeyError, IndexError, AttributeError):
                 return []
             return [str(x) for x in v]
-        groups = val(gattr)
+        groups = val(gattr) + group_names
         name = (val(prov.get("name_attribute") or "cn") or [username])[0]
         email = (val(prov.get("email_attribute") or "mail") or [None])[0]
         ext = (val(prov.get("id_attribute") or "entryUUID") or [dn])[0]

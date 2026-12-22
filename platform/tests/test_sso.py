@@ -33,7 +33,7 @@ from cryptography.x509.oid import NameOID  # noqa: E402
 from lxml import etree  # noqa: E402
 
 from daq_platform.sso import roles_for  # noqa: E402
-from test_tenancy import PW, Stack, setup  # noqa: E402
+from test_tenancy import Stack, setup  # noqa: E402
 
 ISS = "https://idp.zq-dev.example"
 MAPPING = [{"group": "pump-operators", "asset": "zqa-ps", "role": "operator"}, {"group": "site-viewers", "asset": "*", "role": "viewer"},
@@ -303,6 +303,9 @@ def test_ldap_and_active_directory():
                                                                   "objectClass": "person", "memberOf": ["CN=Pump-Operators,OU=Groups,DC=zq,DC=local"]})
     seed.strategy.add_entry("uid=nour,ou=people,dc=zq,dc=local", {"uid": "nour", "cn": "Nour", "userPassword": "Nour-pw-2026", "objectClass": "person",
                                                                   "memberOf": ["CN=Finance,OU=Groups,DC=zq,DC=local"]})
+    seed.strategy.add_entry("uid=hala,ou=people,dc=zq,dc=local", {"uid": "hala", "cn": "Hala", "userPassword": "Hala-pw-2026", "objectClass": "person"})
+    seed.strategy.add_entry("cn=site-viewers,ou=groups,dc=zq,dc=local", {"cn": "site-viewers", "objectClass": "groupOfNames",
+                                                                         "member": ["uid=hala,ou=people,dc=zq,dc=local"]})
 
     async def run():
         async with Stack() as s:
@@ -331,4 +334,13 @@ def test_ldap_and_active_directory():
             assert st == 403 and r["error"]["code"] == "SSO_NO_ROLE"
             st, r = await s.call("POST", "/api/sso/ldap", None, {"tenant": "bolt", "provider": "ad", "username": "omar", "password": "Omar-pw-2026"})
             assert st == 404                                              # another tenant's door does not open with this directory
+            st, sess = await ldap("hala", "Hala-pw-2026")                # no memberOf: without a group search, no role
+            assert st == 403
+            st, r = await s.call("PUT", "/api/tenants/acme", tok["staff"], {"name": "Zq Developments", "sites": ["zqa"], "roots": ["zqa"],
+                                                                            "sso": [{**prov, "bind_password": "", "group_base": "ou=groups,dc=zq,dc=local"}]})
+            assert st == 200
+            st, sess = await ldap("hala", "Hala-pw-2026")                # directories without memberOf: the groups that list the person
+            assert st == 200, sess
+            st, me = await s.call("GET", "/api/me", sess["token"])
+            assert me["roles"] == [{"asset": "*", "role": "viewer"}]
     asyncio.run(run())

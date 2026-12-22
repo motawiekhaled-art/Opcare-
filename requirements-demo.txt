@@ -13,3 +13,7 @@ asyncssh==2.*
 reportlab>=4.1
 XlsxWriter>=3.1
 segno>=1.5
+# single sign-on (roadmap 7.1): PyJWT (MIT), signxml (Apache-2.0), ldap3 (LGPL-3.0, used unmodified as a library)
+PyJWT>=2.8,<3
+signxml>=4,<5
+ldap3>=2.9,<3

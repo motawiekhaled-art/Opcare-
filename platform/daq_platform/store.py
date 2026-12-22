@@ -564,14 +564,45 @@ class Store:
         return {"asset_id": aid, "parent_id": parent, "kind": kind, "name": name, "name_ar": name_ar or None, "description": desc or "",
                 "attrs": self._json(attrs) or {}, "sort": sort, "template": template, "updated": ms_to_iso(ums), "updated_by": uby}
 
-    def list_assets(self) -> list[dict]:
-        counts = dict(self._q("SELECT asset_id, COUNT(*) FROM asset_tags GROUP BY asset_id"))
+    def list_assets(self, roots: list[str] | None = None) -> list[dict]:
+        """Every asset with its number of bound tags; with roots, only the trees under them (a tenant's, 7.1)."""
+        if roots is None:
+            counts = dict(self._q("SELECT asset_id, COUNT(*) FROM asset_tags GROUP BY asset_id"))
+            rows = self._q(f"SELECT {self.ASSET_COLS} FROM assets ORDER BY sort, name")
+        else:
+            if not roots:
+                return []
+            sub = f"""WITH RECURSIVE sub(id) AS (SELECT asset_id FROM assets WHERE asset_id IN ({', '.join('?' * len(roots))})
+                      UNION ALL SELECT a.asset_id FROM assets a JOIN sub ON a.parent_id = sub.id)"""
+            counts = dict(self._q(sub + " SELECT b.asset_id, COUNT(*) FROM asset_tags b JOIN sub ON b.asset_id = sub.id GROUP BY b.asset_id", tuple(roots)))
+            rows = self._q(sub + f" SELECT {self.ASSET_COLS} FROM assets JOIN sub ON assets.asset_id = sub.id ORDER BY sort, name", tuple(roots))
         out = []
-        for row in self._q(f"SELECT {self.ASSET_COLS} FROM assets ORDER BY sort, name"):
+        for row in rows:
             a = self._asset(row)
             a["tags"] = counts.get(a["asset_id"], 0)
             out.append(a)
         return out
+
+    def asset_family(self, asset_id: str) -> dict | None:
+        """One asset (with its tag count), the way down to it from its root, and its children: an asset page without
+        reading every asset."""
+        rows = self._q(f"SELECT {self.ASSET_COLS} FROM assets WHERE asset_id = ?", (asset_id,))
+        if not rows:
+            return None
+        a = self._asset(rows[0])
+        path = [self._asset(r) for r in self._q(f"""WITH RECURSIVE up(id, depth) AS (SELECT parent_id, 1 FROM assets WHERE asset_id = ?
+                     UNION ALL SELECT a.parent_id, up.depth + 1 FROM assets a JOIN up ON a.asset_id = up.id WHERE up.depth < 50)
+                     SELECT {self.ASSET_COLS} FROM assets JOIN up ON assets.asset_id = up.id ORDER BY up.depth DESC""", (asset_id,))]
+        children = [self._asset(r) for r in self._q(f"SELECT {self.ASSET_COLS} FROM assets WHERE parent_id = ?", (asset_id,))]
+        ids = [asset_id] + [c["asset_id"] for c in children]
+        counts: dict = {}
+        for i in range(0, len(ids), 500):
+            part = ids[i:i + 500]
+            counts.update(self._q(f"SELECT asset_id, COUNT(*) FROM asset_tags WHERE asset_id IN ({', '.join('?' * len(part))}) GROUP BY asset_id", tuple(part)))
+        a["tags"] = counts.get(asset_id, 0)
+        for c in children:
+            c["tags"] = counts.get(c["asset_id"], 0)
+        return {"asset": a, "path": path, "children": children}
 
     def get_asset(self, asset_id: str) -> dict | None:
         rows = self._q(f"SELECT {self.ASSET_COLS} FROM assets WHERE asset_id = ?", (asset_id,))

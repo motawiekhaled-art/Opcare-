@@ -487,6 +487,7 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             t = platform.tenancy.tenants.get(tenant)
             if not t:
                 raise ApiError(400, "BAD_REQUEST", f"no tenant {tenant}")
+            await platform.tenancy.tree.ready()
             roles = platform.tenancy.check_assignments(t, data.get("roles"))
             data = {**data, "role": platform.tenancy.top_role(roles)}
         u = await accounts.create_user(who["user"], data)
@@ -2206,8 +2207,8 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
     # -------------------------------------------------------------- assets (ISA-95 hierarchy, roadmap step 1.1)
     async def list_assets(request):
         who = await auth(request, "viewer", tenant=True)
-        out = await assets.tree()
         sc = scope_of(who)
+        out = await assets.tree(None if sc.everything else sorted(sc.roots))
         if not sc.everything:
             parent = {a["asset_id"]: a["parent_id"] for a in out["assets"]}
             keep = set()

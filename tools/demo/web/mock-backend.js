@@ -5675,6 +5675,7 @@
   addUser("ahmed.hassan", "Ahmed Hassan", "engineer", "Engineer@2026", false, "ahmed@example.com");
   addUser("control.room", "Control Room", "viewer", "Viewer@2026", false);
   const publicUser = (u) => { const {password, ...rest} = u; return rest; };
+  const tenants = new Map();                     // customers (7.1)
   function passwordProblem(pw, username) {
     if (typeof pw !== "string" || pw.length < 10) return "the password needs at least 10 characters";
     if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return "the password needs letters and at least one digit";
@@ -5690,7 +5691,7 @@
     return {u};
   }
   function needs(path, method) {
-    if (path.startsWith("/api/users") || (path.startsWith("/api/sources/") && method === "DELETE")) return "admin";
+    if (path.startsWith("/api/users") || path.startsWith("/api/tenants") || (path.startsWith("/api/sources/") && method === "DELETE")) return "admin";
     if (path.startsWith("/api/secrets") || path === "/api/opcua-certificate" || path === "/api/sources-check" || path === "/api/sources-test" || path === "/api/sources-browse" ||
       (path.startsWith("/api/sources") && method !== "GET" && !/\/admin\/(ping|get_diagnostics)$/.test(path))) return "engineer";
     if (path === "/api/audit") return "admin";
@@ -5745,7 +5746,22 @@
       audit.unshift({ts: iso(now()), user: who.username, action: "change_password", target: who.username, detail: ""});
       return json(null, 204);
     }
-    if (p === "/api/users" && method === "GET") return json({users: [...users.values()].sort((a, b) => a.username.localeCompare(b.username)).map(publicUser), roles: ROLE_TEXT});
+    // customers (roadmap 7.1): kept in the page; single sign-on itself needs the real platform
+    if (p === "/api/tenants" && method === "GET") {
+      const sites = [...new Set([...sources.values()].map((x) => x.config?.site || x.site).filter(Boolean))].sort();
+      return json({tenants: [...tenants.values()].map((t) => ({...t, users: [...users.values()].filter((u) => u.tenant === t.tenant_id).length})),
+        sites, roots: aTree().assets.filter((x) => !x.parent_id).map((x) => ({asset_id: x.asset_id, name: x.name, kind: x.kind}))});
+    }
+    if ((m = p.match(/^\/api\/tenants\/([a-z0-9][a-z0-9-]{1,39})$/)) && method === "PUT") {
+      if (!String(body?.name || "").trim()) return err(400, "BAD_REQUEST", "name");
+      const sso = (body.sso || []).map(({client_secret, bind_password, ...x}) => ({...x, has_secret: !!(client_secret || bind_password)}));
+      const t = {tenant_id: m[1], name: body.name.trim(), name_ar: body.name_ar || null, sites: body.sites || [], roots: body.roots || [], sso, active: true};
+      tenants.set(m[1], t);
+      audit.unshift({ts: iso(now()), user: who.username, action: "tenant.save", target: m[1], detail: `sites ${JSON.stringify(t.sites)}`});
+      return json({...t, users: 0});
+    }
+    if (p === "/api/users" && method === "GET") return json({users: [...users.values()].sort((a, b) => a.username.localeCompare(b.username)).map(publicUser),
+      roles: ROLE_TEXT, tenants: [...tenants.values()].map((t) => ({tenant_id: t.tenant_id, name: t.name}))});
     if (p === "/api/users" && method === "POST") {
       const name = String(body?.username || "").trim().toLowerCase();
       if (!/^[a-z0-9][a-z0-9._-]{1,31}$/.test(name)) return err(400, "BAD_REQUEST", "user name: 2-32 lower case letters, digits, dot, dash or underscore");
@@ -5754,6 +5770,7 @@
       if (prob) return err(400, "WEAK_PASSWORD", prob);
       if (users.has(name)) return err(409, "EXISTS", `user ${name} already exists`);
       addUser(name, String(body.name || "").trim() || name, body.role, body.password, body.must_change_password !== false, body.email || null);
+      if (body.tenant && tenants.has(body.tenant)) { const u = users.get(name); u.tenant = body.tenant; u.roles = body.roles || []; u.source = "local"; }
       audit.unshift({ts: iso(now()), user: who.username, action: "create_user", target: name, detail: `role ${body.role}`});
       return json(publicUser(users.get(name)), 201);
     }
