@@ -113,6 +113,8 @@ class Platform:
         self.analytics = AnalyticsService(store, self)
         from .assistant import AssistantService
         self.assistant = AssistantService(store, self)
+        from .benefit import BenefitService
+        self.benefit = BenefitService(store, self)
         try:
             from .predictive import PredictiveService
             self.predictive = PredictiveService(store, self)
@@ -149,6 +151,7 @@ class Platform:
         await self.analytics.load()
         self.analytics.start()
         await self.assistant.load()
+        await self.benefit.load()
         if self.predictive:
             await self.predictive.load()
             self.predictive.start()

@@ -105,7 +105,7 @@ class FaultPlan:
         self.wear = [{"pump": 1, "start": start + 56 * DAY, "rate": 0.35}, {"pump": 2, "start": start + 119 * DAY, "rate": 0.3}]
         self.wear = [w for w in self.wear if w["start"] < until - 20 * DAY]
         self.replaced: dict[int, float] = {}
-        self.hidden = [{"use_case": "water", "kind": "leak", "target": v.id, "start": start, "end": until, "known": True}
+        self.hidden = [{"use_case": "water", "kind": "leak", "target": v.id, "start": start, "end": until, "known": True, "rate_lph": v.leak_lpm * 60}
                        for v in self.c.villas if v.leak_lpm > 0]
 
     # ------------------------------------------------------------------ hooks for backfill()
@@ -150,8 +150,10 @@ class FaultPlan:
     def labels(self) -> list[dict]:
         ms = lambda s: int(s * 1000)                                    # noqa: E731
         out = [{"use_case": f["use_case"], "kind": f["kind"], "target": f["tag"], "start_ms": ms(f["start"]), "end_ms": ms(f["end"])} for f in self.sensor]
-        out += [{"use_case": p["use_case"], "kind": p["kind"], "target": p["target"], "start_ms": ms(p["start"]), "end_ms": ms(p["end"])} for p in self.process]
-        out += [{"use_case": "water", "kind": "leak", "target": h["target"], "start_ms": ms(h["start"]), "end_ms": ms(h["end"]), "known": True} for h in self.hidden]
+        out += [{"use_case": p["use_case"], "kind": p["kind"], "target": p["target"], "start_ms": ms(p["start"]), "end_ms": ms(p["end"]),
+                 **({"rate_lph": 720.0} if p["incident"] == "villa_leak" else {})} for p in self.process]          # model.py: 12 l/min
+        out += [{"use_case": "water", "kind": "leak", "target": h["target"], "start_ms": ms(h["start"]), "end_ms": ms(h["end"]), "known": True,
+                 "rate_lph": h["rate_lph"]} for h in self.hidden]
         return out
 
     def windows(self) -> list[tuple[int, int, list[str]]]:

@@ -103,6 +103,34 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return data
 
     # -------------------------------------------------------------- endpoints
+    # -------------------------------------------------------------- measured benefit and Gate 6
+    async def bn_month(request):
+        await auth(request, "viewer")
+        return JSONResponse(await platform.benefit.month(request.query_params.get("month") or None))
+
+    async def bn_pdf(request):
+        await auth(request, "viewer")
+        m = request.query_params.get("month") or None
+        data = await platform.benefit.pdf(m)
+        name = f"benefit-{m or 'this-month'}.pdf"
+        return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    async def bn_settings(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.benefit.save_settings(await body_obj(request), who["user"]))
+
+    async def bn_gate(request):
+        await auth(request, "viewer")
+        return JSONResponse(platform.benefit.gate())
+
+    async def bn_ab(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.benefit.save_ab(await body_obj(request), who["user"]))
+
+    async def bn_sign(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await platform.benefit.sign(await body_obj(request), who["user"], who["role"]))
+
     # -------------------------------------------------------------- operations assistant (6.3)
     async def as_ask(request):
         who = await auth(request, "viewer")
@@ -1966,6 +1994,12 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/commands/points", cmd_points, methods=["GET"]),
         Route("/api/commands/{cid}", cmd_get, methods=["GET"]),
         Route("/api/commands/{cid}/{act}", cmd_decide, methods=["POST"]),
+        Route("/api/benefit", bn_month, methods=["GET"]),
+        Route("/api/benefit/report.pdf", bn_pdf, methods=["GET"]),
+        Route("/api/benefit/settings", bn_settings, methods=["PUT"]),
+        Route("/api/gate6", bn_gate, methods=["GET"]),
+        Route("/api/gate6/ab", bn_ab, methods=["POST"]),
+        Route("/api/gate6/sign", bn_sign, methods=["POST"]),
         Route("/api/assistant/ask", as_ask, methods=["POST"]),
         Route("/api/assistant/conversations", as_conversations, methods=["GET"]),
         Route("/api/assistant/conversations/{cid}/turns/{tid}/feedback", as_feedback, methods=["POST"]),
