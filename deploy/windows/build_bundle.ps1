@@ -5,7 +5,7 @@
       .\deploy\windows\build_bundle.ps1 -Out C:\opcare-1.0.0-windows
 
   The folder holds everything the server needs, so install.ps1 downloads nothing:
-      python-3.12.x-amd64.exe          the Python installer (python.org, PSF licence)
+      python-3.12.x-amd64.nupkg        Python (python.org's build, as a NuGet package: unpacked, no installer; PSF licence)
       mosquitto-2.x-install-windows-x64.exe   the MQTT broker (Eclipse Mosquitto, EPL-2.0 / EDL-1.0; a separate program)
       wheelhouse\                      the Python packages (requirements.txt), as wheels
       opcare\                          the platform, the connectors, the edge agent, the web pages, the schemas, deploy\
@@ -22,7 +22,9 @@ $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
 if (Test-Path $Out) { throw "$Out exists" }
 New-Item -ItemType Directory -Force -Path $Out, "$Out\wheelhouse", "$Out\opcare" | Out-Null
 $Out = (Resolve-Path $Out).Path
-Invoke-WebRequest "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-amd64.exe" -OutFile "$Out\python-$PythonVersion-amd64.exe"
+# Python as its NuGet package (python.org's full 64-bit build as a plain folder): no installer, no registry, so it never
+# collides with another Python on the server
+Invoke-WebRequest "https://www.nuget.org/api/v2/package/python/$PythonVersion" -OutFile "$Out\python-$PythonVersion-amd64.nupkg"
 Invoke-WebRequest "https://mosquitto.org/files/binary/win64/mosquitto-$MosquittoVersion-install-windows-x64.exe" -OutFile "$Out\mosquitto-$MosquittoVersion-install-windows-x64.exe"
 python -m pip download --disable-pip-version-check -q -r "$PSScriptRoot\requirements.txt" pip setuptools wheel -d "$Out\wheelhouse"
 if ($LASTEXITCODE) { throw "pip download failed" }

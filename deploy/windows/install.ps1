@@ -5,7 +5,7 @@
           [-DbUrl postgresql://opcare@dbserver/opcare -DbPasswordFile .\dbpass]  [-Licence .\plant.opcare-licence]
 
   Installs, from the media build_bundle.ps1 made:
-    C:\Opcare\python      Python (private copy, not on PATH)        C:\Opcare\venv   its packages (from the wheelhouse)
+    C:\Opcare\python      Python (a private copy unpacked from the media: no installer, not on PATH)        C:\Opcare\venv   its packages (from the wheelhouse)
     C:\Opcare\app         the platform, the connectors, the edge agent, the web pages
     Mosquitto             the site broker, as its Windows service "mosquitto" (TLS on 8883 for edge gateways)
     services              OpcarePlatform and OpcareEdge (automatic start, restart on failure)
@@ -44,10 +44,15 @@ if ($bad.Count) { throw "the media is damaged or changed: $($bad[0..9] -join ', 
 Write-Host "2/7 Python"
 $py = "$InstallDir\python\python.exe"
 if (-not (Test-Path $py)) {
-    $installer = Get-ChildItem "$Bundle\python-*-amd64.exe" | Select-Object -First 1
-    $p = Start-Process -Wait -PassThru $installer.FullName -ArgumentList "/quiet", "InstallAllUsers=1", "TargetDir=$InstallDir\python", "Include_launcher=0",
-        "Include_test=0", "Include_doc=0", "Shortcuts=0", "AssociateFiles=0", "PrependPath=0", "CompileAll=0"
-    if ($p.ExitCode) { throw "the Python installer failed ($($p.ExitCode))" }
+    $pkg = Get-ChildItem "$Bundle\python-*-amd64.nupkg" | Select-Object -First 1
+    $tmp = Join-Path $env:TEMP "opcare-python"
+    if (Test-Path $tmp) { Remove-Item -Recurse -Force $tmp }
+    Copy-Item $pkg.FullName "$tmp.zip" -Force
+    Expand-Archive "$tmp.zip" $tmp -Force
+    New-Item -ItemType Directory -Force -Path "$InstallDir\python" | Out-Null
+    Copy-Item -Recurse -Force "$tmp\tools\*" "$InstallDir\python"
+    Remove-Item -Recurse -Force $tmp, "$tmp.zip"
+    if (-not (Test-Path $py)) { throw "Python was not unpacked to $InstallDir\python" }
 }
 if (-not (Test-Path "$InstallDir\venv\Scripts\python.exe")) { & $py -m venv "$InstallDir\venv"; if ($LASTEXITCODE) { throw "venv failed" } }
 $vpy = "$InstallDir\venv\Scripts\python.exe"

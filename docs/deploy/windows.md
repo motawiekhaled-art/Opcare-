@@ -11,7 +11,7 @@ broker. Nothing is downloaded on the server.
 ```
 
 The folder holds:
-- the Python installer (python.org);
+- Python (python.org's build, as its NuGet package: unpacked, no installer);
 - the Mosquitto installer;
 - `wheelhouse\` (every Python package);
 - `opcare\` (the platform, the connectors, the edge agent and the web pages);
@@ -26,7 +26,7 @@ D:\opcare-1.0.0-windows\opcare\deploy\windows\install.ps1 -Bundle D:\opcare-1.0.
 
 What the installer does:
 1. Checks the media against `SHA256SUMS`.
-2. Installs a private Python in `C:\Opcare\python` (not on PATH) and its packages in `C:\Opcare\venv`, from the
+2. Unpacks a private Python in `C:\Opcare\python` (no installer, no registry, not on PATH) and its packages in `C:\Opcare\venv`, from the
    wheelhouse.
 3. Copies the program to `C:\Opcare\app`.
 4. Installs Mosquitto as its service `mosquitto`: plain listener on 127.0.0.1 only, TLS on 8883 for gateways.
