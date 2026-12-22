@@ -73,14 +73,20 @@ class Runner:
                     servicemanager.LogWarningMsg(f"Opcare {self.which} stopped by itself (exit code {code}); restarting")
 
     def stop(self):
+        """Ctrl+Break first (a clean shutdown where the child has a console), then end it after 8 s: a service has no
+        console, so the polite way often cannot reach the child, and Windows expects services to stop promptly."""
         self.stopping.set()
         p = self.proc
         if p and p.poll() is None:
             try:
                 p.send_signal(signal.CTRL_BREAK_EVENT)
-                p.wait(30)
             except Exception:                                   # noqa: BLE001
+                pass
+            try:
+                p.wait(8)
+            except subprocess.TimeoutExpired:
                 p.kill()
+                p.wait(10)
 
 
 if win32serviceutil:
@@ -93,7 +99,7 @@ if win32serviceutil:
             self.runner = Runner(self.which)
 
         def SvcStop(self):
-            self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING)
+            self.ReportServiceStatus(win32service.SERVICE_STOP_PENDING, waitHint=30000)   # Windows waits up to 30 s
             self.runner.stop()
             win32event.SetEvent(self.done)
 
