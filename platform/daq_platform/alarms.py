@@ -402,6 +402,8 @@ class AlarmEngine:
 
     def summary_of(self, views: list[dict]) -> dict:
         """The summary of some alarms (a tenant's, 7.1), in the shape of summary()."""
+        ids = {a["alarm_id"] for a in views}
+        last10 = sum(1 for t, x in self.recent if t >= now_ms() - 600_000 and x in ids)
         shown = [a for a in views if not a.get("shelved_until")]
         by_p = {p: {"active": 0, "unacked": 0} for p in PRIORITIES}
         for a in shown:
@@ -409,7 +411,7 @@ class AlarmEngine:
             p["active"] += a["active"]
             p["unacked"] += not a["acked"]
         return {"shown": len(shown), "active": sum(a["active"] for a in shown), "unacked": sum(not a["acked"] for a in shown),
-                "shelved": len(views) - len(shown), "by_priority": by_p, "rate_10min": None, "flood": False, "pending": None}
+                "shelved": len(views) - len(shown), "by_priority": by_p, "rate_10min": last10, "flood": last10 > FLOOD_PER_10MIN, "pending": None}
 
     def summary(self) -> dict:
         now = now_ms()

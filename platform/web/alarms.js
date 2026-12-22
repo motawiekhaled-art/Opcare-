@@ -97,7 +97,8 @@
   }
   function seg() {
     const t = (id, label) => h("a", {href: id === "active" ? "#alarms" : `#alarms-${id}`, id: `alarms-view-${id}`, role: "tab", class: st.view === id ? "on" : "", "aria-selected": String(st.view === id)}, label);
-    return h("div", {class: "seg", role: "tablist", "aria-label": "Alarms view"}, t("active", "Active"), t("history", "History"), t("rules", "Rules"), t("figures", "Figures"), t("notify", "Notify"));
+    return h("div", {class: "seg", role: "tablist", "aria-label": "Alarms view"}, t("active", "Active"), t("history", "History"),
+      ...(document.body.classList.contains("customer") ? [] : [t("rules", "Rules"), t("figures", "Figures"), t("notify", "Notify")]));
   }
   function render() {
     const root = $("view-alarms");

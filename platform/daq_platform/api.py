@@ -16,12 +16,13 @@ import os
 import re
 import pathlib
 import time
+import urllib.parse
 from datetime import date, datetime, timedelta
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -33,6 +34,7 @@ from .catalog import catalog as build_catalog
 from .security import LoginThrottle, SecurityMiddleware, StreamTickets
 from .services import ApiError, Platform
 from .tenancy import ALL, alarm_visible, insight_visible
+from .sso import SSO
 from .store import iso_to_ms, ms_to_iso, now_ms
 
 ROLES = {"viewer": 1, "operator": 2, "engineer": 3, "admin": 4}
@@ -330,6 +332,69 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
     async def sat_gate(request):
         await auth(request, "viewer")
         return JSONResponse(platform.sat.gate(request.path_params["sid"]))
+
+    # -- single sign-on for customers' people (7.1). Public by design: the identity provider vouches for the person
+    sso = SSO(platform, accounts) if accounts else None
+
+    def base_url(request) -> str:
+        return (platform.notify.public_url or str(request.base_url)).rstrip("/")
+
+    def sso_landing(code: str | None = None, error: str | None = None):
+        frag = f"sso={code}" if code else "sso-error=" + urllib.parse.quote(str(error or "sign-in failed")[:300])
+        return RedirectResponse(f"/#{frag}", status_code=303)
+
+    async def sso_options(request):
+        """The sign-in choices of one organization (its tenant id, typed on the sign-in page): none for an unknown one."""
+        tid = (request.query_params.get("tenant") or "").strip().lower()
+        if not sso:
+            return JSONResponse({"providers": []})
+        return JSONResponse({"providers": [{k: p[k] for k in ("id", "kind", "name", "tenant_name", "tenant_name_ar")} for p in sso.public_options() if p["tenant"] == tid]})
+
+    async def sso_start(request):
+        if not sso:
+            raise ApiError(404, "NOT_FOUND", "single sign-on is not set up")
+        tid, pid = request.path_params["tid"], request.path_params["pid"]
+        _, prov = sso.provider(tid, pid)
+        if prov["kind"] == "oidc":
+            return RedirectResponse(sso.oidc_start(tid, pid, base_url(request) + "/api/sso/oidc/callback"), status_code=302)
+        if prov["kind"] == "saml":
+            return RedirectResponse(sso.saml_start(tid, pid, base_url(request)), status_code=302)
+        raise ApiError(400, "BAD_REQUEST", "a directory (LDAP) sign-in takes a user name and password: POST /api/sso/ldap")
+
+    async def sso_oidc_callback(request):
+        q = request.query_params
+        try:
+            session = await sso.oidc_callback(q.get("state"), q.get("code"), q.get("error"), client_ip(request))
+        except ApiError as e:
+            return sso_landing(error=e.message)
+        return sso_landing(sso.issue_code(session))
+
+    async def sso_saml_acs(request):
+        form = dict(urllib.parse.parse_qsl((await request.body()).decode("utf-8", "replace"), keep_blank_values=True))   # no multipart package needed
+        try:
+            session = await sso.saml_acs(str(form.get("SAMLResponse") or ""), str(form.get("RelayState") or ""), client_ip(request))
+        except ApiError as e:
+            return sso_landing(error=e.message)
+        return sso_landing(sso.issue_code(session))
+
+    async def sso_saml_metadata(request):
+        return Response(sso.saml_metadata(base_url(request)), media_type="application/samlmetadata+xml")
+
+    async def sso_ldap(request):
+        ip = client_ip(request)
+        if throttle.blocked(ip):
+            raise ApiError(429, "LOCKED", "too many failed sign-ins from this address; try again in 5 minutes")
+        d = await body_obj(request)
+        try:
+            return JSONResponse(await sso.ldap_login(str(d.get("tenant") or ""), str(d.get("provider") or ""), d.get("username"), d.get("password"), ip))
+        except ApiError as e:
+            if e.status == 401:
+                throttle.failed(ip)
+            raise
+
+    async def sso_redeem(request):
+        d = await body_obj(request)
+        return JSONResponse(sso.redeem(d.get("code")))
 
     async def health(request):
         res = {"status": "ok", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "db": store.dialect}
@@ -2065,10 +2130,15 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         return JSONResponse({"deleted": request.path_params["rid"]})
 
     async def events(request):
-        await auth(request, "viewer")
+        who = await auth(request, "viewer", tenant=True)
         qp = request.query_params
         since = iso_to_ms(qp["since"]) if "since" in qp else 0
-        return JSONResponse(await store.run(store.events, min(int(qp.get("limit", 100)), 1000), since))
+        sc = scope_of(who)
+        if sc.everything:
+            return JSONResponse(await store.run(store.events, min(int(qp.get("limit", 100)), 1000), since))
+        site = {x["source_id"]: x.get("site") for x in await store.run(store.list_sources)}
+        rows = [e for e in await store.run(store.events, 1000, since) if sc.site_visible(site.get(e.get("source_id") or e.get("src")))]
+        return JSONResponse(rows[:min(int(qp.get("limit", 100)), 1000)])
 
     async def audit(request):
         await auth(request, "admin")
@@ -2106,7 +2176,8 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
                 a = msg.get("alarm") or {"tag_id": str(msg.get("alarm_id", "")).split("|", 1)[-1]}
                 return msg if alarm_visible(sc, a) else None
             if kind in ("status", "event"):
-                src = msg.get("source_id") or (msg.get("event") or {}).get("source_id")
+                ev = msg.get("event") or {}
+                src = msg.get("source_id") or ev.get("source_id") or ev.get("src")
                 return msg if src and sc.site_visible(source_site.get(src)) else None
             return None
 
@@ -2253,6 +2324,13 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/health", health),
         Route("/api/me", me),
         Route("/api/login", login, methods=["POST"]),
+        Route("/api/sso/options", sso_options, methods=["GET"]),
+        Route("/api/sso/start/{tid}/{pid}", sso_start, methods=["GET"]),
+        Route("/api/sso/oidc/callback", sso_oidc_callback, methods=["GET"]),
+        Route("/api/sso/saml/acs", sso_saml_acs, methods=["POST"]),
+        Route("/api/sso/saml/metadata", sso_saml_metadata, methods=["GET"]),
+        Route("/api/sso/ldap", sso_ldap, methods=["POST"]),
+        Route("/api/sso/redeem", sso_redeem, methods=["POST"]),
         Route("/api/logout", logout, methods=["POST"]),
         Route("/api/me/password", change_password, methods=["POST"]),
         Route("/api/users", list_users, methods=["GET"]),
@@ -2492,5 +2570,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/", index),
         Mount("/static", StaticFiles(directory=WEB_DIR), name="static"),
     ]
-    return Starlette(routes=routes, exception_handlers={ApiError: api_error, AccountError: account_error, ValueError: bad_value},
-                     middleware=[Middleware(SecurityMiddleware)])
+    app = Starlette(routes=routes, exception_handlers={ApiError: api_error, AccountError: account_error, ValueError: bad_value},
+                    middleware=[Middleware(SecurityMiddleware)])
+    app.state.sso = sso                                  # tests point it at fake identity providers
+    return app
