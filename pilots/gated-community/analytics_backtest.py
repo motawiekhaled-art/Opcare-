@@ -73,6 +73,7 @@ async def run(days: int = 182, db: str | None = None, out: pathlib.Path | None =
         log(f"models over {len(d.times)} hours: {len(d.pattern)} pattern tags, {len(d.villas)} villa meters, {len(d.tanks)} tanks, "
             f"{len(d.bearings)} bearings, {len(d.bins)} bins, {len((site_config()['energy'])['targets'])} energy meters")
         res = runner.backtest(d, plan.labels(), plan.windows(), TARGETS, t0 + WARMUP_DAYS * 86400_000, log=log)
+        res["labels"] = [x for x in plan.labels() if x["use_case"] == "water"]          # the leaks, for the Gate 6 A/B
         res["history"] = {"days": days, "seed": seed, "held_out": seed != 61, "faults": {"sensor": len(plan.sensor), "process": len(plan.process), "hidden_leaks": len(plan.hidden),
                                                                "wear": len(plan.wear)}}
         res["site"] = site_config()

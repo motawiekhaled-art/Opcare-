@@ -199,6 +199,15 @@ class ProductionService:
             d += timedelta(days=1)
         return sorted(out, key=lambda x: x["from_ms"])
 
+    def shift_bounds(self, area_id: str, day: str, shift: str) -> dict:
+        """One shift of an area by its date and name (its start and end)."""
+        a = self.area(area_id)
+        d = date.fromisoformat(day)
+        sh = next((x for x in self.shift_instances(a["shifts"], d, d + timedelta(days=1)) if x["name"] == shift and x["date"] == day), None)
+        if not sh:
+            raise ApiError(404, "NOT_FOUND", "no such shift")
+        return sh
+
     def current_shift(self, shifts: list[dict], now: int | None = None) -> dict | None:
         now = now or self.clock()
         today = datetime.fromtimestamp(now / 1000, self.tz).date()

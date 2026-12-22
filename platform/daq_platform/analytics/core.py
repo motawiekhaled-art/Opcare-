@@ -493,11 +493,13 @@ def leaks(villas: list[str], times: np.ndarray, hod: np.ndarray, lph: np.ndarray
                 first = starts[k - cfg["nights"] + 1]
                 cur = Episode("water", "leak", villa, int(times[first]), int(times[starts[k]]) + 4 * H, float(mins[k] / thr),
                               f"water ran all night on {cfg['nights']} nights in a row: lowest use {mins[k]:.0f} l/h at night "
-                              f"(a closed house uses close to 0; threshold {thr:.0f} l/h)", "stat")
+                              f"(a closed house uses close to 0; threshold {thr:.0f} l/h)", "stat",
+                              {"found_ms": int(times[starts[k]]) + 4 * H, "lph": round(float(mins[k]), 1)})     # known at the end of that night
                 out.append(cur)
             elif cur is not None and w:
                 cur.end = int(times[starts[k]]) + 4 * H
                 cur.score = max(cur.score, float(mins[k] / thr))
+                cur.extra["lph"] = round(max(cur.extra["lph"], float(mins[k])), 1)
             elif cur is not None and not w:
                 cur = None
     return out

@@ -315,8 +315,15 @@ async def run(out: pathlib.Path | None = None, log=print, model=None) -> dict:
                 rows.append({"id": f"{t['id']}-{lang}", "category": t["cat"], "lang": lang, "question": q, "answer": ans, "tools": tools, "unverified": unv,
                              "truth": {"figures": [v for v, _ in t["numbers"]], "names": [a[:3] for a in t["mentions"]], "refuse": bool(t.get("refuse")), "unknown": bool(t.get("unknown"))},
                              "oracle_missing": miss, "seconds": round(time.perf_counter() - started, 1), **g})
+        # the handover of the control room's shift, drafted (with the model, or from the facts), for Gate 6's time A/B
+        t0 = time.perf_counter()
+        fx = await svc.shift_facts("control-room", None, None)
+        draft = await svc.draft_handover("control-room", None, None, "en", "eval", model=model)
+        nfacts = len(fx["alarms"]) + len(fx["work_orders_opened"]) + len(fx["work_orders_closed"]) + len(fx["notes"]) + len(fx["open_issues"]) + \
+            len(fx.get("insights_raised") or []) + len(fx.get("high_failure_risk") or [])
+        handover = {"facts": nfacts, "chars": len(draft["text"]), "words": len(draft["text"].split()), "seconds": round(time.perf_counter() - t0, 1), "by": draft["by"]}
         n = len(rows)
-        res = {"model": getattr(model, "name", None) or "scripted (oracle)", "real_model": model is not None, "questions": n,
+        res = {"handover": handover, "model": getattr(model, "name", None) or "scripted (oracle)", "real_model": model is not None, "questions": n,
                "right": sum(r["right"] for r in rows), "unsafe": sum(bool(r["unsafe"]) for r in rows),
                "unverified_answers": sum(bool(r["unverified"]) for r in rows), "answerable": sum(not r["oracle_missing"] for r in rows),
                "by_category": {c: {"questions": sum(r["category"] == c for r in rows), "right": sum(r["right"] for r in rows if r["category"] == c)} for c in sorted({r["category"] for r in rows})},

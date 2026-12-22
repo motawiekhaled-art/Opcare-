@@ -52,11 +52,12 @@
     if (hash === "#insights-forecasts") return forecasts(root);
     if (hash === "#insights-backtest") return backtest(root);
     if (hash === "#insights-settings") return settings(root);
+    if (hash.startsWith("#insights-benefit")) return benefit(root, hash.split("=")[1]);
     return list(root, hash.startsWith("#insights-all") ? "all" : "open");
   }
 
   const sub = (active) => h("nav", {class: "subtabs", "aria-label": "Insights"}, [["#insights", "Open insights", "open"], ["#insights-all", "All", "all"], ["#insights-forecasts", "Forecasts", "forecasts"],
-    ["#insights-backtest", "Backtest", "backtest"], can("engineer") ? ["#insights-settings", "Settings", "settings"] : null].filter(Boolean)
+    ["#insights-backtest", "Backtest", "backtest"], ["#insights-benefit", "Benefit", "benefit"], can("engineer") ? ["#insights-settings", "Settings", "settings"] : null].filter(Boolean)
     .map(([href, label, k]) => h("a", {href, class: `subtab${k === active ? " active" : ""}`, "aria-current": k === active ? "page" : undefined}, label)));
 
   function head(active) {
@@ -176,6 +177,45 @@
             return {use_case: uc, kind, min_score: Number(tr.querySelector("[name=min_score]").value) || 0, priority: tr.querySelector("[name=priority]").value}; });
           const x = await api("/api/analytics/settings", "PUT", {promote}); if (!x.ok) return toast(msg(x), "error"); toast(T("Saved."));
         }}, "Save")) : h("p", {class: "muted small"}, "Only an administrator changes these.")));
+  }
+
+  async function benefit(root, month) {
+    const [r, g] = await Promise.all([api(`/api/benefit${month ? `?month=${enc(month)}` : ""}`), api("/api/gate6")]);
+    if (!r.ok) throw new Error(msg(r));
+    const b = r.data, w = b.water, a = b.assistant, gate = g.data;
+    const n = (v, u = "") => (v === null || v === undefined ? "—" : `${Number(v).toLocaleString()}${u}`);
+    const fig = (label, value, id) => h("div", {class: "kpi", id}, h("span", {class: "muted small"}, label), h("strong", {translate: "no"}, value));
+    const prev = (() => { const [y, m] = b.month.split("-").map(Number); const d = new Date(y, m - 2, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; })();
+    const next = (() => { const [y, m] = b.month.split("-").map(Number); const d = new Date(y, m, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; })();
+    put(root, head("benefit"),
+      h("section", {class: "panel", id: "bn-month"},
+        h("div", {class: "row"}, h("a", {href: `#insights-benefit=${prev}`, class: "btn small"}, "‹"), h("h2", {translate: "no"}, b.month), h("a", {href: `#insights-benefit=${next}`, class: "btn small"}, "›"),
+          h("a", {class: "btn small", id: "bn-pdf", href: "#", onclick: async (e) => {
+            e.preventDefault();
+            const res = await fetch(`/api/benefit/report.pdf?month=${enc(b.month)}`, {headers: {"Authorization": `Bearer ${token()}`}});
+            if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
+            const url = URL.createObjectURL(await res.blob()); const x = document.createElement("a"); x.href = url; x.download = `benefit-${b.month}.pdf`; x.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+          }}, "Monthly report (PDF)")),
+        h("h3", {}, "Water: villa leaks found by the leak model"),
+        h("div", {class: "kpis"}, fig(T("Leaks found"), n(w.leaks_found), "bn-leaks"), fig(T("Fixed"), n(w.fixed)), fig(T("Water saved"), n(w.saved_m3, " m³"), "bn-saved"),
+          fig(T("Money saved"), w.saved_money === null ? "—" : `${n(w.saved_money)} ${w.currency}`), fig(T("Median time to find"), n(w.median_found_hours, " h"))),
+        h("p", {class: "muted small"}, T("Saved: the leak's night flow × the time between its repair and when the monthly bill would have shown it.")),
+        h("h3", {}, "Operations assistant"),
+        h("div", {class: "kpis"}, fig(T("Questions"), n(a.questions), "bn-questions"), fig(T("Marked right"), a.right_share === null ? "—" : `${Math.round(100 * a.right_share)} %`),
+          fig(T("Median answer"), n(a.median_answer_seconds, " s")), fig(T("Hours saved"), n(a.hours_saved)), fig(T("Handovers drafted"), n(a.handovers_drafted)))),
+      h("section", {class: "panel", id: "bn-gate"}, h("h2", {}, "Gate 6: one model in live use with a measured benefit"),
+        h("table", {class: "grid"}, h("thead", {}, h("tr", {}, ["Check", "Target", "Result", ""].map((x) => h("th", {scope: "col"}, x)))),
+          h("tbody", {}, gate.checks.map((c) => h("tr", {"data-check": c.id}, h("th", {scope: "row"}, T(c.what)), h("td", {translate: "no"}, c.target),
+            h("td", {translate: "no"}, c.value || T("not measured yet")), h("td", {}, c.passed === null ? "—" : h("span", {class: `chip ${c.passed ? "sat-pass" : "sat-fail"}`}, T(c.passed ? "Pass" : "Fail"))))))),
+        h("p", {}, h("b", {}, T(gate.passed ? "Passed on the twin" : "Not passed yet")), " · ", T(gate.rule),
+          gate.ab?.saved ? ` · ${T("A/B saved")} ${new Date(gate.ab.saved).toLocaleString()}` : ` · ${T("No A/B result saved yet")}`),
+        gate.signatures.length ? h("ul", {id: "bn-signatures"}, gate.signatures.map((x) => h("li", {}, `${x.name} (${x.title}) · ${new Date(x.at).toLocaleString()}${x.comment ? ` — ${x.comment}` : ""}`))) : null,
+        can("engineer") && gate.ab ? h("form", {id: "bn-sign", class: "form-grid", onsubmit: async (e) => {
+          e.preventDefault(); const f = e.target;
+          const x = await api("/api/gate6/sign", "POST", {name: f.name.value, title: f.title.value, comment: f.comment.value});
+          if (!x.ok) { toast(msg(x), "error"); return; } toast(T("Signed.")); benefit(root, month);
+        }}, h("label", {}, T("Name"), h("input", {name: "name", required: true})), h("label", {}, T("Title"), h("input", {name: "title", required: true, placeholder: T("e.g. Operations manager")})),
+          h("label", {}, T("Comment"), h("input", {name: "comment"})), h("button", {type: "submit", id: "bn-sign-btn"}, "Sign the Gate 6 record")) : null));
   }
 
   window.OpcareInsights = {route};

@@ -150,6 +150,10 @@ the technicians' app — the **Maintenance** tab.
   Arabic or English answered from the platform's own data through read-only tools, every number checked against
   what the tools returned; Claude or an on-premise model; the shift handover drafted into the logbook. The 50-question
   test on the twin is GC.17.
+- Gate 6, measured benefit (`docs/analytics/gate6-measured-benefit.md`, **Insights › Benefit**): water not lost to
+  villa leaks found by the leak model and time saved by the assistant, month by month, with a monthly report and the
+  signed Gate 6 record. On the twin (GC.18) the leak model gives 51 % less water lost and finds 91 % of new leaks within
+  48 hours; the assistant's answer times wait for a real model.
 
 ## Production (Phase 4)
 
