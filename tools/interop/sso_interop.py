@@ -60,7 +60,17 @@ class Browser:
                     outer.landed = newurl
                     return None
                 return super().redirect_request(req, fp, code, msg, headers, newurl)
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), Redirects)
+        jar = self.jar
+
+        class Cookies(urllib.request.HTTPCookieProcessor):
+            """Keycloak marks its cookies Secure; the CI network is plain http on localhost, where a browser sends them anyway."""
+            def http_response(self, request, response):
+                response = super().http_response(request, response)
+                for c in jar:
+                    c.secure = False
+                return response
+            https_response = http_response
+        self.opener = urllib.request.build_opener(Cookies(self.jar), Redirects)
         self.landed = None
 
     def open(self, url, form=None):
