@@ -38,7 +38,9 @@ database:
     requests: {cpu: 500m, memory: 1Gi}
 
 broker:
-  image: eclipse-mosquitto:2
+  # pinned: a new release must not change a running cloud by itself. Mosquitto 2.1.4 would not open its configuration
+  # in Kubernetes (kind on CI, the same files as Compose); 2.0 does. Move to 2.1 once the chart's CI passes with it.
+  image: eclipse-mosquitto:2.0.22
   # edge gateways connect here over TLS (user name and password): give it a stable public name
   hostname: mqtt.example.com
   service:

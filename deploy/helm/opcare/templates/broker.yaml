@@ -96,8 +96,6 @@ spec:
       containers:
         - name: mosquitto
           image: {{ .Values.broker.image }}
-          # what the broker sees, in its log, before it starts (a configuration it cannot read is then obvious)
-          command: ["sh", "-c", "id; ls -la /mosquitto/config /mosquitto/tls; head -c 80 /mosquitto/config/mosquitto.conf >/dev/null && echo config readable; exec /usr/sbin/mosquitto -c /mosquitto/config/mosquitto.conf"]
           ports: [{containerPort: 1883, name: mqtt}, {containerPort: 8883, name: mqtts}]
           readinessProbe: {tcpSocket: {port: 8883}, periodSeconds: 5}
           securityContext: {allowPrivilegeEscalation: false}
