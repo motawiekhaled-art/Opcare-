@@ -111,6 +111,8 @@ class Platform:
         except ImportError:                                   # NumPy is not installed: the rest of the platform runs
             from .analytics.unavailable import AnalyticsUnavailable as AnalyticsService
         self.analytics = AnalyticsService(store, self)
+        from .assistant import AssistantService
+        self.assistant = AssistantService(store, self)
         try:
             from .predictive import PredictiveService
             self.predictive = PredictiveService(store, self)
@@ -146,6 +148,7 @@ class Platform:
         self.sat.start()
         await self.analytics.load()
         self.analytics.start()
+        await self.assistant.load()
         if self.predictive:
             await self.predictive.load()
             self.predictive.start()

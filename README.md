@@ -146,6 +146,10 @@ the technicians' app — the **Maintenance** tab.
   every pump, chiller, AHU, transformer, lift and barrier gets a daily failure risk for the next 30 days from its
   condition (its signals against how it ran when healthy) and its type's failure history, with the reasons; a high
   risk raises a work order request for the planner. The backtest on the twin is GC.16.
+- Operations assistant (step 6.3, `docs/analytics/operations-assistant.md`, the **Assistant** tab): questions in plain
+  Arabic or English answered from the platform's own data through read-only tools, every number checked against
+  what the tools returned; Claude or an on-premise model; the shift handover drafted into the logbook. The 50-question
+  test on the twin is GC.17.
 
 ## Production (Phase 4)
 

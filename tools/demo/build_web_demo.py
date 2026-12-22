@@ -109,6 +109,7 @@ def build() -> str:
             + script((WEB / "production.js").read_text(encoding="utf-8"))
             + script((WEB / "predictive.js").read_text(encoding="utf-8"))
             + script((WEB / "insights.js").read_text(encoding="utf-8"))
+            + script((WEB / "assistant.js").read_text(encoding="utf-8"))
             + script((WEB / "lang-btn.js").read_text(encoding="utf-8")))
 
 
