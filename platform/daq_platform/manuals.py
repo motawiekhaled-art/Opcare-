@@ -129,7 +129,7 @@ def generated(name: str, lang: str) -> dict:
         schemas = next((p for p in (ROOT / "docs" / "connector-spec" / "schemas", pathlib.Path(os.environ.get("OPCARE_SCHEMA_DIR", "/opcare/schemas")))
                         if (p / "protocols").is_dir()), None)
         for f in sorted((schemas / "protocols").glob("*.config.schema.json")) if schemas else []:
-            d = json.loads(f.read_text())
+            d = json.loads(f.read_text(encoding="utf-8"))
             typ = f.name.split(".")[0]
             control = typ in CONTROL_TYPES
             rows.append([f"`{typ}`", d.get("title", "").replace(" configuration", ""), "read and write (control image)" if control else "read only"])
