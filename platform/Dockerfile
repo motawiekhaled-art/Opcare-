@@ -25,6 +25,8 @@ COPY platform/daq_platform /app/daq_platform
 COPY platform/web /app/web
 COPY docs/connector-spec/schemas /opcare/schemas
 COPY docs/connector-spec/schemas-control /opcare/schemas-control
+# the manuals shown inside the product and printed as PDF (roadmap 7.3)
+COPY docs/manuals /app/daq_platform/manuals
 
 RUN useradd --uid 10002 --no-create-home --shell /usr/sbin/nologin opcare && mkdir -p /secrets && chown 10002 /secrets
 USER 10002

@@ -428,6 +428,7 @@
       box.append(f);
     });
   }
+  $("help-btn").addEventListener("click", () => window.OpcareDocs?.helpFor(window.opcareView === "docs" ? "live" : (window.opcareView || "live")));
   $("sso-find").addEventListener("click", ssoFind);
   $("sso-org").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ssoFind(); } });
   try { const org = localStorage.getItem("opcare-org"); if (org) $("sso-org").value = org; } catch (e) {}

@@ -35,6 +35,7 @@ from .security import LoginThrottle, SecurityMiddleware, StreamTickets
 from .services import ApiError, Platform
 from .tenancy import ALL, alarm_visible, insight_visible
 from .sso import SSO
+from .manuals import CUSTOMER_MANUALS, MANUALS, Library
 from .store import iso_to_ms, ms_to_iso, now_ms
 
 ROLES = {"viewer": 1, "operator": 2, "engineer": 3, "admin": 4}
@@ -551,6 +552,44 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             await store.run(store.delete_access, name)
             platform.tenancy.access.pop(name, None)
         return Response(status_code=204)
+
+    # -- the manuals (7.3): operator, administrator, integrator; customers' people get the first two
+    manuals = Library()
+    manual_pdfs: dict = {}
+
+    def manuals_allowed(who):
+        return MANUALS if scope_of(who).everything else {m: MANUALS[m] for m in CUSTOMER_MANUALS}
+
+    async def docs_index(request):
+        who = await auth(request, "viewer", tenant=True)
+        return JSONResponse({"manuals": await asyncio.to_thread(manuals.index, manuals_allowed(who))})
+
+    async def docs_chapter(request):
+        who = await auth(request, "viewer", tenant=True)
+        pp = request.path_params
+        if pp["manual"] not in manuals_allowed(who):
+            raise ApiError(404, "NOT_FOUND", "no such manual")
+        ch = await asyncio.to_thread(manuals.chapter, pp["manual"], pp["lang"], pp["chapter"])
+        if not ch:
+            raise ApiError(404, "NOT_FOUND", "no such chapter")
+        return JSONResponse(ch)
+
+    async def docs_search(request):
+        who = await auth(request, "viewer", tenant=True)
+        q = request.query_params
+        lang = q.get("lang") if q.get("lang") in ("en", "ar") else "en"
+        return JSONResponse({"hits": await asyncio.to_thread(manuals.search, str(q.get("q") or "")[:200], lang, manuals_allowed(who))})
+
+    async def docs_pdf(request):
+        who = await auth(request, "viewer", tenant=True)
+        m, lang = request.path_params["manual"], request.path_params["lang"]
+        if m not in manuals_allowed(who) or lang not in ("en", "ar") or not manuals.chapters(m, lang):
+            raise ApiError(404, "NOT_FOUND", "no such manual")
+        key = (m, lang, max((f.stat().st_mtime for f in (manuals.root / m / lang).glob("*.md")), default=0))
+        if key not in manual_pdfs:
+            manual_pdfs[key] = await asyncio.to_thread(manuals.pdf, m, lang)
+        return Response(manual_pdfs[key], media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="opcare-{m}-manual-{lang}.pdf"'})
 
     # -- the licence (7.2)
     async def get_licence(request):
@@ -2359,6 +2398,10 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/users/{name}/access", set_user_access, methods=["PUT"]),
         Route("/api/tenants", list_tenants, methods=["GET"]),
         Route("/api/licence", get_licence, methods=["GET"]),
+        Route("/api/docs", docs_index, methods=["GET"]),
+        Route("/api/docs/search", docs_search, methods=["GET"]),
+        Route("/api/docs/{manual}/{lang}/{chapter}", docs_chapter, methods=["GET"]),
+        Route("/api/docs-pdf/{manual}/{lang}", docs_pdf, methods=["GET"]),
         Route("/api/licence", put_licence, methods=["PUT"]),
         Route("/api/licence/renew", renew_licence, methods=["POST"]),
         Route("/api/tenants/{tid}", put_tenant, methods=["PUT"]),
