@@ -409,7 +409,10 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
 
     async def me(request):
         who = await auth(request, "viewer", tenant=True)
+        from . import __version__
         out = {k: v for k, v in who.items() if k not in ("token", "scope")}
+        if who.get("kind") != "token":
+            out["version"] = __version__                          # signed-in people only: health does not tell the version
         sc = scope_of(who)
         if not sc.everything:
             out["tenant"] = {"tenant_id": sc.tenant_id, "name": sc.tenant.get("name"), "name_ar": sc.tenant.get("name_ar")}
