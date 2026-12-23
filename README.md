@@ -175,6 +175,13 @@ the technicians' app — the **Maintenance** tab.
   the **Partners** portal: usage, the customers' people, licence requests that Opcare issues (`docs/partners/`). The
   IEC 62443-4-1 / 4-2 certification pack, the threat model, the SBOM and the dependency audit are checked in CI
   (`docs/security/certification-pack.md`, `SECURITY.md`). On the twin it is GC.21.
+- Product launch (Gate 7, `docs/release/`): release 1.0.0 is built by the release workflow — images for amd64 and
+  arm64, offline media, the Windows Server bundle and the SBOM, all signed with Sigstore (keyless) and checked at
+  install; an upgrade check from the pilot sites' build and from main runs on every change. The Gate 7 page (Reports →
+  Product launch) judges the release, the IEC 62443 audit, the first paying customer (a production-signed licence)
+  and two certified partners. Before launch: request-rate limits per client, alarms on disk, audit failures and
+  lock-outs, audit retention, container limits and static analysis closed the remaining IEC 62443 gaps. On the twin it
+  is GC.22.
 
 ## Production (Phase 4)
 

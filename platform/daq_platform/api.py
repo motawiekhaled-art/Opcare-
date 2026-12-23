@@ -600,6 +600,22 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return Response(manual_pdfs[key], media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="opcare-{m}-manual-{lang}.pdf"'})
 
+    # -- Gate 7: product launch
+    from .launch import LaunchGate
+    launch = LaunchGate(store, platform)
+
+    async def gate7_get(request):
+        await auth(request, "admin")
+        return JSONResponse(await launch.gate())
+
+    async def gate7_evidence(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await launch.add_evidence(await body_obj(request), who["user"]))
+
+    async def gate7_sign(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await launch.sign(await body_obj(request), who))
+
     # -- the platform's own health and audit retention (Gate 7; IEC 62443-3-3 SR 2.9, 2.10, 6.2)
     async def selfwatch_get(request):
         await auth(request, "admin")
@@ -2558,6 +2574,9 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/docs/search", docs_search, methods=["GET"]),
         Route("/api/docs/{manual}/{lang}/{chapter}", docs_chapter, methods=["GET"]),
         Route("/api/docs-pdf/{manual}/{lang}", docs_pdf, methods=["GET"]),
+        Route("/api/gate7", gate7_get, methods=["GET"]),
+        Route("/api/gate7/evidence", gate7_evidence, methods=["POST"]),
+        Route("/api/gate7/sign", gate7_sign, methods=["POST"]),
         Route("/api/platform-health", selfwatch_get, methods=["GET"]),
         Route("/api/platform-health", selfwatch_put, methods=["PUT"]),
         Route("/api/training", training_index, methods=["GET"]),
