@@ -1208,6 +1208,27 @@ class Store:
     def delete_access(self, username: str) -> int:
         return self._x("DELETE FROM user_access WHERE username = ?", (username,))
 
+    # -- records (roadmap 7.3): partners, licence requests, exam attempts, certificates, signing keys
+    def save_record(self, kind: str, rec_id: str, owner: str | None, doc: dict) -> None:
+        now = now_ms()
+        self._x("""INSERT INTO records (kind, rec_id, owner, doc, created_ms, updated_ms) VALUES (?, ?, ?, {J}, ?, ?)
+                   ON CONFLICT (kind, rec_id) DO UPDATE SET owner = excluded.owner, doc = excluded.doc, updated_ms = excluded.updated_ms""",
+                (kind, rec_id, owner, json.dumps(doc), now, now))
+
+    def get_record(self, kind: str, rec_id: str) -> dict | None:
+        rows = self._q("SELECT doc FROM records WHERE kind = ? AND rec_id = ?", (kind, rec_id))
+        return self._json(rows[0][0]) if rows else None
+
+    def list_records(self, kind: str, owner: str | None = None, limit: int = 1000) -> list[dict]:
+        if owner is None:
+            rows = self._q("SELECT doc FROM records WHERE kind = ? ORDER BY created_ms DESC, rec_id LIMIT ?", (kind, limit))
+        else:
+            rows = self._q("SELECT doc FROM records WHERE kind = ? AND owner = ? ORDER BY created_ms DESC, rec_id LIMIT ?", (kind, owner, limit))
+        return [self._json(d) for (d,) in rows]
+
+    def delete_record(self, kind: str, rec_id: str) -> int:
+        return self._x("DELETE FROM records WHERE kind = ? AND rec_id = ?", (kind, rec_id))
+
     def tag_site_exceptions(self) -> dict[str, str]:
         """Tags whose id does not start with their site's name: tag -> site (tenants, 7.1). Usually few or none."""
         return dict(self._q("SELECT tag_id, site_id FROM tags WHERE substr(tag_id, 1, length(site_id) + 1) <> site_id || '.'"))

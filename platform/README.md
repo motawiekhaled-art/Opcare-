@@ -27,6 +27,9 @@ quality, source state and events react. `--no-faults` turns that off.
 | `daq_platform/catalog.py` | Source types and protocols shown in the wizard, each marked Available (connector installed), In development (specified) or Planned |
 | `daq_platform/reports.py` + `report_files.py` | Shift, daily and monthly reports from history, alarms and field work; PDF (Arabic shaping) and Excel; schedule and delivery |
 | `daq_platform/fieldwork.py` + `webpush.py` | The technician app's server side: my alarms, work orders with photos, asset cards for QR stickers, meter rounds; Web Push |
+| `daq_platform/manuals.py` + `routedoc.py` · `web/docs.js` | The manuals from `docs/manuals/` (a Markdown subset; tables of connectors and API routes made from the product), search, PDF with Arabic shaping; the docs view and the **?** help of every page |
+| `daq_platform/training.py` + `exams/` · `web/training.js` | Courses, labs, question banks, the exam engine, signed certificates and their public check |
+| `daq_platform/partners.py` · `web/partners.js` | The partner portal and licence requests |
 | `web/reports.js` · `web/app/` | The Reports tab · the technician app (installable web app with its own service worker) |
 | `tools/check_postgres.py` | Runs the schema and every Store statement on a real PostgreSQL server |
 
@@ -38,6 +41,12 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/me` | viewer | Who am I (a customer's person: also the customer and the roles on equipment) |
 | `GET /api/licence` · `PUT /api/licence` · `POST /api/licence/renew` | admin | The licence: state, sites and tiers, add-ons, install a file, renew online (step 7.2, `docs/deploy/licensing.md`) |
 | `GET /api/tenants` · `PUT/DELETE /api/tenants/{code}` · `PUT /api/users/{name}/access` | admin | Customers and a person's roles on equipment (step 7.1, `docs/security/multi-site-and-sso.md`) |
+| `GET /api/docs` · `GET /api/docs/search?q=&lang=` · `GET /api/docs/{manual}/{lang}/{chapter}` · `GET /api/docs-pdf/{manual}/{lang}` | viewer | The manuals (step 7.3): staff and partners all three, customers' people the operator and administrator manuals |
+| `GET /api/training` · `POST /api/training/exams/{track}/start` · `GET /api/training/attempts/{id}` · `POST /api/training/attempts/{id}/submit` · `GET /api/training/certificates/{id}/pdf` | viewer | Courses, the timed exam (graded on the server, answers never sent), certificates (step 7.3, `docs/partners/training/README.md`) |
+| `GET /api/certificates/{id}/verify` · `GET /verify/{id}` | none | Public check of a certificate |
+| `GET /api/training/certificates` · `POST /api/training/certificates/{id}/revoke` | admin | Every certificate; revoke with a reason |
+| `GET /api/partners` · `PUT/DELETE /api/partners/{id}` · `POST /api/partners/{id}/people` · `GET /api/licence-requests` · `POST /api/licence-requests/{id}/decide` | admin | Partners, the customers they own, their people; licence requests issued with a file signed offline, or refused (step 7.3) |
+| `GET /api/partner` · `POST /api/partner/people` · `POST/PUT /api/partner/customers/{tenant}/people…` · `POST /api/partner/licence-requests` · `GET /api/partner/licence-requests/{id}/file` | partner's people | The partner portal: usage, the customers' people, licence requests (`docs/partners/programme-guide.md`) |
 | `GET /api/sso/options?tenant=` · `GET /api/sso/start/{code}/{provider}` · `POST /api/sso/ldap` · `POST /api/sso/redeem` | none | Single sign-on for customers' people: OpenID Connect, SAML 2.0, LDAP / Active Directory |
 | `GET /api/sources` · `GET /api/sources/{id}` | viewer | Sources with live status · one source's configuration and status |
 | `POST /api/sources` · `PUT /api/sources/{id}` | engineer | Create · update (validated against the connector schema; revision +1; pushed to the connector) |

@@ -1,0 +1,515 @@
+{
+ "track": "engineer",
+ "title": {
+  "en": "Certified commissioning engineer",
+  "ar": "مهندس تشغيل معتمد"
+ },
+ "description": "For partners' and customers' engineers: installation, sources, assets, alarms, people, licence, backup, SAT, control, gateways.",
+ "pass_pct": 80,
+ "minutes": 40,
+ "draw": 20,
+ "valid_years": 2,
+ "questions": [
+  {
+   "id": "eng-01",
+   "topic": "install",
+   "ref": "admin/02-installation",
+   "q": "Which port do people's browsers use to reach the platform?",
+   "options": [
+    "8443 (HTTPS)",
+    "1883",
+    "502",
+    "8080 from anywhere"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-02",
+   "topic": "install",
+   "ref": "admin/02-installation",
+   "q": "Which port do edge gateways use to reach the broker?",
+   "options": [
+    "8883 (MQTT over TLS)",
+    "1883 without TLS",
+    "443",
+    "4840"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-03",
+   "topic": "install",
+   "ref": "admin/02-installation",
+   "q": "What does setup.py add-edge <name> --bundle make?",
+   "options": [
+    "The gateway's own broker account, the broker certificate and an archive with install.sh",
+    "A new customer",
+    "A licence file",
+    "A backup"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-04",
+   "topic": "install",
+   "ref": "admin/02-installation",
+   "q": "From about how many tags should the database be PostgreSQL + TimescaleDB?",
+   "options": [
+    "About 20,000",
+    "About 100",
+    "About 1,000,000 only",
+    "Never; SQLite always"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-05",
+   "topic": "sources",
+   "ref": "admin/04-sources",
+   "q": "What does Test connection test?",
+   "options": [
+    "The route from the edge agent that reaches the device",
+    "The route from your browser",
+    "The licence",
+    "The broker's disk"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-06",
+   "topic": "sources",
+   "ref": "admin/04-sources",
+   "q": "A device stops answering. How are its tags published?",
+   "options": [
+    "With quality bad and the reason, never silently frozen",
+    "With their last good value as good",
+    "Not at all, and the source is deleted",
+    "As zero"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-07",
+   "topic": "sources",
+   "ref": "admin/04-sources",
+   "q": "Are calculated tags counted in the licence's tag tier?",
+   "options": [
+    "No, they are free",
+    "Yes, double",
+    "Yes, like any tag",
+    "Only on Windows"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-08",
+   "topic": "sources",
+   "ref": "admin/04-sources",
+   "q": "What does Disable do to a source?",
+   "options": [
+    "Stops it without losing its configuration or history",
+    "Deletes its history",
+    "Deletes it",
+    "Restarts the server"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-09",
+   "topic": "assets",
+   "ref": "admin/05-assets-and-templates",
+   "q": "Why put alarm rules on template roles?",
+   "options": [
+    "Every asset of that type then gets the same alarms",
+    "They run faster",
+    "Templates cannot have alarms",
+    "To hide them from customers"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-10",
+   "topic": "assets",
+   "ref": "admin/05-assets-and-templates",
+   "q": "Before changing a built-in template you should…",
+   "options": [
+    "Copy to customise, and keep the built-in one",
+    "Delete it",
+    "Rename it",
+    "Export the database"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-11",
+   "topic": "alarms",
+   "ref": "admin/06-alarm-rules-and-notifications",
+   "q": "Which conditions can an alarm rule have?",
+   "options": [
+    "High, high-high, low, low-low, equals, not equals, bad quality",
+    "Only high and low",
+    "Any Python expression",
+    "Rate of change and compound only"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-12",
+   "topic": "alarms",
+   "ref": "admin/06-alarm-rules-and-notifications",
+   "q": "How do you alarm on a condition of several values (pump running and no flow)?",
+   "options": [
+    "Make a calculation and put the rule on the calculated tag",
+    "Write two rules and hope",
+    "It is impossible",
+    "Ask the device vendor"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-13",
+   "topic": "alarms",
+   "ref": "admin/06-alarm-rules-and-notifications",
+   "q": "What prevents a value hovering at a limit from chattering?",
+   "options": [
+    "Deadband and on/off delays",
+    "Shelving it forever",
+    "A higher priority",
+    "A faster polling rate"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-14",
+   "topic": "alarms",
+   "ref": "admin/06-alarm-rules-and-notifications",
+   "q": "Who is told about an alarm, and when, is set in…",
+   "options": [
+    "Escalation policies with on-call rotas",
+    "The device",
+    "The licence",
+    "The screen editor"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-15",
+   "topic": "people",
+   "ref": "admin/08-people-customers-sso",
+   "q": "Is control part of any role, even admin?",
+   "options": [
+    "No; it is granted point by point under Control",
+    "Yes, admin includes it",
+    "Yes, engineer includes it",
+    "Only for operators"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-16",
+   "topic": "people",
+   "ref": "admin/08-people-customers-sso",
+   "q": "What should you do when someone leaves?",
+   "options": [
+    "Disable the account: sessions end at once and history stays",
+    "Delete their history",
+    "Share their password with the successor",
+    "Nothing"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-17",
+   "topic": "people",
+   "ref": "admin/08-people-customers-sso",
+   "q": "Where is single sign-on set up?",
+   "options": [
+    "Per customer, under Admin → Customers → the customer",
+    "In the licence file",
+    "In the broker ACL",
+    "On each source"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-18",
+   "topic": "people",
+   "ref": "admin/08-people-customers-sso",
+   "q": "What can a customer's people see?",
+   "options": [
+    "Only their own sites",
+    "Every customer's sites",
+    "Opcare's licence",
+    "The platform configuration"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-19",
+   "topic": "licence",
+   "ref": "admin/09-licence",
+   "q": "What never stops, whatever the licence state?",
+   "options": [
+    "Data collection, viewing, alarms, notifications and control",
+    "Adding new sources",
+    "Unlicensed add-ons",
+    "Nothing; everything stops"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-20",
+   "topic": "licence",
+   "ref": "admin/09-licence",
+   "q": "With no licence installed, what runs?",
+   "options": [
+    "A 60-day evaluation: 2 sites of 5k tags, all add-ons",
+    "Nothing",
+    "A 1-day trial",
+    "An unlimited free licence"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-21",
+   "topic": "licence",
+   "ref": "admin/09-licence",
+   "q": "How long is the grace period after going beyond the licence?",
+   "options": [
+    "30 days",
+    "7 days",
+    "1 year",
+    "None"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-22",
+   "topic": "backup",
+   "ref": "admin/10-backup-and-upgrade",
+   "q": "Which three things must be backed up?",
+   "options": [
+    "The database, the secrets files and the device-secrets volume",
+    "Only the database",
+    "Only the screens",
+    "The Docker images"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-23",
+   "topic": "backup",
+   "ref": "admin/10-backup-and-upgrade",
+   "q": "When is a backup proven?",
+   "options": [
+    "When it has been restored on another computer",
+    "When the file exists",
+    "When it is larger than 1 GB",
+    "When the platform is upgraded"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-24",
+   "topic": "security",
+   "ref": "admin/11-security",
+   "q": "Can connector images write to devices?",
+   "options": [
+    "No; writing exists only in separate control images",
+    "Yes, all of them",
+    "Only Modbus",
+    "Only when an admin is signed in"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-25",
+   "topic": "sat",
+   "ref": "integrator/04-commissioning-a-site",
+   "q": "In the site acceptance test, which punch item blocks acceptance?",
+   "options": [
+    "A",
+    "B",
+    "C",
+    "None"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-26",
+   "topic": "sat",
+   "ref": "integrator/04-commissioning-a-site",
+   "q": "How are the issued SAT PDFs signed?",
+   "options": [
+    "Digitally (PAdES) by Opcare and the client; the platform checks the upload",
+    "With a picture of a signature",
+    "Not at all",
+    "By e-mail reply"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-27",
+   "topic": "control",
+   "ref": "integrator/07-control-safely",
+   "q": "A command on a critical point needs…",
+   "options": [
+    "A second person with an approve grant, within 10 minutes",
+    "Nothing more",
+    "The device vendor",
+    "A licence add-on"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-28",
+   "topic": "control",
+   "ref": "integrator/07-control-safely",
+   "q": "An interlock value is older than its maximum age. What happens to the command?",
+   "options": [
+    "It is refused",
+    "It is sent anyway",
+    "It waits a day",
+    "The value is replaced by zero"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-29",
+   "topic": "edge",
+   "ref": "integrator/06-edge-gateways",
+   "q": "What does a gateway do while its link to the server is down?",
+   "options": [
+    "Keeps values in its store and sends them in order when the link is back",
+    "Drops them",
+    "Stops reading devices",
+    "Writes them to the devices"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "eng-30",
+   "topic": "edge",
+   "ref": "integrator/06-edge-gateways",
+   "q": "Why must the gateway's clock be right?",
+   "options": [
+    "Values carry the gateway's time",
+    "The licence depends on it",
+    "The broker refuses old clocks",
+    "It is not important"
+   ],
+   "answer": 0
+  }
+ ],
+ "course": {
+  "hours": 16,
+  "modules": [
+   {
+    "title": "Architecture and installation",
+    "chapters": [
+     "admin/01-overview",
+     "admin/02-installation",
+     "integrator/01-architecture"
+    ]
+   },
+   {
+    "title": "The first day and the site acceptance test",
+    "chapters": [
+     "admin/03-first-day",
+     "integrator/04-commissioning-a-site"
+    ]
+   },
+   {
+    "title": "Sources, protocols and troubleshooting",
+    "chapters": [
+     "admin/04-sources",
+     "integrator/03-protocol-catalogue",
+     "integrator/08-troubleshooting-connectors"
+    ]
+   },
+   {
+    "title": "Assets, templates, alarm rules, notifications",
+    "chapters": [
+     "admin/05-assets-and-templates",
+     "admin/06-alarm-rules-and-notifications"
+    ]
+   },
+   {
+    "title": "Screens, reports, people, customers, SSO",
+    "chapters": [
+     "admin/07-screens-and-reports",
+     "admin/08-people-customers-sso"
+    ]
+   },
+   {
+    "title": "Licence, backup, security, monitoring",
+    "chapters": [
+     "admin/09-licence",
+     "admin/10-backup-and-upgrade",
+     "admin/11-security",
+     "admin/12-monitoring-and-troubleshooting"
+    ]
+   },
+   {
+    "title": "Edge gateways and control, safely",
+    "chapters": [
+     "integrator/06-edge-gateways",
+     "integrator/07-control-safely"
+    ]
+   },
+   {
+    "title": "Partner duties",
+    "chapters": [
+     "integrator/09-partner-duties"
+    ]
+   }
+  ],
+  "labs": [
+   {
+    "id": "E1",
+    "title": "Commission a source",
+    "start": "python pilots/gated-community/run.py --db /tmp/lab.db",
+    "steps": [
+     "Open Sources and look at gc-utility-plc (Modbus TCP): its points, scaling, revision.",
+     "Add a second Modbus source to the same simulator with two holding registers; Test connection; create it.",
+     "Compare its values with gc-utility-plc's."
+    ],
+    "expect": "The new source is connected and its values are good and equal to the existing source's."
+   },
+   {
+    "id": "E2",
+    "title": "An alarm rule on a template",
+    "start": "python pilots/gated-community/run.py",
+    "steps": [
+     "Open Assets → Templates and find the booster pump template.",
+     "Add a high rule on its bearing temperature role with a deadband and a 30 s on-delay.",
+     "Check the rule applies to all three pumps."
+    ],
+    "expect": "One rule covers every pump of the template; Alarms → Rules lists it with its target role."
+   },
+   {
+    "id": "E3",
+    "title": "A link cut and a power cut",
+    "start": "python pilots/gated-community/run.py",
+    "steps": [
+     "Note the newest value of a pump-station tag.",
+     "Stop the edge agent for 2 minutes (or the broker), then start it again.",
+     "Check the history: values of the outage arrive, in order, after the link is back."
+    ],
+    "expect": "No gap in the history of the edge-buffered sources; the sources' events show the outage."
+   },
+   {
+    "id": "E4",
+    "title": "A customer and their people",
+    "start": "python pilots/gated-community/run.py",
+    "steps": [
+     "Create a customer for the compound with its site and asset root.",
+     "Add a customer admin and an operator limited to the pump station.",
+     "Sign in as the operator: only the pump station's values and alarms are visible."
+    ],
+    "expect": "The customer's operator sees only their branch; staff pages answer 403."
+   }
+  ]
+ },
+ "description_ar": "لمهندسي الشركاء والعملاء: التركيب والمصادر والأصول والإنذارات والأشخاص والترخيص والنسخ الاحتياطي واختبار القبول والتحكم والبوابات الطرفية."
+}

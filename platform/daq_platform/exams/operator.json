@@ -1,0 +1,491 @@
+{
+ "track": "operator",
+ "title": {
+  "en": "Certified operator",
+  "ar": "مشغّل معتمد"
+ },
+ "description": "For operators, supervisors and technicians: alarms, screens, logbook, field app, maintenance, insights, assistant.",
+ "pass_pct": 80,
+ "minutes": 30,
+ "draw": 20,
+ "valid_years": 2,
+ "questions": [
+  {
+   "id": "ope-01",
+   "topic": "alarms",
+   "ref": "operator/03-alarms",
+   "q": "What does acknowledging an alarm do?",
+   "options": [
+    "Records that you have seen it and are dealing with it; it stays active until the condition is gone",
+    "Clears the alarm and resets the device",
+    "Hides the alarm for 8 hours",
+    "Sends the alarm to the next shift"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-02",
+   "topic": "alarms",
+   "ref": "operator/03-alarms",
+   "q": "What is the longest time a critical alarm can be shelved?",
+   "options": [
+    "8 hours",
+    "7 days",
+    "1 hour",
+    "It cannot be shelved at all"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-03",
+   "topic": "alarms",
+   "ref": "operator/03-alarms",
+   "q": "What is the longest time any alarm can be shelved?",
+   "options": [
+    "7 days",
+    "24 hours",
+    "30 days",
+    "Until someone unshelves it"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-04",
+   "topic": "alarms",
+   "ref": "operator/03-alarms",
+   "q": "What must you give when you shelve an alarm?",
+   "options": [
+    "A reason",
+    "An engineer's approval",
+    "A work order number",
+    "The device password"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-05",
+   "topic": "alarms",
+   "ref": "operator/03-alarms",
+   "q": "When does the page warn of an alarm flood?",
+   "options": [
+    "More than 10 alarms in 10 minutes",
+    "More than 3 alarms in a minute",
+    "Any critical alarm",
+    "More than 100 alarms in a day"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-06",
+   "topic": "alarms",
+   "ref": "operator/03-alarms",
+   "q": "During an alarm flood, how should you work?",
+   "options": [
+    "By priority, critical first, looking for the common cause",
+    "Acknowledge all shown at once, then read them",
+    "Oldest first",
+    "Shelve everything until it stops"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-07",
+   "topic": "alarms",
+   "ref": "operator/03-alarms",
+   "q": "Which priority means people, property or supply are at risk now?",
+   "options": [
+    "Critical",
+    "High",
+    "Medium",
+    "Low"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-08",
+   "topic": "alarms",
+   "ref": "operator/03-alarms",
+   "q": "What happens when a shelved alarm's time ends?",
+   "options": [
+    "It comes back by itself",
+    "It is deleted",
+    "It is acknowledged automatically",
+    "It stays hidden until an admin acts"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-09",
+   "topic": "alarms",
+   "ref": "operator/03-alarms",
+   "q": "Why must you never acknowledge an alarm you have not read?",
+   "options": [
+    "It stops blinking, and others may think someone is already on it",
+    "It deletes the alarm's history",
+    "It stops the pump",
+    "It locks your account"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-10",
+   "topic": "live",
+   "ref": "operator/02-live-values-and-screens",
+   "q": "A value is shown in grey with an old time. What does it most likely mean?",
+   "options": [
+    "The device or its gateway stopped answering",
+    "The value is exactly zero",
+    "The value is being forced by an operator",
+    "The alarm was shelved"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-11",
+   "topic": "live",
+   "ref": "operator/02-live-values-and-screens",
+   "q": "What does a blinking symbol on a screen mean?",
+   "options": [
+    "An alarm nobody has acknowledged yet",
+    "The equipment is starting",
+    "A new value arrived",
+    "The screen is in wall mode"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-12",
+   "topic": "live",
+   "ref": "operator/02-live-values-and-screens",
+   "q": "Can you send commands from the screens?",
+   "options": [
+    "No; commands, where used, are under Control and need their own permission",
+    "Yes, by clicking the symbol",
+    "Yes, if you are an operator",
+    "Only in wall mode"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-13",
+   "topic": "live",
+   "ref": "operator/02-live-values-and-screens",
+   "q": "Which three qualities can a value have?",
+   "options": [
+    "Good, uncertain, bad",
+    "New, old, deleted",
+    "Live, cached, simulated",
+    "Green, amber, red"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-14",
+   "topic": "logbook",
+   "ref": "operator/04-shift-logbook",
+   "q": "Who signs the handover?",
+   "options": [
+    "Whoever takes over, after reading the notes",
+    "The outgoing shift supervisor only",
+    "The operations assistant",
+    "Nobody; it is saved automatically"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-15",
+   "topic": "logbook",
+   "ref": "operator/04-shift-logbook",
+   "q": "What happens to an open issue in the logbook?",
+   "options": [
+    "It stays on every following shift until somebody closes it",
+    "It is deleted at the end of the shift",
+    "It becomes an alarm",
+    "It is emailed to the manager and closed"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-16",
+   "topic": "logbook",
+   "ref": "operator/04-shift-logbook",
+   "q": "Who is responsible for a handover drafted by the assistant?",
+   "options": [
+    "The person who saves and hands it over",
+    "The assistant",
+    "Opcare",
+    "The administrator"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-17",
+   "topic": "field",
+   "ref": "operator/05-work-orders-and-field-app",
+   "q": "What does the field app do when there is no mobile signal?",
+   "options": [
+    "Keeps readings and notes on the phone and sends them when the signal returns",
+    "Loses them",
+    "Refuses to open",
+    "Sends them by SMS"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-18",
+   "topic": "field",
+   "ref": "operator/05-work-orders-and-field-app",
+   "q": "How do you open an asset's card in the field app?",
+   "options": [
+    "Scan the QR sticker on the equipment",
+    "Type its Modbus address",
+    "Call the control room",
+    "Wait for an alarm"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-19",
+   "topic": "field",
+   "ref": "operator/05-work-orders-and-field-app",
+   "q": "What is the state of a work order proposed by the predictive model?",
+   "options": [
+    "Requested, until an engineer approves or cancels it",
+    "Open",
+    "Done",
+    "In progress"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-20",
+   "topic": "field",
+   "ref": "operator/05-work-orders-and-field-app",
+   "q": "A meter reading is lower than the last one. What does the app do?",
+   "options": [
+    "Asks you to look again",
+    "Rejects the meter",
+    "Deletes the old reading",
+    "Opens a work order"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-21",
+   "topic": "maintenance",
+   "ref": "operator/06-maintenance",
+   "q": "What happens when a maintenance plan becomes due?",
+   "options": [
+    "A work order opens by itself, unless the plan leaves that to people",
+    "An alarm is raised",
+    "The equipment stops",
+    "Nothing until someone notices"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-22",
+   "topic": "maintenance",
+   "ref": "operator/06-maintenance",
+   "q": "From what share of the interval is a plan marked Soon?",
+   "options": [
+    "90 %",
+    "50 %",
+    "75 %",
+    "100 %"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-23",
+   "topic": "maintenance",
+   "ref": "operator/06-maintenance",
+   "q": "What does Not measured mean on a maintenance line?",
+   "options": [
+    "No tag is bound to the value the plan needs",
+    "The equipment is new",
+    "The plan is overdue",
+    "The sensor reads zero"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-24",
+   "topic": "insights",
+   "ref": "operator/07-insights-and-failure-risk",
+   "q": "What happens when you dismiss an insight with a reason?",
+   "options": [
+    "The model becomes less sensitive for that signal",
+    "The insight is deleted for everyone forever",
+    "The equipment is taken out of service",
+    "An alarm is raised"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-25",
+   "topic": "insights",
+   "ref": "operator/07-insights-and-failure-risk",
+   "q": "At what failure risk is a work order request opened for the planner?",
+   "options": [
+    "50 % or more",
+    "20 % or more",
+    "10 % or more",
+    "Only at 100 %"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-26",
+   "topic": "insights",
+   "ref": "operator/07-insights-and-failure-risk",
+   "q": "Is equipment with an open breakdown work order rated for failure risk?",
+   "options": [
+    "No, it is under repair",
+    "Yes, at high risk",
+    "Yes, at low risk",
+    "Only on Mondays"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-27",
+   "topic": "assistant",
+   "ref": "operator/09-assistant",
+   "q": "Can the operations assistant change settings or send commands?",
+   "options": [
+    "No, it has read-only tools",
+    "Yes, if you ask politely",
+    "Only for administrators",
+    "Only for alarms"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-28",
+   "topic": "assistant",
+   "ref": "operator/09-assistant",
+   "q": "Where does the assistant get its numbers?",
+   "options": [
+    "From the platform's tools, and each number is checked against what they returned",
+    "From the internet",
+    "From its memory",
+    "From the last report only"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-29",
+   "topic": "start",
+   "ref": "operator/01-getting-started",
+   "q": "After how long without activity are you signed out?",
+   "options": [
+    "60 minutes",
+    "5 minutes",
+    "8 hours",
+    "Never"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "ope-30",
+   "topic": "start",
+   "ref": "operator/01-getting-started",
+   "q": "What happens after 5 wrong passwords?",
+   "options": [
+    "The account waits 5 minutes before you can try again",
+    "The account is deleted",
+    "Nothing",
+    "An alarm is raised on the site"
+   ],
+   "answer": 0
+  }
+ ],
+ "course": {
+  "hours": 6,
+  "modules": [
+   {
+    "title": "Signing in, the page and roles",
+    "chapters": [
+     "operator/01-getting-started"
+    ]
+   },
+   {
+    "title": "Live values, quality and screens",
+    "chapters": [
+     "operator/02-live-values-and-screens"
+    ]
+   },
+   {
+    "title": "Alarms: priorities, acknowledge, shelve, floods",
+    "chapters": [
+     "operator/03-alarms"
+    ]
+   },
+   {
+    "title": "The shift logbook and handover",
+    "chapters": [
+     "operator/04-shift-logbook"
+    ]
+   },
+   {
+    "title": "Work orders and the field app",
+    "chapters": [
+     "operator/05-work-orders-and-field-app"
+    ]
+   },
+   {
+    "title": "Maintenance, insights, failure risk",
+    "chapters": [
+     "operator/06-maintenance",
+     "operator/07-insights-and-failure-risk"
+    ]
+   },
+   {
+    "title": "Energy, reports and the assistant",
+    "chapters": [
+     "operator/08-energy-and-reports",
+     "operator/09-assistant"
+    ]
+   }
+  ],
+  "labs": [
+   {
+    "id": "O1",
+    "title": "A pump trips",
+    "start": "python pilots/gated-community/run.py --incident pump_trip:pump=1",
+    "steps": [
+     "Sign in as admin / Opcare@2026 and open Alarms → Active.",
+     "Find the pump 1 trip at PS-1; read its message and asset path.",
+     "Acknowledge it with the comment \"technician on the way\".",
+     "Open the pump station screen: pump 1 shows red, the others take over."
+    ],
+    "expect": "The alarm is acknowledged with your name and comment in its journal; it stays active until the trip is reset."
+   },
+   {
+    "id": "O2",
+    "title": "A leak at night",
+    "start": "python pilots/gated-community/run.py --incident villa_leak",
+    "steps": [
+     "Open Insights and find the leak insight.",
+     "Read why the model thinks so (night flow).",
+     "Confirm it, and open a work order from it."
+    ],
+    "expect": "The insight is confirmed and a work order is open for the villa's water meter."
+   },
+   {
+    "id": "O3",
+    "title": "Shift handover",
+    "start": "python pilots/gated-community/run.py",
+    "steps": [
+     "Open Production → Logbook for the pump station.",
+     "Write a note and an open issue.",
+     "Draft the handover (or write it), correct it, save it.",
+     "Sign in as another user and take over."
+    ],
+    "expect": "The open issue is carried to the next shift; the handover is signed by the person who took over."
+   }
+  ]
+ },
+ "description_ar": "للمشغّلين والمشرفين والفنيين: الإنذارات والشاشات وسجل الوردية والتطبيق الميداني والصيانة والرؤى والمساعد."
+}

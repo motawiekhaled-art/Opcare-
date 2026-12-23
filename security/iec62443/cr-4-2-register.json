@@ -1,0 +1,348 @@
+{
+ "standard": "IEC 62443-4-2:2019 (technical security requirements for IACS components)",
+ "target": "SL-C 2",
+ "component": "Opcare Data Acquisition Platform applications: central platform, edge agent, connector and control images, field app (software applications, SAR)",
+ "note": "Identifiers and titles follow the standard; the content is Opcare's. Requirements marked from_sr take their status, implementation and evidence from the IEC 62443-3-3 register entry of the same number, where the platform's capability is the same. Device requirements (EDR, HDR, NDR) are not claimed: Opcare supplies software, the host computers are the customer's or partner's. Confirm the selection and the requirement enhancements for SL-C 2 against the purchased standard before the audit.",
+ "requirements": [
+  {
+   "cr": "CR 1.1",
+   "title": "Human user identification and authentication",
+   "from_sr": "SR 1.1"
+  },
+  {
+   "cr": "CR 1.2",
+   "title": "Software process and device identification and authentication",
+   "from_sr": "SR 1.2"
+  },
+  {
+   "cr": "CR 1.3",
+   "title": "Account management",
+   "from_sr": "SR 1.3"
+  },
+  {
+   "cr": "CR 1.4",
+   "title": "Identifier management",
+   "from_sr": "SR 1.4"
+  },
+  {
+   "cr": "CR 1.5",
+   "title": "Authenticator management",
+   "from_sr": "SR 1.5"
+  },
+  {
+   "cr": "CR 1.6",
+   "title": "Wireless access management",
+   "status": "na",
+   "implementation": "The applications have no wireless interface of their own; wireless field gateways are sources reached over IP (Z1).",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "CR 1.7",
+   "title": "Strength of password-based authentication",
+   "from_sr": "SR 1.7"
+  },
+  {
+   "cr": "CR 1.8",
+   "title": "Public key infrastructure certificates",
+   "from_sr": "SR 1.8"
+  },
+  {
+   "cr": "CR 1.9",
+   "title": "Strength of public key-based authentication",
+   "from_sr": "SR 1.9"
+  },
+  {
+   "cr": "CR 1.10",
+   "title": "Authenticator feedback",
+   "from_sr": "SR 1.10"
+  },
+  {
+   "cr": "CR 1.11",
+   "title": "Unsuccessful login attempts",
+   "from_sr": "SR 1.11"
+  },
+  {
+   "cr": "CR 1.12",
+   "title": "System use notification",
+   "from_sr": "SR 1.12"
+  },
+  {
+   "cr": "NDR 1.13",
+   "title": "Access via untrusted networks",
+   "status": "na",
+   "implementation": "A network-device requirement; the platform is not a network device. Remote access through the DMZ is covered at system level (IEC 62443-3-3 SR 1.13).",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "CR 1.14",
+   "title": "Strength of symmetric key-based authentication",
+   "status": "na",
+   "implementation": "The applications do not authenticate with symmetric keys: people and gateways use passwords (CR 1.7), certificates and signed licences use public keys (CR 1.9).",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "CR 2.1",
+   "title": "Authorization enforcement",
+   "from_sr": "SR 2.1"
+  },
+  {
+   "cr": "CR 2.2",
+   "title": "Wireless use control",
+   "status": "na",
+   "implementation": "No wireless interface of the applications (see CR 1.6).",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "CR 2.3",
+   "title": "Use control for portable and mobile devices",
+   "from_sr": "SR 2.3"
+  },
+  {
+   "cr": "SAR 2.4",
+   "title": "Mobile code",
+   "from_sr": "SR 2.4"
+  },
+  {
+   "cr": "CR 2.5",
+   "title": "Session lock",
+   "from_sr": "SR 2.5"
+  },
+  {
+   "cr": "CR 2.6",
+   "title": "Remote session termination",
+   "from_sr": "SR 2.6"
+  },
+  {
+   "cr": "CR 2.7",
+   "title": "Concurrent session control",
+   "from_sr": "SR 2.7"
+  },
+  {
+   "cr": "CR 2.8",
+   "title": "Auditable events",
+   "from_sr": "SR 2.8"
+  },
+  {
+   "cr": "CR 2.9",
+   "title": "Audit storage capacity",
+   "from_sr": "SR 2.9"
+  },
+  {
+   "cr": "CR 2.10",
+   "title": "Response to audit processing failures",
+   "from_sr": "SR 2.10"
+  },
+  {
+   "cr": "CR 2.11",
+   "title": "Timestamps",
+   "from_sr": "SR 2.11"
+  },
+  {
+   "cr": "CR 2.12",
+   "title": "Non-repudiation",
+   "from_sr": "SR 2.12"
+  },
+  {
+   "cr": "EDR/HDR/NDR 2.13",
+   "title": "Use of physical diagnostic and test interfaces",
+   "status": "na",
+   "implementation": "A device requirement; the applications have no physical interfaces. The host computer's interfaces are the host supplier's.",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "CR 3.1",
+   "title": "Communication integrity",
+   "from_sr": "SR 3.1"
+  },
+  {
+   "cr": "SAR 3.2",
+   "title": "Protection from malicious code",
+   "from_sr": "SR 3.2"
+  },
+  {
+   "cr": "CR 3.3",
+   "title": "Security functionality verification",
+   "from_sr": "SR 3.3"
+  },
+  {
+   "cr": "CR 3.4",
+   "title": "Software and information integrity",
+   "from_sr": "SR 3.4"
+  },
+  {
+   "cr": "CR 3.5",
+   "title": "Input validation",
+   "from_sr": "SR 3.5"
+  },
+  {
+   "cr": "CR 3.6",
+   "title": "Deterministic output",
+   "from_sr": "SR 3.6"
+  },
+  {
+   "cr": "CR 3.7",
+   "title": "Error handling",
+   "from_sr": "SR 3.7"
+  },
+  {
+   "cr": "CR 3.8",
+   "title": "Session integrity",
+   "from_sr": "SR 3.8"
+  },
+  {
+   "cr": "CR 3.9",
+   "title": "Protection of audit information",
+   "from_sr": "SR 3.9"
+  },
+  {
+   "cr": "EDR/HDR/NDR 3.10",
+   "title": "Support for updates",
+   "status": "na",
+   "implementation": "A device requirement. The applications' updates are covered by the update management of IEC 62443-4-1 (SUM-1 … SUM-5).",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "EDR/HDR/NDR 3.11",
+   "title": "Physical tamper resistance and detection",
+   "status": "na",
+   "implementation": "A device requirement; no hardware is supplied.",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "EDR/HDR/NDR 3.12",
+   "title": "Provisioning product supplier roots of trust",
+   "status": "na",
+   "implementation": "A device requirement; no hardware is supplied.",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "EDR/HDR/NDR 3.13",
+   "title": "Provisioning asset owner roots of trust",
+   "status": "na",
+   "implementation": "A device requirement. The applications accept the site CA (setup.py) for HTTPS and the broker.",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "EDR/HDR/NDR 3.14",
+   "title": "Integrity of the boot process",
+   "status": "na",
+   "implementation": "A device requirement; no hardware is supplied.",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "CR 4.1",
+   "title": "Information confidentiality",
+   "from_sr": "SR 4.1"
+  },
+  {
+   "cr": "CR 4.2",
+   "title": "Information persistence",
+   "from_sr": "SR 4.2"
+  },
+  {
+   "cr": "CR 4.3",
+   "title": "Use of cryptography",
+   "from_sr": "SR 4.3"
+  },
+  {
+   "cr": "CR 5.1",
+   "title": "Network segmentation",
+   "from_sr": "SR 5.1"
+  },
+  {
+   "cr": "NDR 5.2",
+   "title": "Zone boundary protection",
+   "status": "na",
+   "implementation": "A network-device requirement; the firewalls between zones are the site's (zones and conduits).",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "NDR 5.3",
+   "title": "General purpose person-to-person communication restrictions",
+   "status": "na",
+   "implementation": "A network-device requirement.",
+   "evidence": [],
+   "gap": "",
+   "action": "",
+   "when": ""
+  },
+  {
+   "cr": "CR 6.1",
+   "title": "Audit log accessibility",
+   "from_sr": "SR 6.1"
+  },
+  {
+   "cr": "CR 6.2",
+   "title": "Continuous monitoring",
+   "from_sr": "SR 6.2"
+  },
+  {
+   "cr": "CR 7.1",
+   "title": "Denial of service protection",
+   "from_sr": "SR 7.1"
+  },
+  {
+   "cr": "CR 7.2",
+   "title": "Resource management",
+   "from_sr": "SR 7.2"
+  },
+  {
+   "cr": "CR 7.3",
+   "title": "Control system backup",
+   "from_sr": "SR 7.3"
+  },
+  {
+   "cr": "CR 7.4",
+   "title": "Control system recovery and reconstitution",
+   "from_sr": "SR 7.4"
+  },
+  {
+   "cr": "CR 7.6",
+   "title": "Network and security configuration settings",
+   "from_sr": "SR 7.6"
+  },
+  {
+   "cr": "CR 7.7",
+   "title": "Least functionality",
+   "from_sr": "SR 7.7"
+  },
+  {
+   "cr": "CR 7.8",
+   "title": "Control system component inventory",
+   "from_sr": "SR 7.8"
+  }
+ ]
+}

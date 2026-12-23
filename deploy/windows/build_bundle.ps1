@@ -28,7 +28,7 @@ Invoke-WebRequest "https://www.nuget.org/api/v2/package/python/$PythonVersion" -
 Invoke-WebRequest "https://mosquitto.org/files/binary/win64/mosquitto-$MosquittoVersion-install-windows-x64.exe" -OutFile "$Out\mosquitto-$MosquittoVersion-install-windows-x64.exe"
 python -m pip download --disable-pip-version-check -q -r "$PSScriptRoot\requirements.txt" pip setuptools wheel -d "$Out\wheelhouse"
 if ($LASTEXITCODE) { throw "pip download failed" }
-foreach ($d in @("platform\daq_platform", "platform\web", "connectors", "edge\edge_agent", "docs\connector-spec\schemas", "docs\connector-spec\schemas-control",
+foreach ($d in @("platform\daq_platform", "platform\web", "connectors", "edge\edge_agent", "docs\connector-spec\schemas", "docs\connector-spec\schemas-control", "docs\manuals",
                  "deploy\windows", "deploy\mosquitto", "deploy\setup.py", "tools\soak", "tools\simulators", "tools\licensing", "tools\deploy")) {
     $dst = Join-Path "$Out\opcare" $d
     New-Item -ItemType Directory -Force -Path (Split-Path $dst) | Out-Null

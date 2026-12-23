@@ -73,6 +73,34 @@ jobs:
         if: always()
         run: docker logs mosquitto | tail -50
 
+  supply-chain:
+    name: "Security · SBOM, licence policy, known vulnerabilities, IEC 62443 pack (step 7.3)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install every Python package the images install
+        run: |
+          python tools/security/sbom.py --requirements > "$RUNNER_TEMP/requirements.txt"
+          cat "$RUNNER_TEMP/requirements.txt"
+          pip install -r "$RUNNER_TEMP/requirements.txt" pip-audit packaging
+      - name: "SBOM (CycloneDX) with exact versions and licences; no AGPL / SSPL / BSL / non-commercial"
+        run: python tools/security/sbom.py --resolve --out sbom
+      - name: "Known vulnerabilities (pip-audit), against the assessed allow-list"
+        run: python tools/security/audit.py --json sbom/pip-audit.json
+      - name: "IEC 62443-4-1 / 4-2 / 3-3 registers: every piece of evidence exists, the reports are current"
+        run: |
+          python security/iec62443/gap_report.py --check
+          python security/iec62443/cert_pack.py --check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sbom
+          path: sbom/
+
   history-scale:
     name: History scale gate · 1 year × 50,000 tags under 2 s on TimescaleDB
     runs-on: ubuntu-latest

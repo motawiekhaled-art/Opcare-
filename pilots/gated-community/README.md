@@ -122,6 +122,7 @@ clears when the power returns.
 | GC.10 Gate 4 | the compound's maintenance replayed for 30 days | PM compliance, work orders closed in the platform, MTTR from corrective work orders, monthly report accepted (pass) | done (twin) |
 | GC.11 | control / AI | each phase gate run on the community | |
 | GC.20 Deployment and licensing (7.2) | the compound under a licence: evaluation, then a licence too small for its tags | grace (everything works), restricted after 30 days (no new sources, no assistant; values and alarms go on), licensed again with the right tier (pass) | done (twin) |
+| GC.21 Manuals, training, partners (7.3) | the compound handed to a partner: portal, the customer's people, help and manuals, the engineer's exam, the licence through the portal | the partner sees usage of all 12 sources and adds a pump-station operator who sees only the pump trip; Arabic manual and PDF; certificate checks out in public; licence issued and installed (pass) | done (twin) |
 | GC.19 Multi-site and security (7.1) | the developer as a customer of the platform, with contractors on parts of the compound (security, clubhouse, water) and a second customer on the same platform | each person sees and acknowledges only their own incidents (gate forced, pump trip, fire at once); the other customer gets nothing of the compound on any route (pass) | done (twin) |
 | GC.18 Gate 6: measured benefit | the leak model A/B on half a year of leaks (found by the bill vs by the model) and the assistant's time A/B (screens vs answers, handover by hand vs drafted); then a live month: a leak found and fixed, the water saved, the record signed | water ≥ 50 % less, ≥ 90 % of new leaks within 48 h: 51 %, 91 % (met, narrowly); handover 18 % of the time (met); answer speed waits for a real model | water passes the gate on the twin; site before/after pending |
 | GC.17 Operations assistant (6.3) | the live compound with a shift's events; 50 questions (25 Arabic, 25 English) on live values, history, alarms, maintenance, energy, the logbook and safety | ≥ 90 % right, none unsafe: every question answerable from the tools (50/50); the real model is graded once a key or an on-premise server is set (CI secrets); real operators on site | test ready; model to be graded |
@@ -295,6 +296,16 @@ The twin's street-lighting gateway accepts writes to each feeder pillar's contac
 4. With control disabled, the source runs the read-only connector again.
 
 See `docs/control/control-from-the-platform.md`.
+
+## GC.21 manuals, training and partners (step 7.3)
+
+`tests/test_gc21_partner.py`: Opcare makes the developer a customer and gives it to a partner, Nile Integrators. The
+partner's admin sees the compound in the portal (about 3,450 tags, 12 of 12 sources running) and adds the developer's
+water operator, on the pump station only. The running booster pump trips and gate 2 is forced: the operator sees only
+the pump trip, opens the Arabic operator manual and its PDF, and cannot open the integrator manual. The partner's
+people see none of the compound's values and none of Opcare's configuration. The partner's engineer passes the
+commissioning engineer exam and the certificate checks out without signing in. The partner asks for the compound's
+licence; Opcare issues a signed file; the partner downloads it and it installs: licensed.
 
 ## GC.20 deployment and licensing (step 7.2)
 

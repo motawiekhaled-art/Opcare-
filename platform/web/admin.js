@@ -329,6 +329,7 @@
     const day = (ms) => ms ? new Date(ms).toISOString().slice(0, 10) : "—";
     return h("section", {class: "panel licence-panel", "aria-labelledby": "h-licence", "data-state": L.state},
       h("div", {class: "panel-head"}, h("h2", {id: "h-licence"}, "Licence"),
+        h("a", {class: "btn ghost small", href: "#partners", id: "to-partners"}, "Partners and licence requests"),
         h("span", {class: `licence-state ${L.state}`, id: "licence-state"}, L.evaluation ? "Evaluation" : STATE_TEXT[L.state])),
       L.development ? h("p", {class: "error"}, "Development licence — not for customer use.") : null,
       h("dl", {class: "licence-facts"},

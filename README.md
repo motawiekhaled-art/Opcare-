@@ -168,6 +168,13 @@ the technicians' app — the **Maintenance** tab.
   broker), and Windows Server as services. Each is installed from nothing and verified in CI. Licences per site with a
   tag tier plus add-ons: signed files that work offline, renewed online where there is internet; beyond the licence
   everything works for 30 days, then new sources lock, while data collection never stops. On the twin it is GC.20.
+- Manuals, training, partners and IEC 62443 (step 7.3): the operator manual (English and Arabic), the administrator
+  manual and the integrator and partner manual live inside the product (**?** on every page opens the chapter for it,
+  search, PDF per manual; `docs/manuals/`). **Training** has three certification tracks with labs on the twin and a
+  timed exam; a pass gives a signed certificate anyone can check at `/verify/<number>`. Partners own their customers in
+  the **Partners** portal: usage, the customers' people, licence requests that Opcare issues (`docs/partners/`). The
+  IEC 62443-4-1 / 4-2 certification pack, the threat model, the SBOM and the dependency audit are checked in CI
+  (`docs/security/certification-pack.md`, `SECURITY.md`). On the twin it is GC.21.
 
 ## Production (Phase 4)
 

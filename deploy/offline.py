@@ -58,7 +58,7 @@ def bundle(a) -> None:
         sh("docker", "pull", img)
     out.mkdir(parents=True)
     sh("docker", "save", "-o", str(out / "images.tar"), *own, *BASE_IMAGES)
-    for rel in ("deploy", "docs/INSTALL.md", "docs/deploy", "tools/soak", "docs/connector-spec/schemas"):
+    for rel in ("deploy", "docs/INSTALL.md", "docs/deploy", "docs/manuals", "tools/soak", "docs/connector-spec/schemas"):
         src = ROOT / rel
         if not src.exists():
             continue
