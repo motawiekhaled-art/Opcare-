@@ -96,7 +96,7 @@ class Site:
 
     def eq(self, template: str, parent: str, name: str, name_ar: str, key: str, prefix: str, **attrs) -> None:
         self.E.append({"template": template, "parent": parent, "name": name, "name_ar": name_ar, "asset_id": f"{self.site}-{key}",
-                       "prefix": f"{self.site}.{prefix}.", "attrs": attrs})
+                       "prefix": f"{self.site}.{prefix}.", "attrs": {**attrs, "Tag prefix": f"{self.site}.{prefix}."}})   # kept for tag mapping (8.2)
 
     def many(self, n: int, template: str, parent: str, name: str, name_ar: str, key: str, prefix: str, **attrs) -> None:
         for i in range(1, n + 1):

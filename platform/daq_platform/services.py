@@ -100,6 +100,10 @@ class Platform:
         self.maintenance = MaintenanceService(store, self)
         from .industry import IndustryPacks
         self.industry = IndustryPacks(store, self)              # industry packs (step 8.1)
+        from .sitekit import SiteKit
+        self.sitekit = SiteKit(store, self)                     # tag mapping, commissioning, Gate 8 (step 8.2)
+        from .support import Support
+        self.support = Support(store, self)                     # remote support: the site's link and Opcare's desk (step 8.2)
         from .production import ProductionService
         self.production = ProductionService(store, self)
         from .control import ControlService
@@ -166,6 +170,9 @@ class Platform:
         self.selfwatch.start()
         await self.assistant.load()
         await self.benefit.load()
+        await self.support.load()
+        self.support.start()
+        self.sitekit.start()
         if self.predictive:
             await self.predictive.load()
             self.predictive.start()
@@ -182,6 +189,8 @@ class Platform:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await self.selfwatch.stop()
+        await self.support.stop()
+        await self.sitekit.stop()
         await self.licensing.stop()
         await self.notify.stop()
         await self.reports.stop()

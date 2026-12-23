@@ -78,3 +78,15 @@ Give control only on the customer's written request, and test every point on sit
 4. When all four pass, press Sign under Sign Gate 7.
 
 ![Product launch (Gate 7)](images/en/a-launch.jpg)
+
+## Take a site live and follow Gate 8
+
+1. Open **Acceptance → Commissioning**. When it says **Ready to go live**, press **Go live**. If a check cannot be finished, write the **Agreed exceptions** with the customer first.
+2. Open **Acceptance → Gate 8**. Review **Week by week** with the customer every week.
+3. On day 30, when every criterion is green, fill in **Sign Gate 8** with the name of the customer's representative who accepts, and press **Sign**.
+
+## Turn on remote support
+
+1. Open **Admin → Remote support**.
+2. Type **Opcare's support desk**, the **Site key id** and the **Site key** that Opcare gave you, tick **Send this site's health to Opcare**, press **Save**, then **Send now**.
+3. When Opcare asks for a support bundle, press **Send the bundle**. It holds no passwords and no history.

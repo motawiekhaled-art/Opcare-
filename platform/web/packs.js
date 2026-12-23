@@ -39,7 +39,8 @@
   function seg() {
     return h("div", {class: "seg", role: "tablist", "aria-label": "Assets view"},
       h("a", {href: "#assets", role: "tab"}, "Hierarchy"), h("a", {href: "#templates", role: "tab"}, "Templates"),
-      h("a", {href: "#calcs", role: "tab"}, "Calculations"), h("a", {href: "#packs", id: "view-packs", role: "tab", class: "on", "aria-selected": "true"}, "Industry packs"));
+      h("a", {href: "#calcs", role: "tab"}, "Calculations"), h("a", {href: "#packs", id: "view-packs", role: "tab", class: "on", "aria-selected": "true"}, "Industry packs"),
+      h("a", {href: "#tagmap", role: "tab"}, "Tag mapping"));
   }
 
   function defaults(type) {

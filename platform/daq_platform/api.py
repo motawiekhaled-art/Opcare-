@@ -617,6 +617,110 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             raise ApiError(404, "NOT_FOUND", "no such pack")
         return JSONResponse(await platform.industry.apply(request.path_params["kind"], await body(request), who["user"]))
 
+    # -- the real pilot site kit (step 8.2): tag mapping, commissioning, Gate 8; remote support
+    kit = platform.sitekit
+
+    async def taglists_get(request):
+        await auth(request, "engineer")
+        return JSONResponse({"lists": await kit.lists(request.query_params.get("site"))})
+
+    async def taglists_post(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await kit.import_list(await body_obj(request), who["user"]), status_code=201)
+
+    async def taglist_get(request):
+        await auth(request, "engineer")
+        doc = await kit.get_list(request.path_params["lid"])
+        if request.path_params.get("fmt") == "csv":
+            return Response(kit.to_csv(doc), media_type="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": f'attachment; filename="tag-mapping-{doc["site"]}-{doc["list_id"]}.csv"'})
+        return JSONResponse(kit.view(doc))
+
+    async def taglist_delete(request):
+        who = await auth(request, "engineer")
+        await kit.delete_list(request.path_params["lid"], who["user"])
+        return JSONResponse({"deleted": request.path_params["lid"]})
+
+    async def taglist_apply(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await kit.apply(request.path_params["lid"], await body_obj(request), who["user"]))
+
+    async def commissioning_list(request):
+        await auth(request, "engineer")
+        return JSONResponse({"sites": await kit.live_sites()})
+
+    async def commissioning_get(request):
+        await auth(request, "engineer")
+        return JSONResponse(await kit.commissioning(request.path_params["site"]))
+
+    async def commissioning_mark(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await kit.mark(request.path_params["site"], await body_obj(request), who["user"]))
+
+    async def commissioning_live(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await kit.go_live(request.path_params["site"], await body_obj(request), who["user"]))
+
+    async def gate8_get(request):
+        await auth(request, "engineer")
+        return JSONResponse(await kit.gate8(request.path_params["site"]))
+
+    async def gate8_sign(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await kit.sign8(request.path_params["site"], await body_obj(request), who))
+
+    sup = platform.support
+
+    async def support_link_get(request):
+        await auth(request, "admin")
+        return JSONResponse(sup.link_status())
+
+    async def support_link_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await sup.save_link(await body_obj(request), who["user"]))
+
+    async def support_link_send(request):
+        await auth(request, "admin")
+        return JSONResponse(await sup.send())
+
+    async def support_link_bundle(request):
+        who = await auth(request, "admin")
+        if request.method == "GET":
+            data = await sup.bundle()
+            await store.run(store.audit, who["user"], "support.bundle-download", "", f"{len(data)} bytes")
+            return Response(data, media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="opcare-support-bundle.zip"'})
+        return JSONResponse(await sup.send_bundle(who["user"]))
+
+    async def support_heartbeat(request):          # from a site: signed with its key, no account
+        return JSONResponse(await sup.desk_heartbeat(request.headers.get("x-opcare-key"), request.headers.get("x-opcare-signature"), await request.body()))
+
+    async def support_bundle_in(request):          # from a site: signed with its key, no account
+        raw = await request.body()
+        return JSONResponse(await sup.desk_bundle(request.headers.get("x-opcare-key"), request.headers.get("x-opcare-signature"),
+                                                  request.query_params.get("request"), raw))
+
+    async def support_sites(request):
+        who = await auth(request, "admin")
+        if request.method == "POST":
+            return JSONResponse(await sup.desk_register(await body_obj(request), who["user"]), status_code=201)
+        return JSONResponse({"sites": await sup.desk_sites_list()})
+
+    async def support_site_delete(request):
+        who = await auth(request, "admin")
+        await sup.desk_delete(request.path_params["kid"], who["user"])
+        return JSONResponse({"deleted": request.path_params["kid"]})
+
+    async def support_site_request(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await sup.desk_request_bundle(request.path_params["kid"], await body_obj(request), who["user"]))
+
+    async def support_site_bundle(request):
+        who = await auth(request, "admin")
+        data = await sup.desk_get_bundle(request.path_params["kid"], request.path_params["bid"])
+        await store.run(store.audit, who["user"], "support.bundle-download", request.path_params["bid"], request.path_params["kid"])
+        return Response(data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="support-{request.path_params["kid"]}-{request.path_params["bid"]}.zip"'})
+
     # -- Gate 7: product launch
     from .launch import LaunchGate
     launch = LaunchGate(store, platform)
@@ -2591,6 +2695,28 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/docs/search", docs_search, methods=["GET"]),
         Route("/api/docs/{manual}/{lang}/{chapter}", docs_chapter, methods=["GET"]),
         Route("/api/docs-pdf/{manual}/{lang}", docs_pdf, methods=["GET"]),
+        Route("/api/site-kit/tag-lists", taglists_get, methods=["GET"]),
+        Route("/api/site-kit/tag-lists", taglists_post, methods=["POST"]),
+        Route("/api/site-kit/tag-lists/{lid}.{fmt:str}", taglist_get, methods=["GET"]),
+        Route("/api/site-kit/tag-lists/{lid}", taglist_get, methods=["GET"]),
+        Route("/api/site-kit/tag-lists/{lid}", taglist_delete, methods=["DELETE"]),
+        Route("/api/site-kit/tag-lists/{lid}/apply", taglist_apply, methods=["POST"]),
+        Route("/api/site-kit/commissioning", commissioning_list, methods=["GET"]),
+        Route("/api/site-kit/commissioning/{site}", commissioning_get, methods=["GET"]),
+        Route("/api/site-kit/commissioning/{site}/mark", commissioning_mark, methods=["POST"]),
+        Route("/api/site-kit/commissioning/{site}/go-live", commissioning_live, methods=["POST"]),
+        Route("/api/site-kit/gate8/{site}", gate8_get, methods=["GET"]),
+        Route("/api/site-kit/gate8/{site}/sign", gate8_sign, methods=["POST"]),
+        Route("/api/support/link", support_link_get, methods=["GET"]),
+        Route("/api/support/link", support_link_put, methods=["PUT"]),
+        Route("/api/support/link/send", support_link_send, methods=["POST"]),
+        Route("/api/support/link/bundle", support_link_bundle, methods=["GET", "POST"]),
+        Route("/api/support/heartbeat", support_heartbeat, methods=["POST"]),
+        Route("/api/support/bundle", support_bundle_in, methods=["POST"]),
+        Route("/api/support/sites", support_sites, methods=["GET", "POST"]),
+        Route("/api/support/sites/{kid}", support_site_delete, methods=["DELETE"]),
+        Route("/api/support/sites/{kid}/request-bundle", support_site_request, methods=["POST"]),
+        Route("/api/support/sites/{kid}/bundles/{bid}", support_site_bundle, methods=["GET"]),
         Route("/api/gate7", gate7_get, methods=["GET"]),
         Route("/api/gate7/evidence", gate7_evidence, methods=["POST"]),
         Route("/api/gate7/sign", gate7_sign, methods=["POST"]),

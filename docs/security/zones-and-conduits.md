@@ -27,6 +27,7 @@ flowchart TB
   phones -- C5 HTTPS --> proxy
   jump -- C5 --> platform
   platform -- C6 outbound --> providers
+  platform -- "C8 outbound HTTPS, signed" --> proxy
   providers -- "C6 signed webhooks" --> proxy
   edge -- "C3 MQTT/TLS, edge account" --> broker
   ctl -- "C3 MQTT/TLS" --> broker
@@ -57,6 +58,7 @@ flowchart TB
 | **C4** database | Z3 internal | PostgreSQL 5432 on the internal container network | **Not published**; own password | `docker-compose.yml` |
 | **C5** people | Z5/Z4 → Z3 | HTTPS 8443 (TLS 1.2+, HSTS) through the DMZ; remote support only through the jump host | **Named accounts and roles; lock-out and address throttling; idle and 12-hour session limits; strict CSP and security headers; body limit; tokens never in URLs or cookies**; site: MFA and per-session approval on the jump host | PT-01…PT-13, PT-20 |
 | **C6** notifications | Z3 → Z5, Z5 → Z4 → Z3 | Outbound SMTP/HTTPS to providers; inbound replies (SMS, WhatsApp) as webhooks | **Outbound only; inbound webhooks need the provider's signature** | PT-01b |
+| **C8** remote support (step 8.2) | Z3 → Z5 (Opcare's support desk) | Outbound HTTPS 443: the site's health every few minutes, and a support bundle when the site's admin agrees | **Outbound only, nothing connects into the site; every request signed with the site's key (HMAC-SHA256), the desk refuses unknown keys and bad signatures; bundles replace passwords, secrets, keys, tokens and certificates by `***`, carry no history and no contact details, at most 10 MB; off by default, turned on and off by the site's admin, audited** | `test_site_kit.py`, GC.25 |
 | **C7** time and updates | Z3/Z2 → site services | NTP from the site time source; container images through the site's proxy or offline | Site: NTP on every computer; image signing is an open item (SR 3.4) | — |
 
 ## Firewall rules (deny by default)
@@ -71,6 +73,7 @@ flowchart TB
 | 6 | Platform computer (Z3) | DMZ relay / providers | TCP 443, 587 | C6 outbound |
 | 7 | Providers (Z5) | DMZ relay (Z4) | TCP 443 | C6 webhooks, forwarded to rule 4 |
 | 8 | All | Site NTP server | UDP 123 | C7 |
+| 9 | Platform computer (Z3) | DMZ relay / Opcare's support desk | TCP 443 | C8 remote support, outbound only (optional) |
 | — | anything else | — | — | denied and logged |
 
 ## Single-box installations

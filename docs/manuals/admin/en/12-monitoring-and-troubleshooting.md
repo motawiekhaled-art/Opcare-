@@ -31,6 +31,18 @@ Everything restarts by itself after a power cut.
 | "Disk almost full" | history retention too long for the disk | shorten the full-detail retention, or add disk |
 | A licence banner | beyond the licence (chapter 9) | data collection continues; contact Opcare |
 
+## Remote support
+
+**Admin → Remote support** sends this installation's health to Opcare's support desk every few minutes: sources
+connected and down, alarms, the licence, free disk, uptime, errors logged. It is one HTTPS request out through the
+firewall, signed with the site's key; nothing connects into the site. Opcare gives the desk's address, the key id and
+the key; type them, tick *Send this site's health to Opcare*, *Save* and *Send now*.
+
+When Opcare asks for a **support bundle**, it appears on the same page (with *Ask me first*, the default): press
+*Send the bundle*. A bundle holds the health, the settings and source configurations with every password, secret, key,
+token and certificate replaced by `***`, the alarm rules, the last log lines and audit records; no history and no
+contact details. *Download a support bundle* gives the same file to send another way.
+
 ## Getting help
 
 Collect: the version (the release you installed), the logs of the part concerned (`… logs --since 1h platform > platform.log`),
