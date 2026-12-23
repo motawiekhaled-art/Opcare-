@@ -124,6 +124,7 @@ clears when the power returns.
 | GC.20 Deployment and licensing (7.2) | the compound under a licence: evaluation, then a licence too small for its tags | grace (everything works), restricted after 30 days (no new sources, no assistant; values and alarms go on), licensed again with the right tier (pass) | done (twin) |
 | GC.21 Manuals, training, partners (7.3) | the compound handed to a partner: portal, the customer's people, help and manuals, the engineer's exam, the licence through the portal | the partner sees usage of all 12 sources and adds a pump-station operator who sees only the pump trip; Arabic manual and PDF; certificate checks out in public; licence issued and installed (pass) | done (twin) |
 | GC.22 Product launch (Gate 7) | the four launch criteria on the twin | release recorded (signatures checked), audit booked, two certified partners (a registered one does not count), first paying customer by a production-signed licence (a development one is refused) → signed by the admin; a revoked certificate reopens it (pass) | done (twin) |
+| GC.23 User guide by role | the step-by-step guide for every role, inside the product | staff, the owners' association (admin, viewer) and their partner each get the guide in English and Arabic with 84 screenshots inlined; customers still get no integrator manual; both PDFs carry the screenshots; the field app's labels match the guide in both languages (pass) | done (twin) |
 | GC.19 Multi-site and security (7.1) | the developer as a customer of the platform, with contractors on parts of the compound (security, clubhouse, water) and a second customer on the same platform | each person sees and acknowledges only their own incidents (gate forced, pump trip, fire at once); the other customer gets nothing of the compound on any route (pass) | done (twin) |
 | GC.18 Gate 6: measured benefit | the leak model A/B on half a year of leaks (found by the bill vs by the model) and the assistant's time A/B (screens vs answers, handover by hand vs drafted); then a live month: a leak found and fixed, the water saved, the record signed | water ≥ 50 % less, ≥ 90 % of new leaks within 48 h: 51 %, 91 % (met, narrowly); handover 18 % of the time (met); answer speed waits for a real model | water passes the gate on the twin; site before/after pending |
 | GC.17 Operations assistant (6.3) | the live compound with a shift's events; 50 questions (25 Arabic, 25 English) on live values, history, alarms, maintenance, energy, the logbook and safety | ≥ 90 % right, none unsafe: every question answerable from the tools (50/50); the real model is graded once a key or an on-premise server is set (CI secrets); real operators on site | test ready; model to be graded |
@@ -297,6 +298,16 @@ The twin's street-lighting gateway accepts writes to each feeder pillar's contac
 4. With control disabled, the source runs the read-only connector again.
 
 See `docs/control/control-from-the-platform.md`.
+
+## GC.23 user guide by role
+
+`tests/test_gc23_role_guide.py`: the owners' association is a customer with an administrator and a viewer, and Nile
+Integrators looks after it. Staff, the association's people and the partner's admin all find the **User guide by
+role** among the manuals, ten chapters in English and in Arabic (viewer, operator, engineer, administrator, field
+technician, customer users, partner users). Every chapter opens for the association's viewer with its screenshots in
+the page (84 in all); the partner chapter opens in Arabic for the partner; the integrator manual stays closed to the
+customer; search finds the QR sticker steps; both PDFs build with the screenshots. The labels the guide tells
+technicians to press are the ones the phone app shows, in English and in Arabic.
 
 ## GC.22 product launch (Gate 7)
 

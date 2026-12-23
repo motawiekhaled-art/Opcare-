@@ -164,7 +164,7 @@ def test_partner_portal_and_training_through_the_api():
             st, r = await s.call("GET", "/api/me", pa)
             assert st == 200 and r["tenant"]["tenant_id"] == "partner:nile" and "licence" not in r
             st, r = await s.call("GET", "/api/docs", pa)
-            assert [m["manual"] for m in r["manuals"]] == ["operator", "admin", "integrator"]   # partners get the integrator manual
+            assert [m["manual"] for m in r["manuals"]] == ["operator", "admin", "integrator", "roles"]   # partners get the integrator manual
             # customers' people of the partner's own customers only
             st, r = await s.call("POST", "/api/partner/customers/acme/people", pa, {"username": "acme-night", "name": "Night shift", "password": PW,
                                                                                   "roles": [{"asset": "zqa-ps", "role": "operator"}], "must_change_password": False})

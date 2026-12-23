@@ -26,7 +26,7 @@ def ui_text() -> str:
 
 
 def test_every_manual_has_its_chapters():
-    want = {("operator", "en"): 10, ("operator", "ar"): 10, ("admin", "en"): 12, ("integrator", "en"): 9}
+    want = {("operator", "en"): 10, ("operator", "ar"): 10, ("admin", "en"): 12, ("integrator", "en"): 9, ("roles", "en"): 10, ("roles", "ar"): 10}
     for (m, lang), n in want.items():
         ch = LIB.chapters(m, lang)
         assert len(ch) == n, (m, lang, [c["id"] for c in ch])
@@ -34,17 +34,18 @@ def test_every_manual_has_its_chapters():
             assert c["title"] and c["title"] != c["id"], (m, lang, c)          # every chapter starts with "# Title"
             assert c["sections"], (m, lang, c["id"])
     # the Arabic operator manual has the same chapters, so the language switch and the help land on the same page
-    assert [c["id"] for c in LIB.chapters("operator", "ar")] == [c["id"] for c in LIB.chapters("operator", "en")]
-    assert set(CUSTOMER_MANUALS) == {"operator", "admin"} and set(MANUALS) == {"operator", "admin", "integrator"}
+    for m in ("operator", "roles"):
+        assert [c["id"] for c in LIB.chapters(m, "ar")] == [c["id"] for c in LIB.chapters(m, "en")], m
+    assert set(CUSTOMER_MANUALS) == {"operator", "admin", "roles"} and set(MANUALS) == {"operator", "admin", "integrator", "roles"}
 
 
 def test_help_buttons_and_links_point_at_real_chapters():
     js = (WEB / "docs.js").read_text(encoding="utf-8")
-    targets = re.findall(r'"((?:operator|admin|integrator)/[0-9a-z-]+)"', js)
+    targets = re.findall(r'"((?:operator|admin|integrator|roles)/[0-9a-z-]+)"', js)
     assert len(targets) >= 15
     links = []
     for f in (ROOT / "docs" / "manuals").glob("*/*/*.md"):
-        links += re.findall(r"\]\(((?:operator|admin|integrator)/[0-9a-z-]+)\)", f.read_text(encoding="utf-8"))
+        links += re.findall(r"\]\(((?:operator|admin|integrator|roles)/[0-9a-z-]+)\)", f.read_text(encoding="utf-8"))
     assert links
     for t in targets + links:
         m, cid = t.split("/")
@@ -98,8 +99,10 @@ def test_the_manuals_name_what_the_screens_show():
 
 def test_markdown_subset():
     b = parse("# T\n\nText with **bold**, `code` and [a link](operator/03-alarms).\n\n> Warning: careful\n\n"
-              "1. one\n2. two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```bash\nls\n```\n\n{{connectors}}\n")
-    assert [x["t"] for x in b] == ["h", "p", "note", "list", "table", "code", "gen"]
+              "1. one\n2. two\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```bash\nls\n```\n\n{{connectors}}\n\n![The page](images/en/gs-layout.jpg)\n\n"
+              "![no](../../secrets.png)\n")
+    assert [x["t"] for x in b] == ["h", "p", "note", "list", "table", "code", "gen", "img", "p"]          # a path outside images/ is text
+    assert b[7] == {"t": "img", "alt": "The page", "src": "images/en/gs-layout.jpg"}
     assert b[2]["kind"] == "warning" and b[3]["ordered"] and b[4]["rows"] == [["1", "2"]] and b[6]["name"] == "connectors"
 
 
@@ -113,7 +116,7 @@ def test_search_in_both_languages():
 
 
 def test_pdfs_of_every_manual():
-    for m, lang in (("operator", "en"), ("operator", "ar"), ("admin", "en"), ("integrator", "en")):
+    for m, lang in (("operator", "en"), ("operator", "ar"), ("admin", "en"), ("integrator", "en"), ("roles", "en"), ("roles", "ar")):
         pdf = LIB.pdf(m, lang)
         assert pdf.startswith(b"%PDF") and len(pdf) > 30_000, (m, lang)
     try:
@@ -139,9 +142,11 @@ def test_docs_api_staff_and_customers():
         async with Stack() as s:
             tok = await setup(s)
             st, r = await s.call("GET", "/api/docs", tok["staff"])
-            assert st == 200 and [m["manual"] for m in r["manuals"]] == ["operator", "admin", "integrator"]
+            assert st == 200 and [m["manual"] for m in r["manuals"]] == ["operator", "admin", "integrator", "roles"]
             st, r = await s.call("GET", "/api/docs", tok["acme-op"])
-            assert st == 200 and [m["manual"] for m in r["manuals"]] == ["operator", "admin"]
+            assert st == 200 and [m["manual"] for m in r["manuals"]] == ["operator", "admin", "roles"]
+            st, r = await s.call("GET", "/api/docs/roles/ar/07-field-technician", tok["acme-op"])         # screenshots come inlined
+            assert st == 200 and r["html"].count('<img src="data:image/jpeg;base64,') == 5 and "<figcaption>" in r["html"]
             st, r = await s.call("GET", "/api/docs/operator/ar/03-alarms", tok["acme-op"])
             assert st == 200 and r["title"] == "الإنذارات" and "<table>" in r["html"]
             st, r = await s.call("GET", "/api/docs/integrator/en/05-api", tok["acme-op"])
@@ -152,7 +157,7 @@ def test_docs_api_staff_and_customers():
                 st, r = await s.call("GET", bad, tok["staff"])
                 assert st == 404, bad
             st, r = await s.call("GET", "/api/docs/search?q=licence&lang=en", tok["acme-admin"])
-            assert st == 200 and r["hits"] and all(h["manual"] in ("operator", "admin") for h in r["hits"])
+            assert st == 200 and r["hits"] and all(h["manual"] in ("operator", "admin", "roles") for h in r["hits"])
             st, r = await s.call("GET", "/api/docs/search?q=guard&lang=en", tok["staff"])
             assert any(h["manual"] == "integrator" for h in r["hits"])
             st, r = await s.call("GET", "/api/docs", None)
