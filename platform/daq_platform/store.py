@@ -477,6 +477,7 @@ class Store:
                 for src, boot, seq, gaps in self._q("SELECT src, boot, seq, gaps FROM ingest_seq")}
 
     audit_failures = 0
+    audit_listeners: list = []          # replaced per store in __init__; the default covers stores made without it
 
     def audit(self, user: str, action: str, target: str, detail: str = "") -> None:
         """One audit record. A failure is counted (the platform raises an alarm, IEC 62443-3-3 SR 2.10) and re-raised."""
