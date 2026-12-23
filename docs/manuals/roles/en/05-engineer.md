@@ -33,6 +33,21 @@ Name tags after the site, for example `gc.ps1.pump-1.running` (site, area, equip
 
 ![The asset tree](images/en/e-assets.jpg)
 
+## Apply an industry pack
+
+A pack sets up a whole building or compound in one step: the asset tree, the tags, the alarm rules, the maintenance plans, the screens, the reports and the energy indicators.
+
+1. Open **Assets → Industry packs** and choose the building type: **Gated compound**, **Office or residential tower**, **Mall or retail centre** or **Hospital**.
+2. Type the **Site id**. It is the first part of every tag name of the site (with `gc`, villa A-001's tags start `gc.zone-a.a001.`). Tags named this way bind by themselves.
+3. Type the site's name, its **Name in Arabic** and, if you have it, the **Main electricity meter tag (optional)** for the monthly energy indicators.
+4. Answer **How big is it?**: neighbourhoods and villas, floors, pump stations, chillers, beds and so on.
+5. Press **Preview** to see how many of each piece of equipment it will make, then **Apply the pack**.
+6. The table shows what was **Made now** and what was **Already there**. Press **Open the site**, **Its overview screen** or **Its daily report** to check the result.
+
+You can apply again after adding a source: only what is missing is made, and rules you already have are kept.
+
+![Industry packs](images/en/e-packs.jpg)
+
 ## Write an alarm rule
 
 1. Open **Alarms → Rules** and press **New rule**.

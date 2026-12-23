@@ -370,7 +370,8 @@ def meter_round() -> dict:
 class Pilot:
     def __init__(self, db: str = "sqlite://:memory:", port: int | None = None, cameras: bool = True, chargers: bool = True,
                  admin_password: str = "Opcare@2026", tokens: dict | None = None, history_days: float = 0, calcs: bool = True, alarms: bool = True, screens: bool = True, host: str = "127.0.0.1",
-                 state_path: str | None = None, ecm_days: float | None = None, wear: dict | None = None, login_hint: bool = True):
+                 state_path: str | None = None, ecm_days: float | None = None, wear: dict | None = None, login_hint: bool = True,
+                 assets: bool = True):
         """history_days: run the model through that many past days (hourly) before going live, so there is history (only when
         the database has none: a pilot that restarts on its database keeps its history).
         state_path: a file where the twin keeps its meters (energy, water and gas registers, pump hours…) across restarts, so
@@ -378,7 +379,9 @@ class Pilot:
         ecm_days: the energy conservation measures (LED street lighting, a lower pump pressure set-point; step 3.2) took
         effect that many days ago, at local midnight; the baselines are fitted on the days before.
         wear: {pump index: (days ago, mm/s per day)} — a pump bearing wearing since then (step 4.1).
-        login_hint: the demo's sign-in box shows the admin's password; False for a real installation (step 5.3)."""
+        login_hint: the demo's sign-in box shows the admin's password; False for a real installation (step 5.3).
+        assets: False starts the devices and their sources only, like a fresh installation: no asset model, rules, screens,
+        reports or energy set-up (step 8.1 builds them from the buildings pack instead)."""
         self.state_path = pathlib.Path(state_path) if state_path else None
         self._state_task = None
         self.db, self.port, self.host = db, port or free_port(), host
@@ -391,6 +394,7 @@ class Pilot:
         self.admin_password = admin_password
         self.tokens = tokens or {}
         self.login_hint = login_hint
+        self.with_assets = assets
 
     async def __aenter__(self):
         return await self.start()
@@ -451,6 +455,8 @@ class Pilot:
                                             source_id=cfg["source_id"] if cfg["source_id"] in existing else None)
         await asyncio.sleep(0.5)
         self.twin.start_chargers()
+        if not self.with_assets:
+            return self
         await self.load_assets()
         if self.with_calcs:
             await self.load_calcs()

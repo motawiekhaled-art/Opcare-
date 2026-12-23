@@ -130,6 +130,8 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/templates` · `GET /api/templates/{id}` | viewer | Equipment templates (built-in industry packs and custom) with use counts · one template's attributes and tag roles |
 | `POST /api/templates` · `PUT /api/templates/{id}` | engineer | Create a custom template (or `{copy_of}` a built-in one) · change a custom one (version +1) |
 | `DELETE /api/templates/{id}` | admin | Delete a custom template no asset uses |
+| `GET /api/industry-packs` | engineer | Industry packs (Buildings & compounds) with their building types and questions |
+| `POST /api/industry-packs/{pack}/{type}/preview` · `.../apply` | engineer | What the pack would make for `{site_id, name, name_ar, answers, main_meter_tag}` · make it: assets bound by tag name, alarm rules, maintenance plans, screens, reports, energy indicators (only what is missing) |
 | `POST /api/templates/{id}/instantiate` | engineer | Create assets from a template, each auto-bound: `{parent_id, items: [{name, prefix \| source_id, attrs?}], require_complete?}`; all or nothing |
 | `GET /api/audit` | admin | Audit trail: sign-ins, failed sign-ins with the client address, lock-outs, account and configuration changes, commands |
 | `DELETE /api/users/{name}/sessions` | admin | Sign the user out everywhere (open live streams close within 30 s) |

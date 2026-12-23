@@ -1,0 +1,72 @@
+{
+ "template_id": "escalator",
+ "name": "Escalator / travelator",
+ "industry": "HVAC & buildings",
+ "description": "Escalator or moving walk, read through its controller.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Rise",
+   "type": "number",
+   "unit": "m"
+  },
+  {
+   "name": "Direction",
+   "type": "choice",
+   "choices": [
+    "Up",
+    "Down",
+    "Reversible"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "running",
+   "label": "Running",
+   "data_type": "bool",
+   "match": [
+    "running",
+    "in service"
+   ],
+   "required": true
+  },
+  {
+   "role": "fault",
+   "label": "Fault",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "alarm"
+   ],
+   "required": true
+  },
+  {
+   "role": "emergency_stop",
+   "label": "Emergency stop",
+   "data_type": "bool",
+   "match": [
+    "emergency stop",
+    "e stop",
+    "stop button"
+   ]
+  },
+  {
+   "role": "run_hours",
+   "label": "Running hours",
+   "data_type": "number",
+   "match": [
+    "running hours",
+    "hours"
+   ],
+   "units": [
+    "h"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

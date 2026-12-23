@@ -1,0 +1,136 @@
+{
+ "template_id": "cooling-tower",
+ "name": "Cooling tower",
+ "industry": "HVAC & buildings",
+ "description": "Open or closed-circuit cooling tower of a chiller plant: fans, basin and condenser water.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Capacity",
+   "type": "number",
+   "unit": "kW"
+  },
+  {
+   "name": "Cells",
+   "type": "number"
+  }
+ ],
+ "roles": [
+  {
+   "role": "fan_running",
+   "label": "Fan running",
+   "data_type": "bool",
+   "match": [
+    "fan running",
+    "running",
+    "fan on"
+   ],
+   "required": true
+  },
+  {
+   "role": "fault",
+   "label": "Fault",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "alarm",
+    "trip"
+   ],
+   "required": true
+  },
+  {
+   "role": "fan_speed",
+   "label": "Fan speed",
+   "data_type": "number",
+   "match": [
+    "fan speed",
+    "speed",
+    "frequency"
+   ],
+   "units": [
+    "%",
+    "Hz",
+    "rpm"
+   ]
+  },
+  {
+   "role": "cw_supply_temperature",
+   "label": "Condenser water supply temperature",
+   "data_type": "number",
+   "match": [
+    "condenser water supply temperature",
+    "leaving water temperature",
+    "supply temperature"
+   ],
+   "units": [
+    "°C"
+   ]
+  },
+  {
+   "role": "cw_return_temperature",
+   "label": "Condenser water return temperature",
+   "data_type": "number",
+   "match": [
+    "condenser water return temperature",
+    "entering water temperature",
+    "return temperature"
+   ],
+   "units": [
+    "°C"
+   ]
+  },
+  {
+   "role": "basin_level",
+   "label": "Basin level",
+   "data_type": "number",
+   "match": [
+    "basin level",
+    "level"
+   ],
+   "units": [
+    "%",
+    "m",
+    "mm"
+   ]
+  },
+  {
+   "role": "basin_level_low",
+   "label": "Basin level low",
+   "data_type": "bool",
+   "match": [
+    "basin low",
+    "low level"
+   ]
+  },
+  {
+   "role": "vibration_trip",
+   "label": "Vibration trip",
+   "data_type": "bool",
+   "match": [
+    "vibration trip",
+    "vibration"
+   ]
+  },
+  {
+   "role": "run_hours",
+   "label": "Running hours",
+   "data_type": "number",
+   "match": [
+    "running hours",
+    "hours"
+   ],
+   "units": [
+    "h"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

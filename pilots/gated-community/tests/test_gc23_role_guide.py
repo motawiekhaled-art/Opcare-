@@ -32,7 +32,7 @@ def test_every_screenshot_of_the_guide_exists_and_is_used():
         for f in sorted((guide / lang).glob("*.md")):
             used |= set(re.findall(r"\]\((images/[a-z]{2}/[a-z0-9-]+\.jpg)\)", f.read_text(encoding="utf-8")))
         files = {f"images/{lang}/{p.name}" for p in (guide / "images" / lang).glob("*.jpg")}
-        assert used == files and len(files) == 42, (lang, used ^ files)
+        assert used == files and len(files) == 43, (lang, used ^ files)
         assert all((guide / u).stat().st_size < 250_000 for u in used)          # kept small: the page carries them inline
 
 
@@ -95,7 +95,7 @@ def test_the_guide_for_staff_customers_and_partners():
                     st, ch = await call("GET", f"/api/docs/roles/{lang}/{cid}", tok["owners.viewer"])
                     assert st == 200 and ch["title"], (lang, cid, st)
                     pictures += ch["html"].count('<img src="data:image/jpeg;base64,')
-            assert pictures == 84
+            assert pictures == 86
             st, ch = await call("GET", "/api/docs/roles/ar/09-partner-users", tok["nile.admin"])
             assert st == 200 and ch["title"] == "مستخدمو الشركاء" and "اطلب ترخيصًا من Opcare" in ch["html"]
             st, r = await call("GET", "/api/docs/integrator/en/05-api", tok["owners.admin"])

@@ -24,6 +24,26 @@ structure; change the template and the change goes to every pump.
 The platform comes with templates for the common equipment of buildings, utilities and plants. **Copy to customise**
 before changing a built-in template; keep the built-in one for the next site.
 
+## Industry packs
+
+An **industry pack** sets up a whole site in one step. Open **Assets → Industry packs** and choose the
+**Buildings & compounds** pack's building type: gated compound, office or residential tower, mall or retail centre, or
+hospital.
+
+1. Give the **site id**. It is the first part of every tag name of the site: with `gc`, a villa's tags are
+   `gc.zone-a.a001.…` and a booster pump's are `gc.ps1.p1.…`. Name the tags in the sources this way and they bind by
+   themselves.
+2. Give the site's name in English and Arabic, and, if there is one, the tag of the main electricity meter (a kWh
+   register) for the monthly energy indicators.
+3. Answer **How big is it?** (neighbourhoods and villas, floors, pump stations, chillers, lifts, beds…).
+4. Press **Preview**: the list shows every kind of equipment and how many, and the rules, plans, screens and reports
+   that come with them.
+5. Press **Apply the pack**. The table shows what was **made now** and what was **already there**.
+
+Applying again adds only what is missing, so it is safe to apply after adding a source. An alarm rule the site already
+has for the same value of the same kind of equipment is kept, not doubled. Change the made rules, plans and screens like
+any other; the pack does not overwrite them.
+
 ## QR stickers
 
 Each asset has a QR code (Assets → the asset → QR). Print and stick it on the equipment. Technicians scan it with the

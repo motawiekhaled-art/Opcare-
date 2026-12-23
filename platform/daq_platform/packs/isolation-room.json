@@ -1,0 +1,66 @@
+{
+ "template_id": "isolation-room",
+ "name": "Isolation room",
+ "industry": "Healthcare",
+ "description": "Negative or positive pressure room: pressure difference to the corridor, air changes, door.",
+ "attributes": [
+  {
+   "name": "Pressure regime",
+   "type": "choice",
+   "choices": [
+    "Negative",
+    "Positive"
+   ]
+  },
+  {
+   "name": "Room number",
+   "type": "text"
+  }
+ ],
+ "roles": [
+  {
+   "role": "pressure_difference",
+   "label": "Pressure difference",
+   "data_type": "number",
+   "match": [
+    "pressure difference",
+    "differential pressure",
+    "room pressure",
+    "dp"
+   ],
+   "required": true,
+   "units": [
+    "Pa"
+   ]
+  },
+  {
+   "role": "air_changes",
+   "label": "Air changes per hour",
+   "data_type": "number",
+   "match": [
+    "air changes",
+    "ach"
+   ]
+  },
+  {
+   "role": "door_open",
+   "label": "Door open",
+   "data_type": "bool",
+   "match": [
+    "door open",
+    "door"
+   ]
+  },
+  {
+   "role": "alarm",
+   "label": "Room alarm",
+   "data_type": "bool",
+   "match": [
+    "alarm",
+    "pressure alarm"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

@@ -1,0 +1,58 @@
+{
+ "template_id": "people-counter",
+ "name": "People counter",
+ "industry": "HVAC & buildings",
+ "description": "Footfall counter at an entrance (camera or beam).",
+ "attributes": [
+  {
+   "name": "Entrance",
+   "type": "text"
+  }
+ ],
+ "roles": [
+  {
+   "role": "entries_today",
+   "label": "Entries today",
+   "data_type": "number",
+   "match": [
+    "entries today",
+    "in today",
+    "entries",
+    "count in"
+   ],
+   "required": true
+  },
+  {
+   "role": "exits_today",
+   "label": "Exits today",
+   "data_type": "number",
+   "match": [
+    "exits today",
+    "out today",
+    "exits",
+    "count out"
+   ]
+  },
+  {
+   "role": "inside",
+   "label": "People inside",
+   "data_type": "number",
+   "match": [
+    "inside",
+    "occupancy",
+    "people inside"
+   ]
+  },
+  {
+   "role": "online",
+   "label": "Online",
+   "data_type": "bool",
+   "match": [
+    "online",
+    "connected"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

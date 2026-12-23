@@ -600,6 +600,23 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return Response(manual_pdfs[key], media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="opcare-{m}-manual-{lang}.pdf"'})
 
+    # -- industry packs (step 8.1): a whole building type set up in one step
+    async def packs_list(request):
+        await auth(request, "engineer")
+        return JSONResponse({"packs": [platform.industry.catalogue()]})
+
+    async def pack_preview(request):
+        await auth(request, "engineer")
+        if request.path_params["pack"] != "buildings":
+            raise ApiError(404, "NOT_FOUND", "no such pack")
+        return JSONResponse(await platform.industry.preview(request.path_params["kind"], await body(request)))
+
+    async def pack_apply(request):
+        who = await auth(request, "engineer")
+        if request.path_params["pack"] != "buildings":
+            raise ApiError(404, "NOT_FOUND", "no such pack")
+        return JSONResponse(await platform.industry.apply(request.path_params["kind"], await body(request), who["user"]))
+
     # -- Gate 7: product launch
     from .launch import LaunchGate
     launch = LaunchGate(store, platform)
@@ -2817,6 +2834,9 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/calcs/{tag}", delete_calc, methods=["DELETE"]),
         Route("/api/calcs/{tag}/backfill", backfill_calc, methods=["POST"]),
         Route("/api/templates", list_templates, methods=["GET"]),
+        Route("/api/industry-packs", packs_list, methods=["GET"]),
+        Route("/api/industry-packs/{pack}/{kind}/preview", pack_preview, methods=["POST"]),
+        Route("/api/industry-packs/{pack}/{kind}/apply", pack_apply, methods=["POST"]),
         Route("/api/templates", create_template, methods=["POST"]),
         Route("/api/templates/{tid}", get_template, methods=["GET"]),
         Route("/api/templates/{tid}", update_template, methods=["PUT"]),

@@ -1,0 +1,92 @@
+{
+ "template_id": "medical-gas-alarm",
+ "name": "Medical gas alarm panel",
+ "industry": "Healthcare",
+ "description": "Area or master alarm panel for medical oxygen, medical air, vacuum and nitrous oxide (HTM 02-01 / NFPA 99).",
+ "attributes": [
+  {
+   "name": "Area",
+   "type": "text"
+  },
+  {
+   "name": "Gases",
+   "type": "text"
+  }
+ ],
+ "roles": [
+  {
+   "role": "oxygen_pressure",
+   "label": "Oxygen pressure",
+   "data_type": "number",
+   "match": [
+    "oxygen pressure",
+    "o2 pressure",
+    "oxygen"
+   ],
+   "required": true,
+   "units": [
+    "bar",
+    "kPa",
+    "psi"
+   ]
+  },
+  {
+   "role": "medical_air_pressure",
+   "label": "Medical air pressure",
+   "data_type": "number",
+   "match": [
+    "medical air pressure",
+    "air pressure",
+    "medical air"
+   ],
+   "units": [
+    "bar",
+    "kPa",
+    "psi"
+   ]
+  },
+  {
+   "role": "vacuum",
+   "label": "Vacuum",
+   "data_type": "number",
+   "match": [
+    "vacuum"
+   ],
+   "units": [
+    "kPa",
+    "mmHg",
+    "bar"
+   ]
+  },
+  {
+   "role": "alarm",
+   "label": "Panel alarm",
+   "data_type": "bool",
+   "match": [
+    "alarm",
+    "fault",
+    "general alarm"
+   ],
+   "required": true
+  },
+  {
+   "role": "oxygen_low",
+   "label": "Oxygen pressure low",
+   "data_type": "bool",
+   "match": [
+    "oxygen low",
+    "o2 low"
+   ]
+  },
+  {
+   "role": "vacuum_low",
+   "label": "Vacuum low",
+   "data_type": "bool",
+   "match": [
+    "vacuum low"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

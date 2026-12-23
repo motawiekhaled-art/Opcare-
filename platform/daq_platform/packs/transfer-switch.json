@@ -1,0 +1,53 @@
+{
+ "template_id": "transfer-switch",
+ "name": "Automatic transfer switch",
+ "industry": "Energy & electrical",
+ "description": "ATS between the mains and a generator.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Rated current",
+   "type": "number",
+   "unit": "A"
+  }
+ ],
+ "roles": [
+  {
+   "role": "mains_available",
+   "label": "Mains available",
+   "data_type": "bool",
+   "match": [
+    "mains available",
+    "normal available",
+    "utility available",
+    "mains ok"
+   ],
+   "required": true
+  },
+  {
+   "role": "on_generator",
+   "label": "On generator",
+   "data_type": "bool",
+   "match": [
+    "on generator",
+    "emergency position",
+    "on emergency"
+   ],
+   "required": true
+  },
+  {
+   "role": "fault",
+   "label": "Fault",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "alarm"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

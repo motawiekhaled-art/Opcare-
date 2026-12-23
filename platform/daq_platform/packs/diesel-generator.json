@@ -1,0 +1,163 @@
+{
+ "template_id": "diesel-generator",
+ "name": "Diesel generator",
+ "industry": "Energy & electrical",
+ "description": "Standby or prime diesel generator set, read through its controller (DSE, ComAp, Woodward …).",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Rated power",
+   "type": "number",
+   "unit": "kVA"
+  },
+  {
+   "name": "Fuel tank",
+   "type": "number",
+   "unit": "L"
+  }
+ ],
+ "roles": [
+  {
+   "role": "running",
+   "label": "Running",
+   "data_type": "bool",
+   "match": [
+    "running",
+    "engine running",
+    "gen running"
+   ],
+   "required": true
+  },
+  {
+   "role": "fault",
+   "label": "Fault / shutdown",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "shutdown",
+    "alarm",
+    "trip"
+   ],
+   "required": true
+  },
+  {
+   "role": "fuel_level",
+   "label": "Fuel level",
+   "data_type": "number",
+   "match": [
+    "fuel level",
+    "fuel"
+   ],
+   "required": true,
+   "units": [
+    "%",
+    "L"
+   ]
+  },
+  {
+   "role": "battery_voltage",
+   "label": "Starter battery voltage",
+   "data_type": "number",
+   "match": [
+    "battery voltage",
+    "battery"
+   ],
+   "units": [
+    "V"
+   ]
+  },
+  {
+   "role": "active_power",
+   "label": "Active power",
+   "data_type": "number",
+   "match": [
+    "active power",
+    "power",
+    "kw"
+   ],
+   "units": [
+    "kW"
+   ]
+  },
+  {
+   "role": "coolant_temperature",
+   "label": "Coolant temperature",
+   "data_type": "number",
+   "match": [
+    "coolant temperature",
+    "water temperature",
+    "engine temperature"
+   ],
+   "units": [
+    "°C"
+   ]
+  },
+  {
+   "role": "oil_pressure",
+   "label": "Oil pressure",
+   "data_type": "number",
+   "match": [
+    "oil pressure"
+   ],
+   "units": [
+    "bar",
+    "kPa",
+    "psi"
+   ]
+  },
+  {
+   "role": "on_load",
+   "label": "On load",
+   "data_type": "bool",
+   "match": [
+    "on load",
+    "breaker closed",
+    "gen breaker"
+   ]
+  },
+  {
+   "role": "not_in_auto",
+   "label": "Not in auto",
+   "data_type": "bool",
+   "match": [
+    "not in auto",
+    "manual mode",
+    "auto off"
+   ]
+  },
+  {
+   "role": "run_hours",
+   "label": "Running hours",
+   "data_type": "number",
+   "match": [
+    "running hours",
+    "engine hours",
+    "hours"
+   ],
+   "units": [
+    "h"
+   ]
+  },
+  {
+   "role": "energy",
+   "label": "Energy",
+   "data_type": "number",
+   "match": [
+    "energy",
+    "kwh"
+   ],
+   "units": [
+    "kWh"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

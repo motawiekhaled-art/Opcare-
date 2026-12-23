@@ -184,6 +184,15 @@ the technicians' app — the **Maintenance** tab.
   lock-outs, audit retention, container limits and static analysis closed the remaining IEC 62443 gaps. On the twin it
   is GC.22.
 
+## First industry pack (Phase 8)
+
+- Buildings & compounds pack (step 8.1, **Assets → Industry packs**): gated compounds, office and residential towers,
+  malls and hospitals. A short wizard asks the site id (the first part of every tag name) and how big the site is
+  (villas, floors, pump stations, chillers, beds…), shows what it will make, then makes the asset tree from 39
+  templates, binds the tags by name, and adds alarm rules, maintenance plans, screens (an overview and one per area),
+  daily and monthly reports and energy indicators (electricity per villa, per m², per bed). Applying again adds only
+  what is missing; rules the site already has are kept. On the twin it is GC.24.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:

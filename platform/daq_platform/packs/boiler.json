@@ -1,0 +1,106 @@
+{
+ "template_id": "boiler",
+ "name": "Hot-water boiler",
+ "industry": "HVAC & buildings",
+ "description": "Gas or oil hot-water boiler with its burner controller.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Capacity",
+   "type": "number",
+   "unit": "kW"
+  },
+  {
+   "name": "Fuel",
+   "type": "choice",
+   "choices": [
+    "Gas",
+    "Diesel",
+    "Electric"
+   ]
+  }
+ ],
+ "roles": [
+  {
+   "role": "firing",
+   "label": "Firing",
+   "data_type": "bool",
+   "match": [
+    "firing",
+    "burner on",
+    "running"
+   ],
+   "required": true
+  },
+  {
+   "role": "lockout",
+   "label": "Lockout / fault",
+   "data_type": "bool",
+   "match": [
+    "lockout",
+    "fault",
+    "alarm"
+   ],
+   "required": true
+  },
+  {
+   "role": "flow_temperature",
+   "label": "Flow temperature",
+   "data_type": "number",
+   "match": [
+    "flow temperature",
+    "supply temperature",
+    "outlet temperature"
+   ],
+   "units": [
+    "°C"
+   ]
+  },
+  {
+   "role": "return_temperature",
+   "label": "Return temperature",
+   "data_type": "number",
+   "match": [
+    "return temperature",
+    "inlet temperature"
+   ],
+   "units": [
+    "°C"
+   ]
+  },
+  {
+   "role": "pressure",
+   "label": "Water pressure",
+   "data_type": "number",
+   "match": [
+    "water pressure",
+    "pressure"
+   ],
+   "units": [
+    "bar"
+   ]
+  },
+  {
+   "role": "run_hours",
+   "label": "Burner hours",
+   "data_type": "number",
+   "match": [
+    "burner hours",
+    "running hours",
+    "hours"
+   ],
+   "units": [
+    "h"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}
