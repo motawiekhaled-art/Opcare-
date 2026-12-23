@@ -191,7 +191,7 @@ def test_commissioning_and_gate8_over_a_month():
             st, g = await s.call("GET", "/api/site-kit/gate8/tw1")
             crit = {c["id"]: c for c in g["criteria"]}
             assert all(c["passed"] for c in g["criteria"]), crit
-            assert crit["uptime"]["detail"].startswith("99.769") and "31 of 31" in crit["used"]["detail"] and "9 of 10" in crit["alarms"]["detail"]
+            assert crit["uptime"]["detail"].startswith("99.769") and "30 of 30" in crit["used"]["detail"] and "9 of 10" in crit["alarms"]["detail"]
             assert g["status"] == "ready" and len(g["weeks"]) == 5 and g["weeks"][0]["work_orders"] == 1 and sum(w["work_orders"] for w in g["weeks"]) == 5
             assert (await s.call("POST", "/api/site-kit/gate8/tw1/sign", "t-admin", {"name": "Khaled"}))[0] == 400
             assert (await s.call("POST", "/api/site-kit/gate8/tw1/sign", "t-eng", {"name": "Khaled", "customer": "Eng. Mona"}))[0] == 403

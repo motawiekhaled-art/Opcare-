@@ -807,7 +807,9 @@ class SiteKit:
             t = min(now, f + 30 * DAY)
             days = (now - f) / DAY
             w = await self.p.pilot.window(f, t) if t > f else {"uptime": None, "days_used": 0, "people": [], "downtime_minutes": 0, "outages": []}
-            day_list = sorted({_day(x) for x in range(f, max(t, f + 1), DAY)} | ({_day(t - 1)} if t > f else set()))
+            # days to be used: the window's length in days (30 at the end), not the dates it touches (a window that starts
+            # mid-day touches 31 dates, and a day cut in two must not count twice)
+            need = max(1, round((t - f) / DAY))
             hours = {int(k): v for k, v in g["hours"].items() if f <= int(k) < t}
             data = round(sum(hours.values()) / len(hours), 2) if hours else None
             alarms = await self._alarms_acted(ids, f, t)
@@ -819,8 +821,8 @@ class SiteKit:
                 {"id": "uptime", "name": "Uptime at least 99.5 %", "passed": days >= 30 and (w["uptime"] or 0) >= 99.5,
                  "detail": f"{w['uptime']} % · {w['downtime_minutes']} minutes down or without data" if w["uptime"] is not None else "no minutes yet",
                  "on_track": w["downtime_minutes"] <= 216},
-                {"id": "used", "name": "Used every day by a named person", "passed": days >= 30 and w["days_used"] >= len(day_list),
-                 "detail": f"{w['days_used']} of {len(day_list)} days · {', '.join(w['people'][:8])}", "on_track": w["days_used"] >= len(day_list) - 1},
+                {"id": "used", "name": "Used every day by a named person", "passed": days >= 30 and w["days_used"] >= need,
+                 "detail": f"{min(w['days_used'], need)} of {need} days · {', '.join(w['people'][:8])}", "on_track": w["days_used"] >= need - 1},
                 {"id": "data", "name": "Data complete: at least 98 % of bound tags fresh", "passed": days >= 30 and (data or 0) >= 98,
                  "detail": f"{data} % over {len(hours)} hourly samples" if data is not None else "no sample yet (hourly)", "on_track": data is None or data >= 98},
                 {"id": "alarms", "name": "At least 90 % of high and critical alarms acknowledged within 30 minutes",
