@@ -4,6 +4,9 @@ One computer runs everything: the database, the MQTT broker, the central platfor
 every connector. Further edge nodes (another building, the OPC Classic bridge on a Windows server) connect to it over
 TLS. Everything is in `deploy/`.
 
+Other ways to install (roadmap 7.2) — edge gateways, offline media, the cloud (Helm), Windows Server — and licences:
+`docs/deploy/README.md`.
+
 ## 1. What you need
 
 | | Minimum | Recommended |

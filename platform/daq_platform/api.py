@@ -411,6 +411,9 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         if not sc.everything:
             out["tenant"] = {"tenant_id": sc.tenant_id, "name": sc.tenant.get("name"), "name_ar": sc.tenant.get("name_ar")}
             out["roles"] = sc.assignments
+        elif who.get("kind") != "token":                         # Opcare's staff see the licence banner (7.2); customers and machines do not
+            st = await platform.licensing.status()
+            out["licence"] = {"state": st["state"], "banner": st["banner"], "development": st["development"], "evaluation": st["evaluation"]}
         return JSONResponse(out)
 
     # -------------------------------------------------------------- sign in, sign out, own password
@@ -548,6 +551,19 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             await store.run(store.delete_access, name)
             platform.tenancy.access.pop(name, None)
         return Response(status_code=204)
+
+    # -- the licence (7.2)
+    async def get_licence(request):
+        await auth(request, "admin")
+        return JSONResponse(await platform.licensing.status(fresh=request.query_params.get("fresh") in ("1", "true")))
+
+    async def put_licence(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.licensing.install(await body_obj(request), who["user"]))
+
+    async def renew_licence(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.licensing.renew("manual", who["user"]))
 
     # -- tenants (Opcare's admins)
     async def list_tenants(request):
@@ -2342,6 +2358,9 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/users/{name}/sessions", end_sessions, methods=["DELETE"]),
         Route("/api/users/{name}/access", set_user_access, methods=["PUT"]),
         Route("/api/tenants", list_tenants, methods=["GET"]),
+        Route("/api/licence", get_licence, methods=["GET"]),
+        Route("/api/licence", put_licence, methods=["PUT"]),
+        Route("/api/licence/renew", renew_licence, methods=["POST"]),
         Route("/api/tenants/{tid}", put_tenant, methods=["PUT"]),
         Route("/api/tenants/{tid}", delete_tenant, methods=["DELETE"]),
         Route("/api/sources", list_sources, methods=["GET"]),

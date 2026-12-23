@@ -1,0 +1,67 @@
+# Opcare DAQ in Kubernetes (any cloud, or k3s on-premise). docs/deploy/cloud.md
+image:
+  platform: opcare/daq-platform
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+# the first admin (a random password is generated and kept in the <release>-secrets Secret, key admin_password)
+admin:
+  user: admin
+timezone: UTC
+sessionIdleMinutes: 60
+loginBanner: ""
+
+platform:
+  replicas: 1            # one: the platform keeps live state in memory (alarms, sessions)
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 4Gi}
+
+# the people's address: TLS ends at the ingress (cert-manager or a certificate Secret)
+ingress:
+  enabled: false
+  className: ""
+  host: daq.example.com
+  tlsSecret: ""          # an existing kubernetes.io/tls Secret; empty with cert-manager annotations
+  annotations: {}
+
+database:
+  # built in: a TimescaleDB StatefulSet; or point at a managed PostgreSQL 14+ (with TimescaleDB for best history speed)
+  external:
+    url: ""              # postgresql://opcare@db.example.com:5432/opcare
+    passwordSecret: ""   # a Secret with key "password"
+  image: timescale/timescaledb:latest-pg16
+  storage: 50Gi
+  storageClass: ""
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+
+broker:
+  image: eclipse-mosquitto:2.0.22  # pinned: a new release must not change a running cloud by itself
+  # edge gateways connect here over TLS (user name and password): give it a stable public name
+  hostname: mqtt.example.com
+  service:
+    type: LoadBalancer   # NodePort or ClusterIP (behind your own TCP load balancer)
+    tlsPort: 8883
+    nodePort: null
+  storage: 5Gi
+  storageClass: ""
+
+# one entry per site gateway: its account may only publish its own site's data (customers on one broker stay apart)
+edgeGateways: []
+#  - id: zq-edge-01
+#    site: zqa
+
+licence:
+  # a licence file Opcare issued (the JSON); also installable later from Admin → Licence
+  file: ""
+
+# Opcare's own licence server (online renewal); only in Opcare's cloud
+licenceServer:
+  enabled: false
+  storage: 1Gi
+  host: ""               # e.g. licences.opcaresystems.com (served by the ingress when set)
+
+networkPolicy:
+  enabled: true

@@ -231,6 +231,8 @@ def main(admin_dsn: str) -> None:
     ids = [i or n + 1 for n, i in enumerate(ids)]           # recorded, not run: the ids a fresh table gives
     st.update_message(ids[0], status="sent", attempts=1, latency_ms=812, provider_ref="wamid.1", error=None)
     st.update_message(ids[1], status="failed", attempts=3, error="HTTP 500")
+    st.set_setting("licence.installation", {"id": "inst-1", "first_start_ms": 1798000000000}, "platform")    # 7.2
+    st.set_setting("licence.problems", {"tags:gc": 1798000000000}, "platform")
     st.save_tenant("acme", {"tenant_id": "acme", "name": "O'Brien Developments", "sites": ["s1"], "roots": ["pump-1"], "sso": []}, "khaled")   # 7.1
     st.save_tenant("gone", {"tenant_id": "gone", "name": "Gone", "sites": [], "roots": []}, "khaled"); st.delete_tenant("gone")
     st.save_access({"username": "ahmed", "tenant": "acme", "assignments": [{"asset": "*", "role": "viewer"}], "source": "oidc:acme:okta", "external_id": "u-1"})
@@ -300,7 +302,9 @@ def main(admin_dsn: str) -> None:
         "outbox ids returned and updated": ("SELECT string_agg(channel || ':' || status || ':' || attempts || ':' || coalesce(latency_ms::text, '-'), ',' ORDER BY id) FROM notify_log",
                                             "whatsapp:sent:1:812,sms:failed:3:-"),
         "asset name in Arabic kept": ("SELECT name_ar FROM assets WHERE asset_id = 'pump-1'", "مضخة 1"),
-        "tenant upserted, deleted one gone; access upserted with its roles": (
+        "licence settings kept as objects": ("SELECT value->>'id' || ':' || (value->>'first_start_ms') FROM settings WHERE key = 'licence.installation'",
+                                             "inst-1:1798000000000"),
+                "tenant upserted, deleted one gone; access upserted with its roles": (
             "SELECT string_agg(doc->>'name', ',') || ' ' || (SELECT tenant || ':' || (assignments->0->>'role') || ':' || external_id FROM user_access) FROM tenants",
             "O'Brien Developments acme:viewer:u-1"),
         "report upserted, deleted one gone; run upserted": ("SELECT string_agg(doc->>'name_ar', ',') || ' ' || (SELECT jsonb_array_length(delivery) FROM report_runs WHERE run_id = 'r1') FROM report_defs", "التقرير اليومي 2"),

@@ -224,10 +224,10 @@ def load_connectors(names: list[str]) -> dict[str, Callable]:
         mod, cls = CONNECTORS[t].split(":")
         try:
             out[t] = getattr(importlib.import_module(mod), cls)
-        except ImportError as e:
+        except Exception as e:                               # noqa: BLE001 - e.g. a Linux-only socket family on Windows
             if not every:
                 raise
-            log.info("connector %s not available here (%s)", t, e)
+            log.info("connector %s not available here (%s: %s)", t, type(e).__name__, e)
     return out
 
 

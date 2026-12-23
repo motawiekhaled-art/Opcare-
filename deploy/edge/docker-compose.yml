@@ -1,0 +1,32 @@
+# Opcare edge gateway (roadmap 7.2): the edge agent with every Linux connector, on a small computer at a site, connected
+# to the platform's broker over TLS (on-premise server or Opcare's cloud). Store-and-forward: values collected while the
+# link is down are kept in the data volume and sent when it is back.
+#
+# Made by `python deploy/setup.py add-edge <edge-id> --bundle` (on the server) or the cloud's Admin; copy the bundle
+# folder to the gateway (x86-64 or ARM64, Docker 24+) and run, in that folder:
+#     docker compose up -d                 # images from Docker Hub / your registry
+#     docker load -i opcare-edge.tar && docker compose up -d --pull never     # offline: the image travels in the bundle
+name: opcare-edge
+
+services:
+  edge:
+    image: ${EDGE_IMAGE:-opcare/edge-agent}:${OPCARE_VERSION:-1.0.0}
+    network_mode: host                  # listeners, multicast and broadcast discovery reach the plant network
+    entrypoint: ["python", "-m", "edge_agent.bridge"]
+    command: ["--broker", "${BROKER:?the bundle's .env names the broker}", "--site", "${SITE:?}", "--edge-id", "${EDGE_ID:?}",
+              "--username", "edge-${EDGE_ID}", "--password-file", "/run/opcare/mqtt_password", "--ca-file", "/run/opcare/site-ca.pem",
+              "--connectors", "${CONNECTORS:-all}", "--data-dir", "/data", "--secrets-dir", "/secrets", "--log-level", "${LOG_LEVEL:-info}"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    volumes:
+      - ./mqtt_password:/run/opcare/mqtt_password:ro
+      - ./site-ca.pem:/run/opcare/site-ca.pem:ro
+      - ./device-secrets:/secrets          # device passwords for this gateway's sources (the agent also keeps a file here)
+      - edgedata:/data
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: 10m, max-file: "5"}
+
+volumes:
+  edgedata:

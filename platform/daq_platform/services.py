@@ -115,6 +115,9 @@ class Platform:
         self.assistant = AssistantService(store, self)
         from .tenancy import Tenancy
         self.tenancy = Tenancy(store)
+        from .licensing import Licensing
+        self.licensing = Licensing(store, self)
+        self.tenancy.licensing = self.licensing
         from .benefit import BenefitService
         self.benefit = BenefitService(store, self)
         try:
@@ -132,6 +135,8 @@ class Platform:
                         "opcare/v1/+/admin/+/res"):
             self._subs.append(self.bus.subscribe(pattern, self._on_message))
         await self.tenancy.load()
+        await self.licensing.load()
+        self.licensing.start()
         await self.calcs.load()
         await self.alarms.load()
         await self.notify.load()
@@ -170,6 +175,7 @@ class Platform:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await self.licensing.stop()
         await self.notify.stop()
         await self.reports.stop()
         await self.pilot.stop()
@@ -328,7 +334,9 @@ class Platform:
         return doc, existing
 
     async def save_source(self, body: dict, user: str, create: bool, source_id: str | None = None) -> dict:
-        doc, _ = await self._prepare(body, create, source_id)
+        doc, existing = await self._prepare(body, create, source_id)
+        await self.licensing.status()
+        self.licensing.check_source_change(doc, create, existing)    # roadmap 7.2: restricted after the grace
         sid = doc["source_id"]
         await self.store.run(self.store.save_source, doc, user)
         self.bus.publish(f"opcare/v1/{doc['site']}/config/{sid}", json.dumps(doc), retain=True)

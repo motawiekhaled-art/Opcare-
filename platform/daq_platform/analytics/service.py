@@ -145,6 +145,8 @@ class AnalyticsService:
 
     # ------------------------------------------------------------------ runs
     async def run(self, trigger: str = "manual") -> dict:
+        if getattr(self.platform, "licensing", None):          # roadmap 7.2: an add-on of the licence
+            self.platform.licensing.require("analytics")
         async with self._lock:
             t = time.perf_counter()
             now = self.clock()

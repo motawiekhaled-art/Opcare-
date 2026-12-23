@@ -1,0 +1,13 @@
+Opcare DAQ {{ .Chart.AppVersion }} is starting.
+
+First admin: {{ .Values.admin.user }}, password:
+  kubectl get secret {{ .Release.Name }}-secrets -n {{ .Release.Namespace }} -o jsonpath='{.data.admin_password}' | base64 -d; echo
+{{- if .Values.ingress.enabled }}
+Open https://{{ .Values.ingress.host }}
+{{- else }}
+  kubectl port-forward -n {{ .Release.Namespace }} svc/{{ .Release.Name }}-platform 8080:8080   then open http://127.0.0.1:8080
+{{- end }}
+
+Edge gateways ({{ len .Values.edgeGateways }} configured) connect to mqtts://{{ .Values.broker.hostname }}:{{ .Values.broker.service.tlsPort }}.
+Make a gateway's bundle:  python deploy/helm/edge_bundle.py --release {{ .Release.Name }} -n {{ .Release.Namespace }} <edge-id>
+Licence: Admin → Licence (installation id there), or --set-file licence.file=<file>.

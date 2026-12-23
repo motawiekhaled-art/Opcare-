@@ -4,6 +4,8 @@
     python deploy/setup.py add-edge edge-02        # account and files for a further edge node (TLS on port 8883)
     python deploy/setup.py show                    # where the files are, the first admin's password
     python deploy/setup.py https                   # an installation from before step 5.3: give the platform its HTTPS certificate
+    python deploy/setup.py add-edge edge-02 --bundle [--with-image]   # a ready folder (and zip) for an edge gateway (7.2)
+    python deploy/setup.py licence zq.opcare-licence                  # install the licence file Opcare sent (7.2)
 
 `init` writes, next to this file:
   .env                      site id, database password, ports, version (read by docker compose)
@@ -177,6 +179,22 @@ def add_edge(a) -> None:
     os.chmod(node / "mqtt_password", 0o600)
     mosquitto_passwd(accounts())
     env = dict(line.split("=", 1) for line in (HERE / ".env").read_text().split() if "=" in line)
+    if getattr(a, "bundle", False):                    # roadmap 7.2: a folder to copy to an edge gateway, ready for docker compose
+        broker = f"mqtts://{a.hostname}:{env.get('MQTT_TLS_PORT', '8883')}"
+        (node / ".env").write_text(f"BROKER={broker}\nSITE={env['SITE']}\nEDGE_ID={a.edge_id}\nOPCARE_VERSION={env.get('OPCARE_VERSION', VERSION)}\n"
+                                   f"CONNECTORS=all\nLOG_LEVEL=info\n")
+        shutil.copy(HERE / "edge" / "docker-compose.yml", node / "docker-compose.yml")
+        shutil.copy(HERE / "edge" / "install.sh", node / "install.sh")
+        os.chmod(node / "install.sh", 0o755)
+        (node / "device-secrets").mkdir(exist_ok=True)
+        if getattr(a, "with_image", False):
+            subprocess.run(["docker", "save", "-o", str(node / "opcare-edge.tar"), f"opcare/edge-agent:{env.get('OPCARE_VERSION', VERSION)}"], check=True)
+        archive = shutil.make_archive(str(node), "zip", node)
+        print(f"Edge gateway '{a.edge_id}': bundle {archive}\n"
+              f"  on the gateway (Docker 24+, x86-64 or ARM64): unzip it, then in that folder: sudo ./install.sh\n"
+              f"  it connects to {broker} (open port {env.get('MQTT_TLS_PORT', '8883')} from the gateway to this computer)\n"
+              "Then restart the broker here: docker compose -f deploy/docker-compose.yml restart broker")
+        return
     print(f"Edge node '{a.edge_id}': copy {node} to that computer and run there\n"
           f"  python -m edge_agent.bridge --broker mqtts://{a.hostname}:{env.get('MQTT_TLS_PORT', '8883')} --site {env['SITE']} "
           f"--edge-id {a.edge_id} --username edge-{a.edge_id} --password-file mqtt_password --ca-file site-ca.pem --connectors all\n"
@@ -190,6 +208,29 @@ def show(a) -> None:
     print((HERE / ".env").read_text().replace((HERE / ".env").read_text().split("DB_PASSWORD=")[1].split()[0], "********"))
     print("first admin password:", (SECRETS / "platform" / "admin_password").read_text().strip())
     print("site CA (give it to further edge nodes):", SECRETS / "tls" / "ca.pem")
+
+
+def licence(a) -> None:
+    """Install a licence file Opcare sent (roadmap 7.2), through the platform on this computer."""
+    import json
+    import urllib.error
+    import urllib.request
+    env = dict(line.split("=", 1) for line in (HERE / ".env").read_text().split() if "=" in line)
+    base = f"http://127.0.0.1:{env.get('HTTP_PORT', '8080')}"
+    doc = json.loads(pathlib.Path(a.file).read_text())
+
+    def call(method, path, body, token=None):
+        req = urllib.request.Request(base + path, method=method, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json", **({"Authorization": f"Bearer {token}"} if token else {})})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            sys.exit(f"the platform refused: {json.loads(e.read()).get('error', {}).get('message', e.code)}")
+    pw = a.password or (SECRETS / "platform" / "admin_password").read_text().strip()
+    token = call("POST", "/api/login", {"username": env.get("ADMIN_USER", "admin"), "password": pw})["token"]
+    st = call("PUT", "/api/licence", doc, token)
+    print(f"Licence {st['licence']['licence_id']} for {st['licence']['customer']} installed, until {st['licence']['valid_until']}: {st['state']}")
 
 
 def main(argv=None) -> None:
@@ -206,10 +247,15 @@ def main(argv=None) -> None:
     i.add_argument("--timezone", default="UTC", help="IANA time zone daily history and reports use, e.g. Africa/Cairo")
     i.add_argument("--force", action="store_true")
     e = sub.add_parser("add-edge")
+    e.add_argument("--bundle", action="store_true", help="also write a ready edge gateway bundle (docker compose) and zip it")
+    e.add_argument("--with-image", action="store_true", help="put the edge image in the bundle (offline gateways)")
     e.add_argument("edge_id")
     e.add_argument("--hostname", default=socket.getfqdn())
     sub.add_parser("show")
     sub.add_parser("https")
+    li = sub.add_parser("licence", help="install a licence file Opcare sent")
+    li.add_argument("file")
+    li.add_argument("--password", help="the first admin's password, if it was changed")
     a = ap.parse_args(argv)
     if a.cmd == "init":
         import re
@@ -220,6 +266,8 @@ def main(argv=None) -> None:
         add_edge(a)
     elif a.cmd == "https":
         https(a)
+    elif a.cmd == "licence":
+        licence(a)
     else:
         show(a)
 
