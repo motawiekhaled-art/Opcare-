@@ -253,6 +253,8 @@ def main(argv=None) -> None:
     e.add_argument("--hostname", default=socket.getfqdn())
     sub.add_parser("show")
     sub.add_parser("https")
+    vi = sub.add_parser("verify-images", help="check the release images' Sigstore signatures (needs cosign and internet)")
+    vi.add_argument("--version", default=VERSION)
     li = sub.add_parser("licence", help="install a licence file Opcare sent")
     li.add_argument("file")
     li.add_argument("--password", help="the first admin's password, if it was changed")
@@ -268,6 +270,16 @@ def main(argv=None) -> None:
         https(a)
     elif a.cmd == "licence":
         licence(a)
+    elif a.cmd == "verify-images":
+        sys.path.insert(0, str(HERE))
+        import release_verify
+        refs = [f"{release_verify.REGISTRY}/opcare-{n}:{a.version}" for n in ("daq-platform", "edge-agent")]
+        bad = []
+        for ref in refs:
+            ok, msg = release_verify.verify_image(ref)
+            print(("signed  " if ok else "FAILED  ") + ref + ("" if ok else f"\n  {msg}"))
+            bad += [] if ok else [ref]
+        sys.exit(1 if bad else 0)
     else:
         show(a)
 

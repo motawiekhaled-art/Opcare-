@@ -9,7 +9,8 @@ On a computer with internet and Docker, in the repository at the release tag:
 
 Carry the folder to the server (USB disk), then on the server (Docker 24+, Python 3.10+ with `cryptography`):
 
-    python offline.py load                      # in the bundle: checks SHA256SUMS, then docker load
+    python offline.py load                      # in the bundle: checks SHA256SUMS (and its Sigstore signature when cosign
+                                                # is installed; --require-signature insists), then docker load
     python deploy/setup.py init --site plant-1 --hostname daq.plant.local
     docker compose -f deploy/docker-compose.yml up -d --no-build --pull never
 
@@ -69,7 +70,7 @@ def bundle(a) -> None:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(src, dst)
     shutil.copy(__file__, out / "offline.py")
-    files = sorted(p for p in out.rglob("*") if p.is_file() and p.name not in ("SHA256SUMS", "MANIFEST.json"))
+    files = sorted(p for p in out.rglob("*") if p.is_file() and p.name not in ("SHA256SUMS", "SHA256SUMS.sigstore.json", "MANIFEST.json"))
     (out / "SHA256SUMS").write_text("".join(f"{sha256(p)}  {p.relative_to(out).as_posix()}\n" for p in files))
     (out / "MANIFEST.json").write_text(json.dumps({"version": VERSION, "images": own + BASE_IMAGES, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                                                     "size_mb": round(sum(p.stat().st_size for p in files) / 1e6)}, indent=1))
@@ -87,6 +88,19 @@ def load(a) -> None:
     if bad:
         sys.exit(f"the bundle is damaged or changed: {', '.join(bad[:10])}")
     print("SHA256SUMS: every file intact")
+    sig = where / "SHA256SUMS.sigstore.json"                 # a release bundle: SHA256SUMS is signed by Opcare's release workflow
+    sys.path.insert(0, str(where / "deploy"))
+    import release_verify
+    if sig.is_file() and release_verify.cosign():
+        ok, msg = release_verify.verify_blob(str(where / "SHA256SUMS"), str(sig), offline=True)
+        if not ok:
+            sys.exit(f"SHA256SUMS is not signed by Opcare's release workflow: {msg}")
+        print("SHA256SUMS: signed by Opcare's release workflow (Sigstore)")
+    elif a.require_signature:
+        sys.exit("the signature could not be checked: " + ("no SHA256SUMS.sigstore.json in the bundle" if not sig.is_file() else "cosign is not installed"))
+    else:
+        print("note: signature not checked (" + ("not a signed release bundle" if not sig.is_file() else "cosign is not installed") +
+              "); use --require-signature to insist")
     sh("docker", "load", "-i", str(where / "images.tar"))
     m = json.loads((where / "MANIFEST.json").read_text())
     print(f"loaded {', '.join(m['images'])}\nnext: python deploy/setup.py init --site <site> --hostname <name>, then "
@@ -101,6 +115,7 @@ def main() -> None:
     b.add_argument("--no-build", action="store_true", help="the opcare images are built already")
     lo = sub.add_parser("load")
     lo.add_argument("bundle", nargs="?", default=str(HERE))
+    lo.add_argument("--require-signature", action="store_true", help="refuse a bundle whose SHA256SUMS signature cannot be checked")
     a = ap.parse_args()
     bundle(a) if a.cmd == "bundle" else load(a)
 

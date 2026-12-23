@@ -23,6 +23,9 @@ services:
       - ./site-ca.pem:/run/opcare/site-ca.pem:ro
       - ./device-secrets:/secrets          # device passwords for this gateway's sources (the agent also keeps a file here)
       - edgedata:/data
+    mem_limit: ${EDGE_MEMORY:-2g}      # CPU and memory limits (IEC 62443-3-3 SR 7.2)
+    cpus: ${EDGE_CPUS:-2}
+    pids_limit: 512
     restart: unless-stopped
     logging:
       driver: local

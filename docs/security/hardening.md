@@ -21,6 +21,11 @@ setting on every change and can be run against a site (`security/README.md`).
 | Tokens in URLs | never | API accepts tokens only in the `Authorization` header; the live stream uses one-use 30-second tickets (`POST /api/live/ticket`); scripts may still use `/api/live?token=` | 3.8, 4.1 |
 | End a user's sessions | `DELETE /api/users/{name}/sessions` (admin) | also on password change/reset and when an account is disabled; open live streams close within 30 s | 2.6 |
 | Control | nobody, admins included | named grants, reason, interlocks, four-eyes on critical points (step 5.2) | 2.1 |
+| `OPCARE_RATE_PER_MIN` / `OPCARE_RATE_BURST` | 3000 / 600 | requests to the API per client (its token, else its address) before 429 with Retry-After; 0 turns it off | 7.1 |
+| Audit retention (`PUT /api/platform-health {retention_days}`) | 730 days (90 at least) | older audit records deleted daily; the deletion is audited | 2.9 |
+| `OPCARE_DISK_ALARM_PCT`, `OPCARE_DATA_DIR` | 15 %, the database folder | alarm platform.disk-low below this free space | 2.9 |
+| Self-watch alarms | always | platform.audit-failed, security.account-locked, security.address-blocked | 2.10, 6.2 |
+| Outgoing requests | http and https only | identity providers, SMS gateways, licence server, push services, model endpoint | 3.5 |
 
 ## Broker
 
@@ -37,6 +42,7 @@ setting on every change and can be run against a site (`security/README.md`).
 | Non-root user | 10002 | 10002 | mosquitto |
 | `no-new-privileges` | yes | yes | yes |
 | `cap_drop: [ALL]` | yes | yes | — (drops root itself) |
+| Memory / CPU / processes limits | 4 GB / 2 / 512 (`PLATFORM_MEMORY`, `PLATFORM_CPUS`) | 2 GB / 2 / 512 (`EDGE_…`) | 512 MB / 1 / 512 (`BROKER_…`) |
 | Published ports | 8443, 127.0.0.1:8080 | none (host network for listeners) | 8883, 127.0.0.1:1883 |
 
 ## Site checklist (before site acceptance)

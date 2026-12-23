@@ -21,6 +21,7 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
+from .security import web_url
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
@@ -34,7 +35,7 @@ class SendError(Exception):
 
 
 def _http(method: str, url: str, data: bytes | None = None, headers: dict | None = None) -> tuple[int, bytes]:
-    req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": "Opcare-DAQ/notify", **(headers or {})})
+    req = urllib.request.Request(web_url(url), data=data, method=method, headers={"User-Agent": "Opcare-DAQ/notify", **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
             return r.status, r.read()

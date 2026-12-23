@@ -57,6 +57,7 @@
     if (!window.opcareMe) { const r = await api("/api/me"); if (r.ok) window.opcareMe = r.data; }    // the role decides what is offered
     if (hash === "#pilot-gate") return gate(root);
     if (hash === "#acceptance-gate") return acceptanceGate(root);
+    if (hash === "#launch-gate") return window.OpcareLaunch?.render(root);
     if (hash === "#report-new") return edit(root, null);
     let m = hash.match(/^#report-edit-(.+)$/);
     if (m) return edit(root, decodeURIComponent(m[1]));
@@ -81,7 +82,9 @@
       h("div", {class: "report-cards"}, h("a", {class: "panel report-card gate-card", href: "#pilot-gate", id: "pilot-gate-card"},
         h("b", {}, "Pilot monitoring (Gate 2)"), h("div", {class: "muted small"}, "Uptime and daily use, measured by the platform itself")),
         h("a", {class: "panel report-card gate-card", href: "#acceptance-gate", id: "acceptance-gate-card"},
-          h("b", {}, "Report acceptance (Gate 3)"), h("div", {class: "muted small"}, "The customer accepts each monthly energy and carbon report"))),
+          h("b", {}, "Report acceptance (Gate 3)"), h("div", {class: "muted small"}, "The customer accepts each monthly energy and carbon report")),
+        can("admin") && !window.opcareMe?.tenant ? h("a", {class: "panel report-card gate-card", href: "#launch-gate", id: "launch-gate-card"},
+          h("b", {}, "Product launch (Gate 7)"), h("div", {class: "muted small"}, "Release, IEC 62443 audit, first paying customer, certified partners")) : null),
       st.reports.length ? h("div", {class: "report-cards"}, st.reports.map((x) => h("div", {class: "panel report-card", "data-report": x.report_id},
         h("a", {class: "report-open", href: `#report-${enc(x.report_id)}`}, h("b", {translate: "no"}, pick(x, "name"))),
         h("div", {class: "muted small"}, PERIOD_TEXT[x.period], x.enabled && (x.delivery.people.length || x.delivery.rotas.length) ? [" · ", sendText(x)] : [" · ", h("span", {}, "made on request")]),

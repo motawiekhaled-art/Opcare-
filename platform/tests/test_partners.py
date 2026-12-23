@@ -326,6 +326,16 @@ def test_manuals_training_and_portal_in_a_browser():
             await pg.click("#to-partners")
             await pg.wait_for_selector('[data-partner="nile"]')
             await pg.screenshot(path=str(shots / "partners-staff.png"))
+            # Gate 7, from Reports
+            await pg.goto(s.base + "/#reports")
+            await pg.click("#launch-gate-card")
+            await pg.wait_for_selector('#gate7-criteria [data-criterion="partners"]')
+            assert (await pg.inner_text("#gate7-status")) == "Not yet"
+            await pg.fill('#g7-audit [name="body"]', "Example Certification GmbH")
+            await pg.fill('#g7-audit [name="date"]', "2027-03-15")
+            await pg.click('#g7-audit button[type="submit"]')
+            await pg.wait_for_selector('#gate7-criteria tr[data-criterion="audit"]:not(.bad)')
+            await pg.screenshot(path=str(shots / "gate7.png"), full_page=True)
             # a partner's person: only the portal, training and the manuals
             pp = await page("nile-admin")
             await pp.wait_for_function("location.hash === '#partners'")

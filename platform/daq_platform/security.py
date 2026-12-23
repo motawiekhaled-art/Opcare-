@@ -42,10 +42,52 @@ def max_body_bytes() -> int:
         return 32 * 1024 * 1024
 
 
+class RateLimiter:
+    """Requests per client to the API (IEC 62443-3-3 SR 7.1 RE 1): a token bucket per client, the client being the
+    session or access token when the request has one, else the network address. OPCARE_RATE_PER_MIN (default 3000,
+    0: off) refills each bucket per minute; OPCARE_RATE_BURST (default 600) is its size. Over the limit: 429 with
+    Retry-After. The live stream (one long request) and health are not counted."""
+    EXEMPT = ("/api/live", "/api/health")
+
+    def __init__(self, per_min: float | None = None, burst: float | None = None):
+        self.per_min = float(os.environ.get("OPCARE_RATE_PER_MIN", "3000")) if per_min is None else per_min
+        self.burst = float(os.environ.get("OPCARE_RATE_BURST", "600")) if burst is None else burst
+        self._b: dict[str, list[float]] = {}
+        self.refused = 0
+
+    @staticmethod
+    def key(scope) -> str:
+        auth = dict(scope.get("headers", [])).get(b"authorization", b"")
+        if auth[:7].lower() == b"bearer " and len(auth) > 12:
+            import hashlib
+            return "t:" + hashlib.sha256(auth[7:]).hexdigest()[:24]
+        client = scope.get("client") or ("?", 0)
+        return "a:" + str(client[0])
+
+    def allow(self, scope) -> float:
+        """0 when the request may go on, else the seconds to wait."""
+        if self.per_min <= 0 or not scope.get("path", "").startswith("/api/") or scope.get("path", "").startswith(self.EXEMPT):
+            return 0.0
+        now = time.monotonic()
+        k = self.key(scope)
+        tokens, last = self._b.get(k, (self.burst, now))
+        tokens = min(self.burst, tokens + (now - last) * self.per_min / 60)
+        if tokens < 1:
+            self._b[k] = [tokens, now]
+            self.refused += 1
+            return (1 - tokens) * 60 / self.per_min
+        self._b[k] = [tokens - 1, now]
+        if len(self._b) > 20000:                       # bounded memory: forget the idlest clients
+            for old in sorted(self._b, key=lambda x: self._b[x][1])[:10000]:
+                self._b.pop(old, None)
+        return 0.0
+
+
 class SecurityMiddleware:
-    def __init__(self, app, max_body: int | None = None):
+    def __init__(self, app, max_body: int | None = None, rate: "RateLimiter | None" = None):
         self.app = app
         self.max_body = max_body if max_body is not None else max_body_bytes()
+        self.rate = rate if rate is not None else RateLimiter()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -62,6 +104,14 @@ class SecurityMiddleware:
                 message = {**message, "headers": headers}
             await send(message)
 
+        wait = self.rate.allow(scope)
+        if wait:
+            body = json.dumps({"error": {"code": "RATE_LIMITED", "message": "too many requests from this client; slow down"}}).encode()
+            await send_wrapped({"type": "http.response.start", "status": 429,
+                                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode()),
+                                            (b"retry-after", str(max(1, int(wait + 0.999))).encode())]})
+            await send_wrapped({"type": "http.response.body", "body": body})
+            return
         length = dict(scope.get("headers", [])).get(b"content-length")
         if length is not None:
             try:
@@ -146,3 +196,10 @@ class StreamTickets:
         """The session token behind a ticket, once; None if unknown, used or expired."""
         found = self._t.pop(ticket, None)
         return found[1] if found and found[0] > time.monotonic() else None
+
+
+def web_url(url: str) -> str:
+    """The URL, if it is http or https (outgoing requests never open file:, ftp: or other schemes)."""
+    if not str(url).lower().startswith(("https://", "http://")):
+        raise ValueError(f"only http and https addresses are allowed, not {str(url)[:40]!r}")
+    return url

@@ -40,6 +40,7 @@ class Store:
         """url: 'sqlite:///path/to.db', 'sqlite://:memory:' or a PostgreSQL DSN 'postgresql://user@host/db'.
         tz: the time zone daily history is kept in (default OPCARE_TIMEZONE, else UTC)."""
         self.url = url
+        self.audit_listeners: list = []                  # called after each audit record (the platform's self-watch, 7.3+)
         self._init_history(tz)
         self.dialect = "postgres" if url.startswith(("postgres://", "postgresql://")) else "sqlite"
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="db")
@@ -284,7 +285,8 @@ class Store:
 
     def rollups(self, table: str, tag_ids: list[str], from_ms: int, to_ms: int) -> list[tuple]:
         """(tag_id, bucket_ms, n, sum, min, max, first_ts, first_v, last_ts, last_v) with from <= bucket < to."""
-        assert table in ("rollup_1h", "rollup_1d")
+        if table not in ("rollup_1h", "rollup_1d"):              # the table name goes into the SQL text
+            raise ValueError(table)
         out: list[tuple] = []
         for i in range(0, len(tag_ids), 500):
             part = tag_ids[i:i + 500]
@@ -474,9 +476,36 @@ class Store:
         return {src: {"boot": boot, "seq": seq, "missing_batches": gaps}
                 for src, boot, seq, gaps in self._q("SELECT src, boot, seq, gaps FROM ingest_seq")}
 
+    audit_failures = 0
+    audit_listeners: list = []          # replaced per store in __init__; the default covers stores made without it
+
     def audit(self, user: str, action: str, target: str, detail: str = "") -> None:
-        self._x("INSERT INTO audit_log (ts_ms, username, action, target, detail) VALUES (?, ?, ?, ?, ?)",
-                (now_ms(), user, action, target, detail[:2000]))
+        """One audit record. A failure is counted (the platform raises an alarm, IEC 62443-3-3 SR 2.10) and re-raised."""
+        try:
+            self._x("INSERT INTO audit_log (ts_ms, username, action, target, detail) VALUES (?, ?, ?, ?, ?)",
+                    (now_ms(), user, action, target, detail[:2000]))
+        except Exception as exc:
+            self.audit_failures += 1
+            self.last_audit_error = f"{type(exc).__name__}: {exc}"[:300]
+            raise
+        for fn in self.audit_listeners:
+            try:
+                fn(user, action, target, detail)
+            except Exception:                                 # noqa: BLE001 - a listener never breaks auditing
+                pass
+
+    def purge_audit(self, before_ms: int) -> int:
+        """Audit records older than the retention (SR 2.9)."""
+        return self._x("DELETE FROM audit_log WHERE ts_ms < ?", (before_ms,))
+
+    def audit_count(self) -> int:
+        return self._q("SELECT COUNT(*) FROM audit_log")[0][0]
+
+    def data_path(self) -> str | None:
+        """The folder the database lives in, when it is on this computer (SQLite)."""
+        if self.dialect == "sqlite" and ":memory:" not in self.url:
+            return os.path.dirname(os.path.abspath(self.url.removeprefix("sqlite:///"))) or "."
+        return None
 
     def audit_log(self, limit: int = 200) -> list[dict]:
         rows = self._q("SELECT ts_ms, username, action, target, detail FROM audit_log ORDER BY id DESC LIMIT ?",

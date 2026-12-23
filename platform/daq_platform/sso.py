@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 
 from .services import ApiError
 from .tenancy import ROLES
+from .security import web_url
 
 KINDS = ("oidc", "saml", "ldap")
 PROVIDER_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
@@ -120,7 +121,7 @@ def _b64url(b: bytes) -> str:
 
 
 def _http_json(url: str, data: dict | None = None, timeout: float = 15) -> dict:
-    req = urllib.request.Request(url, data=urllib.parse.urlencode(data).encode() if data is not None else None,
+    req = urllib.request.Request(web_url(url), data=urllib.parse.urlencode(data).encode() if data is not None else None,
                                  headers={"Accept": "application/json", **({"Content-Type": "application/x-www-form-urlencoded"} if data is not None else {})})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:

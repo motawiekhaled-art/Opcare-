@@ -44,6 +44,7 @@ from datetime import date, datetime, timezone
 
 from .licence_keys import DEV_MAX_DAYS, TRUSTED
 from .services import ApiError
+from .security import web_url
 
 log = logging.getLogger("daq.licence")
 
@@ -326,7 +327,7 @@ class Licensing:
 
     async def _post(self, url: str, body: dict) -> dict:
         def go():
-            req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
+            req = urllib.request.Request(web_url(url), data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
             try:
                 with urllib.request.urlopen(req, timeout=20) as r:
                     return json.loads(r.read())

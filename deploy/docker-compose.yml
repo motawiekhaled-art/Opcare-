@@ -17,6 +17,9 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+    mem_limit: ${DB_MEMORY:-4g}      # CPU and memory limits (IEC 62443-3-3 SR 7.2); raise them for larger sites
+    cpus: ${DB_CPUS:-2}
+    pids_limit: 512
     restart: unless-stopped
 
   broker:
@@ -29,6 +32,9 @@ services:
     ports:
       - "127.0.0.1:1883:1883"           # this computer only: the platform (container network) and the main edge agent
       - "${MQTT_TLS_PORT:-8883}:8883"     # TLS, user name and password: further edge nodes
+    mem_limit: ${BROKER_MEMORY:-512m}      # CPU and memory limits (IEC 62443-3-3 SR 7.2); raise them for larger sites
+    cpus: ${BROKER_CPUS:-1}
+    pids_limit: 512
     restart: unless-stopped
 
   platform:
@@ -68,6 +74,9 @@ services:
       interval: 10s
       timeout: 5s
       retries: 30
+    mem_limit: ${PLATFORM_MEMORY:-4g}      # CPU and memory limits (IEC 62443-3-3 SR 7.2); raise them for larger sites
+    cpus: ${PLATFORM_CPUS:-2}
+    pids_limit: 512
     restart: unless-stopped
 
   edge:
@@ -89,6 +98,9 @@ services:
         condition: service_started
       platform:
         condition: service_healthy
+    mem_limit: ${EDGE_MEMORY:-2g}      # CPU and memory limits (IEC 62443-3-3 SR 7.2); raise them for larger sites
+    cpus: ${EDGE_CPUS:-2}
+    pids_limit: 512
     restart: unless-stopped
 
 volumes:

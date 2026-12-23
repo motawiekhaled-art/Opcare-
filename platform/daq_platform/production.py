@@ -56,7 +56,8 @@ def _hhmm(v: str, what: str) -> int:
     try:
         h, m = str(v).split(":")
         h, m = int(h), int(m)
-        assert 0 <= h <= 24 and 0 <= m < 60 and h * 60 + m <= 1440
+        if not (0 <= h <= 24 and 0 <= m < 60 and h * 60 + m <= 1440):
+            raise ValueError(v)
         return h * 60 + m
     except (ValueError, AssertionError):
         raise ApiError(400, "BAD_REQUEST", f"{what}: a time HH:MM") from None

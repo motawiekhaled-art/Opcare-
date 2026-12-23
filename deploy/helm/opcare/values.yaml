@@ -36,6 +36,7 @@ database:
   storageClass: ""
   resources:
     requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 8Gi}
 
 broker:
   image: eclipse-mosquitto:2.0.22  # pinned: a new release must not change a running cloud by itself
@@ -47,6 +48,9 @@ broker:
     nodePort: null
   storage: 5Gi
   storageClass: ""
+  resources:             # CPU and memory limits on every container (IEC 62443-3-3 SR 7.2)
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {memory: 1Gi}
 
 # one entry per site gateway: its account may only publish its own site's data (customers on one broker stay apart)
 edgeGateways: []

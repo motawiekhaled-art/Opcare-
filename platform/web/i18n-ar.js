@@ -1224,3 +1224,35 @@ window.OpcareI18n.add("ar", {
  "multisite": "تعدد المواقع",
  "development": "تطوير"
 }, [["^(\\d+) modules · (\\d+) labs · about (\\d+) hours$", "$1 وحدات · $2 تمارين · نحو $3 ساعات"], ["^Exam: (\\d+) questions, (\\d+) minutes, pass at (\\d+) %$", "الاختبار: $1 سؤالًا، $2 دقيقة، النجاح عند $3 %"], ["^Certified until (.+)$", "معتمد حتى $1"], ["^My certificates · (\\d+)$", "شهاداتي · $1"], ["^My attempts · (\\d+)$", "محاولاتي · $1"], ["^All certificates · (\\d+)$", "كل الشهادات · $1"], ["^Passed · (\\d+) %(.*)$", "ناجح · $1 %$2"], ["^Failed · (\\d+) %(.*)$", "راسب · $1 %$2"], ["^(\\d+) questions\\. Choose one answer for each\\. Unanswered questions count as wrong\\.$", "$1 سؤالًا. اختر إجابة واحدة لكل سؤال. السؤال بلا إجابة يُحسب خطأ."], ["^(\\d+) questions have no answer\\. Submit anyway\\?$", "$1 أسئلة بلا إجابة. هل تسلّم الورقة رغم ذلك؟"], ["^Passed: (\\d+) %$", "ناجح: $1 %"], ["^Not passed: (\\d+) %$", "لم تنجح: $1 %"], ["^Certificate (\\S+), valid until (.+)\\.$", "الشهادة $1، سارية حتى $2."], ["^Partner tier: (.+)$", "فئة الشريك: $1"], ["^Customers · (\\d+)$", "العملاء · $1"], ["^Licence requests · (\\d+)$", "طلبات الترخيص · $1"], ["^Team · (\\d+)$", "الفريق · $1"], ["^Certificates of the team · (\\d+)$", "شهادات الفريق · $1"], ["^People · (\\d+)$", "الأشخاص · $1"], ["^Partners · (\\d+)$", "الشركاء · $1"], ["^Tier for (.+)$", "فئة $1"], ["^Request (\\S+) sent to Opcare\\.$", "أُرسل الطلب $1 إلى Opcare."], ["^Edit (.+)$", "تعديل $1"], ["^Add a person to (.+)$", "أضف شخصًا إلى $1"], ["^Disable (\\S+)\\? Their sessions end at once\\.$", "تعطيل $1؟ تنتهي جلساته فورًا."], ["^Added (\\S+)\\. They choose their own password at the first sign-in\\.$", "أُضيف $1. يختار كلمة مروره عند أول دخول."]]);
+
+// Gate 7: product launch
+window.OpcareI18n.add("ar", {
+ "Product launch (Gate 7)": "إطلاق المنتج (البوابة 7)",
+ "Release, IEC 62443 audit, first paying customer, certified partners": "الإصدار وتدقيق IEC 62443 وأول عميل يدفع والشركاء المعتمدون",
+ "Gate 7 passes when the release is out and installable, the IEC 62443 audit is booked or passed, the first paying customer's licence is issued and two partners are certified.": "تنجح البوابة 7 عندما يصدر الإصدار ويمكن تثبيته، ويُحجز تدقيق IEC 62443 أو يُجتاز، ويصدر ترخيص أول عميل يدفع، ويُعتمد شريكان.",
+ "Gate 7": "البوابة 7",
+ "Ready to sign": "جاهزة للتوقيع",
+ "Version running": "الإصدار العامل",
+ "Criteria": "المعايير",
+ "Record the evidence": "سجّل الأدلة",
+ "The release": "الإصدار",
+ "GitHub release address": "عنوان الإصدار على GitHub",
+ "Signatures checked with deploy/release_verify.py": "تم التحقق من التواقيع بالأداة deploy/release_verify.py",
+ "Record": "سجّل",
+ "The IEC 62443 audit": "تدقيق IEC 62443",
+ "booked": "محجوز",
+ "passed": "تم اجتيازه",
+ "Certification body": "جهة الاعتماد",
+ "Reference": "المرجع",
+ "The first paying customer": "أول عميل يدفع",
+ "Their licence file": "ملف ترخيصه",
+ "Invoice or order reference": "مرجع الفاتورة أو أمر الشراء",
+ "Sign-offs": "التوقيعات",
+ "Sign Gate 7": "وقّع البوابة 7",
+ "Sign": "وقّع",
+ "Recorded.": "سُجِّل.",
+ "v1.0.0 released and installable": "صدر الإصدار v1.0.0 ويمكن تثبيته",
+ "IEC 62443 certification audit booked or passed": "حُجز تدقيق اعتماد IEC 62443 أو اجتيز",
+ "First paying customer's licence issued": "صدر ترخيص أول عميل يدفع",
+ "Two certified partners": "شريكان معتمدان"
+});

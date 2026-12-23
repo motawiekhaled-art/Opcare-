@@ -337,25 +337,30 @@
    "sr": "SR 2.9",
    "title": "Audit storage capacity",
    "sl2": "SR 2.9",
-   "status": "partial",
+   "status": "met",
    "responsibility": "product",
-   "implementation": "The audit log is a database table on the platform's database volume.",
-   "evidence": [],
-   "gap": "No retention setting and no warning when the database volume fills.",
-   "action": "Audit retention setting and a disk-space alarm on the platform computer.",
-   "when": "Gate 5"
+   "implementation": "The audit log is kept for a set time (setting security.audit, 730 days by default, 90 at least; older records are deleted daily and the deletion is itself audited). The platform watches the free space of its data folder and raises the alarm platform.disk-low below 15 % (OPCARE_DISK_ALARM_PCT); containers have memory and CPU limits.",
+   "evidence": [
+    "T:platform/tests/test_gate7_hardening.py::test_selfwatch_alarms_and_audit_retention",
+    "C:platform/daq_platform/selfwatch.py"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
   },
   {
    "sr": "SR 2.10",
    "title": "Response to audit processing failures",
    "sl2": "SR 2.10",
-   "status": "partial",
+   "status": "met",
    "responsibility": "product",
-   "implementation": "An audited change and its audit record are written by the same request: if the record cannot be written, the request fails (fail closed).",
-   "evidence": [],
-   "gap": "No alarm is raised when audit writing fails.",
-   "action": "Raise a platform alarm on audit write failures.",
-   "when": "Gate 5"
+   "implementation": "Every failed audit write is counted by the store and raises the high-priority alarm platform.audit-failed with the error (journaled and notified like any alarm); the request that caused it fails rather than going unrecorded.",
+   "evidence": [
+    "T:platform/tests/test_gate7_hardening.py::test_selfwatch_alarms_and_audit_retention"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
   },
   {
    "sr": "SR 2.11",
@@ -433,15 +438,17 @@
    "sr": "SR 3.4",
    "title": "Software and information integrity",
    "sl2": "SR 3.4",
-   "status": "partial",
+   "status": "met",
    "responsibility": "product",
-   "implementation": "The read-only connector images are checked against a hash manifest on every change; configurations carry revisions and are validated against the connector schemas.",
+   "implementation": "Release images and the release files are signed with Sigstore cosign by the repository's release workflow (keyless: a short-lived certificate tied to the workflow's identity, recorded in the public transparency log). deploy/release_verify.py checks a signature against that identity only; the offline media checks its signed SHA256SUMS at load (--require-signature insists) and setup.py verify-images checks the registry images. Connector images stay unchanged file for file (manifest).",
    "evidence": [
-    "T:connectors/sdk-control/tests/test_readonly_images.py::test_read_only_images_unchanged"
+    "C:.github/workflows/release.yml",
+    "T:platform/tests/test_release.py::test_signature_identity_is_the_release_workflow_only",
+    "T:platform/tests/test_release.py::test_offline_media_refuses_damage_and_can_insist_on_a_signature"
    ],
-   "gap": "Container images are not signed and not verified at installation.",
-   "action": "Sign release images and verify them in setup.py.",
-   "when": "v1.0.0 release"
+   "gap": "",
+   "action": "Site: install from the signed release files and keep cosign on the server.",
+   "when": ""
   },
   {
    "sr": "SR 3.5",
@@ -649,41 +656,44 @@
    "sl2": "SR 6.2",
    "status": "partial",
    "responsibility": "shared",
-   "implementation": "The platform watches every source's status and raises alarms; failed sign-ins, lock-outs and blocked addresses are audited.",
+   "implementation": "The platform watches every source's status and raises alarms; failed sign-ins, lock-outs and blocked addresses are audited. Security events raise alarms: an account locked after wrong passwords (security.account-locked) and an address blocked after failed sign-ins (security.address-blocked), with the disk and audit alarms of SR 2.9 / 2.10.",
    "evidence": [
-    "PT-13"
+    "PT-13",
+    "T:platform/tests/test_gate7_hardening.py::test_selfwatch_alarms_and_audit_retention"
    ],
-   "gap": "Security events do not raise alarms and are not forwarded to a SIEM.",
-   "action": "Security alarms (lock-out, blocked address, ACL denial) and syslog forwarding of the audit log.",
+   "gap": "The audit log is not forwarded to a SIEM (syslog).",
+   "action": "Syslog forwarding of the audit log.",
    "when": "Phase 6 (6.3)"
   },
   {
    "sr": "SR 7.1",
    "title": "Denial of service protection",
    "sl2": "SR 7.1 + RE 1",
-   "status": "partial",
+   "status": "met",
    "responsibility": "product",
-   "implementation": "Request bodies over 32 MB are refused before they are read; sign-in is throttled per user and per address; connectors poll at configured rates; the broker caps queued messages.",
+   "implementation": "Request bodies above 32 MB are refused before they are read; sign-ins are throttled per account and per address; every API client (its session or access token, else its address) has a token bucket (OPCARE_RATE_PER_MIN, default 3,000 a minute, burst 600) and gets 429 with Retry-After beyond it, so one client cannot starve the others.",
    "evidence": [
     "PT-10",
-    "PT-05b",
-    "C:deploy/mosquitto/mosquitto.conf"
+    "PT-10b",
+    "T:platform/tests/test_gate7_hardening.py::test_rate_limit_through_the_api"
    ],
-   "gap": "No general request-rate limit per client.",
-   "action": "Per-client request-rate limit on the API (RE 1).",
-   "when": "Gate 5"
+   "gap": "",
+   "action": "",
+   "when": ""
   },
   {
    "sr": "SR 7.2",
    "title": "Resource management",
    "sl2": "SR 7.2",
-   "status": "partial",
+   "status": "met",
    "responsibility": "product",
-   "implementation": "Bounded memory in the security throttles; history and buffers are bounded by configuration.",
-   "evidence": [],
-   "gap": "The containers have no CPU or memory limits.",
-   "action": "CPU and memory limits in deploy/docker-compose.yml.",
-   "when": "Gate 5"
+   "implementation": "Every container of the single-box installation and of the edge gateway has memory, CPU and process limits (deploy/docker-compose.yml, deploy/edge/docker-compose.yml, adjustable per site); every container of the Helm chart has resource requests and limits.",
+   "evidence": [
+    "T:platform/tests/test_gate7_hardening.py::test_containers_have_limits_and_static_analysis_is_clean"
+   ],
+   "gap": "",
+   "action": "",
+   "when": ""
   },
   {
    "sr": "SR 7.3",
