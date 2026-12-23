@@ -46,8 +46,6 @@ class SelfWatch:
         self.status: dict = {}
 
     async def load(self) -> None:
-        for r in RULES:
-            self.p.alarms.register_external(r)
         s = await self.store.run(self.store.get_setting, "security.audit")
         if isinstance(s, dict):
             self.settings.update(s)
@@ -71,7 +69,17 @@ class SelfWatch:
 
     async def _raise(self, rule: str, target: str, message: str) -> None:
         self._security[f"{rule}|{target}"] = int(time.time() * 1000)
-        await self.p.alarms.raise_external(rule, target, None, True, message)
+        await self._ext(rule, target, True, message)
+
+    async def _ext(self, rule: str, target: str, active: bool, message: str | None = None, value=None) -> None:
+        """Raise or clear a platform alarm. A rule joins the alarm rules the first time it fires, so the rule
+        list stays as the customer made it until the platform has something to report."""
+        ext = self.p.alarms.external
+        if rule not in ext:
+            if not active:
+                return
+            self.p.alarms.register_external(next(r for r in RULES if r["rule_id"] == rule))
+        await self.p.alarms.raise_external(rule, target, None, active, message, value)
 
     # -- the periodic checks
     def data_dir(self) -> str | None:
@@ -86,18 +94,18 @@ class SelfWatch:
             free = round(100 * u.free / u.total, 1)
             limit = float(os.environ.get("OPCARE_DISK_ALARM_PCT", "15"))
             out["disk"] = {"folder": d, "free_pct": free, "free_gb": round(u.free / 1e9, 1), "alarm_below_pct": limit}
-            await self.p.alarms.raise_external("platform.disk-low", "data", None, free < limit,
-                                               f"Only {free} % ({u.free / 1e9:.1f} GB) free on {d}: shorten the history retention or add disk.", free)
+            await self._ext("platform.disk-low", "data", free < limit,
+                            f"Only {free} % ({u.free / 1e9:.1f} GB) free on {d}: shorten the history retention or add disk.", free)
         n = self.store.audit_failures
         if n > self._seen_failures:
-            await self.p.alarms.raise_external("platform.audit-failed", "audit", None, True,
-                                               f"{n - self._seen_failures} audit record(s) could not be written: {getattr(self.store, 'last_audit_error', '')}")
+            await self._ext("platform.audit-failed", "audit", True,
+                            f"{n - self._seen_failures} audit record(s) could not be written: {getattr(self.store, 'last_audit_error', '')}")
             self._seen_failures = n
         out["audit_failures"] = n
         for aid, t in list(self._security.items()):
             if now - t > HOLD_MS:
                 rule, target = aid.split("|", 1)
-                await self.p.alarms.raise_external(rule, target, None, False)
+                await self._ext(rule, target, False)
                 self._security.pop(aid, None)
         if time.monotonic() - self._last_purge > 86400 or not self._last_purge:
             self._last_purge = time.monotonic()
