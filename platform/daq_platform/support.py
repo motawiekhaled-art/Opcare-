@@ -101,7 +101,19 @@ class Support:
         st = await self.store.run(self.store.get_record, "support", "link-state")
         if st:
             self.state.update(st)
-        self.p.alarms.register_external(SILENT_RULE)
+        if any(a["rule_id"] == SILENT_RULE["rule_id"] for a in self.p.alarms.alarms.values()):
+            self._silent_rule()                            # an alarm from before a restart must still clear
+
+    def _silent_rule(self) -> None:
+        """Registered when first needed, like the platform's own alarms: installations with no desk never list it."""
+        if SILENT_RULE["rule_id"] not in self.p.alarms.external:
+            self.p.alarms.register_external(SILENT_RULE)
+
+    async def _silent(self, key_id: str, active: bool, message: str | None = None) -> None:
+        if not active and SILENT_RULE["rule_id"] not in self.p.alarms.external:
+            return
+        self._silent_rule()
+        await self.p.alarms.raise_external(SILENT_RULE["rule_id"], key_id, None, active, message)
 
     # ================================================================== the site's link
     def link_status(self) -> dict:
@@ -277,7 +289,7 @@ class Support:
         if not await self.store.run(self.store.get_record, "support_site", key_id):
             raise ApiError(404, "NOT_FOUND", f"site {key_id} not found")
         await self.store.run(self.store.delete_record, "support_site", key_id)
-        await self.p.alarms.raise_external(SILENT_RULE["rule_id"], key_id, None, False)
+        await self._silent(key_id, False)
         await self.store.run(self.store.audit, user, "support.site-delete", key_id, "")
 
     async def _verify(self, key_id: str | None, signature: str | None, body: bytes) -> dict:
@@ -297,7 +309,7 @@ class Support:
         d["last"] = rec
         d["history"] = (d.get("history", []) + [rec])[-288:]
         await self.store.run(self.store.save_record, "support_site", d["key_id"], None, d)
-        await self.p.alarms.raise_external(SILENT_RULE["rule_id"], d["key_id"], None, False)
+        await self._silent(d["key_id"], False)
         p = d.get("pending")
         return {"ok": True, "bundle_request": p["request_id"] if p else None, "note": (p or {}).get("note")}
 
@@ -341,8 +353,8 @@ class Support:
         for d in await self.store.run(self.store.list_records, "support_site", None, 1000):
             last = d.get("last")
             if last and now - last["received"] > 3 * d.get("interval_s", 300) * 1000:
-                await self.p.alarms.raise_external(SILENT_RULE["rule_id"], d["key_id"], None, True,
-                                                   f"{d['name']}: no health from the site since {time.strftime('%Y-%m-%d %H:%M', time.gmtime(last['received'] / 1000))} UTC")
+                await self._silent(d["key_id"], True,
+                                   f"{d['name']}: no health from the site since {time.strftime('%Y-%m-%d %H:%M', time.gmtime(last['received'] / 1000))} UTC")
 
     # ================================================================== loop
     def start(self) -> None:
