@@ -13,7 +13,7 @@
 
 - [ ] The `admin` password changed, and each person has their own account. Nobody shares an account.
 - [ ] The licence installed (or the evaluation running, with its end date noted).
-- [ ] Every source **connected**, values **good**.
+- [ ] Every source **Running**, values **good**.
 - [ ] Alarm rules for the critical equipment, and an on-call rota and an escalation policy for critical alarms.
 - [ ] A backup taken and restored once on another computer (chapter 10).
 - [ ] The site checklist of the hardening guide ticked (chapter 11).

@@ -5,7 +5,8 @@ Everything the web pages do goes through the same HTTP API, so integrations can 
 ## Authentication
 
 1. `POST /api/login` with `{"username", "password"}` returns a token.
-2. Send it in every request as `Authorization: Bearer <token>`. Tokens are never accepted in addresses.
+2. Send it in every request as `Authorization: Bearer <token>`. API routes do not accept tokens in addresses; the one
+   exception is the live stream, which scripts may still open with `?token=` (prefer a ticket, below).
 3. For machines and scripts, the installation can hold static tokens (`OPCARE_API_TOKENS_FILE`, a JSON file of
    `{"<token>": {"user", "role"}}`). Give each integration its own token and the smallest role it needs.
 

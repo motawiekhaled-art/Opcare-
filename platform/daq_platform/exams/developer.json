@@ -1,0 +1,335 @@
+{
+ "track": "developer",
+ "title": {
+  "en": "Certified connector developer",
+  "ar": "مطوّر موصلات معتمد"
+ },
+ "description": "For developers: the connector specification, the read-only guard, conformance, the API, the secure development process.",
+ "pass_pct": 80,
+ "minutes": 30,
+ "draw": 16,
+ "valid_years": 2,
+ "questions": [
+  {
+   "id": "dev-01",
+   "topic": "spec",
+   "ref": "integrator/02-connector-spec",
+   "q": "Where the connector specification's text and its JSON schema disagree…",
+   "options": [
+    "The schema wins and the text is corrected",
+    "The text wins",
+    "The newest code wins",
+    "The platform decides at run time"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-02",
+   "topic": "spec",
+   "ref": "integrator/02-connector-spec",
+   "q": "How are connector configuration schemas changed?",
+   "options": [
+    "Edit the generator gen_schemas.py, never the JSON",
+    "Edit the JSON by hand",
+    "Change the platform",
+    "Ask the customer"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-03",
+   "topic": "spec",
+   "ref": "integrator/02-connector-spec",
+   "q": "What is the quality code for good?",
+   "options": [
+    "192",
+    "0",
+    "24",
+    "255"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-04",
+   "topic": "spec",
+   "ref": "integrator/02-connector-spec",
+   "q": "What is the quality code when there is no communication with the device?",
+   "options": [
+    "24 (BAD_COMM_FAILURE)",
+    "4 (BAD_CONFIG_ERROR)",
+    "64 (UNCERTAIN)",
+    "192 (GOOD)"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-05",
+   "topic": "spec",
+   "ref": "integrator/02-connector-spec",
+   "q": "When several quality conditions apply…",
+   "options": [
+    "The lowest code wins",
+    "The highest code wins",
+    "The first one wins",
+    "They are added"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-06",
+   "topic": "spec",
+   "ref": "integrator/01-architecture",
+   "q": "Which topic carries a connector's values?",
+   "options": [
+    "opcare/v1/{site}/data/{source}",
+    "opcare/v1/{site}/config/{source}",
+    "opcare/v1/{site}/status/{source}",
+    "opcare/{source}/values"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-07",
+   "topic": "spec",
+   "ref": "integrator/01-architecture",
+   "q": "Which connector topic is retained?",
+   "options": [
+    "status",
+    "data",
+    "event",
+    "admin requests"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-08",
+   "topic": "guard",
+   "ref": "integrator/01-architecture",
+   "q": "How does a read-only image guarantee it cannot write?",
+   "options": [
+    "Write services are not in the image, a guard checks every request against an allow-list, and a manifest proves the image unchanged",
+    "A setting write_enabled=false",
+    "The customer's firewall",
+    "Trusting the device to refuse"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-09",
+   "topic": "guard",
+   "ref": "integrator/02-connector-spec",
+   "q": "A library sends a time-sync write by itself. What must the connector do?",
+   "options": [
+    "Switch it off explicitly in code, citing the specification",
+    "Leave it; time sync is harmless",
+    "Log it",
+    "Ask the operator each time"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-10",
+   "topic": "guard",
+   "ref": "integrator/02-connector-spec",
+   "q": "A new kind of request to field devices is needed. What comes first?",
+   "options": [
+    "A change of the connector specification",
+    "A new release",
+    "A customer's approval",
+    "A flag in the configuration"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-11",
+   "topic": "guard",
+   "ref": "integrator/07-control-safely",
+   "q": "Control images exist for which protocols?",
+   "options": [
+    "Modbus, OPC UA, IEC 104, DNP3",
+    "All protocols",
+    "BACnet and KNX",
+    "None"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-12",
+   "topic": "licence",
+   "ref": "integrator/02-connector-spec",
+   "q": "Which dependency licences are not allowed in the repository?",
+   "options": [
+    "AGPL, BSL and non-commercial (GPL only in a separate repository over MQTT)",
+    "MIT and BSD",
+    "Apache-2.0",
+    "LGPL used as a library"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-13",
+   "topic": "sdl",
+   "ref": "integrator/09-partner-duties",
+   "q": "A suspected vulnerability is found at a customer. What do you do?",
+   "options": [
+    "Report it privately to Opcare at once, following SECURITY.md",
+    "Post it on a forum",
+    "Fix it in the customer's copy",
+    "Ignore it"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-14",
+   "topic": "sdl",
+   "ref": "integrator/05-api",
+   "q": "How does a script send its token to API routes?",
+   "options": [
+    "In the Authorization header",
+    "In the URL query",
+    "In a cookie",
+    "In the request body"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-15",
+   "topic": "sdl",
+   "ref": "integrator/05-api",
+   "q": "How does a script open the live stream safely?",
+   "options": [
+    "Ask for a one-use 30-second ticket first",
+    "Put the token in the URL",
+    "Use the admin password",
+    "No authentication is needed"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-16",
+   "topic": "sdl",
+   "ref": "admin/11-security",
+   "q": "A dependency has a known vulnerability judged not exploitable. What is done?",
+   "options": [
+    "It is added to the allow-list with a reason and a review date",
+    "CI is switched off",
+    "Nothing",
+    "The SBOM is deleted"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-17",
+   "topic": "conform",
+   "ref": "integrator/02-connector-spec",
+   "q": "What must a new connector pass in CI?",
+   "options": [
+    "The conformance kit (CT-01 … CT-18)",
+    "Nothing",
+    "A manual review only",
+    "A customer's FAT"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-18",
+   "topic": "conform",
+   "ref": "integrator/02-connector-spec",
+   "q": "What must simulator scenarios of a new connector cover?",
+   "options": [
+    "Every quality flag",
+    "Only good values",
+    "Only the happy path",
+    "Nothing"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-19",
+   "topic": "api",
+   "ref": "integrator/05-api",
+   "q": "Which routes serve customers' people?",
+   "options": [
+    "Only those marked for customers; all others are refused to them",
+    "All routes",
+    "None",
+    "Only admin routes"
+   ],
+   "answer": 0
+  },
+  {
+   "id": "dev-20",
+   "topic": "api",
+   "ref": "integrator/05-api",
+   "q": "What is the error format of the API?",
+   "options": [
+    "{\"error\": {\"code\", \"message\"}} with the HTTP status",
+    "Plain text",
+    "An HTML page",
+    "A 200 with ok=false"
+   ],
+   "answer": 0
+  }
+ ],
+ "course": {
+  "hours": 12,
+  "modules": [
+   {
+    "title": "Architecture and the connector specification",
+    "chapters": [
+     "integrator/01-architecture",
+     "integrator/02-connector-spec"
+    ]
+   },
+   {
+    "title": "The protocol catalogue",
+    "chapters": [
+     "integrator/03-protocol-catalogue"
+    ]
+   },
+   {
+    "title": "The API",
+    "chapters": [
+     "integrator/05-api"
+    ]
+   },
+   {
+    "title": "Control, safely",
+    "chapters": [
+     "integrator/07-control-safely"
+    ]
+   },
+   {
+    "title": "Security of the product",
+    "chapters": [
+     "admin/11-security"
+    ]
+   }
+  ],
+  "labs": [
+   {
+    "id": "D1",
+    "title": "Read the guard",
+    "start": "connectors/modbus",
+    "steps": [
+     "Find the guard allow-list of the Modbus connector and the conformance test that records every request.",
+     "Run python -m pytest connectors/modbus -q.",
+     "Explain why a write function code cannot be sent by the read-only image."
+    ],
+    "expect": "All tests pass; the allow-list contains only read function codes."
+   },
+   {
+    "id": "D2",
+    "title": "The API with a ticket",
+    "start": "python pilots/gated-community/run.py",
+    "steps": [
+     "POST /api/login and keep the token.",
+     "POST /api/live/ticket and open /api/live?ticket=… as Server-Sent Events.",
+     "Try the same ticket again."
+    ],
+    "expect": "Values stream with the first ticket; the second use is refused."
+   }
+  ]
+ },
+ "description_ar": "للمطوّرين: مواصفة الموصلات وحارس القراءة فقط والمطابقة وواجهة البرمجة وعملية التطوير الآمن."
+}

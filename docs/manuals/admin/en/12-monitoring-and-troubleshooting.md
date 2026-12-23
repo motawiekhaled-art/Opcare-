@@ -23,7 +23,7 @@ Everything restarts by itself after a power cut.
 
 | Symptom | Likely cause | What to do |
 |---|---|---|
-| A source stays **connecting** | wrong address or port, firewall, device busy | **Test connection**; check the route from the edge agent; check the device allows the agent's address |
+| A source stays **Connecting** | wrong address or port, firewall, device busy | **Test connection**; check the route from the edge agent; check the device allows the agent's address |
 | Values **bad** with "timeout" | the device is slow or overloaded | raise the timeout, lower the polling rate, group the reads |
 | Values wrong by a factor | scaling or byte order | check the tag's scaling and word order against the device's register map |
 | An edge gateway offline | its link to the broker | the gateway keeps buffering; check 8883 to the server and its certificate; values arrive in order when the link returns |

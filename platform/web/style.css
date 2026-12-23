@@ -632,3 +632,30 @@ body.customer .staff-only { display: none !important; }
 .doc-body th { background: #f5f7fa; }
 .doc-pager { display: flex; justify-content: space-between; margin-top: 32px; gap: 10px; } .doc-pager .next { margin-inline-start: auto; }
 @media (max-width: 900px) { .docs-layout { grid-template-columns: 1fr; } .doc-side { position: static; max-height: none; } .doc-body { padding: 18px; } }
+
+/* partners (7.3): a partner's person sees only the portal, training and the manuals */
+body.partner .tab:not(.partner-ok) { display: none !important; }
+body.partner #live { visibility: hidden; }
+/* training and the exam (7.3) */
+.train-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: 14px 0; }
+.train-card h2 { margin-top: 0; }
+.train-card .actions, .exam .actions, .exam-result .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.chip.ok { background: #E7F5EE; color: #0B6E4F; }
+.train-modules li { margin: 6px 0; }
+.train-lab { border-top: 1px solid var(--line-2); padding-top: 8px; margin-top: 8px; }
+.train-lab h3 { margin: 6px 0; font-size: 15px; }
+.exam-head { position: sticky; top: 0; background: var(--bg, #fff); z-index: 2; padding: 8px 0; border-bottom: 1px solid var(--line-2); }
+.exam-timer { font-size: 18px; font-family: var(--mono); }
+.exam-q { border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin: 12px 0; background: #fff; }
+.exam-q legend { font-weight: 600; padding: 0 4px; }
+.exam-opt { display: block; padding: 6px 4px; cursor: pointer; border-radius: 6px; }
+.exam-opt:hover { background: #F2F6FA; }
+.exam-result.passed h1 { color: #0B6E4F; }
+.exam-result.failed h1 { color: #B42318; }
+/* the partner portal (7.3) */
+.p-customer { border-top: 1px solid var(--line-2); padding-top: 10px; margin-top: 10px; }
+.p-customer h3 { margin: 4px 0 8px; }
+.p-form { background: #F7F9FB; border: 1px solid var(--line-2); border-radius: 8px; padding: 10px 12px; margin: 12px 0; display: grid; gap: 8px; }
+.p-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.p-row .field { min-width: 160px; flex: 1; }
+.chk { display: inline-flex; align-items: center; gap: 4px; margin-inline-end: 10px; }

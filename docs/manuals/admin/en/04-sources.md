@@ -29,7 +29,7 @@ the retention removes it.
 
 ## Health
 
-Each source shows **connected**, **connecting**, **degraded** or **disconnected**, the last error, and counters
+Each source shows its state (**Running**, **Connecting**, **Degraded**, **Error**, **Offline**, **Waiting config**), the last error, and counters
 (reads, errors, values per second). The source's **events** list says when it lost and found its device. A source
 whose device does not answer publishes its tags with quality **bad** and the reason: values are never silently
 frozen.

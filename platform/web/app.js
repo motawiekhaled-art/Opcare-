@@ -372,14 +372,24 @@
   window.opcareLicenceRefresh = () => api("/api/me").then((me) => showLicenceBanner(me.licence)).catch(() => {});
   async function start(me) {
     window.opcareMe = me;
-    const customer = !!me.tenant;                  // a customer's person (7.1): their sites only, no configuration
+    const partner = !!me.tenant && me.tenant.tenant_id.startsWith("partner:");   // a partner's person (7.3): the portal, training, manuals
+    const customer = !!me.tenant && !partner;      // a customer's person (7.1): their sites only, no configuration
     document.body.classList.toggle("customer", customer);
+    document.body.classList.toggle("partner", partner);
     const org = customer ? ((window.OpcareI18n?.lang === "ar" && me.tenant.name_ar) || me.tenant.name) : "";
     $("user").textContent = customer ? `${me.name || me.user} · ${org}` : `${me.name || me.user} · ${me.role}`;
     $("user").title = me.kind === "session" ? "Change my password" : "Signed in with an access token";
     showLicenceBanner(me.licence);
     const tenantAdmin = customer && (me.roles || []).some((r) => r.asset === "*" && r.role === "admin");
-    $("tab-admin").hidden = customer ? !tenantAdmin : me.role !== "admin";
+    $("tab-admin").hidden = partner || (customer ? !tenantAdmin : me.role !== "admin");
+    $("tab-partners").hidden = !partner;            // Opcare's staff reach the partners from Admin → Licence
+    if (partner) {
+      $("user").textContent = `${me.name || me.user} · ${me.tenant.name || me.tenant.tenant_id.slice(8)}`;
+      if (!/^#(partners|training|docs)/.test(location.hash)) location.hash = "#partners";
+      window.dispatchEvent(new CustomEvent("opcare:signed-in", {detail: me}));
+      if (me.must_change_password) { afterPassword = () => start({...me, must_change_password: false}); openPassword(true); }
+      return;                                       // no live stream: a partner's person has no sites of their own
+    }
     if (customer && document.querySelector(`.tab.staff-only[href="${location.hash || "#live"}"]`)) location.hash = "#live";
     window.dispatchEvent(new CustomEvent("opcare:signed-in", {detail: me}));
     if (me.must_change_password) { afterPassword = () => start({...me, must_change_password: false}); openPassword(true); return; }

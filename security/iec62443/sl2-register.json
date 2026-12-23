@@ -541,13 +541,15 @@
    "sr": "SR 4.2",
    "title": "Information persistence",
    "sl2": "SR 4.2",
-   "status": "gap",
+   "status": "met",
    "responsibility": "shared",
-   "implementation": "—",
-   "evidence": [],
-   "gap": "No documented procedure to purge data and secrets when a platform or edge computer is decommissioned.",
-   "action": "Decommissioning procedure (database volume, secrets, broker data, edge buffers) in docs/INSTALL.md.",
-   "when": "Gate 5"
+   "implementation": "The secure disposal guide (IEC 62443-4-1 SG-4) lists every place that holds data or secrets (database, secrets files, device-secrets volume, edge buffers, backups, Windows and Kubernetes equivalents) and the steps: revoke, export what must be kept, delete the volumes and secrets, wipe or destroy the disks, destroy the backups, record it.",
+   "evidence": [
+    "D:docs/security/secure-disposal.md"
+   ],
+   "gap": "",
+   "action": "Site: follow the guide and keep the disposal record.",
+   "when": ""
   },
   {
    "sr": "SR 4.3",
@@ -758,15 +760,16 @@
    "sr": "SR 7.8",
    "title": "Control system component inventory",
    "sl2": "SR 7.8",
-   "status": "partial",
+   "status": "met",
    "responsibility": "product",
-   "implementation": "The platform lists every source, edge node and connector type with its status; the read-only image manifest lists the connector images.",
+   "implementation": "The platform lists every source, edge node and connector type with its status; the read-only image manifest lists the connector images; a CycloneDX SBOM of every image (base image, Debian and Python packages with exact versions and licences, transitively, and the first-party packages) is made in CI on every change and kept as a build artifact.",
    "evidence": [
-    "C:docs/connector-spec/readonly-images.json"
+    "C:docs/connector-spec/readonly-images.json",
+    "C:tools/security/sbom.py"
    ],
-   "gap": "No software bill of materials (SBOM) of the images.",
-   "action": "CycloneDX SBOM generated in CI for each release image.",
-   "when": "v1.0.0 release"
+   "gap": "",
+   "action": "",
+   "when": ""
   }
  ]
 }

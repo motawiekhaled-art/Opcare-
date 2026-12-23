@@ -36,6 +36,8 @@ from .services import ApiError, Platform
 from .tenancy import ALL, alarm_visible, insight_visible
 from .sso import SSO
 from .manuals import CUSTOMER_MANUALS, MANUALS, Library
+from .partners import Partners, partner_of
+from .training import Training
 from .store import iso_to_ms, ms_to_iso, now_ms
 
 ROLES = {"viewer": 1, "operator": 2, "engineer": 3, "admin": 4}
@@ -411,6 +413,9 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         sc = scope_of(who)
         if not sc.everything:
             out["tenant"] = {"tenant_id": sc.tenant_id, "name": sc.tenant.get("name"), "name_ar": sc.tenant.get("name_ar")}
+            if partner_of(who):                                    # a partner's person (7.3): their partner's name
+                p = await platform.partners.get(partner_of(who)) if getattr(platform, "partners", None) else None
+                out["tenant"].update(name=(p or {}).get("name"), partner=partner_of(who))
             out["roles"] = sc.assignments
         elif who.get("kind") != "token":                         # Opcare's staff see the licence banner (7.2); customers and machines do not
             st = await platform.licensing.status()
@@ -558,7 +563,8 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
     manual_pdfs: dict = {}
 
     def manuals_allowed(who):
-        return MANUALS if scope_of(who).everything else {m: MANUALS[m] for m in CUSTOMER_MANUALS}
+        """Staff and partners' people: every manual; customers' people: the operator and administrator manuals."""
+        return MANUALS if scope_of(who).everything or partner_of(who) else {m: MANUALS[m] for m in CUSTOMER_MANUALS}
 
     async def docs_index(request):
         who = await auth(request, "viewer", tenant=True)
@@ -590,6 +596,143 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             manual_pdfs[key] = await asyncio.to_thread(manuals.pdf, m, lang)
         return Response(manual_pdfs[key], media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="opcare-{m}-manual-{lang}.pdf"'})
+
+    # -- training, exams and certificates (7.3)
+    training = getattr(platform, "training", None) or Training(store, platform)
+    partners = getattr(platform, "partners", None) or Partners(store, platform, accounts)
+    platform.training, platform.partners = training, partners
+
+    def trainee(who) -> dict:
+        if who.get("kind") == "token":
+            raise ApiError(403, "FORBIDDEN", "exams are taken by people, not access tokens")
+        return {**who, "partner": partner_of(who)}
+
+    async def training_index(request):
+        who = trainee(await auth(request, "viewer", tenant=True))
+        return JSONResponse({"courses": training.courses(), **await training.mine(who["user"])})
+
+    async def exam_start(request):
+        who = trainee(await auth(request, "viewer", tenant=True))
+        return JSONResponse(await training.start(request.path_params["track"], who), status_code=201)
+
+    async def exam_paper(request):
+        who = trainee(await auth(request, "viewer", tenant=True))
+        return JSONResponse(await training.paper(request.path_params["aid"], who["user"]))
+
+    async def exam_submit(request):
+        who = trainee(await auth(request, "viewer", tenant=True))
+        data = await body_obj(request)
+        return JSONResponse(await training.submit(request.path_params["aid"], data.get("answers"), who))
+
+    async def certificates_all(request):
+        await auth(request, "admin")
+        return JSONResponse({"certificates": await training.all_certificates()})
+
+    async def certificate_revoke(request):
+        who = await auth(request, "admin")
+        data = await body_obj(request)
+        return JSONResponse(await training.revoke(request.path_params["cid"], data.get("reason"), who["user"]))
+
+    def public_base(request) -> str:
+        return (os.environ.get("OPCARE_PUBLIC_URL") or str(request.base_url)).rstrip("/")
+
+    async def certificate_pdf(request):
+        who = await auth(request, "viewer", tenant=True)
+        c = await training.get_certificate(request.path_params["cid"])
+        if not c or (c["holder"] != who.get("user") and not (scope_of(who).everything and who.get("role") == "admin")
+                     and not (partner_of(who) and c.get("partner") == partner_of(who))):
+            raise ApiError(404, "NOT_FOUND", "no such certificate")
+        pdf = await asyncio.to_thread(training.pdf, c, f"{public_base(request)}/verify/{c['cert_id']}")
+        return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{c["cert_id"]}.pdf"'})
+
+    async def certificate_verify(request):
+        """Public: anyone may check a certificate by its number (the PDF's QR code leads here)."""
+        return JSONResponse(await training.verify(request.path_params["cid"]))
+
+    async def verify_page(request):
+        import html as _h
+        v = await training.verify(request.path_params["cid"])
+        rows = "".join(f"<tr><th>{_h.escape(k)}</th><td>{_h.escape(str(v.get(f) or ''))}</td></tr>" for k, f in
+                       (("Certificate", "cert_id"), ("Name", "name"), ("Organisation", "organisation"), ("Certification", "title"),
+                        ("Issued", "issued"), ("Valid until", "valid_until")) if v.get(f))
+        colour = "#0B6E4F" if v["valid"] else "#B42318"
+        page = (f'<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                f'<meta name="robots" content="noindex"><title>Opcare certificate check</title><style>body{{font-family:Segoe UI,Arial,sans-serif;'
+                f'max-width:640px;margin:32px auto;padding:0 16px;color:#1D2939}}h1{{font-size:22px;color:#123a6b}}.v{{font-size:18px;font-weight:600;'
+                f'color:{colour};border-left:5px solid {colour};padding:8px 12px;background:#F2F6FA}}table{{border-collapse:collapse;width:100%;margin-top:14px}}'
+                f'th,td{{text-align:start;border-bottom:1px solid #E3E8EE;padding:7px 4px}}th{{color:#5B6B7B;font-weight:500;width:40%}}'
+                f'.m{{color:#5B6B7B;font-size:13px;margin-top:18px}}</style></head><body><h1>Opcare certificate check</h1>'
+                f'<p class="v" id="verdict">{"Valid" if v["valid"] else "Not valid"}: {_h.escape(v["reason"])}</p><table>{rows}</table>'
+                f'<p class="m">Opcare Smart Services · www.opcaresystems.com</p></body></html>')
+        return HTMLResponse(page, headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY"})
+
+    # -- the partner portal (7.3)
+    async def partners_list(request):
+        await auth(request, "admin")
+        return JSONResponse({"partners": await partners.list()})
+
+    async def partner_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await partners.save(request.path_params["pid"], await body_obj(request), who["user"]))
+
+    async def partner_delete(request):
+        who = await auth(request, "admin")
+        await partners.delete(request.path_params["pid"], who["user"])
+        return JSONResponse({"deleted": request.path_params["pid"]})
+
+    async def partner_add_person(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await partners.add_person(request.path_params["pid"], await body_obj(request), who["user"]), status_code=201)
+
+    async def licence_requests(request):
+        await auth(request, "admin")
+        return JSONResponse({"requests": await partners.all_requests()})
+
+    async def licence_request_decide(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await partners.decide(request.path_params["rid"], await body_obj(request), who["user"]))
+
+    async def licence_request_file(request):
+        await auth(request, "admin")
+        f = await partners.licence_file(None, request.path_params["rid"])
+        return JSONResponse(f, headers={"Content-Disposition": f'attachment; filename="{request.path_params["rid"]}.opcare-licence"'})
+
+    async def partner_me(request, need="viewer"):
+        """A partner's person (or Opcare staff looking at one partner with ?partner=)."""
+        who = await auth(request, need, tenant=True)
+        pid = partner_of(who)
+        if pid is None:
+            if not scope_of(who).everything or who.get("kind") == "token":
+                raise ApiError(403, "FORBIDDEN", "the partner portal is for Opcare's partners")
+            pid = request.query_params.get("partner") or ""
+            await partners.must(pid)
+        return who, pid
+
+    async def partner_home(request):
+        who, pid = await partner_me(request)
+        return JSONResponse(await partners.mine(pid))
+
+    async def partner_team_add(request):
+        who, pid = await partner_me(request, "admin")
+        return JSONResponse(await partners.add_person(pid, await body_obj(request), who["user"]), status_code=201)
+
+    async def partner_customer_person_add(request):
+        who, pid = await partner_me(request, "admin")
+        return JSONResponse(await partners.add_customer_person(pid, request.path_params["tid"], await body_obj(request), who["user"]), status_code=201)
+
+    async def partner_customer_person_set(request):
+        who, pid = await partner_me(request, "admin")
+        pp = request.path_params
+        return JSONResponse(await partners.set_customer_person(pid, pp["tid"], pp["username"], await body_obj(request), who["user"]))
+
+    async def partner_licence_request(request):
+        who, pid = await partner_me(request, "engineer")
+        return JSONResponse(await partners.request_licence(pid, await body_obj(request), who["user"]), status_code=201)
+
+    async def partner_licence_file(request):
+        who, pid = await partner_me(request)
+        f = await partners.licence_file(pid, request.path_params["rid"])
+        return JSONResponse(f, headers={"Content-Disposition": f'attachment; filename="{request.path_params["rid"]}.opcare-licence"'})
 
     # -- the licence (7.2)
     async def get_licence(request):
@@ -2402,6 +2545,28 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/docs/search", docs_search, methods=["GET"]),
         Route("/api/docs/{manual}/{lang}/{chapter}", docs_chapter, methods=["GET"]),
         Route("/api/docs-pdf/{manual}/{lang}", docs_pdf, methods=["GET"]),
+        Route("/api/training", training_index, methods=["GET"]),
+        Route("/api/training/exams/{track}/start", exam_start, methods=["POST"]),
+        Route("/api/training/attempts/{aid}", exam_paper, methods=["GET"]),
+        Route("/api/training/attempts/{aid}/submit", exam_submit, methods=["POST"]),
+        Route("/api/training/certificates", certificates_all, methods=["GET"]),
+        Route("/api/training/certificates/{cid}/revoke", certificate_revoke, methods=["POST"]),
+        Route("/api/training/certificates/{cid}/pdf", certificate_pdf, methods=["GET"]),
+        Route("/api/certificates/{cid}/verify", certificate_verify, methods=["GET"]),
+        Route("/verify/{cid}", verify_page, methods=["GET"]),
+        Route("/api/partners", partners_list, methods=["GET"]),
+        Route("/api/partners/{pid}", partner_put, methods=["PUT"]),
+        Route("/api/partners/{pid}", partner_delete, methods=["DELETE"]),
+        Route("/api/partners/{pid}/people", partner_add_person, methods=["POST"]),
+        Route("/api/licence-requests", licence_requests, methods=["GET"]),
+        Route("/api/licence-requests/{rid}/decide", licence_request_decide, methods=["POST"]),
+        Route("/api/licence-requests/{rid}/file", licence_request_file, methods=["GET"]),
+        Route("/api/partner", partner_home, methods=["GET"]),
+        Route("/api/partner/people", partner_team_add, methods=["POST"]),
+        Route("/api/partner/customers/{tid}/people", partner_customer_person_add, methods=["POST"]),
+        Route("/api/partner/customers/{tid}/people/{username}", partner_customer_person_set, methods=["PUT"]),
+        Route("/api/partner/licence-requests", partner_licence_request, methods=["POST"]),
+        Route("/api/partner/licence-requests/{rid}/file", partner_licence_file, methods=["GET"]),
         Route("/api/licence", put_licence, methods=["PUT"]),
         Route("/api/licence/renew", renew_licence, methods=["POST"]),
         Route("/api/tenants/{tid}", put_tenant, methods=["PUT"]),

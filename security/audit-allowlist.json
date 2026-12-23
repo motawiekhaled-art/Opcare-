@@ -1,0 +1,15 @@
+{
+  "about": "Known vulnerabilities in dependencies that Opcare has assessed as not exploitable in the product, each with the reason and a date by which it is assessed again (IEC 62443-4-1 DM-3 / DM-4; docs/security/sdl-process.md). tools/security/audit.py fails on any other vulnerability, and on an entry past its review date.",
+  "entries": [
+    {
+      "id": "CVE-2026-137940",
+      "aliases": [
+        "GHSA-rr9w-vmjp-9cg9"
+      ],
+      "package": "pillow",
+      "assessed": "2026-12-23",
+      "review_by": "2027-02-28",
+      "reason": "Crash in Pillow's ImageMath integer divide / modulo with a crafted TIFF. Pillow comes in only as a dependency of reportlab, which draws the PDF reports, certificates and manuals; the platform's PDFs draw no images at all (no drawImage, ImageReader or Image flowable in platform/daq_platform), never call ImageMath, and never open images from people or devices with Pillow. No fixed version yet: update when one is published."
+    }
+  ]
+}

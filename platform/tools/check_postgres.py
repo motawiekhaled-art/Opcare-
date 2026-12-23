@@ -237,7 +237,12 @@ def main(admin_dsn: str) -> None:
     st.save_tenant("gone", {"tenant_id": "gone", "name": "Gone", "sites": [], "roots": []}, "khaled"); st.delete_tenant("gone")
     st.save_access({"username": "ahmed", "tenant": "acme", "assignments": [{"asset": "*", "role": "viewer"}], "source": "oidc:acme:okta", "external_id": "u-1"})
     st.save_access({"username": "gone", "tenant": "acme", "assignments": [], "source": "local"}); st.delete_access("gone")
+    st.save_record("partner", "nile", "nile", {"partner_id": "nile", "name": "Nile Integrators", "tenants": ["acme"]})          # 7.3
+    st.save_record("partner", "nile", "nile", {"partner_id": "nile", "name": "Nile Integrators", "tenants": ["acme"], "tier": "premier"})
+    st.save_record("certificate", "OPC-2026-1", "mona", {"cert_id": "OPC-2026-1", "name": "منى عادل"})
+    st.save_record("certificate", "gone", "mona", {"cert_id": "gone"}); st.delete_record("certificate", "gone")
     queries = len(st._conn.log)
+    st.get_record("partner", "nile"); st.list_records("certificate", "mona"); st.list_records("partner")
     st.list_tenants(); st.list_access(); st.tag_site_exceptions(); st.all_tag_assets(); st.list_assets(["pump-1"]); st.asset_family("pump-1")
     st.list_tags(None, None, 10, "s1")
     st.list_sources(); st.list_tags(); st.list_tags("src", "s1.", 10); st.history("s1.a", 0, 10 ** 14, 100)
@@ -301,6 +306,8 @@ def main(admin_dsn: str) -> None:
         "pages upserted with state": ("SELECT string_agg(page_id || ':' || state, ',' ORDER BY page_id) FROM notify_pages WHERE state = doc->>'state'", "p1:closed,p2:open"),
         "outbox ids returned and updated": ("SELECT string_agg(channel || ':' || status || ':' || attempts || ':' || coalesce(latency_ms::text, '-'), ',' ORDER BY id) FROM notify_log",
                                             "whatsapp:sent:1:812,sms:failed:3:-"),
+        "records upserted, deleted one gone (7.3)": ("SELECT string_agg(kind || ':' || (doc->>'tier') || ':' || owner, ',') FROM records WHERE kind = 'partner'", "partner:premier:nile"),
+        "certificate name in Arabic kept": ("SELECT doc->>'name' FROM records WHERE kind = 'certificate'", "منى عادل"),
         "asset name in Arabic kept": ("SELECT name_ar FROM assets WHERE asset_id = 'pump-1'", "مضخة 1"),
         "licence settings kept as objects": ("SELECT value->>'id' || ':' || (value->>'first_start_ms') FROM settings WHERE key = 'licence.installation'",
                                              "inst-1:1798000000000"),

@@ -32,3 +32,10 @@ Online renewal: **Check for a renewal now**, or let the platform check by itself
 
 **Data collection, viewing, alarms, notifications and control never stop**, whatever the licence state. Fixing the
 cause (a bigger licence, or removing a source) clears the state at once.
+
+## Partners and licence requests (Opcare's staff)
+
+**Admin → Licence → Partners and licence requests** lists Opcare's partners, the customers each owns and their people,
+and the licence requests partners send from their portal. Make the licence offline with
+`tools/licensing/opcare_licence.py` and the production key, then **Issue with file…**: the platform checks the file's
+signature before the partner can download it. **Refuse…** asks for a reason, which the partner sees.

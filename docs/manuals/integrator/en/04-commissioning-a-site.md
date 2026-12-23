@@ -26,7 +26,7 @@ The client approves it before anything is installed.
 
 ## 4. Check before acceptance
 
-- Every source connected, every value good.
+- Every source running, every value good.
 - Scaling and units checked against the devices' displays.
 - A link cut between a gateway and the server: values are kept and arrive in order afterwards.
 - A power cut: everything comes back by itself.

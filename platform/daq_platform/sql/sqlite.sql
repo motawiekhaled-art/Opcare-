@@ -151,3 +151,9 @@ CREATE TABLE IF NOT EXISTS user_access (username TEXT PRIMARY KEY, tenant TEXT N
     external_id TEXT, updated_ms INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS user_access_ext ON user_access (source, external_id);
 CREATE INDEX IF NOT EXISTS tags_site ON tags (site_id);
+
+-- partners, training and certificates (roadmap 7.3): small documents by kind (partner, licence request, exam attempt,
+-- certificate, signing key), each with an owner (a partner id or a user name) for listing
+CREATE TABLE IF NOT EXISTS records (kind TEXT NOT NULL, rec_id TEXT NOT NULL, owner TEXT, doc TEXT NOT NULL, created_ms INTEGER NOT NULL,
+    updated_ms INTEGER NOT NULL, PRIMARY KEY (kind, rec_id));
+CREATE INDEX IF NOT EXISTS records_owner ON records (kind, owner);

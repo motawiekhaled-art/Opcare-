@@ -25,6 +25,7 @@ choose your company's sign-in. You then use your usual work password.
 - **The ع button** switches the whole interface to Arabic. **EN** switches it back.
 - **Your name** opens the password change.
 - **Sign out** ends your session. Always sign out on a shared computer.
+- **Training** has the courses and the certification exams: pass one and you get a certificate anyone can check.
 
 ## Roles
 
