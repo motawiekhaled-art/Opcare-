@@ -23,7 +23,7 @@
     reports: "operator/08-energy-and-reports", energy: "operator/08-energy-and-reports", assistant: "operator/09-assistant",
     sources: "admin/04-sources", editor: "admin/04-sources", assets: "admin/05-assets-and-templates", admin: "admin/08-people-customers-sso",
     control: "integrator/07-control-safely", sat: "integrator/04-commissioning-a-site", training: "integrator/09-partner-duties",
-    partners: "integrator/09-partner-duties"};
+    partners: "roles/09-partner-users"};
   let index = null, current = null;
 
   async function route(hash) {
@@ -50,7 +50,7 @@
     body.setAttribute("translate", "no");                // the manual is written in its language: no automatic translation
     body.querySelectorAll('a[href^="#"]').forEach((a) => {
       const target = a.getAttribute("href").slice(1);
-      if (/^(operator|admin|integrator)\//.test(target)) {          // a link to another chapter, written operator/03-alarms#section
+      if (/^(operator|admin|integrator|roles)\//.test(target)) {          // a link to another chapter, written operator/03-alarms#section
         const [path, sec] = target.split("#");
         const [mm, cc] = path.split("/");
         a.setAttribute("href", `#docs/${mm}/${lg}/${cc}${sec ? "/" + sec : ""}`);

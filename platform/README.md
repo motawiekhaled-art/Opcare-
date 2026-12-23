@@ -27,7 +27,7 @@ quality, source state and events react. `--no-faults` turns that off.
 | `daq_platform/catalog.py` | Source types and protocols shown in the wizard, each marked Available (connector installed), In development (specified) or Planned |
 | `daq_platform/reports.py` + `report_files.py` | Shift, daily and monthly reports from history, alarms and field work; PDF (Arabic shaping) and Excel; schedule and delivery |
 | `daq_platform/fieldwork.py` + `webpush.py` | The technician app's server side: my alarms, work orders with photos, asset cards for QR stickers, meter rounds; Web Push |
-| `daq_platform/manuals.py` + `routedoc.py` · `web/docs.js` | The manuals from `docs/manuals/` (a Markdown subset; tables of connectors and API routes made from the product), search, PDF with Arabic shaping; the docs view and the **?** help of every page |
+| `daq_platform/manuals.py` + `routedoc.py` · `web/docs.js` | The manuals from `docs/manuals/` (a Markdown subset with screenshots; tables of connectors and API routes made from the product), search, PDF with Arabic shaping; the docs view and the **?** help of every page |
 | `daq_platform/training.py` + `exams/` · `web/training.js` | Courses, labs, question banks, the exam engine, signed certificates and their public check |
 | `daq_platform/partners.py` · `web/partners.js` | The partner portal and licence requests |
 | `web/reports.js` · `web/app/` | The Reports tab · the technician app (installable web app with its own service worker) |
@@ -41,7 +41,7 @@ quality, source state and events react. `--no-faults` turns that off.
 | `GET /api/me` | viewer | Who am I (a customer's person: also the customer and the roles on equipment) |
 | `GET /api/licence` · `PUT /api/licence` · `POST /api/licence/renew` | admin | The licence: state, sites and tiers, add-ons, install a file, renew online (step 7.2, `docs/deploy/licensing.md`) |
 | `GET /api/tenants` · `PUT/DELETE /api/tenants/{code}` · `PUT /api/users/{name}/access` | admin | Customers and a person's roles on equipment (step 7.1, `docs/security/multi-site-and-sso.md`) |
-| `GET /api/docs` · `GET /api/docs/search?q=&lang=` · `GET /api/docs/{manual}/{lang}/{chapter}` · `GET /api/docs-pdf/{manual}/{lang}` | viewer | The manuals (step 7.3): staff and partners all three, customers' people the operator and administrator manuals |
+| `GET /api/docs` · `GET /api/docs/search?q=&lang=` · `GET /api/docs/{manual}/{lang}/{chapter}` · `GET /api/docs-pdf/{manual}/{lang}` | viewer | The manuals (step 7.3): staff and partners all four, customers' people the operator and administrator manuals and the user guide by role |
 | `GET /api/training` · `POST /api/training/exams/{track}/start` · `GET /api/training/attempts/{id}` · `POST /api/training/attempts/{id}/submit` · `GET /api/training/certificates/{id}/pdf` | viewer | Courses, the timed exam (graded on the server, answers never sent), certificates (step 7.3, `docs/partners/training/README.md`) |
 | `GET /api/certificates/{id}/verify` · `GET /verify/{id}` | none | Public check of a certificate |
 | `GET /api/gate7` · `POST /api/gate7/evidence` · `POST /api/gate7/sign` | admin | Gate 7: product launch — criteria, evidence (release, audit, first paying customer's licence), sign-off |

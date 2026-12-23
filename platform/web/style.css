@@ -627,6 +627,9 @@ body.customer .staff-only { display: none !important; }
 .doc-body pre { background: #f4f6f8; padding: 12px 14px; border-radius: 8px; overflow: auto; }
 .doc-body aside { border-radius: 8px; padding: 10px 14px; margin: 12px 0; background: #eef4fb; border: 1px solid #c9d6e6; }
 .doc-body aside.doc-warning { background: #fff4e5; border-color: #f2c48d; }
+.doc-body figure.doc-figure { margin: 12px 0 18px; }
+.doc-body figure.doc-figure img { display: block; max-width: 100%; height: auto; border: 1px solid #d5e0ea; border-radius: 6px; }
+.doc-body figure.doc-figure figcaption { margin-top: 6px; font-size: 13px; color: #5b6b7c; }
 .doc-table { overflow: auto; } .doc-body table { border-collapse: collapse; width: 100%; font-size: 14px; }
 .doc-body th, .doc-body td { border: 1px solid var(--line, #e3e6ea); padding: 6px 9px; text-align: start; vertical-align: top; }
 .doc-body th { background: #f5f7fa; }

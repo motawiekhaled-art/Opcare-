@@ -112,7 +112,7 @@
         field("Full name", h("input", {name: "name", required: true})),
         field("First password", h("input", {name: "password", type: "password", required: true, minlength: "10", autocomplete: "new-password"})),
         field("Role", h("select", {name: "role"}, roles.map((r) => h("option", {value: r}, r)))),
-        team ? null : field("On", h("select", {name: "asset"}, h("option", {value: "*"}, "All its sites"), (roots || []).map((r) => h("option", {value: r}, r))))),
+        team ? null : field("Sites", h("select", {name: "asset"}, h("option", {value: "*"}, "All its sites"), (roots || []).map((r) => h("option", {value: r}, r))))),
       h("button", {type: "submit", class: "btn"}, "Add"));
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
