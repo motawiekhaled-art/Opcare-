@@ -60,7 +60,7 @@ def test_sbom_lists_every_image_and_the_licence_policy():
 
 
 def test_audit_needs_an_assessment_for_every_vulnerability():
-    allow = json.loads((ROOT / "security" / "audit-allowlist.json").read_text())
+    allow = json.loads((ROOT / "security" / "audit-allowlist.json").read_text(encoding="utf-8"))
     for e in allow["entries"]:
         assert e["reason"] and dt.date.fromisoformat(e["review_by"]) > dt.date.fromisoformat(e["assessed"])
     report = {"dependencies": [

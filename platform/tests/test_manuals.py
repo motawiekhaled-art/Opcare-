@@ -39,7 +39,7 @@ def test_every_manual_has_its_chapters():
 
 
 def test_help_buttons_and_links_point_at_real_chapters():
-    js = (WEB / "docs.js").read_text()
+    js = (WEB / "docs.js").read_text(encoding="utf-8")
     targets = re.findall(r'"((?:operator|admin|integrator)/[0-9a-z-]+)"', js)
     assert len(targets) >= 15
     links = []
@@ -85,14 +85,14 @@ def test_the_manuals_name_what_the_screens_show():
         assert label in ar, label            # the screen says it …
         assert label in text, label          # … and the Arabic manual says the same
     # facts the manuals state, checked against the code that enforces them
-    alarms = (ROOT / "platform" / "daq_platform" / "alarms.py").read_text()
+    alarms = (ROOT / "platform" / "daq_platform" / "alarms.py").read_text(encoding="utf-8")
     assert "FLOOD_PER_10MIN = 10" in alarms and "MAX_SHELVE_MIN = 7 * 24 * 60" in alarms
     for c in ("high", "high_high", "low", "low_low", "equals", "not_equals", "bad_quality"):
         assert f'"{c}"' in alarms or f"'{c}'" in alarms or c in alarms
-    maint = (ROOT / "platform" / "daq_platform" / "maintenance.py").read_text()
+    maint = (ROOT / "platform" / "daq_platform" / "maintenance.py").read_text(encoding="utf-8")
     for k in ("run_hours", "starts", "usage", "calendar", "condition"):
         assert f'"{k}"' in maint, k
-    pred = (ROOT / "platform" / "daq_platform" / "predictive.py").read_text()
+    pred = (ROOT / "platform" / "daq_platform" / "predictive.py").read_text(encoding="utf-8")
     assert "High risk ≥ 50 %, medium ≥ 20 %" in pred
 
 
