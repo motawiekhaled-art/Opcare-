@@ -199,6 +199,12 @@ the technicians' app — the **Maintenance** tab.
   Commissioning** (the go-live check), **Acceptance → Gate 8** (30 days live on the pack, week by week, signed with the
   customer) and **Admin → Remote support** (the site's health to Opcare's desk over outbound HTTPS, support bundles
   without secrets). On the twin it is GC.25.
+- Updates (step 8.3): **Admin → Updates** shows Opcare's signed releases for the installation's channel (stable, or
+  preview for pilot sites and partners), learned through remote support or a feed address; **Install** hands the
+  update to the host's updater (`deploy/updater.py`), which checks the signature itself, backs up, pulls the images by
+  digest, restarts and rolls back if the new version does not come up healthy. Offline update files for closed sites.
+  Each minor release is fixed for 12 months ([support policy](docs/release/support-policy.md)). The Release workflow
+  signs the feed and the offline update file with Opcare's release key. On the twin it is GC.26.
 
 ## Production (Phase 4)
 

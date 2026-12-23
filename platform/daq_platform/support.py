@@ -182,7 +182,10 @@ class Support:
                     sites.append({"site": x["site"], "went_live": (x["went_live"] or {}).get("at"), "gate8": g["status"]})
                 except ApiError:
                     pass
-        return {"at": now, "version": __version__, "installation_id": self.p.licensing.installation_id,
+        upd = getattr(self.p, "updates", None)
+        return {"at": now, "version": upd.current if upd else __version__, "installation_id": self.p.licensing.installation_id,
+                "updates": {"channel": upd.settings["channel"], "available": [e["version"] for e in upd.available()][:3],
+                            "supported_until": (upd.mine() or {}).get("support_until")} if upd else None,
                 "sources": {"enabled": len(enabled), "down": down[:50]},
                 "alarms": {"active": al.get("active", 0), "unacked": al.get("unacked", 0), "by_priority": al.get("by_priority") or al.get("priority")},
                 "licence": {"state": lic["state"], "customer": lic["licence"].get("customer"), "days_to_end": lic["days_to_end"], "evaluation": lic["evaluation"]},
@@ -203,6 +206,9 @@ class Support:
         st.update(last_at=now, last_ok=ok, last_error=err)
         st["sent" if ok else "failed"] += 1
         st["history"] = (st["history"] + [{"at": now, "ok": ok, "error": err}])[-100:]
+        upd = getattr(self.p, "updates", None)
+        if ok and upd and isinstance((resp or {}).get("latest"), dict):
+            await upd.hint(resp["latest"].get(upd.settings["channel"]))
         req = (resp or {}).get("bundle_request")
         if req and req != (st.get("pending") or {}).get("request_id") and req not in {h.get("request_id") for h in st.get("bundles_sent", [])}:
             st["pending"] = {"request_id": req, "at": now, "note": str(resp.get("note") or "")[:200]}
@@ -267,6 +273,7 @@ class Support:
             state = "never" if not last else "silent" if silent else "warning" if (h.get("sources", {}).get("down") or h.get("errors_last_hour")
                                                                                   or (h.get("licence") or {}).get("state") not in (None, "ok")) else "ok"
             out.append({"key_id": d["key_id"], "name": d["name"], "customer": d.get("customer"), "created": d["created"], "state": state,
+                        "channel": (h.get("updates") or {}).get("channel"), "behind": bool((h.get("updates") or {}).get("available")),
                         "last": last, "pending": d.get("pending"), "bundles": [{k: b[k] for k in ("bundle_id", "at", "bytes", "request_id")} for b in d.get("bundles", [])][-10:],
                         "history": [{"at": x["received"], "sources_down": len((x.get("health") or {}).get("sources", {}).get("down") or []),
                                      "unacked": (x.get("health") or {}).get("alarms", {}).get("unacked")} for x in d.get("history", [])][-48:]})
@@ -311,7 +318,9 @@ class Support:
         await self.store.run(self.store.save_record, "support_site", d["key_id"], None, d)
         await self._silent(d["key_id"], False)
         p = d.get("pending")
-        return {"ok": True, "bundle_request": p["request_id"] if p else None, "note": (p or {}).get("note")}
+        upd = getattr(self.p, "updates", None)
+        return {"ok": True, "bundle_request": p["request_id"] if p else None, "note": (p or {}).get("note"),
+                "latest": await upd.desk_latest() if upd else {}}
 
     async def desk_request_bundle(self, key_id: str, body: dict, user: str) -> dict:
         d = await self.store.run(self.store.get_record, "support_site", key_id)

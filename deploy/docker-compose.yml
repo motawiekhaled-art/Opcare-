@@ -56,9 +56,13 @@ services:
       OPCARE_HTTPS_KEY: /run/opcare/https.key
       OPCARE_SESSION_IDLE_MIN: ${SESSION_IDLE_MIN:-60}
       OPCARE_LOGIN_BANNER: ${LOGIN_BANNER:-}
+      OPCARE_UPDATES_DIR: /var/lib/opcare/updates          # requests for the host's updater (deploy/updater.py, step 8.3)
+      OPCARE_UPDATER: ${OPCARE_UPDATER:-compose}
+      OPCARE_ALLOW_DEV_UPDATES: ${OPCARE_ALLOW_DEV_UPDATES:-0}   # never 1 on a customer's server
     volumes:
       - ./secrets/platform:/run/opcare:ro
       - devicesecrets:/secrets
+      - ./updates:/var/lib/opcare/updates
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"   # plain HTTP on this computer only (docs/security/zones-and-conduits.md, C2)
       - "${HTTPS_PORT:-8443}:8443"            # HTTPS for people and systems on other computers

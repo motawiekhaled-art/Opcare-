@@ -24,18 +24,40 @@ On a new computer: copy the repository at the same version, unpack the secrets a
 (`up -d`), restore the dump into the database (`pg_restore -U opcare -d opcare --clean`), and unpack the device
 secrets into the `opcare_devicesecrets` volume.
 
-## Upgrading
+## Updating (Admin → Updates)
 
-1. Read the release notes.
-2. Take a backup.
-3. Install the new version:
+Opcare publishes signed releases on two channels: **stable** (the default) and **preview** (release candidates for
+pilot sites and partners). Each minor release gets security fixes for 12 months ("Fixes until" on the page).
+
+**Once, on the server:** `sudo python3 deploy/updater.py install`. It runs every minute (a systemd timer) and does the
+work the platform must not do itself: Docker, the backup, the restart. The server needs to reach Opcare's images: give
+it a read token once (`sudo docker login ghcr.io`), or use offline update files.
+
+**Each update:**
+
+1. **Admin → Updates** shows the version this server runs and the releases available on its channel, with what each
+   changes. It checks every 6 hours, through remote support or the **Feed address**; press **Check now** to check at
+   once. A release that fixes a security problem is marked *security* and raises the alarm *Security update
+   available*.
+2. Read the release notes, then press **Install** and **Install now**.
+3. Within a minute the updater checks the release is Opcare's (its own copy of Opcare's keys), backs up the database
+   and the secrets into `deploy/updates/backups/`, gets the images by digest, restarts the platform on the new version
+   and waits for it to be healthy. Sign in again after the restart.
+4. If the new version does not come up within 5 minutes, the updater goes back to the previous version and restores
+   the backup. **Earlier updates** shows *Installed*, *Rolled back* or *Refused* with the reason; the audit trail
+   records who installed what.
+
+**A server without internet:** copy the release's `opcare-update-<version>.tar` (from Opcare, on a USB disk) into
+`deploy/updates/incoming/`. It appears under **Offline update files**, checked (signature and contents); press
+**Install**.
+
+**Without the updater** (by hand), on Windows Server or Kubernetes: take a backup, then
 
 ```bash
-cd opcare && git fetch && git checkout v1.0.1
-sudo docker compose -f deploy/docker-compose.yml up -d --build
+sudo sed -i 's/^OPCARE_VERSION=.*/OPCARE_VERSION=1.0.1/' deploy/.env
+sudo docker compose -f deploy/docker-compose.yml up -d --no-build
 ```
 
-Configuration, history, people and secrets are kept. The database schema updates itself at start. Edge gateways are
-upgraded the same way, one at a time; they keep buffering while they restart.
-
-Windows Server: run the new bundle's `install.ps1`; Kubernetes: `helm upgrade`.
+Windows Server: run the new bundle's `install.ps1`; Kubernetes: `helm upgrade`. Configuration, history, people and
+secrets are kept; the database schema updates itself at start. Edge gateways are upgraded the same way, one at a time;
+they keep buffering while they restart.

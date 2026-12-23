@@ -104,6 +104,8 @@ class Platform:
         self.sitekit = SiteKit(store, self)                     # tag mapping, commissioning, Gate 8 (step 8.2)
         from .support import Support
         self.support = Support(store, self)                     # remote support: the site's link and Opcare's desk (step 8.2)
+        from .updates import Updates
+        self.updates = Updates(store, self)                     # the v1.x update channel (step 8.3)
         from .production import ProductionService
         self.production = ProductionService(store, self)
         from .control import ControlService
@@ -172,6 +174,8 @@ class Platform:
         await self.benefit.load()
         await self.support.load()
         self.support.start()
+        await self.updates.load()
+        self.updates.start()
         self.sitekit.start()
         if self.predictive:
             await self.predictive.load()
@@ -190,6 +194,7 @@ class Platform:
         await asyncio.gather(*tasks, return_exceptions=True)
         await self.selfwatch.stop()
         await self.support.stop()
+        await self.updates.stop()
         await self.sitekit.stop()
         await self.licensing.stop()
         await self.notify.stop()

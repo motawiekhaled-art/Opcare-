@@ -65,7 +65,7 @@ def bundle(a) -> None:
             continue
         dst = out / rel
         if src.is_dir():
-            shutil.copytree(src, dst, ignore=shutil.ignore_patterns("secrets", ".env", "__pycache__", "passwd", "*.zip", "helm", "windows"))
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns("secrets", ".env", "__pycache__", "passwd", "*.zip", "helm", "windows", "updates"))
         else:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(src, dst)

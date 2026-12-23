@@ -95,6 +95,17 @@ jobs:
         run: |
           cosign sign --yes "$REF"
           python3 deploy/release_verify.py image "$REF"
+      - name: Record the digest (the update feed pins images by digest)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          # a dry run may build without a registry digest: a placeholder keeps the feed step exercised (publishing always pushes)
+          echo "${{ env.REGISTRY }}/opcare-${{ matrix.name }}@${DIGEST:-sha256:0000000000000000000000000000000000000000000000000000000000000000}" > "digest-${{ matrix.name }}.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.name }}
+          path: digest-${{ matrix.name }}.txt
+          retention-days: 5
 
   offline:
     name: Offline media (on-premise), signed
@@ -153,6 +164,55 @@ jobs:
           path: opcare-*-windows.zip
           retention-days: 5
 
+  feed:
+    name: Update feed and offline update file, signed
+    needs: [version, images, offline]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          path: dl
+          pattern: digest-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: offline
+          path: dl
+      - name: Sign the channel's feed and package the offline update file
+        env:
+          OPCARE_RELEASE_KEY: ${{ secrets.OPCARE_RELEASE_KEY }}
+          RELEASE_KEY_ID: ${{ vars.OPCARE_RELEASE_KEY_ID || 'opcare-release-1' }}
+        run: |
+          python tools/security/sbom.py --requirements > "$RUNNER_TEMP/r.txt"
+          pip install -r "$RUNNER_TEMP/r.txt"
+          v="${{ needs.version.outputs.version }}"
+          case "$v" in *-*) ch=preview ;; *) ch=stable ;; esac
+          if [ -n "$OPCARE_RELEASE_KEY" ]; then kid="$RELEASE_KEY_ID"; else
+            if [ "$PUBLISH" = "true" ]; then echo "::error::the OPCARE_RELEASE_KEY secret is missing: make the key with tools/release/opcare_release.py keygen (docs/release/README.md)"; exit 1; fi
+            kid=opcare-release-dev-1; echo "::warning::dry run: signed with the development key"; fi
+          plat=$(cat dl/digest-daq-platform.txt); edge=$(cat dl/digest-edge-agent.txt)
+          tar -xzf dl/opcare-$v-offline.tar.gz "opcare-$v-offline/images.tar"
+          summary=$(python -c "import re,sys;t=open('docs/release/$v.md').read();m=re.search(r'^> (.+)$',t,re.M);print(m.group(1) if m else 'Opcare DAQ $v')")
+          python tools/release/opcare_release.py package --key-id "$kid" --version "$v" --platform-image "$plat" --edge-image "$edge" \
+            --summary "$summary" --images "opcare-$v-offline/images.tar" --out "opcare-update-$v.tar"
+          sha=$(python -c "import tarfile,json;t=tarfile.open('opcare-update-$v.tar');print(json.load(t.extractfile('update.json'))['update']['offline']['images_sha256'])")
+          prev=""; [ -f "docs/release/feeds/$ch.json" ] && prev="--in docs/release/feeds/$ch.json"
+          OPCARE_ALLOW_DEV_UPDATES=$([ "$kid" = opcare-release-dev-1 ] && echo 1 || echo 0) python tools/release/opcare_release.py feed --channel "$ch" $prev \
+            --key-id "$kid" --version "$v" --platform-image "$plat" --edge-image "$edge" --summary "$summary" --images-sha256 "$sha" --out "opcare-$v-$ch-feed.json"
+          OPCARE_ALLOW_DEV_UPDATES=1 python tools/release/opcare_release.py verify "opcare-$v-$ch-feed.json" | head -3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: feed
+          path: |
+            opcare-*-feed.json
+            opcare-update-*.tar
+          retention-days: 5
+
   sbom:
     name: SBOM and licence policy
     needs: version
@@ -175,7 +235,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [version, images, offline, windows, sbom]
+    needs: [version, images, offline, windows, sbom, feed]
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-latest
     permissions:
@@ -187,6 +247,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - run: rm -f dist/digest-*.txt
       - uses: sigstore/cosign-installer@v3
       - name: Checksums of every file, signed
         working-directory: dist
