@@ -9,7 +9,7 @@ FROM python:3.12-slim
 LABEL org.opencontainers.image.title="Opcare DAQ OPC UA control connector" \
       org.opencontainers.image.version="1.0.0" \
       org.opencontainers.image.licenses="LicenseRef-Opcare-Proprietary" \
-      com.opcaresystems.daq.control="true"
+      com.opcareservices.daq.control="true"
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPCARE_SCHEMA_DIR=/opcare/schemas
 

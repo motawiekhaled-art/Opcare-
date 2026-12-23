@@ -38,7 +38,7 @@ kubectl get secret opcare-secrets -n opcare -o jsonpath='{.data.admin_password}'
 **Edge gateways:** add each to `edgeGateways` (`helm upgrade`), then run
 `python deploy/helm/edge_bundle.py --release opcare -n opcare zq-edge-01` and continue as in [edge.md](edge.md).
 
-**Opcare's licence server:** `--set licenceServer.enabled=true --set licenceServer.host=licences.opcaresystems.com`.
+**Opcare's licence server:** `--set licenceServer.enabled=true --set licenceServer.host=licences.opcareservices.com`.
 Copy issued licence files into its volume (`kubectl cp x.opcare-licence opcare/<pod>:/srv/licences/`).
 
 **CI:** job `fresh-install-cloud`:

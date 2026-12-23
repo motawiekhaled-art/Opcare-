@@ -180,7 +180,7 @@ def bom(images: list[dict], resolve: bool) -> tuple[dict, list[str]]:
     doc = {"bomFormat": "CycloneDX", "specVersion": "1.5", "serialNumber": f"urn:uuid:{uuid.uuid4()}", "version": 1,
            "metadata": {"timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         "component": {"type": "application", "bom-ref": "opcare-daq", "name": "Opcare Data Acquisition Platform", "version": VERSION,
-                                      "supplier": {"name": "Opcare Smart Services", "url": ["https://www.opcaresystems.com"]}},
+                                      "supplier": {"name": "Opcare Smart Services", "url": ["https://www.opcareservices.com"]}},
                         "tools": {"components": [{"type": "application", "name": "tools/security/sbom.py"}]}},
            "components": comps, "dependencies": deps}
     return doc, problems

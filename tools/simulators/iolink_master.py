@@ -39,7 +39,7 @@ STATUS_VALUES = {0: "OK", 1: "Warning", 2: "Fault"}
 def iodd(port: int) -> str:
     """The device's IODD 1.1 (Opcare's own example devices)."""
     d = DEVICES[port]
-    texts = {"TI_VendorText": "Opcare simulated sensors", "TI_VendorUrl": "www.opcaresystems.com", "TI_DeviceName": d["name"],
+    texts = {"TI_VendorText": "Opcare simulated sensors", "TI_VendorUrl": "www.opcareservices.com", "TI_DeviceName": d["name"],
              "TI_DeviceFamily": "Simulated sensors", "TI_Desc": d["name"], "TI_PdIn": "Process data in", "TI_OpHours": "Operating hours",
              "TI_Ok": "OK", "TI_Warn": "Warning", "TI_Fault": "Fault", "TI_Inactive": "Inactive", "TI_Active": "Active"}
     if d.get("float"):

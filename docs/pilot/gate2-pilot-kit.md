@@ -35,15 +35,15 @@ its meters across restarts, and the history is made once (2 days), on the first 
 
 1. **Rent a small Linux server:** 2 vCPU, 4 GB RAM, 40 GB disk, Ubuntu 24.04, with Docker installed. Any cloud will do:
    Azure, AWS, DigitalOcean, Hetzner, or one in Egypt.
-2. **Point a domain name at the server** (an A record), for example `pilot.opcaresystems.com`.
+2. **Point a domain name at the server** (an A record), for example `pilot.opcareservices.com`.
 3. **Start it on the server:**
    ```
    git clone https://github.com/motawiekhaled-art/Opcare-.git && cd Opcare-
-   DOMAIN=pilot.opcaresystems.com docker compose -f deploy/pilot-twin/docker-compose.yml up -d --build
+   DOMAIN=pilot.opcareservices.com docker compose -f deploy/pilot-twin/docker-compose.yml up -d --build
    ```
    Caddy gets the HTTPS certificate by itself. Phones need HTTPS for the technician app's camera and push alerts.
 4. **First day:**
-   - Open `https://pilot.opcaresystems.com/` and sign in as `admin` / `Opcare@2026`, then change the password (Admin).
+   - Open `https://pilot.opcareservices.com/` and sign in as `admin` / `Opcare@2026`, then change the password (Admin).
    - Add the people who will use it daily (Admin), with their own user names.
    - In Reports › Pilot monitoring (Gate 2), set the first day.
 5. **Updates during the 30 days:**
