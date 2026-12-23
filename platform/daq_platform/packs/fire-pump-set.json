@@ -1,0 +1,93 @@
+{
+ "template_id": "fire-pump-set",
+ "name": "Fire pump set",
+ "industry": "HVAC & buildings",
+ "description": "Main, standby (diesel) and jockey fire pumps with their controllers (NFPA 20).",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Rated flow",
+   "type": "number",
+   "unit": "m³/h"
+  },
+  {
+   "name": "Rated pressure",
+   "type": "number",
+   "unit": "bar"
+  }
+ ],
+ "roles": [
+  {
+   "role": "main_running",
+   "label": "Main pump running",
+   "data_type": "bool",
+   "match": [
+    "main pump running",
+    "electric pump running",
+    "main running"
+   ],
+   "required": true
+  },
+  {
+   "role": "standby_running",
+   "label": "Standby (diesel) pump running",
+   "data_type": "bool",
+   "match": [
+    "diesel pump running",
+    "standby pump running",
+    "standby running"
+   ]
+  },
+  {
+   "role": "jockey_running",
+   "label": "Jockey pump running",
+   "data_type": "bool",
+   "match": [
+    "jockey pump running",
+    "jockey running"
+   ]
+  },
+  {
+   "role": "fault",
+   "label": "Fault",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "alarm",
+    "trouble"
+   ],
+   "required": true
+  },
+  {
+   "role": "header_pressure",
+   "label": "Header pressure",
+   "data_type": "number",
+   "match": [
+    "header pressure",
+    "system pressure",
+    "pressure"
+   ],
+   "units": [
+    "bar"
+   ]
+  },
+  {
+   "role": "diesel_fuel_level",
+   "label": "Diesel fuel level",
+   "data_type": "number",
+   "match": [
+    "fuel level",
+    "fuel"
+   ],
+   "units": [
+    "%",
+    "L"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

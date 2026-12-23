@@ -1,0 +1,77 @@
+{
+ "template_id": "car-park-level",
+ "name": "Car park level",
+ "industry": "HVAC & buildings",
+ "description": "A level of a car park: occupancy, CO / NO2 and the ventilation fans.",
+ "attributes": [
+  {
+   "name": "Spaces",
+   "type": "number"
+  },
+  {
+   "name": "Level",
+   "type": "text"
+  }
+ ],
+ "roles": [
+  {
+   "role": "occupied_spaces",
+   "label": "Occupied spaces",
+   "data_type": "number",
+   "match": [
+    "occupied spaces",
+    "occupied",
+    "occupancy",
+    "cars"
+   ],
+   "required": true
+  },
+  {
+   "role": "free_spaces",
+   "label": "Free spaces",
+   "data_type": "number",
+   "match": [
+    "free spaces",
+    "free",
+    "available"
+   ]
+  },
+  {
+   "role": "co",
+   "label": "Carbon monoxide",
+   "data_type": "number",
+   "match": [
+    "carbon monoxide",
+    "co",
+    "co level"
+   ],
+   "units": [
+    "ppm"
+   ]
+  },
+  {
+   "role": "no2",
+   "label": "Nitrogen dioxide",
+   "data_type": "number",
+   "match": [
+    "nitrogen dioxide",
+    "no2"
+   ],
+   "units": [
+    "ppm"
+   ]
+  },
+  {
+   "role": "fans_running",
+   "label": "Ventilation fans running",
+   "data_type": "bool",
+   "match": [
+    "fans running",
+    "fan running",
+    "jet fans"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}

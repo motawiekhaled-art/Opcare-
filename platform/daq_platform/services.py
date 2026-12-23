@@ -98,6 +98,8 @@ class Platform:
         self.acceptance = AcceptanceService(store, self)
         from .maintenance import MaintenanceService
         self.maintenance = MaintenanceService(store, self)
+        from .industry import IndustryPacks
+        self.industry = IndustryPacks(store, self)              # industry packs (step 8.1)
         from .production import ProductionService
         self.production = ProductionService(store, self)
         from .control import ControlService

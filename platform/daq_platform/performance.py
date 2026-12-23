@@ -14,7 +14,7 @@ Sources — one figure per interval (a local day or month) from the history:
                                                     "auto": the balance point that fits best (10–30 °C, 0.5 °C steps)
     {"kind": "days"}                                the interval's length in days
     {"kind": "constant", "value": v}                e.g. road length in km
-    {"kind": "asset_count", "template": t, "attr": a, "equals": v}   e.g. occupied villas
+    {"kind": "asset_count", "template": t, "attr": a, "equals": v, "parent": p}   e.g. occupied villas (of one site: p)
 
 EnPI   {enpi_id, name, name_ar, unit, numerator: [sources], denominator: [sources], per: [sources], scale, decimals,
         lower_is_better, base: {from, to}, target_pct}
@@ -126,6 +126,9 @@ def check_source(s, where: str, meters: dict, allow_auto: bool = False) -> dict:
         out["attr"] = _text(s.get("attr"), f"{where}: attr", 100)
         if out["attr"]:
             out["equals"] = s.get("equals", True)
+        parent = _text(s.get("parent"), f"{where}: parent", 100)
+        if parent:
+            out["parent"] = parent
     return out
 
 
@@ -294,9 +297,20 @@ class PerformanceService:
 
     async def _asset_count(self, s: dict) -> float:
         rows = await self.store.run(self.store.list_assets)
+        up = {a["asset_id"]: a.get("parent_id") for a in rows}
+
+        def under(aid):                                      # the asset is the parent or below it
+            seen = 0
+            while aid and seen < 64:
+                if aid == s["parent"]:
+                    return True
+                aid, seen = up.get(aid), seen + 1
+            return False
         n = 0
         for a in rows:
             if a.get("template") != s["template"] and a.get("template_id") != s["template"]:
+                continue
+            if s.get("parent") and not under(a["asset_id"]):
                 continue
             if s.get("attr") and (a.get("attrs") or {}).get(s["attr"]) != s.get("equals", True):
                 continue

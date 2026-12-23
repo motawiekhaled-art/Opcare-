@@ -1,0 +1,107 @@
+{
+ "template_id": "ups",
+ "name": "UPS",
+ "industry": "Energy & electrical",
+ "description": "Uninterruptible power supply, read over SNMP or Modbus.",
+ "attributes": [
+  {
+   "name": "Manufacturer",
+   "type": "text"
+  },
+  {
+   "name": "Model",
+   "type": "text"
+  },
+  {
+   "name": "Rated power",
+   "type": "number",
+   "unit": "kVA"
+  },
+  {
+   "name": "Autonomy",
+   "type": "number",
+   "unit": "min"
+  }
+ ],
+ "roles": [
+  {
+   "role": "on_battery",
+   "label": "On battery",
+   "data_type": "bool",
+   "match": [
+    "on battery",
+    "battery mode",
+    "mains fail"
+   ],
+   "required": true
+  },
+  {
+   "role": "fault",
+   "label": "Fault",
+   "data_type": "bool",
+   "match": [
+    "fault",
+    "alarm"
+   ],
+   "required": true
+  },
+  {
+   "role": "battery_charge",
+   "label": "Battery charge",
+   "data_type": "number",
+   "match": [
+    "battery charge",
+    "battery capacity",
+    "charge"
+   ],
+   "units": [
+    "%"
+   ]
+  },
+  {
+   "role": "runtime",
+   "label": "Runtime left",
+   "data_type": "number",
+   "match": [
+    "runtime",
+    "time remaining",
+    "autonomy"
+   ],
+   "units": [
+    "min",
+    "s"
+   ]
+  },
+  {
+   "role": "load",
+   "label": "Load",
+   "data_type": "number",
+   "match": [
+    "load",
+    "output load"
+   ],
+   "units": [
+    "%"
+   ]
+  },
+  {
+   "role": "battery_low",
+   "label": "Battery low",
+   "data_type": "bool",
+   "match": [
+    "battery low",
+    "low battery"
+   ]
+  },
+  {
+   "role": "bypass",
+   "label": "On bypass",
+   "data_type": "bool",
+   "match": [
+    "bypass"
+   ]
+  }
+ ],
+ "kind": "equipment",
+ "version": 1
+}
