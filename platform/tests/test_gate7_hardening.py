@@ -121,7 +121,7 @@ def test_selfwatch_alarms_and_audit_retention(tmp_path, monkeypatch):
 
 
 def test_containers_have_limits_and_static_analysis_is_clean():
-    import yaml
+    yaml = pytest.importorskip("yaml")      # the Linux job installs PyYAML; the Windows/macOS jobs may not
     c = yaml.safe_load((ROOT / "deploy" / "docker-compose.yml").read_text(encoding="utf-8"))
     for name, svc in c["services"].items():
         assert svc.get("mem_limit") and svc.get("cpus") and svc.get("pids_limit"), name
