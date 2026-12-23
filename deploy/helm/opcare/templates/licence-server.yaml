@@ -30,6 +30,7 @@ spec:
           command: ["python", "-m", "daq_platform.licence_server", "--folder", "/srv/licences", "--port", "8090"]
           ports: [{containerPort: 8090, name: http}]
           readinessProbe: {httpGet: {path: /api/health, port: http}}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 512Mi}}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           volumeMounts: [{name: licences, mountPath: /srv/licences}]
       volumes: [{name: licences, persistentVolumeClaim: {claimName: {{ .Release.Name }}-licences}}]

@@ -101,6 +101,7 @@ spec:
           command: ["/usr/sbin/mosquitto", "-c", "/etc/mosquitto/mosquitto.conf"]
           readinessProbe: {tcpSocket: {port: 8883}, periodSeconds: 5}
           securityContext: {allowPrivilegeEscalation: false}
+          resources: {{- toYaml .Values.broker.resources | nindent 12 }}
           volumeMounts:
             - {name: config, mountPath: /etc/mosquitto}
             - {name: data, mountPath: /var/lib/mosquitto}

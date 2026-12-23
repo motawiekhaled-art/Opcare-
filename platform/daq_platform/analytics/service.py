@@ -43,7 +43,7 @@ NAMES = {"out_of_pattern": "Out of its usual pattern", "stuck": "Reading stuck",
 
 
 def insight_id(use_case: str, kind: str, target: str, start_ms: int) -> str:
-    return hashlib.sha1(f"{use_case}|{kind}|{target}|{start_ms}".encode()).hexdigest()[:12]
+    return hashlib.sha1(f"{use_case}|{kind}|{target}|{start_ms}".encode(), usedforsecurity=False).hexdigest()[:12]
 
 
 class AnalyticsService:

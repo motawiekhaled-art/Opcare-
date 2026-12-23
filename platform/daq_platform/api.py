@@ -597,6 +597,16 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return Response(manual_pdfs[key], media_type="application/pdf",
                         headers={"Content-Disposition": f'attachment; filename="opcare-{m}-manual-{lang}.pdf"'})
 
+    # -- the platform's own health and audit retention (Gate 7; IEC 62443-3-3 SR 2.9, 2.10, 6.2)
+    async def selfwatch_get(request):
+        await auth(request, "admin")
+        st = platform.selfwatch.status or await platform.selfwatch.check()
+        return JSONResponse({**st, "settings": platform.selfwatch.settings, "rate_limit": {"per_min": float(os.environ.get("OPCARE_RATE_PER_MIN", "3000")), "burst": float(os.environ.get("OPCARE_RATE_BURST", "600"))}})
+
+    async def selfwatch_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.selfwatch.save_settings(await body_obj(request), who["user"]))
+
     # -- training, exams and certificates (7.3)
     training = getattr(platform, "training", None) or Training(store, platform)
     partners = getattr(platform, "partners", None) or Partners(store, platform, accounts)
@@ -2545,6 +2555,8 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/docs/search", docs_search, methods=["GET"]),
         Route("/api/docs/{manual}/{lang}/{chapter}", docs_chapter, methods=["GET"]),
         Route("/api/docs-pdf/{manual}/{lang}", docs_pdf, methods=["GET"]),
+        Route("/api/platform-health", selfwatch_get, methods=["GET"]),
+        Route("/api/platform-health", selfwatch_put, methods=["PUT"]),
         Route("/api/training", training_index, methods=["GET"]),
         Route("/api/training/exams/{track}/start", exam_start, methods=["POST"]),
         Route("/api/training/attempts/{aid}", exam_paper, methods=["GET"]),

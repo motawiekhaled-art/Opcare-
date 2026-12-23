@@ -50,6 +50,6 @@ def summary(cert_pem: str) -> dict:
             x509.UniformResourceIdentifier)
     except x509.ExtensionNotFound:
         uris = []
-    return {"thumbprint": hashlib.sha1(der).hexdigest().upper(), "application_uri": uris[0] if uris else None,
+    return {"thumbprint": hashlib.sha1(der, usedforsecurity=False).hexdigest().upper(), "application_uri": uris[0] if uris else None,
             "subject": cert.subject.rfc4514_string(), "not_after": cert.not_valid_after_utc.strftime("%Y-%m-%d"),
             "certificate_pem": cert_pem}

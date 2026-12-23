@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from .security import web_url
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -82,7 +83,8 @@ def decrypt(body: bytes, ua_key, auth: str) -> bytes:
     cek = _hkdf(salt, ikm, b"Content-Encoding: aes128gcm\x00", 16)
     nonce = _hkdf(salt, ikm, b"Content-Encoding: nonce\x00", 12)
     plain = AESGCM(cek).decrypt(nonce, data, None)
-    assert rs >= 18 and plain.endswith(b"\x02")
+    if not (rs >= 18 and plain.endswith(b"\x02")):
+        raise ValueError("not a single-record aes128gcm message")
     return plain[:-1]
 
 
@@ -102,7 +104,7 @@ def vapid_header(endpoint: str, vapid: dict, subject: str, now: float | None = N
 def send(sub: dict, message: dict, vapid: dict, subject: str, ttl: int = 3600, urgency: str = "high") -> int:
     """POST one encrypted message to a subscription {endpoint, keys: {p256dh, auth}}. Returns the HTTP status."""
     body = encrypt(json.dumps(message, ensure_ascii=False).encode(), sub["keys"]["p256dh"], sub["keys"]["auth"])
-    req = urllib.request.Request(sub["endpoint"], data=body, method="POST", headers={
+    req = urllib.request.Request(web_url(sub["endpoint"]), data=body, method="POST", headers={
         "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", "TTL": str(ttl), "Urgency": urgency,
         "Authorization": vapid_header(sub["endpoint"], vapid, subject)})
     try:

@@ -86,11 +86,13 @@ jobs:
         run: |
           python tools/security/sbom.py --requirements > "$RUNNER_TEMP/requirements.txt"
           cat "$RUNNER_TEMP/requirements.txt"
-          pip install -r "$RUNNER_TEMP/requirements.txt" pip-audit packaging
+          pip install -r "$RUNNER_TEMP/requirements.txt" pip-audit packaging bandit pyyaml pytest
       - name: "SBOM (CycloneDX) with exact versions and licences; no AGPL / SSPL / BSL / non-commercial"
         run: python tools/security/sbom.py --resolve --out sbom
       - name: "Known vulnerabilities (pip-audit), against the assessed allow-list"
         run: python tools/security/audit.py --json sbom/pip-audit.json
+      - name: "Static analysis (Bandit): no finding beyond the reviewed baseline (IEC 62443-4-1 SI-2)"
+        run: python tools/security/static_analysis.py
       - name: "IEC 62443-4-1 / 4-2 / 3-3 registers: every piece of evidence exists, the reports are current"
         run: |
           python security/iec62443/gap_report.py --check

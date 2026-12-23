@@ -40,6 +40,7 @@ from datetime import date, datetime, timedelta, timezone
 from .services import ApiError
 from .tenancy import ALL, alarm_visible, insight_visible
 from .store import iso_to_ms, ms_to_iso, now_ms
+from .security import web_url
 
 H, D = 3_600_000, 86_400_000
 DEFAULTS = {"enabled": True, "provider": "anthropic", "model": "claude-sonnet-5-5", "base_url": "https://api.anthropic.com",
@@ -469,7 +470,7 @@ class ModelError(Exception):
 
 
 def _post(url: str, body: dict, headers: dict, timeout: float) -> dict:
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers}, method="POST")
+    req = urllib.request.Request(web_url(url), data=json.dumps(body).encode(), headers={"Content-Type": "application/json", **headers}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read().decode())

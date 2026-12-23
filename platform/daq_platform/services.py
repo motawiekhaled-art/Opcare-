@@ -77,6 +77,8 @@ class Platform:
         from .notify import Notifier
         self.calcs = CalcEngine(store)
         self.alarms = AlarmEngine(store, self.hub.publish)
+        from .selfwatch import SelfWatch
+        self.selfwatch = SelfWatch(self)
         self.notify = Notifier(store, self.read_secret, self.hub.publish, self.alarms.ack)
         self.alarms.listeners.append(self.notify.on_alarm_events)
         self.history = HistoryService(store)
@@ -158,6 +160,8 @@ class Platform:
         self.sat.start()
         await self.analytics.load()
         self.analytics.start()
+        await self.selfwatch.load()
+        self.selfwatch.start()
         await self.assistant.load()
         await self.benefit.load()
         if self.predictive:
@@ -175,6 +179,7 @@ class Platform:
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        await self.selfwatch.stop()
         await self.licensing.stop()
         await self.notify.stop()
         await self.reports.stop()
