@@ -692,7 +692,7 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
                 f'th,td{{text-align:start;border-bottom:1px solid #E3E8EE;padding:7px 4px}}th{{color:#5B6B7B;font-weight:500;width:40%}}'
                 f'.m{{color:#5B6B7B;font-size:13px;margin-top:18px}}</style></head><body><h1>Opcare certificate check</h1>'
                 f'<p class="v" id="verdict">{"Valid" if v["valid"] else "Not valid"}: {_h.escape(v["reason"])}</p><table>{rows}</table>'
-                f'<p class="m">Opcare Smart Services · www.opcaresystems.com</p></body></html>')
+                f'<p class="m">Opcare Smart Services · www.opcareservices.com</p></body></html>')
         return HTMLResponse(page, headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store", "X-Frame-Options": "DENY"})
 
     # -- the partner portal (7.3)

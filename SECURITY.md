@@ -4,7 +4,7 @@
 
 Please report suspected vulnerabilities privately to Opcare Smart Services:
 
-- e-mail **security@opcaresystems.com** (subject "Security report"), or
+- e-mail **info@opcareservices.com** (subject "Security report"), or
 - through your Opcare partner, who forwards it to Opcare at once.
 
 Please include the version, the component (platform, edge agent, a connector, field app, deployment kit), how to

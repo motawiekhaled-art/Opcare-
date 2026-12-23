@@ -8,7 +8,7 @@
         --id OPC-2027-0042 --customer "Zq Developments" --until 2027-12-31 \
         --site gc=20k --any-sites 2x5k --add-on analytics --add-on sso \
         [--installation <id from Admin → Licence>] [--deployment on-premise] \
-        [--renewal-url https://licences.opcaresystems.com/api/licence/renew] --out zq-2027.opcare-licence
+        [--renewal-url https://licences.opcareservices.com/api/licence/renew] --out zq-2027.opcare-licence
 
     python tools/licensing/opcare_licence.py show zq-2027.opcare-licence      # check the signature and print it
 

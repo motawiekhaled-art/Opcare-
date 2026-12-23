@@ -47,7 +47,7 @@ python tools/licensing/opcare_licence.py keygen --out ~/opcare-keys/opcare-1.pem
 python tools/licensing/opcare_licence.py issue --key ~/opcare-keys/opcare-1.pem --key-id opcare-1 \
     --id OPC-2027-0042 --customer "Zq Developments" --until 2027-12-31 --site zqa=20k --any-sites 2x5k \
     --add-on analytics --add-on sso --installation <id> --deployment on-premise \
-    --renewal-url https://licences.opcaresystems.com/api/licence/renew --out zq-2027.opcare-licence
+    --renewal-url https://licences.opcareservices.com/api/licence/renew --out zq-2027.opcare-licence
 ```
 
 **Keys and checking:**

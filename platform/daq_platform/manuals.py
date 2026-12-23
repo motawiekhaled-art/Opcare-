@@ -249,7 +249,7 @@ class Library:
             return Paragraph("<br/>".join(html.escape(visual(line, True)) for line in lines), s)
 
         story = [Spacer(1, 40 * mm), para(MANUALS[manual][lang], "title"), para(f"Opcare Data Acquisition Platform {version}", "h3"),
-                 para("Opcare Smart Services · www.opcaresystems.com", "body"), PageBreak()]
+                 para("Opcare Smart Services · www.opcareservices.com", "body"), PageBreak()]
         toc = [para("المحتويات" if rtl else "Contents", "h1")]
         for n, ch in enumerate(self.chapters(manual, lang), 1):
             toc.append(para(f"{n}. {ch['title']}", "body"))

@@ -9,7 +9,7 @@ A licence is a JSON document Opcare signs with Ed25519 (tools/licensing/opcare_l
                  "sites": [{"site": "gc", "tier": "5k"}, {"site": "*", "count": 2, "tier": "1k"}],
                  "add_ons": ["analytics", "predictive", "assistant", "sso", "multisite"],
                  "grace_days": 30,
-                 "renewal": {"url": "https://licences.opcaresystems.com/api/licence/renew", "every_days": 7}},
+                 "renewal": {"url": "https://licences.opcareservices.com/api/licence/renew", "every_days": 7}},
      "key_id": "opcare-1", "signature": "<base64 Ed25519 signature of the canonical JSON of licence>"}
 
 A site entry names a site, or "*" with a count: any that many further sites. The tier is the most tags a site may

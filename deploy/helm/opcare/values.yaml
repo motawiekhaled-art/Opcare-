@@ -65,7 +65,7 @@ licence:
 licenceServer:
   enabled: false
   storage: 1Gi
-  host: ""               # e.g. licences.opcaresystems.com (served by the ingress when set)
+  host: ""               # e.g. licences.opcareservices.com (served by the ingress when set)
 
 networkPolicy:
   enabled: true
