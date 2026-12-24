@@ -131,6 +131,13 @@ quality, source state and events react. `--no-faults` turns that off.
 | `POST /api/templates` · `PUT /api/templates/{id}` | engineer | Create a custom template (or `{copy_of}` a built-in one) · change a custom one (version +1) |
 | `DELETE /api/templates/{id}` | admin | Delete a custom template no asset uses |
 | `GET /api/industry-packs` | engineer | Industry packs (Buildings & compounds) with their building types and questions |
+| `GET` · `POST /api/site-kit/tag-lists` · `GET /api/site-kit/tag-lists/{id}` (`.csv`) · `DELETE` | engineer | The site's own tag lists (CSV, Excel in base64, JSON, or `{source_id}`) with a suggested equipment and value per row; the suggestions as CSV |
+| `POST /api/site-kit/tag-lists/{id}/apply` | engineer | Apply rows `{rows: [{i, asset_id, role, mode: map\|rename}]}`, `{csv}` (the exported CSV, corrected) or `{accept: high\|medium}`: bind as named, or rename the source's point to `<tag prefix><value>` and bind |
+| `GET /api/site-kit/commissioning/{site}` · `POST …/mark` · `POST …/go-live` | engineer · engineer · admin | The go-live check (automatic checks, manual items, alarm rules tested) · sign an item or mark a rule tested · go live (with `exceptions` when checks fail) |
+| `GET /api/site-kit/gate8/{site}` · `POST …/sign` | engineer · admin | Gate 8: 30 days live on the pack (uptime, use, data, alarms, work orders, week by week) · sign with the customer's name |
+| `GET` · `PUT /api/support/link` · `POST …/send` · `GET` · `POST …/bundle` | admin | The site's link to Opcare's support desk · send the health now · download a support bundle · send the one Opcare asked for |
+| `POST /api/support/heartbeat` · `POST /api/support/bundle` | the site's key (HMAC) | Opcare's desk receives a site's health and its bundles |
+| `GET` · `POST /api/support/sites` · `DELETE …/{id}` · `POST …/{id}/request-bundle` · `GET …/{id}/bundles/{bid}` | admin | Opcare's support desk: the sites with their health, a key for a new site, ask for and download bundles |
 | `POST /api/industry-packs/{pack}/{type}/preview` · `.../apply` | engineer | What the pack would make for `{site_id, name, name_ar, answers, main_meter_tag}` · make it: assets bound by tag name, alarm rules, maintenance plans, screens, reports, energy indicators (only what is missing) |
 | `POST /api/templates/{id}/instantiate` | engineer | Create assets from a template, each auto-bound: `{parent_id, items: [{name, prefix \| source_id, attrs?}], require_complete?}`; all or nothing |
 | `GET /api/audit` | admin | Audit trail: sign-ins, failed sign-ins with the client address, lock-outs, account and configuration changes, commands |

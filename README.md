@@ -192,6 +192,13 @@ the technicians' app — the **Maintenance** tab.
   templates, binds the tags by name, and adds alarm rules, maintenance plans, screens (an overview and one per area),
   daily and monthly reports and energy indicators (electricity per villa, per m², per bed). Applying again adds only
   what is missing; rules the site already has are kept. On the twin it is GC.24.
+- Real pilot site kit (step 8.2, `docs/site-kit/`): the questionnaire, the site survey checklist, the edge gateway
+  bill of materials (x86-64 and ARM64), the installation and commissioning guide and the customer's go-live pack
+  (English and Arabic). In the product: **Assets → Tag mapping** (the site's own tag list from a CSV or Excel export
+  or a source, matched to the equipment; map the contractor's names or rename them to the pack's), **Acceptance →
+  Commissioning** (the go-live check), **Acceptance → Gate 8** (30 days live on the pack, week by week, signed with the
+  customer) and **Admin → Remote support** (the site's health to Opcare's desk over outbound HTTPS, support bundles
+  without secrets). On the twin it is GC.25.
 
 ## Production (Phase 4)
 

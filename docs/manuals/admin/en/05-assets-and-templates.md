@@ -44,6 +44,21 @@ Applying again adds only what is missing, so it is safe to apply after adding a 
 has for the same value of the same kind of equipment is kept, not doubled. Change the made rules, plans and screens like
 any other; the pack does not overwrite them.
 
+## Tag mapping (the site's own names)
+
+When the site's BMS, SCADA or PLC names its points its own way ("PS1_P1_TRIP", "AHU-03 SAT"), the pack cannot bind
+them by name. Open **Assets → Tag mapping**, choose the site and import its tag list: a CSV or Excel export (the first
+row names the columns: Name, Description, Units, Type, Device, Address), or the points of a source already configured.
+Each row gets the equipment and the value it most likely is, marked *Sure*, *Likely* or *Check*.
+
+- **map** keeps the point's name and binds it to the equipment's value;
+- **rename** gives the source's point the pack's name (`<tag prefix><value>`, for example `gc.ps1.p3.fault`) and
+  binds it. History recorded under the old name stays under it, so rename before go-live.
+
+**Apply all sure ones (map)** applies the sure rows; tick others and press **Apply the ticked rows**; or **Export CSV**,
+correct the asset, value and mode columns in Excel and **Import the corrected CSV**. Rows *not acquired yet* are
+points no source collects: add them to a source and import again.
+
 ## QR stickers
 
 Each asset has a QR code (Assets → the asset → QR). Print and stick it on the equipment. Technicians scan it with the

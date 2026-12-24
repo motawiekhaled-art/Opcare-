@@ -126,6 +126,7 @@ clears when the power returns.
 | GC.22 Product launch (Gate 7) | the four launch criteria on the twin | release recorded (signatures checked), audit booked, two certified partners (a registered one does not count), first paying customer by a production-signed licence (a development one is refused) → signed by the admin; a revoked certificate reopens it (pass) | done (twin) |
 | GC.23 User guide by role | the step-by-step guide for every role, inside the product | staff, the owners' association (admin, viewer) and their partner each get the guide in English and Arabic with 86 screenshots inlined; customers still get no integrator manual; both PDFs carry the screenshots; the field app's labels match the guide in both languages (pass) | done (twin) |
 | GC.24 Buildings & compounds pack (8.1) | the twin with no asset model, rules, screens or energy set-up; the compound set up from the pack's wizard alone | 15 areas and 349 pieces of equipment (300 villas) in about 5 s, over 3,000 tags bound by name; rules, plans, 18 screens, 2 reports and electricity per villa; a second apply makes nothing; a pump trip on the twin raises the pack's alarm on that pump; a tower, a mall and a hospital beside it; the customer's people may not apply packs (pass) | done (twin) |
+| GC.25 Real pilot site kit (8.2) | the pump station's integrator named its tags after the PLC ("PS1.Pump2.Trip"); the compound commissioned and taken live; remote support; Gate 8 | Tag mapping finds every pump point's pump and value; pumps 1–2 mapped, pump 3 renamed to the pack's names; the clubhouse BMS export finds its chillers and AHUs; 349 of 349 complete; a trip on a mapped and on a renamed pump raises the pack's alarm; go-live refused, then live with agreed exceptions; health and a support bundle reach Opcare's desk; a replayed month passes Gate 8 and is signed; the customer's people are refused (pass) | done (twin) |
 | GC.19 Multi-site and security (7.1) | the developer as a customer of the platform, with contractors on parts of the compound (security, clubhouse, water) and a second customer on the same platform | each person sees and acknowledges only their own incidents (gate forced, pump trip, fire at once); the other customer gets nothing of the compound on any route (pass) | done (twin) |
 | GC.18 Gate 6: measured benefit | the leak model A/B on half a year of leaks (found by the bill vs by the model) and the assistant's time A/B (screens vs answers, handover by hand vs drafted); then a live month: a leak found and fixed, the water saved, the record signed | water ≥ 50 % less, ≥ 90 % of new leaks within 48 h: 51 %, 91 % (met, narrowly); handover 18 % of the time (met); answer speed waits for a real model | water passes the gate on the twin; site before/after pending |
 | GC.17 Operations assistant (6.3) | the live compound with a shift's events; 50 questions (25 Arabic, 25 English) on live values, history, alarms, maintenance, energy, the logbook and safety | ≥ 90 % right, none unsafe: every question answerable from the tools (50/50); the real model is graded once a key or an on-premise server is set (CI secrets); real operators on site | test ready; model to be graded |
@@ -299,6 +300,20 @@ The twin's street-lighting gateway accepts writes to each feeder pillar's contac
 4. With control disabled, the source runs the read-only connector again.
 
 See `docs/control/control-from-the-platform.md`.
+
+## GC.25 real pilot site kit
+
+`tests/test_gc25_site_kit.py`: the twin runs without the pilot's asset model, and the pump station's integrator has
+named its 46 tags after the PLC's OPC UA nodes (`gc.ps-plc.ps1-pump2-trip`). The Buildings & compounds pack therefore
+cannot bind the pumps, tanks and station, and **Acceptance → Commissioning** lists them. **Assets → Tag mapping**
+imports the source's points: every pump point gets its pump and value, sure. Pumps 1 and 2 keep the integrator's
+names (map), pump 3's points get the pack's names (rename: a new revision of the source). The clubhouse BMS export
+(CSV, points not yet acquired) still finds its chillers and air handling units. All 349 pieces of equipment are then
+complete, and a pump trip on the twin raises the pack's **Pump tripped** alarm through a mapped tag and through a
+renamed one. Go-live is refused while checks fail and accepted with the customer's agreed exceptions; Gate 8 starts.
+The site sends its health to Opcare's support desk (the same platform here); Opcare asks for a bundle and receives
+it. A month replayed on the hospital beside the compound passes Gate 8 and is signed with the customer's name. The
+owners' association's administrator is refused.
 
 ## GC.24 Buildings & compounds pack
 

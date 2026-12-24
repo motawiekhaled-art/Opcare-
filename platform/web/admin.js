@@ -75,7 +75,8 @@
     root.replaceChildren(
       h("div", {class: "page-head"}, h("div", {}, h("h1", {}, customer() ? `People of ${(window.OpcareI18n?.lang === "ar" && me().tenant.name_ar) || me().tenant.name}` : "Administration"),
         h("p", {class: "muted"}, customer() ? "Who in your organization can sign in, and what each person may see and do on which equipment."
-          : "Who can sign in to the platform, what each person may do, and what was changed."))),
+          : "Who can sign in to the platform, what each person may do, and what was changed.")),
+        customer() ? null : h("div", {class: "actions"}, h("a", {href: "#support", class: "btn", id: "admin-support"}, "Remote support"))),
       h("div", {class: "admin-grid"}, state.licence ? licencePanel() : null, usersPanel(), customer() ? null : tenantsPanel(), customer() ? null : auditPanel(),
         state.history ? historyPanel() : null));
   }

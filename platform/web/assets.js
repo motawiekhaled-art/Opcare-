@@ -142,7 +142,8 @@
       h("a", {href: st.sel ? `#asset-${encodeURIComponent(st.sel)}` : "#assets", id: "view-hier", role: "tab", class: st.view === "tree" ? "on" : "", "aria-selected": String(st.view === "tree")}, "Hierarchy"),
       h("a", {href: st.tpl ? `#template-${encodeURIComponent(st.tpl.template_id)}` : "#templates", id: "view-templates", role: "tab", class: st.view === "templates" ? "on" : "", "aria-selected": String(st.view === "templates")}, "Templates"),
       h("a", {href: st.calc ? `#calc-${encodeURIComponent(st.calc)}` : "#calcs", id: "view-calcs", role: "tab", class: st.view === "calcs" ? "on" : "", "aria-selected": String(st.view === "calcs")}, "Calculations"),
-      can("engineer") ? h("a", {href: "#packs", id: "view-packs", role: "tab"}, "Industry packs") : null);      // step 8.1
+      can("engineer") ? h("a", {href: "#packs", id: "view-packs", role: "tab"}, "Industry packs") : null,      // step 8.1
+      can("engineer") ? h("a", {href: "#tagmap", id: "view-tagmap", role: "tab"}, "Tag mapping") : null);      // step 8.2
   }
 
   function render() {

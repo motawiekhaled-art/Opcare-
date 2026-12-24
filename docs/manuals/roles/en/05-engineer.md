@@ -112,3 +112,20 @@ Look at **Alarms → Figures** every month and fix the noisiest rules first.
 4. **Record of commands** keeps who asked, why, who approved and the result.
 
 ![Control](images/en/e-control.jpg)
+
+## Map the site's own tag names
+
+When the contractor named the points their own way, the pack cannot bind them by name.
+
+1. Open **Assets → Tag mapping**. Choose the site and either **A file: CSV or Excel export** or **The points of a source configured here**, then press **Import and suggest**.
+2. Each point shows the equipment and value it most likely is: **Sure**, **Likely** or **Check**.
+3. Choose the **Mode** of each row: **map** keeps the name, **rename** gives the point the pack's name. Rename before go-live: history under the old name stays there.
+4. Press **Apply all sure ones (map)**, tick the others and press **Apply the ticked rows**. For many rows, **Export CSV**, correct it in Excel and **Import the corrected CSV**.
+
+## Commission the site
+
+1. Open **Acceptance → Commissioning** and choose the site.
+2. **Checked by the platform** must be green: sources, equipment, values, alarm rules, on call, people, licence, maintenance.
+3. Raise each alarm rule once on the real equipment. For a rule you cannot raise safely, test it on the device, then press **Mark tested**.
+4. Under **Signed by the engineer**, press **Done** for each item when it is true.
+5. The administrator then presses **Go live**. Follow the 30 days under **Gate 8**.

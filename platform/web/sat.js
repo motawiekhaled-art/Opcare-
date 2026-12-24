@@ -49,7 +49,8 @@
   async function list(root) {
     const r = await api("/api/sat"); if (!r.ok) throw new Error(msg(r));
     put(root, h("div", {class: "page-head"}, h("div", {}, h("h1", {}, "Site acceptance"),
-      h("p", {class: "muted"}, "Gate 5: the site acceptance test, run with the client's witness, issued as a PDF the platform certifies, e-signed by Opcare and the client."))),
+      h("p", {class: "muted"}, "Gate 5: the site acceptance test, run with the client's witness, issued as a PDF the platform certifies, e-signed by Opcare and the client.")),
+      window.OpcareSiteKitSeg && can("engineer") ? h("div", {class: "actions"}, window.OpcareSiteKitSeg("sat")) : null),
       h("section", {class: "panel"}, h("table", {class: "grid", id: "sat-list"}, h("thead", {}, h("tr", {}, ["SAT", "Site", "Client", "Status", "Revision", "Tests", "Open punch items"].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, r.data.map((d) => h("tr", {}, h("th", {scope: "row"}, h("a", {href: `#sat-${enc(d.sat_id)}`}, d.title)), h("td", {translate: "no"}, d.site), h("td", {}, d.client),
           h("td", {}, T(d.status)), h("td", {}, d.revision), h("td", {}, `${d.results.pass} ${T("pass")} · ${d.results.fail} ${T("fail")} · ${d.results.na} n/a · ${d.results.pending} ${T("pending")} / ${d.tests}`),
