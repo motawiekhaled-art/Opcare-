@@ -227,8 +227,9 @@ def test_offline_update_files(env, tmp_path_factory):
 class FakeHost(upd_mod.Host):
     """Docker on paper: images and containers in dicts; 'healthy' only if the version is in good."""
 
-    def __init__(self, deploy, good=("1.0.0", "1.0.1", "1.0.3"), restore_fails=False, schema=None, migrates=True):
+    def __init__(self, deploy, good=("1.0.0", "1.0.1", "1.0.3"), restore_fails=False, schema=None, migrates=True, rename_fails=False):
         super().__init__(deploy)
+        self.rename_fails = rename_fails
         self.cmds, self.good, self.running, self.restore_fails = [], set(good), "1.0.0", restore_fails
         self.schema, self.migrates = schema, migrates                  # schema None: the version cannot be read
         self.images = {"opcare/daq-platform:1.0.0": "id-p-1.0.0", "opcare/edge-agent:1.0.0": "id-e-1.0.0"}
@@ -245,6 +246,8 @@ class FakeHost(upd_mod.Host):
             return "; Archive created\n1; TABLE public samples\n"
         if "-tAc" in c:
             return "" if self.schema is None else f"{self.schema}\n"
+        if self.rename_fails and any("RENAME" in x for x in c):
+            raise subprocess.CalledProcessError(1, c)
         if self.restore_fails and ("pg_restore" in c or "psql" in c):
             raise subprocess.CalledProcessError(1, c)
         if c[:2] == ["docker", "pull"]:
@@ -415,7 +418,7 @@ def test_the_hosts_updater_after_the_recheck(tmp_path):
     host = FakeHost(d, good=("1.0.0",), restore_fails=True)
     _req(d, "1.0.2", feed("stable", "1.0.0", "1.0.2"))
     res = _u(d, host, tmp_path / "a").run_once()
-    assert res["status"] == "rollback_failed" and "left as it was" in " ".join(res["log"])
+    assert res["status"] == "rollback_failed" and "left as the new version left it" in " ".join(res["log"])
     assert not any("DROP DATABASE IF EXISTS opcare " in c or "DROP DATABASE IF EXISTS opcare WITH" in c or "RENAME" in c for c in host.cmds)
     # the restore works: into opcare_restore, then swapped in; the replaced database is kept
     d = _deploy(tmp_path / "b")
@@ -423,9 +426,20 @@ def test_the_hosts_updater_after_the_recheck(tmp_path):
     _req(d, "1.0.2", feed("stable", "1.0.0", "1.0.2"))
     res = _u(d, host, tmp_path / "b").run_once()
     assert res["status"] == "rolled_back", res
-    order = [c for c in host.cmds if "opcare_restore" in c or "RENAME" in c]
-    assert "-d opcare_restore" in " ".join(order) and "RENAME TO opcare_failed_" in order[-2]
-    assert order[-1].endswith("ALTER DATABASE opcare_restore RENAME TO opcare")
+    assert any("-d opcare_restore" in c and "pg_restore" in c for c in host.cmds)
+    swap = next(c for c in host.cmds if "RENAME" in c)
+    assert swap.split(" -c ", 1)[1].startswith("BEGIN; ALTER DATABASE opcare RENAME TO opcare_failed_") and "opcare_restore RENAME TO opcare;" in swap
+    assert swap.rstrip().endswith("COMMIT;")                                 # both renames in one transaction, never one alone
+    assert any("pg_terminate_backend" in c for c in host.cmds) and any("ALLOW_CONNECTIONS false" in c for c in host.cmds)
+    post = [i for i, c in enumerate(host.cmds) if "timescaledb_post_restore" in c]
+    assert post and post[0] > host.cmds.index(swap)                          # restore mode ends after the swap
+    # the swap itself fails: opcare is unchanged and takes connections again
+    d = _deploy(tmp_path / "b2")
+    host = FakeHost(d, good=("1.0.0",), schema=17, rename_fails=True)
+    _req(d, "1.0.2", feed("stable", "1.0.0", "1.0.2"))
+    res = _u(d, host, tmp_path / "b2").run_once()
+    assert res["status"] == "rollback_failed" and host.cmds[host.cmds.index(next(c for c in host.cmds if "RENAME" in c)) + 1].endswith(
+        "ALTER DATABASE opcare WITH ALLOW_CONNECTIONS true;")
     assert not any("DROP DATABASE IF EXISTS opcare WITH" in c for c in host.cmds)
     # a version that failed before touching the schema: no restore at all
     d = _deploy(tmp_path / "c")

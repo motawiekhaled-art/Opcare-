@@ -516,12 +516,31 @@ class Updater:
         except (subprocess.CalledProcessError, OSError, ValueError, IndexError):
             return None
 
+    def swap(self, kept: str) -> None:
+        """opcare_restore becomes opcare, opcare becomes kept, in ONE transaction: either both renames happen or
+        neither, so there is never a moment (a failure, a power cut) without an opcare database. Nobody may be
+        connected to either database for a rename: new connections are refused first, then the rest (TimescaleDB's
+        workers included) ended; if the swap fails, opcare takes connections again, unchanged."""
+        c = self.host.compose
+
+        def sql(q: str, check: bool = True) -> None:
+            self.host.run(*c, "exec", "-T", "db", "psql", "-U", "opcare", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", q, check=check)
+        try:
+            sql("ALTER DATABASE opcare WITH ALLOW_CONNECTIONS false; ALTER DATABASE opcare_restore WITH ALLOW_CONNECTIONS false;")
+            sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('opcare', 'opcare_restore') AND pid <> pg_backend_pid();")
+            sql(f"BEGIN; ALTER DATABASE opcare RENAME TO {kept}; ALTER DATABASE opcare_restore RENAME TO opcare; "
+                f"ALTER DATABASE opcare WITH ALLOW_CONNECTIONS true; ALTER DATABASE {kept} WITH ALLOW_CONNECTIONS true; COMMIT;")
+        except subprocess.CalledProcessError:
+            sql("ALTER DATABASE opcare WITH ALLOW_CONNECTIONS true;", check=False)
+            raise
+        self._kept = kept
+
     def rollback(self, previous: str, dump: pathlib.Path | None, schema: int | None = None) -> bool:
         """The previous version, and the database as it was before the update. True if all of it worked.
 
         The live database is never dropped before a restore has worked: the backup is restored into opcare_restore,
-        and only then swapped in by renaming, the database the new version left kept as opcare_failed_<time> for the
-        admin to remove. If the new version never changed the schema, the database is left as it is (no restore, no
+        and only then swapped in by two renames in one transaction (swap), the database the new version left kept as
+        opcare_failed_<time> for the admin to remove; TimescaleDB leaves restore mode after the swap. If the new version never changed the schema, the database is left as it is (no restore, no
         hours of downtime on a large site)."""
         ok = True
         self.set_version(previous)
@@ -534,24 +553,26 @@ class Updater:
             self.host.run(*c, "stop", "platform", "edge", check=False)
             if dump and schema is not None and self.schema() == schema:
                 self.say(f"the database schema did not change (version {schema}): kept the database, no restore needed")
+                self.host.run(*c, "exec", "-T", "db", "psql", "-U", "opcare", "-d", "opcare", "-c", "SELECT timescaledb_post_restore();", check=False)
             elif dump:
                 sql("postgres", "DROP DATABASE IF EXISTS opcare_restore WITH (FORCE)")
                 sql("postgres", "CREATE DATABASE opcare_restore OWNER opcare")
                 try:
+                    # restored with TimescaleDB in restore mode, which stays on until after the swap: no background
+                    # worker in opcare_restore to block its rename
                     sql("opcare_restore", "CREATE EXTENSION IF NOT EXISTS timescaledb; SELECT timescaledb_pre_restore();")
                     self.host.run(*c, "exec", "-T", "db", "pg_restore", "-U", "opcare", "-d", "opcare_restore", "--no-owner", "--exit-on-error", stdin=dump)
-                    sql("opcare_restore", "SELECT timescaledb_post_restore();")
                 except subprocess.CalledProcessError:
                     self.host.run(*c, "exec", "-T", "db", "psql", "-U", "opcare", "-d", "postgres", "-c",
                                   "DROP DATABASE IF EXISTS opcare_restore WITH (FORCE)", check=False)
                     raise
-                kept = "opcare_failed_" + time.strftime("%Y%m%d%H%M%S", time.gmtime())
-                sql("postgres", f"ALTER DATABASE opcare RENAME TO {kept}")
-                sql("postgres", "ALTER DATABASE opcare_restore RENAME TO opcare")
-                self.say(f"restored the database from {dump.name}; the database {previous} replaced is kept as {kept} until an admin drops it")
+                self.swap(f"opcare_failed_{time.strftime('%Y%m%d%H%M%S', time.gmtime())}")
+                sql("opcare", "SELECT timescaledb_post_restore();")
+                self.say(f"restored the database from {dump.name}; the database the new version left is kept as {self._kept} until an admin drops it")
         except subprocess.CalledProcessError as e:
             ok = False
-            self.say(f"the database restore failed ({e}); the database was left as it was: restore {dump} by hand (admin manual, chapter 10)")
+            self.say(f"the database restore failed ({e}); the database opcare was left as the new version left it: restore {dump} by hand "
+                     "(admin manual, chapter 10)")
         try:
             self.up()
             if not self.healthy_on(previous):
