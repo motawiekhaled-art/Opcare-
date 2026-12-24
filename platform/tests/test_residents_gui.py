@@ -63,8 +63,8 @@ def test_residents_app_on_a_phone():
             await pg.wait_for_selector("[data-notice]")
             assert "انقطاع المياه الجمعة" in await pg.inner_text("[data-notice]")
             await pg.click("#lang")
-            await pg.wait_for_selector("[data-notice]")
-            assert "Water cut on Friday" in await pg.inner_text("[data-notice]") and await pg.evaluate("document.documentElement.dir") == "ltr"
+            await pg.locator("[data-notice]", has_text="Water cut on Friday").wait_for()
+            assert await pg.evaluate("document.documentElement.dir") == "ltr"
             # the guard checks the pass in the technician app
             st, g = await s.call("POST", "/api/gate/passes/check", "t-op", {"code": code, "use": False})
             assert g["valid"] and g["visitor"] == "Ahmed Fathy"
