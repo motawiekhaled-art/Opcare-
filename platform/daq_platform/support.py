@@ -30,6 +30,7 @@ import json
 import logging
 import re
 import secrets
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -45,6 +46,8 @@ SECRET_KEYS = re.compile(r"pass(word)?|passphrase|secret|token|private|api[_-]?k
 URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s:]*(:[^/@\s]*)?@")        # rtsp://admin:pw@cam → rtsp://***@cam
 INLINE_SECRET = re.compile(r"""(?i)(["']?\b(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|key|auth|community|psk|cookie)["']?)(\s*[=:]\s*|\s+(?=["']?[^\s"']{6,}))(["']?)([^\s,;&"'}]+)""")
 BEARER = re.compile(r"(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{8,}")
+_TS_LOCK = threading.Lock()
+_LAST_TS = 0
 SKEW_MS = 5 * 60_000            # a signed message more than 5 minutes off the desk's clock is refused (no replay)
 MAX_HEARTBEAT = 256 * 1024
 SILENT_RULE = {"rule_id": "support.site-silent", "name": "Site silent (remote support)", "name_ar": "موقع صامت (الدعم عن بعد)", "priority": "high",
@@ -220,8 +223,13 @@ class Support:
             raise ApiError(409, "SUPPORT_OFF", "remote support is not set up")
         body = json.dumps({"key_id": s["key_id"], "health": await self.health()}).encode()
         now = self.clock()
+        if not hasattr(self, "_send_lock"):
+            self._send_lock = asyncio.Lock()
         try:
-            resp = await asyncio.to_thread(self._post, s["url"] + "/api/support/heartbeat", body, "application/json")
+            # one heartbeat at a time: the desk refuses a heartbeat signed before the last one it received, so the
+            # loop's heartbeat and an admin's "send now" must not overtake each other on the way
+            async with self._send_lock:
+                resp = await asyncio.to_thread(self._post, s["url"] + "/api/support/heartbeat", body, "application/json")
             ok, err = True, None
         except Exception as e:                             # noqa: BLE001 – recorded and shown to the admin
             resp, ok, err = {}, False, str(e)[:200]
@@ -244,7 +252,9 @@ class Support:
         return self.link_status()
 
     def _post(self, url: str, body: bytes, ctype: str, query: str = "", request_id: str = "") -> dict:
-        ts = int(time.time() * 1000)
+        with _TS_LOCK:                                      # strictly increasing, even two messages in one millisecond
+            global _LAST_TS
+            ts = _LAST_TS = max(int(time.time() * 1000), _LAST_TS + 1)
         req = urllib.request.Request(url + query, data=body, method="POST", headers={
             "Content-Type": ctype, "X-Opcare-Key": self.settings["key_id"], "X-Opcare-Time": str(ts),
             "X-Opcare-Signature": sign(self.key, body, ts, request_id), "User-Agent": "opcare-platform-support"})
