@@ -425,7 +425,7 @@ def numbers_in(text: str) -> list[float]:
             v = float(raw)
         except ValueError:
             continue
-        if 1900 <= v <= 2100 and v == int(v):
+        if 1900 <= v <= 2100 and v == int(v) and "." not in raw:   # a year ("2026"), not a figure such as "2034.0 m³"
             continue
         out.append(v)
     return out
