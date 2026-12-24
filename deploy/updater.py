@@ -19,7 +19,8 @@ For each new request the updater:
      upgrading from it; for an offline file, update.json signed the same way and images.tar matching its signed SHA-256,
      an uncompressed tar holding only opcare/daq-platform:<version> and opcare/edge-agent:<version>;
   2. backs up the database (pg_dump, checked with pg_restore --list) and the secrets into its own folder;
-  3. gets the images: docker pull by digest, or docker load of the checked copy;
+  3. gets the images: docker load of the checked copy, or docker pull by digest where deploy/.env says
+     OPCARE_UPDATE_SOURCE=online (customer servers take offline files only, the default);
   4. writes its journal, sets OPCARE_VERSION in deploy/.env and runs docker compose up -d;
   5. waits up to 5 minutes for the platform (healthy) and the edge agent (running) on the new images;
   6. if they do not come up: the previous OPCARE_VERSION; if the schema changed, the backup restored into
@@ -474,6 +475,8 @@ class Updater:
             if channel not in ("stable", "preview"):
                 raise Refused(f"OPCARE_UPDATE_CHANNEL must be stable or preview, not {channel}")
             self.say(f"update {current} → {res['version']} requested by {str(req.get('requested_by'))[:60]}")
+            if req.get("file") is None and env.get("OPCARE_UPDATE_SOURCE", "offline") != "online":
+                raise Refused("this server takes updates from offline files only (OPCARE_UPDATE_SOURCE=offline in deploy/.env)")
             entry, images = self.check(req, allow_dev, current, channel)
             schema = self.schema()
             dump = self.backup(current)
