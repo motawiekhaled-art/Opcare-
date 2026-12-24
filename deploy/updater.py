@@ -1,25 +1,30 @@
 """The host's updater (roadmap step 8.3): installs the update the admin chose under Admin → Updates, and rolls back if
-the new version does not come up. Runs on the server as root, next to deploy/docker-compose.yml; standard library and
-`cryptography` only (like deploy/offline.py).
+the new version does not come up. Runs on the server as root; standard library and `cryptography` only.
 
-    sudo python3 deploy/updater.py install      # a systemd timer runs "updater.py run" every minute
-    sudo python3 deploy/updater.py run          # once: handle the waiting request, if any
+    sudo python3 deploy/updater.py install      # copies itself to /usr/local/lib/opcare/, a systemd timer runs it every minute
+    sudo python3 deploy/updater.py run          # once: finish an interrupted update, then handle the waiting request
     python3 deploy/updater.py status
 
-The platform writes deploy/updates/request.json (bind-mounted into the container) and never touches Docker itself.
+Trust. The platform (a container, uid 10002) writes deploy/updates/request.json and reads result.json there; it never
+touches Docker. The updater treats that folder as hostile: everything in it is opened without following links, must be
+a regular file and is size-capped; offline update files are COPIED into the updater's own folder
+(/var/lib/opcare-updater, root only, 0700) before anything is checked, and only the copy is ever used; result.json is
+written as a new file renamed into place. Backups, the journal and what the updater remembers live in its own folder,
+never in the shared one. Values from the request are validated; the version installed comes from Opcare's signature.
+
 For each new request the updater:
-
-  1. checks the release is Opcare's: the signed feed or the offline file's signed update.json, with its own copy of
-     the release keys (it trusts no word of the platform), and the offline images' SHA-256;
-  2. backs up the database (pg_dump) and the secrets (.env, secrets/, the broker's password file) into
-     deploy/updates/backups/;
-  3. gets the images: docker pull by digest (name@sha256:…), or docker load from the offline file;
-  4. sets OPCARE_VERSION in deploy/.env and runs docker compose up -d (no build, no other pull);
-  5. waits up to 5 minutes for the platform container to run the new image and report healthy;
-  6. if it does not: puts the previous OPCARE_VERSION back, restores the database from the backup, starts the previous
-     version and reports "rolled_back".
-
-The result goes to deploy/updates/result.json; the platform shows it under Admin → Updates and in the audit trail.
+  1. checks the release is Opcare's: the signed feed (with its own copy of the release keys, which must be production
+     keys unless deploy/.env says OPCARE_ALLOW_DEV_UPDATES=1), newer than the last feed it accepted, on this server's
+     channel (OPCARE_UPDATE_CHANNEL in deploy/.env, stable by default), strictly newer than the version running, and
+     upgrading from it; for an offline file, update.json signed the same way and images.tar matching its signed SHA-256,
+     holding only opcare/daq-platform:<version> and opcare/edge-agent:<version>;
+  2. backs up the database (pg_dump, checked with pg_restore --list) and the secrets into its own folder;
+  3. gets the images: docker pull by digest, or docker load of the checked copy;
+  4. writes its journal, sets OPCARE_VERSION in deploy/.env and runs docker compose up -d;
+  5. waits up to 5 minutes for the platform (healthy) and the edge agent (running) on the new images;
+  6. if they do not come up: the previous OPCARE_VERSION, the database restored from the backup (a fresh database,
+     TimescaleDB's pre/post restore), the previous version started; the result says whether the restore succeeded.
+An update cut short (a reboot, a crash) is finished or rolled back at the next run, from the journal.
 """
 from __future__ import annotations
 
@@ -32,29 +37,38 @@ import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
-import tempfile
 import time
 
 HERE = pathlib.Path(__file__).resolve().parent
 
-# A copy of platform/daq_platform/release_keys.py (checked equal by platform/tests/test_updates.py).
+# A copy of platform/daq_platform/release_keys.py (checked equal by platform/tests/test_updates.py and the release).
 TRUSTED: dict[str, tuple[str, str]] = {
     "opcare-release-dev-1": ("iyPM7/OMDpplFklpfhqHI48PxiaT/3XkTXgtksmM1bo=", "development"),
     # "opcare-release-1": ("<the public key printed by keygen>", "production"),
 }
-VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.]+))?$")
-DIGEST_RE = re.compile(r"^[\w./:-]+@sha256:[0-9a-f]{64}$")
+VERSION_RE = re.compile(r"^(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:-([0-9A-Za-z]{1,20}(?:\.[0-9A-Za-z]{1,20}){0,4}))?$")
+DIGEST_RE = re.compile(r"^[\w./:-]{1,200}@sha256:[0-9a-f]{64}$")
+FILE_RE = re.compile(r"^opcare-update-[0-9A-Za-z.\-]{1,40}\.tar$")
+ID_RE = re.compile(r"^[\w.-]{1,64}$")
 LOCAL = {"platform": "opcare/daq-platform", "edge": "opcare/edge-agent"}
+STATE = pathlib.Path(os.environ.get("OPCARE_UPDATER_STATE", "/var/lib/opcare-updater"))
+INSTALLED = pathlib.Path("/usr/local/lib/opcare/updater.py")
+O_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+O_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
 
 UNIT = """[Unit]
 Description=Opcare platform updater (installs the update chosen under Admin -> Updates)
 After=docker.service
 [Service]
 Type=oneshot
-ExecStart={python} {script} run
+ExecStart={python} {script} --deploy {deploy} run
+ProtectSystem=full
+NoNewPrivileges=yes
+PrivateTmp=yes
 """
 TIMER = """[Unit]
 Description=Run the Opcare updater every minute
@@ -70,47 +84,97 @@ class Refused(Exception):
     pass
 
 
-def pv(v: str) -> tuple:
-    m = VERSION_RE.match(str(v or ""))
+def pv(v) -> tuple:
+    m = VERSION_RE.match(v) if isinstance(v, str) else None
     if not m:
-        raise Refused(f"not a version: {v!r}")
+        raise Refused(f"not a version: {str(v)[:40]!r}")
     a, b, c, pre = m.groups()
-    return (int(a), int(b), int(c), (1,) if not pre else (0,) + tuple(int(x) if x.isdigit() else x for x in pre.split(".")))
+    # pre-release parts as (0, number, "") or (1, 0, text): numbers and words never meet in a comparison
+    parts = tuple((0, int(x), "") if x.isdigit() else (1, 0, x) for x in pre.split(".")) if pre else ()
+    return (int(a), int(b), int(c), (1,) if not pre else (0,) + parts)
 
 
 def canonical(doc) -> bytes:
     return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
+def signed_bytes(what: str, doc) -> bytes:
+    """What the signature covers: the kind of document and the document (a feed cannot pass for an update file)."""
+    return canonical({"kind": what, "doc": doc})
+
+
 def verify(doc: dict, what: str, allow_dev: bool) -> dict:
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    key = TRUSTED.get(str((doc or {}).get("key_id")))
+    if not isinstance(doc, dict) or not isinstance(doc.get(what), dict):
+        raise Refused(f"not a signed {what}")
+    key = TRUSTED.get(str(doc.get("key_id")))
     if not key or (key[1] == "development" and not allow_dev):
-        raise Refused(f"signed with a key this server does not trust ({(doc or {}).get('key_id')})")
+        raise Refused(f"signed with a key this server does not trust ({str(doc.get('key_id'))[:40]})")
     try:
-        Ed25519PublicKey.from_public_bytes(base64.b64decode(key[0])).verify(base64.b64decode(str(doc.get("signature") or "")), canonical(doc[what]))
-    except (InvalidSignature, ValueError, KeyError, TypeError):
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(key[0])).verify(base64.b64decode(str(doc.get("signature") or "")), signed_bytes(what, doc[what]))
+    except (InvalidSignature, ValueError, TypeError):
         raise Refused(f"the {what}'s signature does not match") from None
     return doc[what]
 
 
+# ---------------------------------------------------------------- files in the shared (hostile) folder
+def open_dir(path: pathlib.Path, dir_fd: int | None = None) -> int:
+    return os.open(str(path), os.O_RDONLY | O_DIRECTORY | O_NOFOLLOW, dir_fd=dir_fd)
+
+
+def open_regular(dir_fd: int, name: str) -> int:
+    """A regular file in the shared folder, opened without following a link; anything else is refused."""
+    fd = os.open(name, os.O_RDONLY | O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0), dir_fd=dir_fd)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise Refused(f"{name} is not a regular file")
+    return fd
+
+
+def read_small(dir_fd: int, name: str, cap: int = 4 * 1024 * 1024) -> bytes:
+    fd = open_regular(dir_fd, name)
+    with os.fdopen(fd, "rb") as f:
+        data = f.read(cap + 1)
+    if len(data) > cap:
+        raise Refused(f"{name} is too large")
+    return data
+
+
+def write_replace(dir_fd: int, name: str, data: bytes, mode: int = 0o644) -> None:
+    """A new file, renamed into place: never writes through a link or into a file someone else prepared."""
+    tmp = f".{name}.{os.getpid()}.tmp"
+    try:
+        os.unlink(tmp, dir_fd=dir_fd)                       # removes a planted link itself, never its target
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | O_NOFOLLOW, mode, dir_fd=dir_fd)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+
+
+def private_file(path: pathlib.Path):
+    """A new file in the updater's own folder, 0600, refused if anything is already there."""
+    return os.fdopen(os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | O_NOFOLLOW, 0o600), "wb")
+
+
 class Host:
-    """What the updater does to the server: commands and files. Tests replace it."""
+    """What the updater does to the server: commands. Tests replace it."""
 
     def __init__(self, deploy: pathlib.Path):
         self.deploy = deploy
         self.compose = ["docker", "compose", "-f", str(deploy / "docker-compose.yml")]
 
-    def run(self, *cmd: str, out: pathlib.Path | None = None, stdin: pathlib.Path | None = None, check: bool = True) -> str:
-        if out:
-            with open(out, "wb") as f:
-                subprocess.run(cmd, check=check, stdout=f)
+    def run(self, *cmd: str, out=None, stdin: pathlib.Path | None = None, check: bool = True) -> str:
+        if out is not None:
+            subprocess.run(cmd, check=check, stdout=out)
             return ""
         if stdin:
             with open(stdin, "rb") as f:
-                subprocess.run(cmd, check=check, stdin=f)
-            return ""
+                return subprocess.run(cmd, check=check, stdin=f, capture_output=True, text=True).stdout
         return subprocess.run(cmd, check=check, capture_output=True, text=True).stdout
 
     def sleep(self, s: float) -> None:
@@ -118,9 +182,10 @@ class Host:
 
 
 class Updater:
-    def __init__(self, deploy: pathlib.Path = HERE, host: Host | None = None, wait_s: int = 300):
+    def __init__(self, deploy: pathlib.Path = HERE, host: Host | None = None, wait_s: int = 300, state: pathlib.Path | None = None):
         self.deploy = deploy
         self.dir = deploy / "updates"
+        self.state = state or STATE
         self.host = host or Host(deploy)
         self.wait_s = wait_s
         self.log: list[str] = []
@@ -130,10 +195,35 @@ class Updater:
         self.log.append(line)
         print(line, flush=True)
 
-    # -- .env
+    # -- its own folder
+    def prepare(self) -> None:
+        for d in (self.state, self.state / "backups", self.state / "work"):
+            d.mkdir(mode=0o700, parents=True, exist_ok=True)
+            st = os.lstat(d)
+            if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                raise SystemExit(f"{d} must be a directory")
+            os.chmod(d, 0o700)
+            if hasattr(os, "geteuid") and os.geteuid() == 0 and st.st_uid != 0:
+                raise SystemExit(f"{d} must belong to root")
+
+    def remembered(self) -> dict:
+        try:
+            return json.loads((self.state / "state.json").read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def remember(self, **kv) -> None:
+        st = {**self.remembered(), **kv}
+        tmp = self.state / "state.json.tmp"
+        tmp.unlink(missing_ok=True)
+        with private_file(tmp) as f:
+            f.write(json.dumps(st, indent=1).encode())
+        os.replace(tmp, self.state / "state.json")
+
+    # -- deploy/.env (root's; the container never sees it)
     def env(self) -> dict:
-        f = self.deploy / ".env"
         out = {}
+        f = self.deploy / ".env"
         if f.exists():
             for line in f.read_text().splitlines():
                 if "=" in line and not line.lstrip().startswith("#"):
@@ -142,155 +232,305 @@ class Updater:
         return out
 
     def set_version(self, v: str) -> None:
+        pv(v)
         f = self.deploy / ".env"
         lines = f.read_text().splitlines() if f.exists() else []
         lines = [ln for ln in lines if not ln.startswith("OPCARE_VERSION=")] + [f"OPCARE_VERSION={v}"]
-        tmp = f.with_suffix(".tmp")
-        tmp.write_text("\n".join(lines) + "\n")
-        os.chmod(tmp, 0o600)
-        tmp.replace(f)
+        tmp = f.with_name(".env.updater.tmp")
+        tmp.unlink(missing_ok=True)
+        with private_file(tmp) as fh:
+            fh.write(("\n".join(lines) + "\n").encode())
+        os.replace(tmp, f)
 
     # -- the request
     def pending(self) -> dict | None:
         try:
-            req = json.loads((self.dir / "request.json").read_text())
-        except (OSError, ValueError):
+            fd = open_dir(self.dir)
+        except OSError:
             return None
         try:
-            res = json.loads((self.dir / "result.json").read_text())
-            if res.get("request_id") == req.get("request_id"):
+            try:
+                req = json.loads(read_small(fd, "request.json", 4 * 1024 * 1024))
+            except (OSError, ValueError, Refused):
                 return None
-        except (OSError, ValueError):
-            pass
-        return req
+            if not isinstance(req, dict) or not ID_RE.match(str(req.get("request_id") or "")):
+                return None
+            if req["request_id"] in self.remembered().get("handled", []):
+                return None
+            return req
+        finally:
+            os.close(fd)
 
-    def check(self, req: dict, allow_dev: bool, current: str) -> tuple[dict, pathlib.Path | None]:
-        """The signed release entry for the request, and the offline file (or None)."""
+    def check(self, req: dict, allow_dev: bool, current: str, channel: str) -> tuple[dict, pathlib.Path | None]:
+        """The signed release entry for the request, and the checked copy of the offline images (or None)."""
         version = req.get("version")
-        if req.get("file"):
-            f = self.dir / "incoming" / pathlib.Path(str(req["file"])).name
-            with tarfile.open(f) as t:
+        pv(version)
+        work = self.state / "work"
+        images = None
+        if req.get("file") is not None:
+            name = req["file"]
+            if not isinstance(name, str) or not FILE_RE.match(name):
+                raise Refused("not an update file name")
+            copy = work / f"{req['request_id']}.tar"
+            self.copy_in(name, copy)
+            with tarfile.open(copy) as t:
                 entry = verify(json.loads(t.extractfile("update.json").read(1 << 20)), "update", allow_dev)
+                member = t.getmember("images.tar")
+                if not member.isfile():
+                    raise Refused("images.tar is not a file")
+                images = work / f"{req['request_id']}-images.tar"
                 h = hashlib.sha256()
-                src = t.extractfile("images.tar")
-                for chunk in iter(lambda: src.read(1 << 20), b""):
-                    h.update(chunk)
+                images.unlink(missing_ok=True)
+                with t.extractfile(member) as src, private_file(images) as dst:
+                    for chunk in iter(lambda: src.read(1 << 20), b""):
+                        h.update(chunk)
+                        dst.write(chunk)
+            copy.unlink()
             if h.hexdigest() != (entry.get("offline") or {}).get("images_sha256"):
                 raise Refused("images.tar does not match the signed SHA-256")
+            self.only_opcare(images, str(entry.get("version")))
         else:
             feed = verify(req.get("signed_feed") or {}, "feed", allow_dev)
-            entry = next((e for e in feed.get("versions") or [] if e.get("version") == version), None)
+            if feed.get("channel") != channel:
+                raise Refused(f"the feed is for the {feed.get('channel')} channel, this server follows {channel}")
+            last = self.remembered().get("issued", {}).get(channel)
+            if last and str(feed.get("issued") or "") < last:
+                raise Refused(f"the feed was issued {feed.get('issued')}, before one already used ({last})")
+            entry = next((e for e in feed.get("versions") or [] if isinstance(e, dict) and e.get("version") == version), None)
             if not entry:
                 raise Refused(f"{version} is not in the signed feed")
-            f = None
+            req["_issued"] = feed.get("issued")
         if entry.get("version") != version:
             raise Refused(f"the signed release is {entry.get('version')}, the request {version}")
+        if channel == "stable" and pv(version)[3] != (1,):
+            raise Refused(f"{version} is a preview: this server follows the stable channel")
         for k in ("platform", "edge"):
             if not DIGEST_RE.match(str((entry.get("images") or {}).get(k) or "")):
                 raise Refused(f"the {k} image is not pinned by digest")
-        if pv(version) <= pv(current) and not req.get("reinstall"):
-            raise Refused(f"{version} is not newer than {current}")
+        if pv(version) <= pv(current):
+            raise Refused(f"{version} is not newer than {current}: going back to an older release is refused")
         if pv(entry.get("min_from") or "1.0.0") > pv(current):
             raise Refused(f"{version} upgrades from {entry.get('min_from')} or later; this server runs {current}")
-        return entry, f
+        return entry, images
+
+    def copy_in(self, name: str, dest: pathlib.Path, cap: int = 16 * 1024 ** 3) -> None:
+        """The offline file copied out of the shared folder (no link followed) into the updater's own folder."""
+        dfd = open_dir(self.dir)
+        try:
+            ifd = open_dir(pathlib.Path("incoming"), dir_fd=dfd)
+            try:
+                fd = open_regular(ifd, name)
+            finally:
+                os.close(ifd)
+        finally:
+            os.close(dfd)
+        n = 0
+        dest.unlink(missing_ok=True)
+        with os.fdopen(fd, "rb") as src, private_file(dest) as dst:
+            for chunk in iter(lambda: src.read(1 << 20), b""):
+                n += len(chunk)
+                if n > cap:
+                    raise Refused("the update file is too large")
+                dst.write(chunk)
+
+    def only_opcare(self, images: pathlib.Path, version: str) -> None:
+        """images.tar (docker save) may carry only Opcare's two images of this version: an update never replaces the
+        database's or the broker's image, nor any other."""
+        allowed = {f"{LOCAL['platform']}:{version}", f"{LOCAL['edge']}:{version}"}
+        tags = set()
+        with tarfile.open(images) as t:
+            names = t.getnames()
+            if "manifest.json" in names:
+                for m in json.loads(t.extractfile("manifest.json").read(1 << 20)):
+                    tags |= set(m.get("RepoTags") or [])
+            if "index.json" in names:
+                for m in json.loads(t.extractfile("index.json").read(1 << 20)).get("manifests", []):
+                    a = m.get("annotations") or {}
+                    for k in ("io.containerd.image.name", "org.opencontainers.image.ref.name"):
+                        v = a.get(k)
+                        if v and ":" in v:
+                            tags.add(v[len("docker.io/"):] if v.startswith("docker.io/") else v)
+        if not tags or not tags <= allowed:
+            raise Refused(f"the update's images must be {sorted(allowed)} only, not {sorted(tags - allowed) or 'untagged'}")
 
     def backup(self, current: str) -> pathlib.Path:
-        b = self.dir / "backups"
-        b.mkdir(parents=True, exist_ok=True)
+        b = self.state / "backups"
         stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
         dump = b / f"opcare-{current}-{stamp}.dump"
-        self.host.run(*self.host.compose, "exec", "-T", "db", "pg_dump", "-U", "opcare", "-Fc", "opcare", out=dump)
-        if not dump.exists() or dump.stat().st_size == 0:
+        with private_file(dump) as f:
+            self.host.run(*self.host.compose, "exec", "-T", "db", "pg_dump", "-U", "opcare", "-Fc", "opcare", out=f)
+        if dump.stat().st_size == 0:
             raise Refused("the database backup is empty")
+        listing = self.host.run(*self.host.compose, "exec", "-T", "db", "pg_restore", "--list", stdin=dump)
+        if not listing.strip():
+            raise Refused("the database backup cannot be read back (pg_restore --list)")
         sec = b / f"opcare-secrets-{current}-{stamp}.tgz"
-        with tarfile.open(sec, "w:gz") as t:
+        with private_file(sec) as f, tarfile.open(fileobj=f, mode="w:gz") as t:
             for name in (".env", "secrets", "mosquitto/passwd"):
                 if (self.deploy / name).exists():
                     t.add(self.deploy / name, arcname=name)
-        os.chmod(sec, 0o600)
-        self.say(f"backed up the database ({dump.stat().st_size:,} bytes) and the secrets")
+        self.say(f"backed up the database ({dump.stat().st_size:,} bytes, readable) and the secrets into {b}")
         return dump
 
-    def images(self, entry: dict, f: pathlib.Path | None) -> None:
+    def images(self, entry: dict, images: pathlib.Path | None) -> None:
         v = entry["version"]
-        if f:
-            with tempfile.TemporaryDirectory(dir=self.dir) as tmp, tarfile.open(f) as t:
-                try:
-                    t.extract("images.tar", tmp, filter="data")
-                except TypeError:                         # Python before 3.12: one fixed, known member name
-                    t.extract("images.tar", tmp)  # nosec B202 – only images.tar, after its signed SHA-256 matched
-                self.host.run("docker", "load", "-i", str(pathlib.Path(tmp) / "images.tar"))
-            self.say(f"loaded the images of {v} from {f.name}")
+        if images:
+            out = self.host.run("docker", "load", "-i", str(images))
+            loaded = {ln.split(":", 1)[1].strip() for ln in out.splitlines() if ln.startswith("Loaded image:")}
+            if loaded - {f"{LOCAL['platform']}:{v}", f"{LOCAL['edge']}:{v}"}:
+                raise Refused(f"docker loaded unexpected images: {sorted(loaded)}")
+            images.unlink(missing_ok=True)
+            self.say(f"loaded the images of {v} from the checked copy of the offline file")
         else:
             for k, ref in entry["images"].items():
+                if k not in LOCAL:
+                    continue
                 self.host.run("docker", "pull", ref)
                 self.host.run("docker", "tag", ref, f"{LOCAL[k]}:{v}")
             self.say(f"pulled the images of {v} by digest")
 
     def healthy_on(self, version: str) -> bool:
-        want = self.host.run("docker", "image", "inspect", "-f", "{{.Id}}", f"{LOCAL['platform']}:{version}", check=False).strip()
+        want = {k: self.host.run("docker", "image", "inspect", "-f", "{{.Id}}", f"{LOCAL[k]}:{version}", check=False).strip() for k in LOCAL}
         t0 = time.monotonic()
         while time.monotonic() - t0 < self.wait_s:
-            cid = self.host.run(*self.host.compose, "ps", "-q", "platform", check=False).strip()
-            if cid:
-                got = self.host.run("docker", "inspect", "-f", "{{.Image}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", cid, check=False).split()
-                if got and want and got[0] == want and got[-1] == "healthy":
-                    return True
+            if self._on("platform", want["platform"], healthy=True) and self._on("edge", want["edge"], healthy=False, optional=True):
+                return True
             self.host.sleep(5)
         return False
+
+    def _on(self, service: str, image_id: str, healthy: bool, optional: bool = False) -> bool:
+        cid = self.host.run(*self.host.compose, "ps", "-q", service, check=False).strip()
+        if not cid:
+            return optional
+        got = self.host.run("docker", "inspect", "-f", "{{.Image}} {{.State.Running}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", cid, check=False).split()
+        if not got or not image_id or got[0] != image_id or (len(got) > 1 and got[1] != "true"):
+            return False
+        return got[-1] == "healthy" if healthy else True
 
     def up(self) -> None:
         self.host.run(*self.host.compose, "up", "-d", "--no-build", "--pull", "never")
 
+    # -- journal: an update cut short is finished or rolled back
+    def journal(self, doc: dict | None) -> None:
+        j = self.state / "journal.json"
+        if doc is None:
+            j.unlink(missing_ok=True)
+            return
+        tmp = self.state / "journal.json.tmp"
+        tmp.unlink(missing_ok=True)
+        with private_file(tmp) as f:
+            f.write(json.dumps(doc).encode())
+        os.replace(tmp, j)
+
+    def recover(self) -> dict | None:
+        try:
+            j = json.loads((self.state / "journal.json").read_text())
+        except (OSError, ValueError):
+            return None
+        self.say(f"an update to {j.get('version')} was cut short: checking it")
+        res = {"request_id": j.get("request_id"), "version": j.get("version"), "from": j.get("from"), "started": j.get("started")}
+        if self.healthy_on(j["version"]):
+            res.update(status="done", detail=f"{j['from']} → {j['version']} (finished after an interruption)")
+        else:
+            ok = self.rollback(j["from"], pathlib.Path(j["dump"]) if j.get("dump") else None)
+            res.update(status="rolled_back" if ok else "rollback_failed",
+                       detail=f"cut short; back on {j['from']}" + ("" if ok else f" but the database restore failed: restore {j.get('dump')} by hand"))
+        self.finish(res)
+        return res
+
+    def finish(self, res: dict) -> None:
+        res.update(finished=_now(), log=self.log[-100:])
+        try:
+            fd = open_dir(self.dir)
+            try:
+                write_replace(fd, "result.json", json.dumps(res, indent=1).encode())
+            finally:
+                os.close(fd)
+        except OSError as e:
+            self.say(f"cannot write the result: {e}")
+        handled = (self.remembered().get("handled", []) + [res.get("request_id")])[-50:]
+        self.remember(handled=handled)
+        self.journal(None)
+
     def handle(self, req: dict) -> dict:
         env = self.env()
-        current = env.get("OPCARE_VERSION") or req.get("from") or "1.0.0"
-        allow_dev = env.get("OPCARE_ALLOW_DEV_UPDATES") == "1"
-        res = {"request_id": req.get("request_id"), "version": req.get("version"), "from": current, "started": _now()}
+        res = {"request_id": req.get("request_id"), "version": str(req.get("version"))[:40], "started": _now()}
         dump = None
+        current = env.get("OPCARE_VERSION")
         try:
-            self.say(f"update {current} → {req.get('version')} requested by {req.get('requested_by')}")
-            entry, f = self.check(req, allow_dev, current)
+            if not current:
+                raise Refused("OPCARE_VERSION is not set in deploy/.env")
+            res["from"] = current
+            allow_dev = env.get("OPCARE_ALLOW_DEV_UPDATES") == "1"
+            channel = env.get("OPCARE_UPDATE_CHANNEL", "stable")
+            if channel not in ("stable", "preview"):
+                raise Refused(f"OPCARE_UPDATE_CHANNEL must be stable or preview, not {channel}")
+            self.say(f"update {current} → {res['version']} requested by {str(req.get('requested_by'))[:60]}")
+            entry, images = self.check(req, allow_dev, current, channel)
             dump = self.backup(current)
-            self.images(entry, f)
+            self.images(entry, images)
+            self.journal({"request_id": req["request_id"], "version": entry["version"], "from": current, "dump": str(dump), "started": res["started"]})
             self.set_version(entry["version"])
             self.up()
             if self.healthy_on(entry["version"]):
                 self.say(f"{entry['version']} is running and healthy")
                 res.update(status="done", detail=f"{current} → {entry['version']}")
+                if req.get("_issued"):
+                    self.remember(issued={**self.remembered().get("issued", {}), channel: req["_issued"]})
             else:
                 self.say(f"{entry['version']} did not come up healthy in {self.wait_s} s: rolling back")
-                self.rollback(current, dump)
-                res.update(status="rolled_back", detail=f"{entry['version']} did not come up healthy; back on {current}")
+                ok = self.rollback(current, dump)
+                res.update(status="rolled_back" if ok else "rollback_failed",
+                           detail=f"{entry['version']} did not come up healthy; back on {current}" + ("" if ok else f", but the database restore failed: restore {dump} by hand"))
         except Refused as e:
             self.say(f"refused: {e}")
             res.update(status="refused", detail=str(e))
-        except (subprocess.CalledProcessError, OSError, tarfile.TarError, KeyError, ValueError) as e:
-            self.say(f"failed: {e}")
-            if dump:
-                self.rollback(current, dump)
-                res.update(status="rolled_back", detail=f"failed ({e}); back on {current}")
+        except Exception as e:                              # noqa: BLE001 – whatever happens, the server goes back
+            self.say(f"failed: {type(e).__name__}: {e}")
+            if dump and current and self.env().get("OPCARE_VERSION") != current:
+                ok = self.rollback(current, dump)
+                res.update(status="rolled_back" if ok else "rollback_failed", detail=f"failed ({e}); back on {current}")
             else:
-                res.update(status="failed", detail=str(e)[:300])
-        res.update(finished=_now(), log=self.log[-100:])
-        tmp = self.dir / "result.json.tmp"
-        tmp.write_text(json.dumps(res, indent=1))
-        tmp.replace(self.dir / "result.json")
+                res.update(status="failed", detail=f"{type(e).__name__}: {str(e)[:300]}")
+        for p in (self.state / "work").glob(f"{req.get('request_id')}*"):
+            p.unlink(missing_ok=True)
+        self.finish(res)
         return res
 
-    def rollback(self, previous: str, dump: pathlib.Path | None) -> None:
+    def rollback(self, previous: str, dump: pathlib.Path | None) -> bool:
+        """The previous version, and the database as it was before the update. True if all of it worked."""
+        ok = True
         self.set_version(previous)
+        c = self.host.compose
         try:
-            self.host.run(*self.host.compose, "stop", "platform", "edge", check=False)
+            self.host.run(*c, "stop", "platform", "edge", check=False)
             if dump:
-                self.host.run(*self.host.compose, "exec", "-T", "db", "pg_restore", "-U", "opcare", "-d", "opcare", "--clean", "--if-exists",
-                              stdin=dump, check=False)
-                self.say("restored the database from the backup")
+                for sql, db in (("DROP DATABASE IF EXISTS opcare WITH (FORCE)", "postgres"), ("CREATE DATABASE opcare OWNER opcare", "postgres"),
+                                ("CREATE EXTENSION IF NOT EXISTS timescaledb; SELECT timescaledb_pre_restore();", "opcare")):
+                    self.host.run(*c, "exec", "-T", "db", "psql", "-U", "opcare", "-d", db, "-v", "ON_ERROR_STOP=1", "-c", sql)
+                self.host.run(*c, "exec", "-T", "db", "pg_restore", "-U", "opcare", "-d", "opcare", "--no-owner", "--exit-on-error", stdin=dump)
+                self.host.run(*c, "exec", "-T", "db", "psql", "-U", "opcare", "-d", "opcare", "-v", "ON_ERROR_STOP=1", "-c", "SELECT timescaledb_post_restore();")
+                self.say(f"restored the database from {dump.name}")
+        except subprocess.CalledProcessError as e:
+            ok = False
+            self.say(f"the database restore failed ({e}): restore {dump} by hand (admin manual, chapter 10)")
+        try:
             self.up()
-            ok = self.healthy_on(previous)
-            self.say(f"rolled back to {previous}" + ("" if ok else " (not healthy yet: check docker compose ps)"))
+            if not self.healthy_on(previous):
+                ok = False
+                self.say(f"{previous} is not healthy yet: check docker compose ps")
+            else:
+                self.say(f"rolled back to {previous}")
         except (subprocess.CalledProcessError, OSError) as e:
-            self.say(f"roll back needs a hand: {e}")
+            ok = False
+            self.say(f"starting {previous} failed: {e}")
+        return ok
+
+    def run_once(self) -> dict | None:
+        self.prepare()
+        res = self.recover()
+        req = self.pending()
+        return self.handle(req) if req else res
 
 
 def _now() -> str:
@@ -299,33 +539,42 @@ def _now() -> str:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--deploy", default=str(HERE), help="the deploy folder (docker-compose.yml, .env, updates/)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("run")
     sub.add_parser("status")
     sub.add_parser("install")
     a = ap.parse_args(argv)
-    u = Updater()
+    deploy = pathlib.Path(a.deploy).resolve()
+    u = Updater(deploy)
     if a.cmd == "status":
         for n in ("request.json", "result.json"):
             p = u.dir / n
-            print(f"{n}: {p.read_text() if p.exists() else '(none)'}")
+            print(f"{n}: {p.read_text() if p.is_file() and not p.is_symlink() else '(none)'}")
+        print(f"state: {u.remembered()}")
         return
     if a.cmd == "install":
         if shutil.which("systemctl") is None:
-            raise SystemExit("systemd not found: run 'updater.py run' every minute from cron or the site's scheduler")
-        u.dir.mkdir(exist_ok=True)
-        (u.dir / "incoming").mkdir(exist_ok=True)
+            raise SystemExit("systemd not found: run 'updater.py --deploy <folder> run' every minute from cron or the site's scheduler")
+        if os.geteuid() != 0:
+            raise SystemExit("run as root (sudo)")
+        u.prepare()
         for d in (u.dir, u.dir / "incoming"):
+            d.mkdir(exist_ok=True)
             os.chown(d, 10002, 10002)                      # the platform container's user (deploy/setup.py OPCARE_UID) writes requests
-        pathlib.Path("/etc/systemd/system/opcare-updater.service").write_text(UNIT.format(python=sys.executable, script=pathlib.Path(__file__).resolve()))
+        INSTALLED.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(pathlib.Path(__file__).resolve(), INSTALLED)    # root's copy: the checkout may belong to someone else
+        os.chown(INSTALLED, 0, 0)
+        os.chmod(INSTALLED, 0o755)
+        pathlib.Path("/etc/systemd/system/opcare-updater.service").write_text(UNIT.format(python=sys.executable, script=INSTALLED, deploy=deploy))
         pathlib.Path("/etc/systemd/system/opcare-updater.timer").write_text(TIMER)
         subprocess.run(["systemctl", "daemon-reload"], check=True)
         subprocess.run(["systemctl", "enable", "--now", "opcare-updater.timer"], check=True)
-        print("the updater runs every minute (systemctl status opcare-updater.timer)")
+        print(f"the updater runs every minute from {INSTALLED} (systemctl status opcare-updater.timer); "
+              "run 'install' again after an update that changes deploy/updater.py")
         return
-    req = u.pending()
-    if req:
-        res = u.handle(req)
+    res = u.run_once()
+    if res:
         print(json.dumps({k: v for k, v in res.items() if k != "log"}))
 
 

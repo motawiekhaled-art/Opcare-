@@ -62,6 +62,7 @@ def test_versions_keys_and_signatures(monkeypatch):
         rel.entry("1.0.1", platform_image="ghcr.io/opcare/daq-platform:1.0.1", edge_image=IMG["edge_image"])   # not pinned
     with pytest.raises(SystemExit):
         rel.sign({"x": 1}, "feed", key_id="opcare-release-1")            # the production id without its key
+    assert rel.check_keys("opcare-release-dev-1") == 1 and rel.check_keys("opcare-release-1") == 1   # no production key yet: no publishing
 
 
 @pytest.fixture
@@ -152,10 +153,12 @@ def test_remote_support_tells_the_site_the_latest_version(env):
     asyncio.run(run())
 
 
-def _images(tmp: pathlib.Path) -> pathlib.Path:
-    p = tmp / "images.tar"
+def _images(tmp: pathlib.Path, version: str = "1.0.3", extra: tuple = ()) -> pathlib.Path:
+    """A docker-save-like images.tar: manifest.json naming the images it carries."""
+    p = tmp / f"images-{version}-{len(extra)}.tar"
+    tags = [f"opcare/daq-platform:{version}", f"opcare/edge-agent:{version}", *extra]
     with tarfile.open(p, "w") as t:
-        data = b'{"fake": "image layers"}'
+        data = json.dumps([{"Config": "c.json", "RepoTags": [x], "Layers": []} for x in tags]).encode()
         info = tarfile.TarInfo("manifest.json")
         info.size = len(data)
         t.addfile(info, io.BytesIO(data))
@@ -192,27 +195,38 @@ def test_offline_update_files(env, tmp_path_factory):
 
 
 class FakeHost(upd_mod.Host):
-    """Docker on paper: images and containers in dicts; 'healthy' only if the image is in good."""
+    """Docker on paper: images and containers in dicts; 'healthy' only if the version is in good."""
 
-    def __init__(self, deploy, good=("1.0.0", "1.0.1", "1.0.3")):
+    def __init__(self, deploy, good=("1.0.0", "1.0.1", "1.0.3"), restore_fails=False):
         super().__init__(deploy)
-        self.cmds, self.good, self.images, self.running = [], set(good), {"opcare/daq-platform:1.0.0": "id-1.0.0"}, "1.0.0"
+        self.cmds, self.good, self.running, self.restore_fails = [], set(good), "1.0.0", restore_fails
+        self.images = {"opcare/daq-platform:1.0.0": "id-p-1.0.0", "opcare/edge-agent:1.0.0": "id-e-1.0.0"}
+        self.loaded_from = None
 
     def run(self, *cmd, out=None, stdin=None, check=True):
+        import subprocess
         self.cmds.append(" ".join(cmd))
         c = list(cmd)
-        if "pg_dump" in c and out:
-            out.write_bytes(b"PGDMP fake dump")
+        if "pg_dump" in c and out is not None:
+            out.write(b"PGDMP fake dump")
             return ""
+        if "pg_restore" in c and "--list" in c:
+            return "; Archive created\n1; TABLE public samples\n"
+        if self.restore_fails and ("pg_restore" in c or "psql" in c):
+            raise subprocess.CalledProcessError(1, c)
         if c[:2] == ["docker", "pull"]:
             return ""
         if c[:2] == ["docker", "tag"]:
-            self.images[c[3]] = f"id-{c[3].split(':')[-1]}"
+            kind = "p" if "daq-platform" in c[3] else "e"
+            self.images[c[3]] = f"id-{kind}-{c[3].split(':')[-1]}"
             return ""
         if c[:2] == ["docker", "load"]:
-            for v in ("1.0.3",):
-                self.images[f"opcare/daq-platform:{v}"] = f"id-{v}"
-            return ""
+            self.loaded_from = c[-1]
+            with tarfile.open(c[-1]) as t:
+                tags = [x for m in json.loads(t.extractfile("manifest.json").read()) for x in m["RepoTags"]]
+            for x in tags:
+                self.images[x] = f"id-{'p' if 'daq-platform' in x else 'e'}-{x.split(':')[-1]}"
+            return "".join(f"Loaded image: {x}\n" for x in tags)
         if c[:3] == ["docker", "image", "inspect"]:
             return self.images.get(c[-1], "")
         if "up" in c:
@@ -220,71 +234,137 @@ class FakeHost(upd_mod.Host):
             self.running = env["OPCARE_VERSION"]
             return ""
         if "ps" in c:
-            return "cid\n"
+            return f"cid-{c[-1]}\n"
         if c[:2] == ["docker", "inspect"]:
-            return f"id-{self.running} {'healthy' if self.running in self.good else 'starting'}"
+            kind = "p" if c[-1] == "cid-platform" else "e"
+            return f"id-{kind}-{self.running} true {'healthy' if self.running in self.good else 'starting'}"
         return ""
 
     def sleep(self, s):
         pass
 
 
-def _deploy(tmp: pathlib.Path) -> pathlib.Path:
+def _deploy(tmp: pathlib.Path, env: str = "SITE=gc\nOPCARE_VERSION=1.0.0\nOPCARE_ALLOW_DEV_UPDATES=1\n") -> pathlib.Path:
     d = tmp / "deploy"
     (d / "updates" / "incoming").mkdir(parents=True)
     (d / "secrets").mkdir()
     (d / "secrets" / "x").write_text("secret")
-    (d / ".env").write_text("SITE=gc\nOPCARE_VERSION=1.0.0\nOPCARE_ALLOW_DEV_UPDATES=1\n")
+    (d / ".env").write_text(env)
     return d
 
 
-def _req(d, version, signed=None, file=None):
-    r = {"request_id": f"r-{version}", "version": version, "from": "1.0.0", "file": file, "signed_feed": signed, "requested_by": "admin"}
+def _req(d, version, signed=None, file=None, rid=None, **more):
+    r = {"request_id": rid or f"r-{version}", "version": version, "from": "1.0.0", "file": file, "signed_feed": signed, "requested_by": "admin", **more}
     (d / "updates" / "request.json").write_text(json.dumps(r))
     return r
 
 
-def test_the_hosts_updater_installs_rolls_back_and_refuses(tmp_path):
-    # installs by digest
+def _u(d, host, tmp):
+    return upd_mod.Updater(d, host, wait_s=1, state=tmp / "state")
+
+
+def test_the_hosts_updater_installs_and_rolls_back(tmp_path):
+    # installs by digest; backups go to the updater's own folder, never the shared one
     d = _deploy(tmp_path / "a")
     host = FakeHost(d)
-    u = upd_mod.Updater(d, host, wait_s=1)
+    u = _u(d, host, tmp_path / "a")
     _req(d, "1.0.1", feed("stable", "1.0.0", "1.0.1"))
-    res = u.handle(u.pending())
+    res = u.run_once()
     assert res["status"] == "done", res
     assert "OPCARE_VERSION=1.0.1" in (d / ".env").read_text() and host.running == "1.0.1"
     assert any(c.startswith(f"docker pull ghcr.io/opcare/daq-platform@{D}") for c in host.cmds)
-    backups = sorted(p.name for p in (d / "updates" / "backups").iterdir())
-    assert any(b.endswith(".dump") for b in backups) and any("secrets" in b for b in backups)
-    assert u.pending() is None                                           # handled once
-    # a version that does not come up: rolled back to 1.0.0 and the backup
+    backups = sorted((tmp_path / "a" / "state" / "backups").iterdir())
+    assert any(b.suffix == ".dump" for b in backups) and all(oct(b.stat().st_mode)[-3:] == "600" for b in backups)
+    assert not (d / "updates" / "backups").exists()
+    assert json.loads((d / "updates" / "result.json").read_text())["status"] == "done"
+    assert u.run_once() is None                                         # handled once
+    # a version that does not come up: rolled back, the database restored into a fresh database
     d = _deploy(tmp_path / "b")
     host = FakeHost(d, good=("1.0.0",))
-    u = upd_mod.Updater(d, host, wait_s=1)
     _req(d, "1.0.2", feed("stable", "1.0.0", "1.0.2"))
-    res = u.handle(u.pending())
+    res = _u(d, host, tmp_path / "b").run_once()
     assert res["status"] == "rolled_back" and host.running == "1.0.0" and "OPCARE_VERSION=1.0.0" in (d / ".env").read_text()
-    assert any("pg_restore" in c for c in host.cmds)
-    # refused: a changed feed, not newer, the development key on a customer's server
+    assert any("timescaledb_pre_restore" in c for c in host.cmds) and any("pg_restore" in c and "--exit-on-error" in c for c in host.cmds)
+    # ... and when the restore itself fails, the result says so
     d = _deploy(tmp_path / "c")
-    host = FakeHost(d)
-    u = upd_mod.Updater(d, host, wait_s=1)
-    bad = feed("stable", "1.0.0", "1.0.1")
-    bad["feed"]["versions"][0]["images"]["platform"] = f"evil/x@sha256:{'e' * 64}"
-    _req(d, "1.0.1", bad)
-    assert u.handle(u.pending())["status"] == "refused" and not any(c.startswith("docker pull") for c in host.cmds)
-    _req(d, "1.0.0", feed("stable", "1.0.0"))
-    (d / "updates" / "request.json").write_text(json.dumps({**json.loads((d / "updates" / "request.json").read_text()), "request_id": "r2"}))
-    assert "not newer" in u.handle(u.pending())["detail"]
-    (d / ".env").write_text("SITE=gc\nOPCARE_VERSION=1.0.0\n")
-    _req(d, "1.0.1", feed("stable", "1.0.0", "1.0.1"))
-    (d / "updates" / "request.json").write_text(json.dumps({**json.loads((d / "updates" / "request.json").read_text()), "request_id": "r3"}))
-    assert "does not trust" in u.handle(u.pending())["detail"]
-    # offline: images loaded from the file
+    host = FakeHost(d, good=("1.0.0",), restore_fails=True)
+    _req(d, "1.0.2", feed("stable", "1.0.0", "1.0.2"))
+    res = _u(d, host, tmp_path / "c").run_once()
+    assert res["status"] == "rollback_failed" and "restore" in res["detail"]
+    # offline: the file is copied into the updater's folder first, and only the copy is loaded
     d = _deploy(tmp_path / "e")
     host = FakeHost(d)
     rel.package(_images(tmp_path), d / "updates" / "incoming" / "opcare-update-1.0.3.tar", rel.entry("1.0.3", **IMG))
-    u = upd_mod.Updater(d, host, wait_s=1)
     _req(d, "1.0.3", file="opcare-update-1.0.3.tar")
-    res = u.handle(u.pending())
-    assert res["status"] == "done" and any(c.startswith("docker load") for c in host.cmds) and not any(c.startswith("docker pull") for c in host.cmds)
+    res = _u(d, host, tmp_path / "e").run_once()
+    assert res["status"] == "done" and host.loaded_from.startswith(str(tmp_path / "e" / "state" / "work"))
+    # an update cut short (the process died after the switch): finished or rolled back at the next run
+    d = _deploy(tmp_path / "f")
+    host = FakeHost(d, good=("1.0.0",))
+    u = _u(d, host, tmp_path / "f")
+    u.prepare()
+    dump = tmp_path / "f" / "state" / "backups" / "x.dump"
+    dump.write_bytes(b"PGDMP")
+    u.journal({"request_id": "r-cut", "version": "1.0.2", "from": "1.0.0", "dump": str(dump), "started": "now"})
+    u.set_version("1.0.2")
+    res = u.run_once()
+    assert res["status"] == "rolled_back" and "cut short" in res["detail"] and "OPCARE_VERSION=1.0.0" in (d / ".env").read_text()
+
+
+def test_the_hosts_updater_refuses_what_the_review_proved(tmp_path):
+    import os
+    # a downgrade, even with "reinstall" in the request; a preview on a stable server; an older feed than one used
+    d = _deploy(tmp_path / "a", "SITE=gc\nOPCARE_VERSION=1.0.5\nOPCARE_ALLOW_DEV_UPDATES=1\n")
+    host = FakeHost(d)
+    u = _u(d, host, tmp_path / "a")
+    _req(d, "1.0.1", feed("stable", "1.0.0", "1.0.1"), reinstall=True)
+    assert "older release is refused" in u.run_once()["detail"]
+    _req(d, "1.1.0-rc.1", feed("preview", "1.0.5", "1.1.0-rc.1"), rid="r2")
+    assert "preview channel" in u.run_once()["detail"]
+    new = feed("stable", "1.0.5", "1.0.6", issued="2027-03-01T00:00:00Z")
+    _req(d, "1.0.6", new, rid="r3")
+    host.good.add("1.0.6")
+    assert u.run_once()["status"] == "done"
+    _req(d, "1.0.7", feed("stable", "1.0.5", "1.0.7", issued="2027-01-01T00:00:00Z"), rid="r4")
+    assert "before one already used" in u.run_once()["detail"]
+    # the development key on a customer's server
+    d = _deploy(tmp_path / "b", "SITE=gc\nOPCARE_VERSION=1.0.0\n")
+    _req(d, "1.0.1", feed("stable", "1.0.0", "1.0.1"))
+    assert "does not trust" in _u(d, FakeHost(d), tmp_path / "b").run_once()["detail"]
+    # an update file that would replace the database's image
+    d = _deploy(tmp_path / "c")
+    host = FakeHost(d)
+    rel.package(_images(tmp_path, "1.0.3", ("timescale/timescaledb:latest-pg16",)), d / "updates" / "incoming" / "opcare-update-1.0.3.tar",
+                rel.entry("1.0.3", **IMG))
+    _req(d, "1.0.3", file="opcare-update-1.0.3.tar")
+    res = _u(d, host, tmp_path / "c").run_once()
+    assert res["status"] == "refused" and "timescaledb" in res["detail"] and host.loaded_from is None
+    # links planted in the shared folder: the result's temporary file, request.json, incoming/
+    d = _deploy(tmp_path / "d")
+    victim = tmp_path / "victim.txt"
+    victim.write_text("precious")
+    upd = d / "updates"
+    for name in (".result.json.%d.tmp" % os.getpid(), "result.json.tmp"):
+        os.symlink(victim, upd / name)
+    _req(d, "1.0.1", feed("stable", "1.0.0", "1.0.1"))
+    res = _u(d, FakeHost(d), tmp_path / "d").run_once()
+    assert res["status"] == "done" and victim.read_text() == "precious" and not (upd / "result.json").is_symlink()
+    (upd / "request.json").unlink()
+    secret = tmp_path / "secret.json"
+    secret.write_text(json.dumps({"request_id": "r-link", "version": "1.0.2"}))
+    os.symlink(secret, upd / "request.json")
+    assert _u(d, FakeHost(d), tmp_path / "d").pending() is None
+    d = _deploy(tmp_path / "e")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    rel.package(_images(tmp_path), elsewhere / "opcare-update-1.0.3.tar", rel.entry("1.0.3", **IMG))
+    (d / "updates" / "incoming").rmdir()
+    os.symlink(elsewhere, d / "updates" / "incoming")
+    _req(d, "1.0.3", file="opcare-update-1.0.3.tar")
+    host = FakeHost(d)
+    res = _u(d, host, tmp_path / "e").run_once()
+    assert res["status"] == "failed" and host.loaded_from is None
+    # a strange request does not crash the updater
+    d = _deploy(tmp_path / "g")
+    (d / "updates" / "request.json").write_text(json.dumps({"request_id": "r-x", "version": ["1"], "file": {"a": 1}}))
+    assert _u(d, FakeHost(d), tmp_path / "g").run_once()["status"] in ("refused", "failed")

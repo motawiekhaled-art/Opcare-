@@ -41,7 +41,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "platform"))
 sys.path.insert(0, str(ROOT / "connectors" / "sdk-python"))
 
-from daq_platform.updates import canonical, check_entry, check_feed, parse_version, verify_signed  # noqa: E402
+from daq_platform.updates import check_entry, check_feed, parse_version, signed_bytes, verify_signed  # noqa: E402
 
 DEV_KEY = pathlib.Path(__file__).with_name("development-release-key.pem")
 DEV_KEY_ID = "opcare-release-dev-1"
@@ -58,7 +58,7 @@ def sign(doc: dict, what: str, key_pem: bytes | None = None, key_path: str | Non
     if not key_pem and not key_path and not os.environ.get("OPCARE_RELEASE_KEY") and key_id != DEV_KEY_ID:
         raise SystemExit(f"--key-id {key_id} needs its key: --key <file> or the OPCARE_RELEASE_KEY environment variable")
     k = serialization.load_pem_private_key(key_pem, password=None) if key_pem else _key(key_path)
-    return {what: doc, "key_id": key_id, "signature": base64.b64encode(k.sign(canonical(doc))).decode()}
+    return {what: doc, "key_id": key_id, "signature": base64.b64encode(k.sign(signed_bytes(what, doc))).decode()}
 
 
 def entry(version: str, platform_image: str, edge_image: str, summary: str = "", summary_ar: str = "", security: bool = False,
@@ -106,6 +106,21 @@ def package(images: pathlib.Path, out: pathlib.Path, e: dict, key_pem: bytes | N
     return doc
 
 
+def check_keys(key_id: str) -> int:
+    """0 when key_id is a production key in release_keys.py and in deploy/updater.py (and the tables are equal)."""
+    from daq_platform.release_keys import TRUSTED
+    sys.path.insert(0, str(ROOT / "deploy"))
+    import updater
+    problems = []
+    if TRUSTED != updater.TRUSTED:
+        problems.append("platform/daq_platform/release_keys.py and deploy/updater.py trust different keys")
+    if TRUSTED.get(key_id, ("", ""))[1] != "production":
+        problems.append(f"{key_id} is not a production key in release_keys.py: sites would refuse this release's updates")
+    for p in problems:
+        print(f"::error::{p}")
+    return 1 if problems else 0
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -133,6 +148,8 @@ def main() -> None:
             p.add_argument("--images", required=True)
     v = sub.add_parser("verify")
     v.add_argument("file")
+    ck = sub.add_parser("check-keys", help="a publishing release: the production key is trusted by the platform and the updater")
+    ck.add_argument("--key-id", required=True)
     a = ap.parse_args()
     if a.cmd == "keygen":
         from cryptography.hazmat.primitives import serialization
@@ -147,6 +164,8 @@ def main() -> None:
         pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         print(f"private key: {out} (keep it offline, backed up)\npublic key:  {base64.b64encode(pub).decode()}")
         return
+    if a.cmd == "check-keys":
+        sys.exit(check_keys(a.key_id))
     if a.cmd == "verify":
         os.environ.setdefault("OPCARE_ALLOW_DEV_UPDATES", "1")
         f = pathlib.Path(a.file)

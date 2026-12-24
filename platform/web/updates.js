@@ -29,7 +29,8 @@
   function toast(text, kind = "ok") { const t = $("toast"); t.textContent = text; t.dataset.kind = kind; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 6000); }
   const field = (label, input, hint) => h("label", {class: "field"}, h("span", {}, label), input, hint ? h("small", {class: "muted"}, hint) : null);
   const when = (v) => v ? new Date(typeof v === "number" ? v : v).toLocaleString(L().locale) : "—";
-  const STATUS = {requested: "Waiting for the updater", done: "Installed", rolled_back: "Rolled back", refused: "Refused by the updater", failed: "Failed"};
+  const STATUS = {requested: "Waiting for the updater", done: "Installed", rolled_back: "Rolled back", rollback_failed: "Rolled back, database to restore by hand",
+    refused: "Refused by the updater", failed: "Failed"};
   let confirmFor = null;
 
   async function open() {

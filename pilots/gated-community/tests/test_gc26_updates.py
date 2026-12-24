@@ -81,10 +81,11 @@ def test_the_update_channel(tmp_path, monkeypatch):
             st, u = await call("POST", "/api/updates/install", tok, {"version": "1.0.1"})
             assert st == 200 and u["request"]["version"] == "1.0.1"
             host = FakeHost(deploy)
-            res = upd_mod.Updater(deploy, host, wait_s=1).handle(upd_mod.Updater(deploy, host).pending())
+            res = upd_mod.Updater(deploy, host, wait_s=1, state=tmp_path / "state").run_once()
             assert res["status"] == "done", res
             assert any(c.startswith("docker pull ghcr.io/opcare/daq-platform@sha256:") for c in host.cmds)
-            assert any(b.suffix == ".dump" for b in (deploy / "updates" / "backups").iterdir())
+            assert any(b.suffix == ".dump" for b in (tmp_path / "state" / "backups").iterdir())      # the updater's own folder
+            assert not (deploy / "updates" / "backups").exists()
 
             async def recorded(status):
                 _, u = await call("GET", "/api/updates", tok)
@@ -105,10 +106,12 @@ def test_the_update_channel(tmp_path, monkeypatch):
             st, u = await call("POST", "/api/updates/install", tok, {"version": "1.0.2"})
             assert st == 200
             host = FakeHost(deploy, good=("1.0.0", "1.0.1"))
-            res = upd_mod.Updater(deploy, host, wait_s=1).handle(upd_mod.Updater(deploy, host).pending())
+            host.running = "1.0.1"
+            host.images.update({"opcare/daq-platform:1.0.1": "id-p-1.0.1", "opcare/edge-agent:1.0.1": "id-e-1.0.1"})
+            res = upd_mod.Updater(deploy, host, wait_s=1, state=tmp_path / "state").run_once()
             assert res["status"] == "rolled_back" and "OPCARE_VERSION=1.0.1" in (deploy / ".env").read_text() and host.running == "1.0.1"
             u = await wait_for(lambda: recorded("rolled_back"), "the roll back recorded")
-            assert "did not come up healthy" in u["history"][-1]["detail"]
+            assert "did not come up healthy" in u["history"][-1]["detail"] and any("timescaledb_pre_restore" in c for c in host.cmds)
 
             # an offline update file for a closed site
             rel.package(_images(tmp_path), deploy / "updates" / "incoming" / "opcare-update-1.0.3.tar", rel.entry("1.0.3", summary="Offline", **IMG))

@@ -141,6 +141,11 @@ jobs:
           name: offline
           path: opcare-*-offline.tar.gz
           retention-days: 5
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-images
+          path: opcare-*-offline-update-images.tar
+          retention-days: 5
 
   windows:
     name: Windows Server bundle
@@ -181,7 +186,7 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
-          name: offline
+          name: update-images
           path: dl
       - name: Sign the channel's feed and package the offline update file
         env:
@@ -196,10 +201,12 @@ jobs:
             if [ "$PUBLISH" = "true" ]; then echo "::error::the OPCARE_RELEASE_KEY secret is missing: make the key with tools/release/opcare_release.py keygen (docs/release/README.md)"; exit 1; fi
             kid=opcare-release-dev-1; echo "::warning::dry run: signed with the development key"; fi
           plat=$(cat dl/digest-daq-platform.txt); edge=$(cat dl/digest-edge-agent.txt)
-          tar -xzf dl/opcare-$v-offline.tar.gz "opcare-$v-offline/images.tar"
+          if [ "$PUBLISH" = "true" ] && grep -q "@sha256:0000000000000000" dl/digest-*.txt; then echo "::error::an image has no registry digest"; exit 1; fi
+          # a release must be verifiable by the sites that install it: Opcare's production key in both key tables
+          if [ "$PUBLISH" = "true" ]; then python tools/release/opcare_release.py check-keys --key-id "$kid"; fi
           summary=$(python -c "import re,sys;t=open('docs/release/$v.md').read();m=re.search(r'^> (.+)$',t,re.M);print(m.group(1) if m else 'Opcare DAQ $v')")
           python tools/release/opcare_release.py package --key-id "$kid" --version "$v" --platform-image "$plat" --edge-image "$edge" \
-            --summary "$summary" --images "opcare-$v-offline/images.tar" --out "opcare-update-$v.tar"
+            --summary "$summary" --images "dl/opcare-$v-offline-update-images.tar" --out "opcare-update-$v.tar"
           sha=$(python -c "import tarfile,json;t=tarfile.open('opcare-update-$v.tar');print(json.load(t.extractfile('update.json'))['update']['offline']['images_sha256'])")
           prev=""; [ -f "docs/release/feeds/$ch.json" ] && prev="--in docs/release/feeds/$ch.json"
           OPCARE_ALLOW_DEV_UPDATES=$([ "$kid" = opcare-release-dev-1 ] && echo 1 || echo 0) python tools/release/opcare_release.py feed --channel "$ch" $prev \

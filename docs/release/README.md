@@ -15,7 +15,8 @@ The update feeds and offline update files are signed with Opcare's release key (
 3. GitHub → Settings → Secrets and variables → Actions → *New repository secret* `OPCARE_RELEASE_KEY` with the content of
    the `.pem`. (Or keep it offline and sign each release's feed yourself with `opcare_release.py feed --key …`.)
 
-A publishing run of the Release workflow stops if the secret is missing.
+A publishing run of the Release workflow stops if the secret is missing, or if the key it signs with is not a
+production key in both tables (`opcare_release.py check-keys`): sites must be able to verify every release.
 
 ## Making a release (Khaled)
 

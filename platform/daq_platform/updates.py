@@ -71,6 +71,11 @@ def canonical(doc) -> bytes:
     return json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 
 
+def signed_bytes(what: str, doc) -> bytes:
+    """What the signature covers: the kind of document and the document (a feed cannot pass for an update file)."""
+    return canonical({"kind": what, "doc": doc})
+
+
 def verify_signed(doc: dict, what: str = "feed") -> tuple[dict, str]:
     """The signed part of a feed or update file, and the kind of key, or ApiError 400."""
     from cryptography.exceptions import InvalidSignature
@@ -82,7 +87,7 @@ def verify_signed(doc: dict, what: str = "feed") -> tuple[dict, str]:
     if not key:
         raise ApiError(400, "UPDATE_INVALID", f"signed with a key this installation does not trust ({doc.get('key_id')})")
     try:
-        Ed25519PublicKey.from_public_bytes(base64.b64decode(key[0])).verify(base64.b64decode(str(doc.get("signature") or "")), canonical(doc[what]))
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(key[0])).verify(base64.b64decode(str(doc.get("signature") or "")), signed_bytes(what, doc[what]))
     except (InvalidSignature, ValueError):
         raise ApiError(400, "UPDATE_INVALID", f"the signature does not match: the {what} was changed or not made by Opcare") from None
     return doc[what], key[1]
@@ -289,8 +294,16 @@ class Updates:
         if not inc or not inc.is_dir():
             return []
         out = []
+        cache, keep = getattr(self, "_inspected", {}), {}
         for f in sorted(inc.glob("opcare-update-*.tar"))[:20]:
-            out.append(self.inspect_file(f))
+            try:
+                st = f.lstat()
+            except OSError:
+                continue
+            key = (f.name, st.st_size, st.st_mtime_ns)           # each file is hashed once, not on every page load
+            keep[key] = cache.get(key) or self.inspect_file(f)
+            out.append(keep[key])
+        self._inspected = keep
         return out
 
     def inspect_file(self, f: pathlib.Path) -> dict:
@@ -346,8 +359,8 @@ class Updates:
             if not e:
                 raise ApiError(404, "NOT_FOUND", f"{version} is not an update available to this installation")
             signed = await self._signed_entry(version)
-        if not newer(version, self.current) and not body.get("reinstall"):
-            raise ApiError(409, "NOT_NEWER", f"{version} is not newer than {self.current}")
+        if not newer(version, self.current):
+            raise ApiError(409, "NOT_NEWER", f"{version} is not newer than {self.current}: going back to an older release is refused")
         rid = uuid.uuid4().hex[:12]
         doc = {"request_id": rid, "version": version, "from": self.current, "file": pathlib.Path(str(file)).name if file else None,
                "signed_feed": signed, "requested_by": user, "requested_at": _iso(self.clock())}

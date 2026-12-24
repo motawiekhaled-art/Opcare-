@@ -59,6 +59,9 @@ def bundle(a) -> None:
         sh("docker", "pull", img)
     out.mkdir(parents=True)
     sh("docker", "save", "-o", str(out / "images.tar"), *own, *BASE_IMAGES)
+    # for the offline UPDATE file (step 8.3): Opcare's two images only, never the database's or the broker's, so an
+    # update can never replace them (deploy/updater.py refuses any other image); kept beside the media, not inside it
+    sh("docker", "save", "-o", str(out.parent / f"{out.name}-update-images.tar"), *own)
     for rel in ("deploy", "docs/INSTALL.md", "docs/deploy", "docs/manuals", "tools/soak", "docs/connector-spec/schemas"):
         src = ROOT / rel
         if not src.exists():

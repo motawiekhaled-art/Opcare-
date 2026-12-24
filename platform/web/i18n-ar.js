@@ -1460,5 +1460,6 @@ window.OpcareI18n.add("ar", {
  "update available": "تحديث متاح",
  "Security update available": "تحديث أمني متاح",
  "Refused by the updater": "رفضته أداة التحديث",
- "feed issued": "صدرت الخلاصة"
+ "feed issued": "صدرت الخلاصة",
+ "Rolled back, database to restore by hand": "أُعيد للإصدار السابق، وقاعدة البيانات تحتاج استعادة يدوية"
 });

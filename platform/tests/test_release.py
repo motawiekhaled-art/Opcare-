@@ -47,6 +47,7 @@ def test_release_workflow():
     # the update feed (step 8.3): signed with Opcare's release key; a publishing run without the key stops
     feed = "\n".join(st.get("run", "") for st in jobs["feed"]["steps"])
     assert "OPCARE_RELEASE_KEY secret is missing" in feed and 'if [ "$PUBLISH" = "true" ]' in feed and "opcare_release.py package" in feed
+    assert "opcare_release.py check-keys" in feed and "update-images.tar" in feed          # sites can verify it; Opcare's images only
 
 
 def test_signature_identity_is_the_release_workflow_only():
