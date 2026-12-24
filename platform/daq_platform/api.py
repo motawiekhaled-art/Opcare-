@@ -692,12 +692,18 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return JSONResponse(await sup.send_bundle(who["user"]))
 
     async def support_heartbeat(request):          # from a site: signed with its key, no account
-        return JSONResponse(await sup.desk_heartbeat(request.headers.get("x-opcare-key"), request.headers.get("x-opcare-signature"), await request.body()))
+        try:
+            if int(request.headers.get("content-length") or 0) > 256 * 1024:
+                raise ApiError(413, "TOO_LARGE", "a heartbeat is at most 256 KB")
+        except ValueError:
+            raise ApiError(400, "BAD_REQUEST", "content-length") from None
+        return JSONResponse(await sup.desk_heartbeat(request.headers.get("x-opcare-key"), request.headers.get("x-opcare-signature"), await request.body(),
+                                                     request.headers.get("x-opcare-time")))
 
     async def support_bundle_in(request):          # from a site: signed with its key, no account
         raw = await request.body()
         return JSONResponse(await sup.desk_bundle(request.headers.get("x-opcare-key"), request.headers.get("x-opcare-signature"),
-                                                  request.query_params.get("request"), raw))
+                                                  request.query_params.get("request"), raw, request.headers.get("x-opcare-time")))
 
     async def support_sites(request):
         who = await auth(request, "admin")

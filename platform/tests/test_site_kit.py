@@ -187,12 +187,20 @@ def test_commissioning_and_gate8_over_a_month():
             f -= f % MINUTE
             eq = [a["asset_id"] for a in await s.store.run(s.store.list_assets) if a.get("template") and a["asset_id"].startswith("tw1-")]
             await s.store.run(replay, s.store, kit, "tw1", eq, f)
-            await kit.go_live("tw1", {"exceptions": "the licence and the people arrive with the customer's order", "at": f}, "platform")
+            await kit.go_live("tw1", {"exceptions": "the licence and the people arrive with the customer's order"}, "platform", at=f)
             st, g = await s.call("GET", "/api/site-kit/gate8/tw1")
             crit = {c["id"]: c for c in g["criteria"]}
             assert all(c["passed"] for c in g["criteria"]), crit
             assert crit["uptime"]["detail"].startswith("99.769") and "30 of 30" in crit["used"]["detail"] and "9 of 10" in crit["alarms"]["detail"]
             assert g["status"] == "ready" and len(g["weeks"]) == 5 and g["weeks"][0]["work_orders"] == 1 and sum(w["work_orders"] for w in g["weeks"]) == 5
+            # one whole calendar day without anyone signed in: 'used every day' fails (24-hour slices, not dates)
+            from daq_platform.sitekit import _day
+            gone = _day(f + 12 * DAY)
+            saved = [u for u in await s.store.run(s.store.usage, gone, gone)]
+            await s.store.run(s.store._x, "DELETE FROM usage_daily WHERE day = ?", (gone,))
+            st, g2 = await s.call("GET", "/api/site-kit/gate8/tw1")
+            assert not {c["id"]: c for c in g2["criteria"]}["used"]["passed"] and g2["status"] != "ready"
+            await s.store.run(s.store.add_usage, [(u["day"], u["username"], u["requests"], u["actions"], u["first_ms"], u["last_ms"]) for u in saved])
             assert (await s.call("POST", "/api/site-kit/gate8/tw1/sign", "t-admin", {"name": "Khaled"}))[0] == 400
             assert (await s.call("POST", "/api/site-kit/gate8/tw1/sign", "t-eng", {"name": "Khaled", "customer": "Eng. Mona"}))[0] == 403
             st, g = await s.call("POST", "/api/site-kit/gate8/tw1/sign", "t-admin", {"name": "Khaled", "customer": "Eng. Mona, Nile Tower"})
@@ -200,6 +208,10 @@ def test_commissioning_and_gate8_over_a_month():
             st, c = await s.call("GET", "/api/site-kit/commissioning/tw1")
             assert c["went_live"]["exceptions"].startswith("the licence")
             assert (await s.call("POST", "/api/site-kit/commissioning/tw1/go-live", "t-admin", {"exceptions": "x" * 20}))[0] == 409
+            # nobody can back-date go-live through the API, whatever their name
+            st, r = await s.call("POST", "/api/industry-packs/buildings/hospital/apply", body={"site_id": "hs9", "name": "H9"})
+            st, c = await s.call("POST", "/api/site-kit/commissioning/hs9/go-live", "t-admin", {"exceptions": "tested with a back-dated time", "at": f})
+            assert st == 200 and c["went_live"]["at"] > int(time.time() * 1000) - 60_000
             # a second site with a longer outage and slow acknowledgements: at risk, cannot be signed
             st, r = await s.call("POST", "/api/industry-packs/buildings/mall/apply", body={"site_id": "ml1", "name": "Mall", "answers": {"floors": 1}})
             assert st == 200, r
@@ -208,7 +220,7 @@ def test_commissioning_and_gate8_over_a_month():
             f2 -= f2 % MINUTE
             await s.store.run(s.store._x, "DELETE FROM uptime_minutes")
             await s.store.run(replay, s.store, kit, "ml1", eq2, f2, 300, 3)
-            await kit.go_live("ml1", {"exceptions": "rehearsal of an at-risk month", "at": f2}, "platform")
+            await kit.go_live("ml1", {"exceptions": "rehearsal of an at-risk month"}, "platform", at=f2)
             st, g = await s.call("GET", "/api/site-kit/gate8/ml1")
             crit = {c["id"]: c for c in g["criteria"]}
             assert g["status"] == "at_risk" and crit["uptime"]["on_track"] is False and crit["alarms"]["on_track"] is False and not crit["live"]["passed"]
@@ -234,8 +246,24 @@ def test_remote_support_between_a_site_and_the_desk():
             with pytest.raises(urllib.error.HTTPError) as e:
                 await asyncio.to_thread(urllib.request.urlopen, req)
             assert e.value.code == 401
-            st, r = await s.call("POST", "/api/support/link/send", "t-admin")
+            # capture what the site sends, then replay it: refused (signed time and a per-site counter)
+            import urllib.request as ur
+            sent = []
+            real = ur.urlopen
+            def spy(req, *a, **k):
+                sent.append((req.full_url, req.data, dict(req.header_items())))
+                return real(req, *a, **k)
+            ur.urlopen = spy
+            try:
+                st, r = await s.call("POST", "/api/support/link/send", "t-admin")
+            finally:
+                ur.urlopen = real
             assert st == 200 and r["ok"] and r["last_ok"]
+            url, data, hdr = next(x for x in sent if x[0].endswith("/api/support/heartbeat"))
+            replay = ur.Request(url, data=data, method="POST", headers=hdr)
+            with pytest.raises(urllib.error.HTTPError) as e:
+                await asyncio.to_thread(ur.urlopen, replay)
+            assert e.value.code == 401
             st, d = await s.call("GET", "/api/support/sites", "t-admin")
             site = d["sites"][0]
             assert site["last"]["health"]["version"] and "sources" in site["last"]["health"] and site["state"] in ("ok", "warning")
@@ -265,10 +293,42 @@ def test_remote_support_between_a_site_and_the_desk():
     asyncio.run(run())
 
 
+def test_review_findings_stay_fixed():
+    """From the independent review (8.2/8.3): each of these was proved before it was fixed."""
+    import zipfile as zf
+    from daq_platform.sitekit import SiteKit, _cell, _fresh
+    # an .xlsx whose header understates the unpacked size: cut at 64 MB while reading, not trusted
+    buf = io.BytesIO()
+    with zf.ZipFile(buf, "w", zf.ZIP_DEFLATED) as z:
+        z.writestr("xl/worksheets/sheet1.xml", b"<worksheet>" + b" " * (65 * 1024 * 1024) + b"</worksheet>")
+    with pytest.raises(ApiError) as e:
+        parse_tag_list("xlsx", base64.b64encode(buf.getvalue()).decode())
+    assert "64 MB" in e.value.message
+    buf = io.BytesIO()
+    with zf.ZipFile(buf, "w") as z:                                     # UTF-16 could hide a DOCTYPE from a byte check
+        z.writestr("xl/worksheets/sheet1.xml", '<?xml version="1.0" encoding="UTF-16"?><worksheet/>'.encode("utf-16"))
+    with pytest.raises(ApiError) as e:
+        parse_tag_list("xlsx", base64.b64encode(buf.getvalue()).decode())
+    assert "UTF-8" in e.value.message
+    # CSV cells Excel would run as formulas
+    assert _cell('=HYPERLINK("http://x")') == "'=HYPERLINK(\"http://x\")" and _cell("@SUM(1)").startswith("'") and _cell("PS1 P1") == "PS1 P1"
+    assert SiteKit._from_csv("i,name,description,unit,tag_id,source_id,asset_id,role,mode,confidence,target\n3,'=x,,,t,s,a1,fault,map,high,\n")[0]["i"] == 3
+    # a value held through a connected source counts for a day, not for ever
+    now = int(time.time() * 1000)
+    assert _fresh({"ts_ms": now - 3600_000, "q": None, "source_up": True}, now, 15 * 60_000)
+    assert not _fresh({"ts_ms": now - 2 * DAY, "q": None, "source_up": True}, now, 15 * 60_000)
+    assert not _fresh({"ts_ms": now, "q": 0, "source_up": True}, now, 15 * 60_000)
+
+
 def test_bundles_never_carry_secrets():
     cfg = {"connection": {"host": "10.0.0.5", "password": "hunter2", "password_ref": "plc-pass", "tls": {"client_cert": "-----BEGIN", "ca": "x"},
-                          "api_key": "k", "token": "t", "username": "opcare"}, "points": [{"tag_id": "a.b", "key": "s3"}]}
+                          "api_key": "k", "token": "t", "username": "opcare", "rtsp_url": "rtsp://admin:camPass1@10.0.0.9/stream",
+                          "broker": "mqtts://edge:brokerPw2@broker:8883", "community": "public7", "psk": "pskValue",
+                          "headers": {"Cookie": "sid=cookie9", "Ocp-Apim-Subscription-Key": "subKey8"}, "args": ["--password", "argPw3", "-v"],
+                          "note": "connect with password=inlinePw4 please"},
+           "points": [{"tag_id": "a.b", "key": "s3"}]}
     out = json.dumps(redact(cfg))
-    for secret in ("hunter2", "plc-pass", "BEGIN", '"k"', '"t"', "s3"):
+    for secret in ("hunter2", "plc-pass", "BEGIN", '"k"', '"t"', "s3", "camPass1", "brokerPw2", "public7", "pskValue", "cookie9", "subKey8",
+                   "argPw3", "inlinePw4"):
         assert secret not in out, secret
-    assert "10.0.0.5" in out and "opcare" in out and "a.b" in out
+    assert "10.0.0.5" in out and "opcare" in out and "a.b" in out and "10.0.0.9/stream" in out and '"-v"' in out
