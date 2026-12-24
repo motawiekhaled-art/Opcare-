@@ -26,7 +26,7 @@ def ui_text() -> str:
 
 
 def test_every_manual_has_its_chapters():
-    want = {("operator", "en"): 10, ("operator", "ar"): 10, ("admin", "en"): 12, ("integrator", "en"): 9, ("roles", "en"): 10, ("roles", "ar"): 10}
+    want = {("operator", "en"): 10, ("operator", "ar"): 10, ("admin", "en"): 13, ("integrator", "en"): 9, ("roles", "en"): 10, ("roles", "ar"): 10}
     for (m, lang), n in want.items():
         ch = LIB.chapters(m, lang)
         assert len(ch) == n, (m, lang, [c["id"] for c in ch])

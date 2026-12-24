@@ -26,6 +26,7 @@ Every name has an Arabic version. Nothing here writes to a device: the pack only
 from __future__ import annotations
 
 import re
+import time
 
 from .services import ApiError
 
@@ -663,6 +664,10 @@ class IndustryPacks:
                 continue
             await perf.save_enpi(doc, user)
             made["enpis"].append(doc["enpi_id"])
+        # what the site was made from, for a rollout of the next compound like it (portfolio, step 9.1)
+        await self.store.run(self.store.save_record, "pack_site", pl["site"], None,
+                             {"pack": PACK["pack_id"], "kind": kind, "site": pl["site"], "name": pl["name"], "name_ar": pl["name_ar"],
+                              "answers": pl["answers"], "main_meter_tag": pl.get("main_meter_tag"), "at": int(time.time() * 1000), "by": user})
         await self.store.run(self.store.audit, user, "pack.apply", pl["site"],
                              f"{PACK['pack_id']}/{kind}: {made['equipment']} equipment, {len(made['rules'])} rules, {len(made['plans'])} plans, "
                              f"{len(made['screens'])} screens, {len(made['reports'])} reports, {len(made['enpis'])} indicators")

@@ -106,6 +106,8 @@ class Platform:
         self.support = Support(store, self)                     # remote support: the site's link and Opcare's desk (step 8.2)
         from .updates import Updates
         self.updates = Updates(store, self)                     # the v1.x update channel (step 8.3)
+        from .portfolio import Portfolio
+        self.portfolio = Portfolio(store, self)                 # one view over many compounds (step 9.1)
         from .production import ProductionService
         self.production = ProductionService(store, self)
         from .control import ControlService
@@ -176,6 +178,8 @@ class Platform:
         self.support.start()
         await self.updates.load()
         self.updates.start()
+        await self.portfolio.load()
+        self.portfolio.start()
         self.sitekit.start()
         if self.predictive:
             await self.predictive.load()
@@ -195,6 +199,7 @@ class Platform:
         await self.selfwatch.stop()
         await self.support.stop()
         await self.updates.stop()
+        await self.portfolio.stop()
         await self.sitekit.stop()
         await self.licensing.stop()
         await self.notify.stop()

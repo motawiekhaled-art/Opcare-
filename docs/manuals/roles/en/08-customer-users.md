@@ -38,3 +38,11 @@ A role holds for the equipment it is given on and everything under it: for examp
 Configuration (sources, rules, screens, reports) stays with Opcare or your partner. Ask them for changes.
 
 ![A customer administrator's people](images/en/c-admin.jpg)
+
+## See all your compounds (Portfolio)
+
+1. Open **Portfolio**, the first tab. Each of your compounds is a row with its last 30 days: uptime, alarms acknowledged within 30 minutes, alarms active now, open work orders, energy per villa and sources down. ▲ marks the best compound for a figure, ▼ the worst.
+2. Below, **High and critical alarms, every compound** lists the most serious alarms first. Press **Open** to go to the alarm.
+3. Press **Monthly report** for last month's portfolio report as a PDF, in English or Arabic.
+
+You see only the compounds given to your organization.

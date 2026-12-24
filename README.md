@@ -216,6 +216,14 @@ the technicians' app — the **Maintenance** tab.
   (`GET /api/support/desk-status` for an outside monitor), and `deploy/restore_drill.py` proves a backup restores into
   a scratch database without touching the live one (one real run against TimescaleDB in CI). On the twin it is GC.27.
 
+- Portfolio and multi-site (step 9.1, **Portfolio**, `docs/manuals/admin/en/13-portfolio.md`): every compound in one
+  view, for developers, FM companies and Opcare. Compounds on this server are computed here. Compounds on their own
+  servers link out to the portfolio server and send their figures and high and critical alarms every 5 minutes, signed,
+  with nothing connecting in. The view has 30-day figures (uptime, alarm response, active alarms, work orders, energy
+  per unit, sources down) with the best and worst compound marked, one alarm queue across compounds, tenants seeing only
+  theirs, a monthly portfolio report (PDF, English and Arabic, e-mailed on the 2nd), and a rollout that sets up a new
+  compound from an existing one's pack answers. On the twin it is GC.28.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:
