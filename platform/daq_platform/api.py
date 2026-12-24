@@ -691,6 +691,82 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             return Response(data, media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="opcare-support-bundle.zip"'})
         return JSONResponse(await sup.send_bundle(who["user"]))
 
+    # -- portfolio and multi-site (step 9.1)
+    pf = platform.portfolio
+
+    async def portfolio_view(request):
+        who = await auth(request, "viewer", tenant=True)
+        return JSONResponse(await pf.view(scope_of(who)))
+
+    async def portfolio_month(request):
+        who = await auth(request, "viewer", tenant=True)
+        q = request.query_params
+        if q.get("format") == "pdf":
+            lang = q.get("lang") if q.get("lang") in ("en", "ar") else "en"
+            try:
+                data = await pf.pdf(scope_of(who), q.get("month"), lang)
+            except ImportError:
+                raise ApiError(501, "NOT_AVAILABLE", "PDF needs reportlab (pip install reportlab)") from None
+            name = f"portfolio-{pf.month_bounds(q.get('month'))[0]}-{lang}.pdf"
+            return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+        return JSONResponse(await pf.month(scope_of(who), q.get("month")))
+
+    async def portfolio_report_in(request):        # from a compound: signed with its key, no account
+        try:
+            if int(request.headers.get("content-length") or 0) > 512 * 1024:
+                raise ApiError(413, "TOO_LARGE", "a portfolio report is at most 512 KB")
+        except ValueError:
+            raise ApiError(400, "BAD_REQUEST", "content-length") from None
+        return JSONResponse(await pf.receive(request.headers.get("x-opcare-member"), request.headers.get("x-opcare-signature"), await request.body(),
+                                             request.headers.get("x-opcare-time")))
+
+    async def portfolio_members(request):
+        who = await auth(request, "admin")
+        if request.method == "POST":
+            return JSONResponse(await pf.register(await body_obj(request), who["user"]), status_code=201)
+        return JSONResponse({"members": [pf._member_view(d) for d in await pf.members()]})
+
+    async def portfolio_member(request):
+        who = await auth(request, "admin")
+        mid = request.path_params["mid"]
+        if request.method == "DELETE":
+            await pf.delete_member(mid, who["user"])
+            return JSONResponse({"deleted": mid})
+        return JSONResponse(await pf.update_member(mid, await body_obj(request), who["user"]))
+
+    async def portfolio_links(request):
+        who = await auth(request, "admin")
+        if request.method == "PUT":
+            return JSONResponse(await pf.save_link(await body_obj(request), who["user"]))
+        return JSONResponse({"links": [pf.link_view(x) for x in pf.settings["links"]]})
+
+    async def portfolio_link_delete(request):
+        who = await auth(request, "admin")
+        await pf.delete_link(request.path_params["lid"], who["user"])
+        return JSONResponse({"deleted": request.path_params["lid"]})
+
+    async def portfolio_links_send(request):
+        await auth(request, "admin")
+        return JSONResponse({"links": await pf.send(request.query_params.get("link"))})
+
+    async def portfolio_reports(request):
+        who = await auth(request, "admin")
+        if request.method == "PUT":
+            return JSONResponse({"reports": await pf.save_reports(await body_obj(request), who["user"])})
+        return JSONResponse({"reports": pf.settings["reports"]})
+
+    async def portfolio_reports_send(request):
+        await auth(request, "admin")
+        return JSONResponse({"sent": await pf.send_reports(request.query_params.get("month") or pf.month_bounds(None)[0])})
+
+    async def portfolio_rollout_template(request):
+        await auth(request, "engineer")
+        return JSONResponse(await pf.rollout_template(request.path_params["site"]))
+
+    async def portfolio_rollout(request):
+        who = await auth(request, "engineer")
+        return JSONResponse(await pf.rollout(await body_obj(request), who["user"], preview=request.query_params.get("preview") == "1"))
+
     async def support_heartbeat(request):          # from a site: signed with its key, no account
         try:
             if int(request.headers.get("content-length") or 0) > 256 * 1024:
@@ -2760,6 +2836,18 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/support/link/bundle", support_link_bundle, methods=["GET", "POST"]),
         Route("/api/support/heartbeat", support_heartbeat, methods=["POST"]),
         Route("/api/support/bundle", support_bundle_in, methods=["POST"]),
+        Route("/api/portfolio", portfolio_view, methods=["GET"]),
+        Route("/api/portfolio/month", portfolio_month, methods=["GET"]),
+        Route("/api/portfolio/report", portfolio_report_in, methods=["POST"]),
+        Route("/api/portfolio/members", portfolio_members, methods=["GET", "POST"]),
+        Route("/api/portfolio/members/{mid}", portfolio_member, methods=["PUT", "DELETE"]),
+        Route("/api/portfolio/links", portfolio_links, methods=["GET", "PUT"]),
+        Route("/api/portfolio/links/send", portfolio_links_send, methods=["POST"]),
+        Route("/api/portfolio/links/{lid}", portfolio_link_delete, methods=["DELETE"]),
+        Route("/api/portfolio/reports", portfolio_reports, methods=["GET", "PUT"]),
+        Route("/api/portfolio/reports/send", portfolio_reports_send, methods=["POST"]),
+        Route("/api/portfolio/rollout", portfolio_rollout, methods=["POST"]),
+        Route("/api/portfolio/rollout/{site}", portfolio_rollout_template, methods=["GET"]),
         Route("/api/support/sites", support_sites, methods=["GET", "POST"]),
         Route("/api/support/desk-status", support_desk_status, methods=["GET"]),
         Route("/api/support/sites/{kid}", support_site_delete, methods=["DELETE"]),
