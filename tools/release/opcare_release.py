@@ -116,6 +116,18 @@ def check_keys(key_id: str) -> int:
         problems.append("platform/daq_platform/release_keys.py and deploy/updater.py trust different keys")
     if TRUSTED.get(key_id, ("", ""))[1] != "production":
         problems.append(f"{key_id} is not a production key in release_keys.py: sites would refuse this release's updates")
+    elif os.environ.get("OPCARE_RELEASE_KEY"):
+        # the signing secret must be the private half of the listed key, or every site would refuse the signatures
+        from cryptography.hazmat.primitives import serialization
+        try:
+            pub = _key(None).public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        except (ValueError, TypeError) as e:
+            problems.append(f"the OPCARE_RELEASE_KEY secret is not a readable private key: {e}")
+        else:
+            if base64.b64encode(pub).decode() != TRUSTED[key_id][0]:
+                problems.append(f"the OPCARE_RELEASE_KEY secret is not the private key of {key_id} in release_keys.py")
+    else:
+        problems.append("the OPCARE_RELEASE_KEY secret is not set")
     for p in problems:
         print(f"::error::{p}")
     return 1 if problems else 0

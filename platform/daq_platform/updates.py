@@ -126,6 +126,12 @@ class Updates:
         self.dir = pathlib.Path(os.environ.get("OPCARE_UPDATES_DIR") or "")
         self.updater = os.environ.get("OPCARE_UPDATER", "")                 # "compose" where deploy/updater.py runs
         self.settings = {"channel": "stable", "feed_url": "", "auto_check": True}
+        # where the host's updater installs, the channel is the server's (OPCARE_UPDATE_CHANNEL in deploy/.env): the
+        # platform follows it, so an admin can never pick a channel whose updates the updater would refuse
+        ch = os.environ.get("OPCARE_UPDATE_CHANNEL", "stable") if self.updater == "compose" else None
+        self.server_channel = ch if ch in CHANNELS else None
+        if self.server_channel:
+            self.settings["channel"] = self.server_channel
         self.state = {"checked_at": None, "error": None, "issued": None, "feed": None, "kind": None, "hint": None, "history": []}
         self._task = None
 
@@ -133,6 +139,8 @@ class Updates:
         s = await self.store.run(self.store.get_setting, "updates")
         if isinstance(s, dict):
             self.settings.update({k: v for k, v in s.items() if k in self.settings})
+        if self.server_channel:
+            self.settings["channel"] = self.server_channel
         st = await self.store.run(self.store.get_record, "updates", "state")
         if st:
             self.state.update(st)
@@ -175,6 +183,7 @@ class Updates:
                 "error": self.state["error"], "issued": self.state["issued"], "development_feed": self.state.get("kind") == "development",
                 "available": self.available(), "supported_until": (self.mine() or {}).get("support_until"),
                 "one_click": self.updater == "compose" and bool(self.dir and self.dir.is_dir()), "installer": self.updater or None,
+                "server_channel": self.server_channel,
                 "offline": await asyncio.to_thread(self.offline_files), "request": req, "result": res, "history": self.state["history"][-20:]}
 
     async def save(self, body: dict, user: str) -> dict:
@@ -183,6 +192,9 @@ class Updates:
         if "channel" in body:
             if body["channel"] not in CHANNELS:
                 raise ApiError(400, "BAD_REQUEST", "channel: stable or preview")
+            if self.server_channel and body["channel"] != self.server_channel:
+                raise ApiError(409, "CHANNEL_FIXED", f"this server's updater installs from the {self.server_channel} channel: to change it, set "
+                               f"OPCARE_UPDATE_CHANNEL={body['channel']} in deploy/.env (admin manual, chapter 10)")
             if body["channel"] != new["channel"]:
                 self.state.update(feed=None, issued=None)          # the other channel's feed is checked afresh
             new["channel"] = body["channel"]

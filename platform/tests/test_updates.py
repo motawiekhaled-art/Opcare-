@@ -65,6 +65,32 @@ def test_versions_keys_and_signatures(monkeypatch):
     assert rel.check_keys("opcare-release-dev-1") == 1 and rel.check_keys("opcare-release-1") == 1   # no production key yet: no publishing
 
 
+def test_check_keys_compares_the_secret_with_the_listed_key(monkeypatch):
+    """A publishing run stops unless the signing secret is the private half of the production key both tables list."""
+    import base64
+    import daq_platform.release_keys as rk
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    sys.path.insert(0, str(ROOT / "deploy"))
+    import updater
+
+    def pem(k):
+        return k.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+    good, other = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    pub = base64.b64encode(good.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+    table = {**rk.TRUSTED, "opcare-release-9": (pub, "production")}
+    monkeypatch.setattr(rk, "TRUSTED", table)
+    monkeypatch.setattr(updater, "TRUSTED", dict(table))
+    monkeypatch.delenv("OPCARE_RELEASE_KEY", raising=False)
+    assert rel.check_keys("opcare-release-9") == 1                     # no secret
+    monkeypatch.setenv("OPCARE_RELEASE_KEY", pem(other))
+    assert rel.check_keys("opcare-release-9") == 1                     # a secret, but not the listed key's
+    monkeypatch.setenv("OPCARE_RELEASE_KEY", "not a key")
+    assert rel.check_keys("opcare-release-9") == 1
+    monkeypatch.setenv("OPCARE_RELEASE_KEY", pem(good))
+    assert rel.check_keys("opcare-release-9") == 0
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("OPCARE_ALLOW_DEV_UPDATES", "1")
@@ -111,10 +137,14 @@ def test_feed_from_the_desk_install_request_and_result(env):
             with pytest.raises(ApiError) as e:
                 await s.platform.updates.accept_feed(old)
             assert "before the one already seen" in e.value.message
-            # the preview channel sees the candidate
+            # the preview channel sees the candidate: it is the server's choice (deploy/.env), not a setting
+            st, r = await s.call("PUT", "/api/updates", "t-admin", {"channel": "preview", "feed_url": s.base + "/api/updates/feeds/preview"})
+            assert st == 409 and "OPCARE_UPDATE_CHANNEL=preview" in r["error"]["message"]
+            s.platform.updates.server_channel = "preview"                  # as after OPCARE_UPDATE_CHANNEL=preview and a restart
             st, r = await s.call("PUT", "/api/updates", "t-admin", {"channel": "preview", "feed_url": s.base + "/api/updates/feeds/preview"})
             st, r = await s.call("POST", "/api/updates/check", "t-admin")
             assert [e["version"] for e in r["available"]] == ["1.1.0-rc.1", "1.0.1"]
+            s.platform.updates.server_channel = "stable"
             st, r = await s.call("PUT", "/api/updates", "t-admin", {"channel": "stable", "feed_url": s.base + "/api/updates/feeds/stable"})
             st, r = await s.call("POST", "/api/updates/check", "t-admin")
             # install: the request for the host's updater, with the signed feed
@@ -197,9 +227,10 @@ def test_offline_update_files(env, tmp_path_factory):
 class FakeHost(upd_mod.Host):
     """Docker on paper: images and containers in dicts; 'healthy' only if the version is in good."""
 
-    def __init__(self, deploy, good=("1.0.0", "1.0.1", "1.0.3"), restore_fails=False):
+    def __init__(self, deploy, good=("1.0.0", "1.0.1", "1.0.3"), restore_fails=False, schema=None, migrates=True):
         super().__init__(deploy)
         self.cmds, self.good, self.running, self.restore_fails = [], set(good), "1.0.0", restore_fails
+        self.schema, self.migrates = schema, migrates                  # schema None: the version cannot be read
         self.images = {"opcare/daq-platform:1.0.0": "id-p-1.0.0", "opcare/edge-agent:1.0.0": "id-e-1.0.0"}
         self.loaded_from = None
 
@@ -212,6 +243,8 @@ class FakeHost(upd_mod.Host):
             return ""
         if "pg_restore" in c and "--list" in c:
             return "; Archive created\n1; TABLE public samples\n"
+        if "-tAc" in c:
+            return "" if self.schema is None else f"{self.schema}\n"
         if self.restore_fails and ("pg_restore" in c or "psql" in c):
             raise subprocess.CalledProcessError(1, c)
         if c[:2] == ["docker", "pull"]:
@@ -231,6 +264,8 @@ class FakeHost(upd_mod.Host):
             return self.images.get(c[-1], "")
         if "up" in c:
             env = dict(line.split("=", 1) for line in (self.deploy / ".env").read_text().splitlines() if "=" in line)
+            if self.schema is not None and self.migrates and env["OPCARE_VERSION"] != self.running and env["OPCARE_VERSION"] > self.running:
+                self.schema += 1                                       # the new version migrates the database
             self.running = env["OPCARE_VERSION"]
             return ""
         if "ps" in c:
@@ -326,7 +361,7 @@ def test_the_hosts_updater_refuses_what_the_review_proved(tmp_path):
     host.good.add("1.0.6")
     assert u.run_once()["status"] == "done"
     _req(d, "1.0.7", feed("stable", "1.0.5", "1.0.7", issued="2027-01-01T00:00:00Z"), rid="r4")
-    assert "before one already used" in u.run_once()["detail"]
+    assert "before one already seen" in u.run_once()["detail"]
     # the development key on a customer's server
     d = _deploy(tmp_path / "b", "SITE=gc\nOPCARE_VERSION=1.0.0\n")
     _req(d, "1.0.1", feed("stable", "1.0.0", "1.0.1"))
@@ -368,3 +403,83 @@ def test_the_hosts_updater_refuses_what_the_review_proved(tmp_path):
     d = _deploy(tmp_path / "g")
     (d / "updates" / "request.json").write_text(json.dumps({"request_id": "r-x", "version": ["1"], "file": {"a": 1}}))
     assert _u(d, FakeHost(d), tmp_path / "g").run_once()["status"] in ("refused", "failed")
+
+
+def test_the_hosts_updater_after_the_recheck(tmp_path):
+    """The reviewer's re-check: the live database is never dropped before a restore has worked (N1), a rollback
+    without a schema change keeps the database (N1), an older feed is refused once a newer one was seen (H1), and
+    update files are uncompressed tars whose images, legacy tags included, are Opcare's only (N2, N5)."""
+    import io
+    # the restore fails: the live database was never dropped or renamed, only the scratch one
+    d = _deploy(tmp_path / "a")
+    host = FakeHost(d, good=("1.0.0",), restore_fails=True)
+    _req(d, "1.0.2", feed("stable", "1.0.0", "1.0.2"))
+    res = _u(d, host, tmp_path / "a").run_once()
+    assert res["status"] == "rollback_failed" and "left as it was" in " ".join(res["log"])
+    assert not any("DROP DATABASE IF EXISTS opcare " in c or "DROP DATABASE IF EXISTS opcare WITH" in c or "RENAME" in c for c in host.cmds)
+    # the restore works: into opcare_restore, then swapped in; the replaced database is kept
+    d = _deploy(tmp_path / "b")
+    host = FakeHost(d, good=("1.0.0",), schema=17)
+    _req(d, "1.0.2", feed("stable", "1.0.0", "1.0.2"))
+    res = _u(d, host, tmp_path / "b").run_once()
+    assert res["status"] == "rolled_back", res
+    order = [c for c in host.cmds if "opcare_restore" in c or "RENAME" in c]
+    assert "-d opcare_restore" in " ".join(order) and "RENAME TO opcare_failed_" in order[-2]
+    assert order[-1].endswith("ALTER DATABASE opcare_restore RENAME TO opcare")
+    assert not any("DROP DATABASE IF EXISTS opcare WITH" in c for c in host.cmds)
+    # a version that failed before touching the schema: no restore at all
+    d = _deploy(tmp_path / "c")
+    host = FakeHost(d, good=("1.0.0",), schema=17, migrates=False)
+    _req(d, "1.0.2", feed("stable", "1.0.0", "1.0.2"))
+    res = _u(d, host, tmp_path / "c").run_once()
+    assert res["status"] == "rolled_back" and not any("pg_restore -U" in c for c in host.cmds) and "no restore needed" in " ".join(res["log"])
+    # H1: a newer feed seen (even one whose install was refused) makes an older one unusable on a fresh server
+    d = _deploy(tmp_path / "d")
+    u = _u(d, FakeHost(d), tmp_path / "d")
+    _req(d, "1.0.0", feed("stable", "1.0.0", "1.0.1", issued="2027-03-01T00:00:00Z"), rid="r1")   # same version: refused
+    assert u.run_once()["status"] == "refused"
+    _req(d, "1.0.1", feed("stable", "1.0.0", "1.0.1", issued="2027-01-01T00:00:00Z"), rid="r2")
+    assert "before one already seen" in u.run_once()["detail"]
+    # N2: a compressed update file is refused before anything is unpacked
+    d = _deploy(tmp_path / "e")
+    plain = tmp_path / "plain.tar"
+    rel.package(_images(tmp_path), plain, rel.entry("1.0.3", **IMG))
+    with tarfile.open(plain) as src, tarfile.open(d / "updates" / "incoming" / "opcare-update-1.0.3.tar", "w:gz") as dst:
+        for m in src.getmembers():
+            dst.addfile(m, src.extractfile(m))
+    _req(d, "1.0.3", file="opcare-update-1.0.3.tar")
+    host = FakeHost(d)
+    res = _u(d, host, tmp_path / "e").run_once()
+    assert res["status"] in ("refused", "failed") and host.loaded_from is None
+    assert not list((tmp_path / "e" / "state" / "work").glob("*-images.tar"))
+    # N5: a legacy 'repositories' file naming another image is refused before docker load
+    imgs = _images(tmp_path, "1.0.3")
+    with tarfile.open(imgs, "a") as t:
+        data = json.dumps({"timescale/timescaledb": {"latest-pg16": "abc"}}).encode()
+        info = tarfile.TarInfo("repositories")
+        info.size = len(data)
+        t.addfile(info, io.BytesIO(data))
+    d = _deploy(tmp_path / "f")
+    rel.package(imgs, d / "updates" / "incoming" / "opcare-update-1.0.3.tar", rel.entry("1.0.3", **IMG))
+    _req(d, "1.0.3", file="opcare-update-1.0.3.tar")
+    host = FakeHost(d)
+    res = _u(d, host, tmp_path / "f").run_once()
+    assert res["status"] == "refused" and "timescaledb" in res["detail"] and host.loaded_from is None
+
+
+def test_the_channel_is_the_servers_where_the_updater_installs(monkeypatch):
+    """N6: the platform follows OPCARE_UPDATE_CHANNEL from deploy/.env, so the admin cannot pick a channel the
+    host's updater would refuse; without the host's updater (tests, development) it stays a setting."""
+    import asyncio
+    from daq_platform.updates import Updates
+    monkeypatch.setenv("OPCARE_UPDATER", "compose")
+    monkeypatch.setenv("OPCARE_UPDATE_CHANNEL", "stable")
+    u = Updates(None, None)
+    assert u.server_channel == "stable" and u.settings["channel"] == "stable"
+    with pytest.raises(ApiError) as e:
+        asyncio.run(u.save({"channel": "preview"}, "admin"))
+    assert e.value.status == 409 and "OPCARE_UPDATE_CHANNEL=preview" in e.value.message
+    monkeypatch.setenv("OPCARE_UPDATER", "")
+    assert Updates(None, None).server_channel is None
+    compose = (ROOT / "deploy" / "docker-compose.yml").read_text()
+    assert "OPCARE_UPDATE_CHANNEL: ${OPCARE_UPDATE_CHANNEL:-stable}" in compose

@@ -45,16 +45,21 @@ it a read token once (`sudo docker login ghcr.io`), or use offline update files.
    and the secrets into its own folder `/var/lib/opcare-updater/backups/` (root only), gets the images by digest,
    restarts the platform on the new version
    and waits for it to be healthy. Sign in again after the restart.
-4. If the new version does not come up within 5 minutes, the updater goes back to the previous version and restores
-   the backup. **Earlier updates** shows *Installed*, *Rolled back* or *Refused* with the reason; the audit trail
+4. If the new version does not come up within 5 minutes, the updater goes back to the previous version. If the new
+   version had already changed the database, the updater restores the backup into a separate database and swaps it in
+   only once the restore has worked. It keeps the database it replaced as `opcare_failed_<date and time>` for you to
+   drop when you no longer need it (`DROP DATABASE opcare_failed_…`). If the database was not changed, it is kept
+   as it is and nothing is restored. **Earlier updates** shows *Installed*, *Rolled back* or *Refused* with the reason; the audit trail
    records who installed what.
 
-**The channel** is the server's decision, not only the page's: the updater installs previews only when
-`deploy/.env` (root's file) says `OPCARE_UPDATE_CHANNEL=preview`. It never installs a release older than the one
-running, nor one from a feed older than the last it used.
+**The channel** is the server's decision: `OPCARE_UPDATE_CHANNEL` in `deploy/.env` (root's file), `stable` unless it
+says `preview`. The Updates page shows it and cannot change it. To change it, edit the line and run
+`docker compose up -d`. The updater never installs a release older than the one running, and never uses a feed older
+than the newest it has seen.
 
-**If a roll back reports that the database restore failed**, the platform is on the previous version but its database
-needs restoring by hand from the dump named in **Earlier updates** (in `/var/lib/opcare-updater/backups/`), as in
+**If a roll back reports that the database restore failed**, the platform is on the previous version and its database
+was left as the new version left it (the updater never drops it before a restore has worked). It needs restoring by
+hand from the dump named in **Earlier updates** (in `/var/lib/opcare-updater/backups/`), as in
 "Restoring" above.
 
 **A server without internet:** copy the release's `opcare-update-<version>.tar` (from Opcare, on a USB disk) into

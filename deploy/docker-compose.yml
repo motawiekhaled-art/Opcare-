@@ -59,6 +59,7 @@ services:
       OPCARE_UPDATES_DIR: /var/lib/opcare/updates          # requests for the host's updater (deploy/updater.py, step 8.3)
       OPCARE_UPDATER: ${OPCARE_UPDATER:-compose}
       OPCARE_ALLOW_DEV_UPDATES: ${OPCARE_ALLOW_DEV_UPDATES:-0}   # never 1 on a customer's server
+      OPCARE_UPDATE_CHANNEL: ${OPCARE_UPDATE_CHANNEL:-stable}   # the channel the host's updater installs from (deploy/.env)
     volumes:
       - ./secrets/platform:/run/opcare:ro
       - devicesecrets:/secrets

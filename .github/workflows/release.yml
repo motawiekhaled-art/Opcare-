@@ -192,6 +192,7 @@ jobs:
         env:
           OPCARE_RELEASE_KEY: ${{ secrets.OPCARE_RELEASE_KEY }}
           RELEASE_KEY_ID: ${{ vars.OPCARE_RELEASE_KEY_ID || 'opcare-release-1' }}
+        shell: bash -eo pipefail {0}
         run: |
           python tools/security/sbom.py --requirements > "$RUNNER_TEMP/r.txt"
           pip install -r "$RUNNER_TEMP/r.txt"
@@ -211,7 +212,8 @@ jobs:
           prev=""; [ -f "docs/release/feeds/$ch.json" ] && prev="--in docs/release/feeds/$ch.json"
           OPCARE_ALLOW_DEV_UPDATES=$([ "$kid" = opcare-release-dev-1 ] && echo 1 || echo 0) python tools/release/opcare_release.py feed --channel "$ch" $prev \
             --key-id "$kid" --version "$v" --platform-image "$plat" --edge-image "$edge" --summary "$summary" --images-sha256 "$sha" --out "opcare-$v-$ch-feed.json"
-          OPCARE_ALLOW_DEV_UPDATES=1 python tools/release/opcare_release.py verify "opcare-$v-$ch-feed.json" | head -3
+          OPCARE_ALLOW_DEV_UPDATES=$([ "$kid" = opcare-release-dev-1 ] && echo 1 || echo 0) python tools/release/opcare_release.py verify "opcare-$v-$ch-feed.json" > "$RUNNER_TEMP/verify.txt"
+          head -3 "$RUNNER_TEMP/verify.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: feed

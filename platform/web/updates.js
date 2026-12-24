@@ -52,8 +52,10 @@
       h("button", {type: "button", class: "btn", onclick: () => { confirmFor = null; open(); }}, "Cancel")) : null;
     const f = h("form", {class: "p-form", id: "upd-form"},
       h("div", {class: "p-row"},
-        field("Channel", h("select", {name: "channel", id: "upd-channel"}, [["stable", "Stable (customers)"], ["preview", "Preview (pilot sites and partners)"]].map(([k, n]) =>
-          h("option", {value: k, selected: s.settings.channel === k || undefined}, T(n))))),
+        field("Channel", h("select", {name: "channel", id: "upd-channel", disabled: s.server_channel ? true : undefined},
+          [["stable", "Stable (customers)"], ["preview", "Preview (pilot sites and partners)"]].map(([k, n]) =>
+          h("option", {value: k, selected: s.settings.channel === k || undefined}, T(n)))),
+          s.server_channel ? T("Set on the server: OPCARE_UPDATE_CHANNEL in deploy/.env (admin manual, chapter 10).") : null),
         field("Feed address", h("input", {name: "feed_url", id: "upd-url", value: s.settings.feed_url, dir: "ltr", placeholder: s.feed_url || "https://…"}),
           T("Empty: Opcare's support desk, when remote support is on."))),
       h("label", {class: "chk"}, h("input", {type: "checkbox", name: "auto_check", checked: s.settings.auto_check || undefined}), " ", T("Check every 6 hours")),

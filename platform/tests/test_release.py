@@ -48,6 +48,8 @@ def test_release_workflow():
     feed = "\n".join(st.get("run", "") for st in jobs["feed"]["steps"])
     assert "OPCARE_RELEASE_KEY secret is missing" in feed and 'if [ "$PUBLISH" = "true" ]' in feed and "opcare_release.py package" in feed
     assert "opcare_release.py check-keys" in feed and "update-images.tar" in feed          # sites can verify it; Opcare's images only
+    sign_step = next(st for st in jobs["feed"]["steps"] if "opcare_release.py package" in st.get("run", ""))
+    assert "pipefail" in sign_step.get("shell", "") and "| head" not in sign_step["run"]    # a failed verify fails the job
 
 
 def test_signature_identity_is_the_release_workflow_only():

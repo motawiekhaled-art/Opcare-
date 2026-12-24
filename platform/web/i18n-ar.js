@@ -1438,6 +1438,7 @@ window.OpcareI18n.add("ar", {
  "Preview (pilot sites and partners)": "معاينة (المواقع التجريبية والشركاء)",
  "Empty: Opcare's support desk, when remote support is on.": "فارغ: مكتب دعم أوبكير، حين يكون الدعم عن بعد مفعّلًا.",
  "Check every 6 hours": "افحص كل 6 ساعات",
+ "Set on the server: OPCARE_UPDATE_CHANNEL in deploy/.env (admin manual, chapter 10).": "تُضبط على الخادم: OPCARE_UPDATE_CHANNEL في deploy/.env (دليل المسؤول، الفصل 10).",
  "Checked.": "تم الفحص.",
  "Opcare's signed releases for this installation: check, read what changes, install.": "إصدارات أوبكير الموقّعة لهذا التثبيت: افحص، واقرأ ما يتغير، وثبّت.",
  "This feed is signed with Opcare's development key: for tests and demonstrations only.": "هذه الخلاصة موقّعة بمفتاح التطوير لدى أوبكير: للاختبارات والعروض فقط.",

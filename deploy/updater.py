@@ -14,16 +14,17 @@ never in the shared one. Values from the request are validated; the version inst
 
 For each new request the updater:
   1. checks the release is Opcare's: the signed feed (with its own copy of the release keys, which must be production
-     keys unless deploy/.env says OPCARE_ALLOW_DEV_UPDATES=1), newer than the last feed it accepted, on this server's
+     keys unless deploy/.env says OPCARE_ALLOW_DEV_UPDATES=1), no older than the newest feed it has seen, on this server's
      channel (OPCARE_UPDATE_CHANNEL in deploy/.env, stable by default), strictly newer than the version running, and
      upgrading from it; for an offline file, update.json signed the same way and images.tar matching its signed SHA-256,
-     holding only opcare/daq-platform:<version> and opcare/edge-agent:<version>;
+     an uncompressed tar holding only opcare/daq-platform:<version> and opcare/edge-agent:<version>;
   2. backs up the database (pg_dump, checked with pg_restore --list) and the secrets into its own folder;
   3. gets the images: docker pull by digest, or docker load of the checked copy;
   4. writes its journal, sets OPCARE_VERSION in deploy/.env and runs docker compose up -d;
   5. waits up to 5 minutes for the platform (healthy) and the edge agent (running) on the new images;
-  6. if they do not come up: the previous OPCARE_VERSION, the database restored from the backup (a fresh database,
-     TimescaleDB's pre/post restore), the previous version started; the result says whether the restore succeeded.
+  6. if they do not come up: the previous OPCARE_VERSION; if the schema changed, the backup restored into
+     opcare_restore (TimescaleDB's pre/post restore) and swapped in only when that worked, the replaced database kept
+     as opcare_failed_<time>; the previous version started; the result says whether the restore succeeded.
 An update cut short (a reboot, a crash) is finished or rolled back at the next run, from the journal.
 """
 from __future__ import annotations
@@ -273,11 +274,11 @@ class Updater:
                 raise Refused("not an update file name")
             copy = work / f"{req['request_id']}.tar"
             self.copy_in(name, copy)
-            with tarfile.open(copy) as t:
+            with tarfile.open(copy, "r:") as t:                 # uncompressed only: nothing inside can be larger than the file
                 entry = verify(json.loads(t.extractfile("update.json").read(1 << 20)), "update", allow_dev)
                 member = t.getmember("images.tar")
-                if not member.isfile():
-                    raise Refused("images.tar is not a file")
+                if not member.isfile() or member.issparse() or member.size > copy.stat().st_size:
+                    raise Refused("images.tar is not a plain file inside the update file")
                 images = work / f"{req['request_id']}-images.tar"
                 h = hashlib.sha256()
                 images.unlink(missing_ok=True)
@@ -293,9 +294,13 @@ class Updater:
             feed = verify(req.get("signed_feed") or {}, "feed", allow_dev)
             if feed.get("channel") != channel:
                 raise Refused(f"the feed is for the {feed.get('channel')} channel, this server follows {channel}")
-            last = self.remembered().get("issued", {}).get(channel)
+            seen = self.remembered().get("issued", {})
+            last = seen.get(channel)
             if last and str(feed.get("issued") or "") < last:
-                raise Refused(f"the feed was issued {feed.get('issued')}, before one already used ({last})")
+                raise Refused(f"the feed was issued {feed.get('issued')}, before one already seen ({last})")
+            # remembered as soon as it is verified, used or not: an older feed (one listing a version withdrawn since)
+            # is refused from then on, also on a server that has never installed through the updater
+            self.remember(issued={**seen, channel: str(feed.get("issued") or "")})
             entry = next((e for e in feed.get("versions") or [] if isinstance(e, dict) and e.get("version") == version), None)
             if not entry:
                 raise Refused(f"{version} is not in the signed feed")
@@ -343,6 +348,9 @@ class Updater:
             if "manifest.json" in names:
                 for m in json.loads(t.extractfile("manifest.json").read(1 << 20)):
                     tags |= set(m.get("RepoTags") or [])
+            if "repositories" in names:                          # the legacy file docker load also applies
+                for repo, tagmap in (json.loads(t.extractfile("repositories").read(1 << 20)) or {}).items():
+                    tags |= {f"{repo}:{tag}" for tag in (tagmap or {})}
             if "index.json" in names:
                 for m in json.loads(t.extractfile("index.json").read(1 << 20)).get("manifests", []):
                     a = m.get("annotations") or {}
@@ -432,7 +440,7 @@ class Updater:
         if self.healthy_on(j["version"]):
             res.update(status="done", detail=f"{j['from']} → {j['version']} (finished after an interruption)")
         else:
-            ok = self.rollback(j["from"], pathlib.Path(j["dump"]) if j.get("dump") else None)
+            ok = self.rollback(j["from"], pathlib.Path(j["dump"]) if j.get("dump") else None, j.get("schema"))
             res.update(status="rolled_back" if ok else "rollback_failed",
                        detail=f"cut short; back on {j['from']}" + ("" if ok else f" but the database restore failed: restore {j.get('dump')} by hand"))
         self.finish(res)
@@ -455,7 +463,7 @@ class Updater:
     def handle(self, req: dict) -> dict:
         env = self.env()
         res = {"request_id": req.get("request_id"), "version": str(req.get("version"))[:40], "started": _now()}
-        dump = None
+        dump = schema = None
         current = env.get("OPCARE_VERSION")
         try:
             if not current:
@@ -467,9 +475,11 @@ class Updater:
                 raise Refused(f"OPCARE_UPDATE_CHANNEL must be stable or preview, not {channel}")
             self.say(f"update {current} → {res['version']} requested by {str(req.get('requested_by'))[:60]}")
             entry, images = self.check(req, allow_dev, current, channel)
+            schema = self.schema()
             dump = self.backup(current)
             self.images(entry, images)
-            self.journal({"request_id": req["request_id"], "version": entry["version"], "from": current, "dump": str(dump), "started": res["started"]})
+            self.journal({"request_id": req["request_id"], "version": entry["version"], "from": current, "dump": str(dump), "schema": schema,
+                          "started": res["started"]})
             self.set_version(entry["version"])
             self.up()
             if self.healthy_on(entry["version"]):
@@ -479,7 +489,7 @@ class Updater:
                     self.remember(issued={**self.remembered().get("issued", {}), channel: req["_issued"]})
             else:
                 self.say(f"{entry['version']} did not come up healthy in {self.wait_s} s: rolling back")
-                ok = self.rollback(current, dump)
+                ok = self.rollback(current, dump, schema)
                 res.update(status="rolled_back" if ok else "rollback_failed",
                            detail=f"{entry['version']} did not come up healthy; back on {current}" + ("" if ok else f", but the database restore failed: restore {dump} by hand"))
         except Refused as e:
@@ -488,7 +498,7 @@ class Updater:
         except Exception as e:                              # noqa: BLE001 – whatever happens, the server goes back
             self.say(f"failed: {type(e).__name__}: {e}")
             if dump and current and self.env().get("OPCARE_VERSION") != current:
-                ok = self.rollback(current, dump)
+                ok = self.rollback(current, dump, schema)
                 res.update(status="rolled_back" if ok else "rollback_failed", detail=f"failed ({e}); back on {current}")
             else:
                 res.update(status="failed", detail=f"{type(e).__name__}: {str(e)[:300]}")
@@ -497,23 +507,51 @@ class Updater:
         self.finish(res)
         return res
 
-    def rollback(self, previous: str, dump: pathlib.Path | None) -> bool:
-        """The previous version, and the database as it was before the update. True if all of it worked."""
+    def schema(self) -> int | None:
+        """The platform's database schema version, or None if it cannot be read."""
+        try:
+            out = self.host.run(*self.host.compose, "exec", "-T", "db", "psql", "-U", "opcare", "-d", "opcare", "-tAc",
+                                "SELECT version FROM schema_version")
+            return int(str(out).strip().splitlines()[0])
+        except (subprocess.CalledProcessError, OSError, ValueError, IndexError):
+            return None
+
+    def rollback(self, previous: str, dump: pathlib.Path | None, schema: int | None = None) -> bool:
+        """The previous version, and the database as it was before the update. True if all of it worked.
+
+        The live database is never dropped before a restore has worked: the backup is restored into opcare_restore,
+        and only then swapped in by renaming, the database the new version left kept as opcare_failed_<time> for the
+        admin to remove. If the new version never changed the schema, the database is left as it is (no restore, no
+        hours of downtime on a large site)."""
         ok = True
         self.set_version(previous)
         c = self.host.compose
+
+        def sql(db: str, q: str) -> None:
+            self.host.run(*c, "exec", "-T", "db", "psql", "-U", "opcare", "-d", db, "-v", "ON_ERROR_STOP=1", "-c", q)
+
         try:
             self.host.run(*c, "stop", "platform", "edge", check=False)
-            if dump:
-                for sql, db in (("DROP DATABASE IF EXISTS opcare WITH (FORCE)", "postgres"), ("CREATE DATABASE opcare OWNER opcare", "postgres"),
-                                ("CREATE EXTENSION IF NOT EXISTS timescaledb; SELECT timescaledb_pre_restore();", "opcare")):
-                    self.host.run(*c, "exec", "-T", "db", "psql", "-U", "opcare", "-d", db, "-v", "ON_ERROR_STOP=1", "-c", sql)
-                self.host.run(*c, "exec", "-T", "db", "pg_restore", "-U", "opcare", "-d", "opcare", "--no-owner", "--exit-on-error", stdin=dump)
-                self.host.run(*c, "exec", "-T", "db", "psql", "-U", "opcare", "-d", "opcare", "-v", "ON_ERROR_STOP=1", "-c", "SELECT timescaledb_post_restore();")
-                self.say(f"restored the database from {dump.name}")
+            if dump and schema is not None and self.schema() == schema:
+                self.say(f"the database schema did not change (version {schema}): kept the database, no restore needed")
+            elif dump:
+                sql("postgres", "DROP DATABASE IF EXISTS opcare_restore WITH (FORCE)")
+                sql("postgres", "CREATE DATABASE opcare_restore OWNER opcare")
+                try:
+                    sql("opcare_restore", "CREATE EXTENSION IF NOT EXISTS timescaledb; SELECT timescaledb_pre_restore();")
+                    self.host.run(*c, "exec", "-T", "db", "pg_restore", "-U", "opcare", "-d", "opcare_restore", "--no-owner", "--exit-on-error", stdin=dump)
+                    sql("opcare_restore", "SELECT timescaledb_post_restore();")
+                except subprocess.CalledProcessError:
+                    self.host.run(*c, "exec", "-T", "db", "psql", "-U", "opcare", "-d", "postgres", "-c",
+                                  "DROP DATABASE IF EXISTS opcare_restore WITH (FORCE)", check=False)
+                    raise
+                kept = "opcare_failed_" + time.strftime("%Y%m%d%H%M%S", time.gmtime())
+                sql("postgres", f"ALTER DATABASE opcare RENAME TO {kept}")
+                sql("postgres", "ALTER DATABASE opcare_restore RENAME TO opcare")
+                self.say(f"restored the database from {dump.name}; the database {previous} replaced is kept as {kept} until an admin drops it")
         except subprocess.CalledProcessError as e:
             ok = False
-            self.say(f"the database restore failed ({e}): restore {dump} by hand (admin manual, chapter 10)")
+            self.say(f"the database restore failed ({e}); the database was left as it was: restore {dump} by hand (admin manual, chapter 10)")
         try:
             self.up()
             if not self.healthy_on(previous):
