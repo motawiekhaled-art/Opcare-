@@ -7,6 +7,7 @@ import asyncio
 import io
 import json
 import pathlib
+import os
 import sys
 import tarfile
 import time
@@ -301,6 +302,11 @@ def _u(d, host, tmp):
     return upd_mod.Updater(d, host, wait_s=1, state=tmp / "state")
 
 
+POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32" or not {os.open, os.stat} <= os.supports_dir_fd,
+                                reason="the host's updater runs on Linux servers (root, O_NOFOLLOW, dir_fd)")
+
+
+@POSIX_ONLY
 def test_the_hosts_updater_installs_and_rolls_back(tmp_path):
     # installs by digest; backups go to the updater's own folder, never the shared one
     d = _deploy(tmp_path / "a")
@@ -349,6 +355,7 @@ def test_the_hosts_updater_installs_and_rolls_back(tmp_path):
     assert res["status"] == "rolled_back" and "cut short" in res["detail"] and "OPCARE_VERSION=1.0.0" in (d / ".env").read_text()
 
 
+@POSIX_ONLY
 def test_the_hosts_updater_refuses_what_the_review_proved(tmp_path):
     import os
     # a downgrade, even with "reinstall" in the request; a preview on a stable server; an older feed than one used
@@ -408,6 +415,7 @@ def test_the_hosts_updater_refuses_what_the_review_proved(tmp_path):
     assert _u(d, FakeHost(d), tmp_path / "g").run_once()["status"] in ("refused", "failed")
 
 
+@POSIX_ONLY
 def test_the_hosts_updater_after_the_recheck(tmp_path):
     """The reviewer's re-check: the live database is never dropped before a restore has worked (N1), a rollback
     without a schema change keeps the database (N1), an older feed is refused once a newer one was seen (H1), and
