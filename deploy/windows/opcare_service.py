@@ -47,6 +47,7 @@ class Runner:
 
     def __init__(self, which: str):
         self.which, self.proc, self.stopping = which, None, threading.Event()
+        self._lock = threading.Lock()
         (HOME / "logs").mkdir(parents=True, exist_ok=True)
 
     def log(self):
@@ -64,8 +65,11 @@ class Runner:
             cmd, env = command(self.which)
             with self.log() as out:
                 out.write(f"\n--- {time.strftime('%Y-%m-%d %H:%M:%S')} starting {' '.join(cmd[:3])}\n".encode())
-                self.proc = subprocess.Popen(cmd, env=env, stdout=out, stderr=subprocess.STDOUT, cwd=str(HOME),
-                                             creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+                with self._lock:                                   # stop() never misses a child started meanwhile
+                    if self.stopping.is_set():
+                        break
+                    self.proc = subprocess.Popen(cmd, env=env, stdout=out, stderr=subprocess.STDOUT, cwd=str(HOME),
+                                                 creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
                 code = self.proc.wait()
                 out.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} stopped with exit code {code}\n".encode())
             if not self.stopping.wait(10):
@@ -75,8 +79,9 @@ class Runner:
     def stop(self):
         """Ctrl+Break first (a clean shutdown where the child has a console), then end it after 8 s: a service has no
         console, so the polite way often cannot reach the child, and Windows expects services to stop promptly."""
-        self.stopping.set()
-        p = self.proc
+        with self._lock:
+            self.stopping.set()
+            p = self.proc
         if p and p.poll() is None:
             try:
                 p.send_signal(signal.CTRL_BREAK_EVENT)
@@ -109,7 +114,7 @@ if win32serviceutil:
             t = threading.Thread(target=self.runner.run, daemon=True)
             t.start()
             win32event.WaitForSingleObject(self.done, win32event.INFINITE)
-            t.join(40)
+            t.join(25)                                         # within the 30 s the stop asked Windows for
             servicemanager.LogInfoMsg(f"Opcare {self.which} stopped")
 
     class OpcarePlatform(_Base):

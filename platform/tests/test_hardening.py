@@ -176,3 +176,33 @@ def test_the_restore_drill_compares_and_never_touches_the_live_database(tmp_path
     assert h.cmds[-1].endswith("DROP DATABASE IF EXISTS opcare_drill WITH (FORCE)")
     res = restore_drill.Drill(tmp_path, Host(tmp_path, {**full, "readings": 10, "schema_version": 16}), state=tmp_path / "s2").run()
     assert not res["passed"] and any("readings" in p for p in res["problems"]) and any("schema" in p for p in res["problems"])
+
+
+def test_the_windows_service_stops_a_child_started_while_it_was_stopping(tmp_path, monkeypatch):
+    """deploy/windows/opcare_service.py: a stop that comes while the runner is starting (or restarting) its child must
+    still end that child, so the service stops within the time Windows allows (the CI restart timed out on this)."""
+    import importlib.util
+    import threading
+    monkeypatch.setenv("PROGRAMDATA", str(tmp_path))
+    spec = importlib.util.spec_from_file_location("opcare_service_t", ROOT / "deploy" / "windows" / "opcare_service.py")
+    svc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(svc)
+    started = threading.Event()
+    real_popen = svc.subprocess.Popen
+
+    def slow_popen(*a, **k):                         # the stop arrives exactly while the child is being started
+        started.set()
+        time.sleep(0.3)
+        return real_popen([sys.executable, "-c", "import time; time.sleep(60)"], stdout=k.get("stdout"), stderr=k.get("stderr"),
+                          creationflags=k.get("creationflags", 0))      # its own group: Ctrl+Break reaches it alone
+    monkeypatch.setattr(svc, "command", lambda which: (["x"], {}))
+    monkeypatch.setattr(svc.subprocess, "Popen", slow_popen)
+    r = svc.Runner("edge")
+    t = threading.Thread(target=r.run, daemon=True)
+    t.start()
+    assert started.wait(5)
+    t0 = time.time()
+    r.stop()
+    t.join(25)
+    assert not t.is_alive() and time.time() - t0 < 25
+    assert r.proc is None or r.proc.poll() is not None
