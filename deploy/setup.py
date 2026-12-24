@@ -9,7 +9,8 @@
 
 `init` writes, next to this file:
   .env                      site id, database password, ports, version (read by docker compose)
-  secrets/platform/         the platform's MQTT password, the first admin's password and its HTTPS certificate (https.pem/.key)
+  secrets/platform/         the platform's MQTT password, the first admin's password, its HTTPS certificate (https.pem/.key)
+                            and the data key that seals secrets kept in the database (data_key)
   secrets/edge/             the main edge agent's MQTT password
   secrets/tls/              the site CA and the broker's TLS certificate (for edge nodes on other computers)
   mosquitto/passwd          the broker's password file (hashed with mosquitto_passwd from the broker image)
@@ -40,6 +41,12 @@ BROKER_IMAGE = "eclipse-mosquitto:2"
 
 def password(n: int = 24) -> str:
     return secrets.token_urlsafe(n)
+
+
+def data_key() -> str:
+    """32 random bytes, base64: the key that seals secrets kept in the database (daq_platform/vault.py)."""
+    import base64
+    return base64.b64encode(secrets.token_bytes(32)).decode()
 
 
 def write_secret(path: pathlib.Path, text: str, uid: int = OPCARE_UID) -> None:
@@ -156,6 +163,7 @@ def init(a) -> None:
     admin = password(12) + "7"
     write_secret(SECRETS / "platform" / "admin_password", admin)
     write_secret(SECRETS / "platform" / "mqtt_password", password())
+    write_secret(SECRETS / "platform" / "data_key", data_key())   # secrets kept in the database are sealed with it (9.0)
     write_secret(SECRETS / "edge" / "mqtt_password", password())
     tls_files(a.hostname)
     mosquitto_passwd(accounts())

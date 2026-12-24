@@ -37,6 +37,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -478,6 +479,7 @@ class Updater:
             schema = self.schema()
             dump = self.backup(current)
             self.images(entry, images)
+            self.data_key()
             self.journal({"request_id": req["request_id"], "version": entry["version"], "from": current, "dump": str(dump), "schema": schema,
                           "started": res["started"]})
             self.set_version(entry["version"])
@@ -506,6 +508,20 @@ class Updater:
             p.unlink(missing_ok=True)
         self.finish(res)
         return res
+
+    def data_key(self) -> None:
+        """Servers installed before 9.0 get the data key that seals secrets in the database (setup.py writes it on new
+        ones): 32 random bytes, readable only by the platform container's user. An existing key is never touched."""
+        d = self.deploy / "secrets" / "platform"
+        p = d / "data_key"
+        if not d.is_dir() or p.exists() or p.is_symlink():
+            return
+        fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o400)
+        with os.fdopen(fd, "w") as f:
+            f.write(base64.b64encode(secrets.token_bytes(32)).decode() + "\n")
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            os.chown(p, 10002, 10002)                          # the platform container's user (deploy/setup.py OPCARE_UID)
+        self.say("made the data key that seals secrets in the database (secrets/platform/data_key)")
 
     def schema(self) -> int | None:
         """The platform's database schema version, or None if it cannot be read."""

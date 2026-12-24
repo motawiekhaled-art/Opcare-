@@ -15,8 +15,22 @@ sudo docker run --rm -v opcare_devicesecrets:/s -v "$PWD":/b alpine tar czf /b/o
 Run it every night (cron or the site's backup system), keep copies **off the server**, and keep the secrets
 archives as carefully as passwords.
 
-> Warning: a backup you have never restored is not a backup. Restore once on another computer at handover, and
-> once a year.
+> Warning: a backup you have never restored is not a backup. Run the restore drill at handover, after each upgrade
+> and once a quarter, and restore once a year on another computer.
+
+**The restore drill** proves the backup restores, without touching the live database:
+
+```bash
+sudo python3 deploy/restore_drill.py
+```
+
+It takes a fresh backup, restores it into a scratch database (`opcare_drill`), checks the schema version and that
+the people, equipment, audit trail, alarm journal and readings are all there, then drops the scratch database. It
+prints PASSED or what is missing, and keeps a report in `/var/lib/opcare-updater/drills/`. `--dump FILE` tries an
+existing dump instead, such as a nightly one.
+
+The secrets archive includes `deploy/secrets/platform/data_key`. Without it, the site keys kept encrypted in the
+database cannot be read on a new computer, and remote support must be given new keys.
 
 ## Restoring
 

@@ -206,6 +206,16 @@ the technicians' app — the **Maintenance** tab.
   Each minor release is fixed for 12 months ([support policy](docs/release/support-policy.md)). The Release workflow
   signs the feed and the offline update file with Opcare's release key. On the twin it is GC.26.
 
+## Portfolio, residents and AI operations (Phase 9)
+
+- Hardening before customers (step 9.0): secrets kept in the database are encrypted with the server's data key
+  (`daq_platform/vault.py`; `deploy/secrets/platform/data_key`, made by `setup.py` or by the updater on older
+  servers): the support desk's site keys and each site's own link key. **New key** gives a site a new key while the
+  old one keeps working for 7 days or until the site uses the new one. Renames in the tag mapping take every binding
+  along, and are undone if the equipment's bindings cannot be saved. The desk shows its sites at a glance
+  (`GET /api/support/desk-status` for an outside monitor), and `deploy/restore_drill.py` proves a backup restores into
+  a scratch database without touching the live one (one real run against TimescaleDB in CI). On the twin it is GC.27.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:

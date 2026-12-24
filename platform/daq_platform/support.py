@@ -39,6 +39,7 @@ import weakref
 import zipfile
 
 from .services import ApiError
+from .vault import Vault, VaultError
 
 log = logging.getLogger("daq_platform.support")
 SECRET_KEYS = re.compile(r"pass(word)?|passphrase|secret|token|private|api[_-]?key|^key$|_key$|cert|pem|credential|auth|community|psk|"
@@ -54,7 +55,8 @@ DIGEST = re.compile(r"(?i)\b(digest)\s+\S.*")
 PEM = re.compile(r"-----BEGIN ([A-Z0-9 ]+)-----.*?(-----END \1-----|$)", re.S)
 _TS_LOCK = threading.Lock()
 _LAST_TS = 0
-SKEW_MS = 5 * 60_000            # a signed message more than 5 minutes off the desk's clock is refused (no replay)
+SKEW_MS = 5 * 60_000
+ROTATE_GRACE_MS = 7 * 86_400_000            # a signed message more than 5 minutes off the desk's clock is refused (no replay)
 MAX_HEARTBEAT = 256 * 1024
 SILENT_RULE = {"rule_id": "support.site-silent", "name": "Site silent (remote support)", "name_ar": "موقع صامت (الدعم عن بعد)", "priority": "high",
                "message": "A site has not sent its health for three intervals: its platform, its internet or its link to Opcare is down."}
@@ -124,6 +126,7 @@ class Support:
         self.store, self.p, self.clock = store, platform, clock
         self.settings = {"enabled": False, "url": "", "key_id": "", "interval_s": 300, "bundles": "ask"}
         self.key = ""
+        self.vault = Vault()                    # site keys and the link key encrypted at rest (step 9.0, review L7)
         self.state = {"last_at": None, "last_ok": None, "last_error": None, "sent": 0, "failed": 0, "pending": None, "history": []}
         self.desk_sites: dict = {}
         self._task = None
@@ -132,13 +135,21 @@ class Support:
     async def load(self) -> None:
         s = await self.store.run(self.store.get_setting, "support.link")
         if isinstance(s, dict):
-            self.key = s.pop("key", "") or ""
+            raw = s.pop("key", "") or ""
+            try:
+                self.key = self.vault.open(raw, "support.link")
+            except VaultError as e:
+                log.error("remote support: %s", e)
+                self.key = ""
             self.settings.update({k: v for k, v in s.items() if k in self.settings})
+            if self.key and not self.vault.plain and not Vault.sealed(raw):      # written before 9.0: seal it now
+                await self.store.run(self.store.set_setting, "support.link", {**self.settings, "key": self.vault.seal(self.key, "support.link")}, "platform")
         st = await self.store.run(self.store.get_record, "support", "link-state")
         if st:
             self.state.update(st)
         if any(a["rule_id"] == SILENT_RULE["rule_id"] for a in self.p.alarms.alarms.values()):
             self._silent_rule()                            # an alarm from before a restart must still clear
+        await self.seal_desk_keys()
 
     def _silent_rule(self) -> None:
         """Registered when first needed, like the platform's own alarms: installations with no desk never list it."""
@@ -186,7 +197,7 @@ class Support:
         if new["enabled"] and not (new["url"] and new["key_id"] and self.key):
             raise ApiError(422, "SUPPORT_INVALID", "to turn the link on: the desk's address, the site's key id and its key")
         self.settings = new
-        await self.store.run(self.store.set_setting, "support.link", {**new, "key": self.key}, user)
+        await self.store.run(self.store.set_setting, "support.link", {**new, "key": self.vault.seal(self.key, "support.link")}, user)
         await self.store.run(self.store.audit, user, "support.link", new["key_id"], f"enabled={new['enabled']} url={new['url']} bundles={new['bundles']}")
         self._wake.set()
         return self.link_status()
@@ -316,11 +327,32 @@ class Support:
             state = "never" if not last else "silent" if silent else "warning" if (h.get("sources", {}).get("down") or h.get("errors_last_hour")
                                                                                   or (h.get("licence") or {}).get("state") not in (None, "ok")) else "ok"
             out.append({"key_id": d["key_id"], "name": d["name"], "customer": d.get("customer"), "created": d["created"], "state": state,
+                        "rotated": d.get("rotated"), "old_key_until": d.get("old_key_until") if int(d.get("old_key_until") or 0) > now else None,
+                        "key_sealed": Vault.sealed(d.get("key")),
                         "channel": (h.get("updates") or {}).get("channel"), "behind": bool((h.get("updates") or {}).get("available")),
                         "last": last, "pending": d.get("pending"), "bundles": [{k: b[k] for k in ("bundle_id", "at", "bytes", "request_id")} for b in d.get("bundles", [])][-10:],
                         "history": [{"at": x["received"], "sources_down": len((x.get("health") or {}).get("sources", {}).get("down") or []),
                                      "unacked": (x.get("health") or {}).get("alarms", {}).get("unacked")} for x in d.get("history", [])][-48:]})
         return sorted(out, key=lambda x: x["name"].lower())
+
+    async def desk_status(self) -> dict:
+        """The desk at a glance (step 9.0): how many sites in each state, which are silent or behind on updates, which
+        versions run where, bundles asked for, keys still in plain or in a rotation. Also what an outside monitor
+        polls: `ok` is false while any site is silent."""
+        sites = await self.desk_sites_list()
+        by_state: dict[str, int] = {}
+        versions: dict[str, list[str]] = {}
+        for x in sites:
+            by_state[x["state"]] = by_state.get(x["state"], 0) + 1
+            v = ((x.get("last") or {}).get("health") or {}).get("version")
+            if v:
+                versions.setdefault(v, []).append(x["name"])
+        pick = lambda f: [{"key_id": x["key_id"], "name": x["name"], "last": (x.get("last") or {}).get("received")} for x in sites if f(x)]  # noqa: E731
+        return {"at": self.clock(), "sites": len(sites), "by_state": by_state, "ok": by_state.get("silent", 0) == 0,
+                "silent": pick(lambda x: x["state"] == "silent"), "never": pick(lambda x: x["state"] == "never"),
+                "behind": pick(lambda x: x["behind"]), "bundles_asked": pick(lambda x: x["pending"]),
+                "rotating": pick(lambda x: x["old_key_until"]), "keys_in_plain": len([x for x in sites if not x["key_sealed"]]),
+                "data_key": not self.vault.plain, "versions": {v: sorted(n) for v, n in sorted(versions.items())}}
 
     async def desk_register(self, body: dict, user: str) -> dict:
         body = body if isinstance(body, dict) else {}
@@ -329,7 +361,8 @@ class Support:
             raise ApiError(400, "BAD_REQUEST", "name: the site's name")
         key_id = "site-" + uuid.uuid4().hex[:10]
         key = secrets.token_urlsafe(32)
-        doc = {"key_id": key_id, "name": name, "customer": str(body.get("customer") or "")[:120], "key": key, "created": self.clock(), "by": user,
+        doc = {"key_id": key_id, "name": name, "customer": str(body.get("customer") or "")[:120], "key": self.vault.seal(key, f"support_site:{key_id}"),
+               "created": self.clock(), "by": user,
                "interval_s": 300, "history": [], "bundles": []}
         await self.store.run(self.store.save_record, "support_site", key_id, None, doc)
         await self.store.run(self.store.audit, user, "support.site-register", key_id, name)
@@ -362,15 +395,68 @@ class Support:
             t = int(ts or "")
         except ValueError:
             t = None
-        if not d or not signature or t is None or not hmac.compare_digest(sign(d["key"], body, t, request_id or ""), str(signature)):
-            raise ApiError(401, "UNAUTHORIZED", "unknown site or bad signature")
         now = int(time.time() * 1000)
+        which = None
+        if d and signature and t is not None:
+            for field_ in ("key", "old_key"):
+                if field_ == "old_key" and int(d.get("old_key_until") or 0) < now:
+                    continue
+                try:
+                    k = self.vault.open(d.get(field_) or "", f"support_site:{d['key_id']}")
+                except VaultError as e:
+                    log.error("support desk: %s", e)
+                    continue
+                if k and hmac.compare_digest(sign(k, body, t, request_id or ""), str(signature)):
+                    which = field_
+                    break
+        if not which:
+            raise ApiError(401, "UNAUTHORIZED", "unknown site or bad signature")
         late = SKEW_MS + (len(body) // 2 if kind == "bundle" else 0)
         field = "last_ts" if kind == "heartbeat" else f"last_ts_{kind}"
         if t - now > SKEW_MS or now - t > late or t <= int(d.get(field) or 0):
             raise ApiError(401, "UNAUTHORIZED", "the message is too old or was already received (check the site's clock)")
         d[field] = t
+        if which == "key" and d.get("old_key"):                  # the site uses its new key: the old one stops now
+            d.pop("old_key", None)
+            d.pop("old_key_until", None)
         return d
+
+    async def desk_rotate(self, key_id: str, user: str) -> dict:
+        """A new key for a site, shown once. The old key keeps working for 7 days or until the site sends with the
+        new one, so heartbeats never stop while the site's engineer enters it."""
+        async with self._lock(key_id):
+            d = await self.store.run(self.store.get_record, "support_site", key_id)
+            if not d:
+                raise ApiError(404, "NOT_FOUND", f"site {key_id} not found")
+            key = secrets.token_urlsafe(32)
+            d["old_key"], d["old_key_until"] = d["key"], self.clock() + ROTATE_GRACE_MS
+            d["key"] = self.vault.seal(key, f"support_site:{key_id}")
+            d["rotated"] = {"at": self.clock(), "by": user}
+            await self.store.run(self.store.save_record, "support_site", key_id, None, d)
+            await self.store.run(self.store.audit, user, "support.site-rotate-key", key_id, d["name"])
+        return {"key_id": key_id, "key": key, "old_key_until": d["old_key_until"],
+                "note": "Give the new key to the site's engineer now: it is not shown again. The old key works for 7 days or until the site uses the new one."}
+
+    async def seal_desk_keys(self) -> int:
+        """Site keys written before 9.0 (in plain) sealed with the data key; how many."""
+        if self.vault.plain:
+            return 0
+        n = 0
+        for listed in await self.store.run(self.store.list_records, "support_site", None, 10000):
+            if not any(listed.get(f) and not Vault.sealed(listed[f]) for f in ("key", "old_key")):
+                continue
+            async with self._lock(listed["key_id"]):                # read again under the lock: a heartbeat may have saved
+                d = await self.store.run(self.store.get_record, "support_site", listed["key_id"])
+                if not d:
+                    continue
+                for f in ("key", "old_key"):
+                    if d.get(f) and not Vault.sealed(d[f]):
+                        d[f] = self.vault.seal(d[f], f"support_site:{d['key_id']}")
+                await self.store.run(self.store.save_record, "support_site", d["key_id"], None, d)
+            n += 1
+        if n:
+            log.info("support desk: sealed %d site keys with the data key", n)
+        return n
 
     async def desk_heartbeat(self, key_id: str | None, signature: str | None, body: bytes, ts: str | None = None) -> dict:
         if len(body) > MAX_HEARTBEAT:

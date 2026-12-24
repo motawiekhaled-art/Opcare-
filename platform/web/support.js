@@ -83,7 +83,15 @@
       await open();
       $("desk-key")?.replaceChildren(h("b", {}, T("Key for")), ` ${x.data.name}: `, h("code", {dir: "ltr"}, `${x.data.key_id} / ${x.data.key}`), h("div", {class: "muted small"}, T(x.data.note)));
     });
-    return h("section", {class: "panel", id: "sup-desk"}, h("h2", {}, "Support desk (Opcare)"),
+    const count = (f) => sites.filter(f).length;
+    const glance = sites.length ? h("p", {id: "desk-glance", class: "chips"},
+      h("span", {class: "chip"}, `${sites.length} ${T("sites")}`),
+      h("span", {class: "chip ok"}, `${count((s) => s.state === "ok")} ${T("ok")}`),
+      count((s) => s.state === "silent") ? h("span", {class: "chip must"}, `${count((s) => s.state === "silent")} ${T("silent")}`) : null,
+      count((s) => s.state === "warning") ? h("span", {class: "chip warn"}, `${count((s) => s.state === "warning")} ${T("warning")}`) : null,
+      count((s) => s.behind) ? h("span", {class: "chip warn"}, `${count((s) => s.behind)} ${T("update available")}`) : null,
+      count((s) => !s.key_sealed) ? h("span", {class: "chip must"}, `${count((s) => !s.key_sealed)} ${T("keys not encrypted")}`) : null) : null;
+    return h("section", {class: "panel", id: "sup-desk"}, h("h2", {}, "Support desk (Opcare)"), glance,
       sites.length ? field("Why you ask for a bundle (shown to the site)", h("input", {id: "desk-note", dir: "auto"})) : null,
       sites.length ? h("table", {class: "grid", id: "desk-sites"}, h("thead", {}, h("tr", {}, ["Site", "State", "Last health", "Version", "Sources down", "Unacknowledged", "Licence", "Bundles", ""].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, sites.map((s) => { const hl = s.last?.health || {};
@@ -94,7 +102,14 @@
             h("td", {}, s.bundles.map((b) => h("button", {type: "button", class: "btn small link", onclick: () => download(`/api/support/sites/${enc(s.key_id)}/bundles/${enc(b.bundle_id)}`, `support-${s.key_id}-${b.bundle_id}.zip`)}, when(b.at))),
               s.pending ? h("div", {class: "muted small"}, T("asked")) : null),
             h("td", {}, h("button", {type: "button", class: "btn small", "data-request": s.key_id, disabled: !!s.pending || undefined, onclick: async () => {
-              const note = $("desk-note")?.value || ""; const x = await api(`/api/support/sites/${enc(s.key_id)}/request-bundle`, "POST", {note}); x.ok ? toast(T("Asked.")) : toast(msg(x), "error"); open(); }}, "Ask for a bundle")));
+              const note = $("desk-note")?.value || ""; const x = await api(`/api/support/sites/${enc(s.key_id)}/request-bundle`, "POST", {note}); x.ok ? toast(T("Asked.")) : toast(msg(x), "error"); open(); }}, "Ask for a bundle"), " ",
+              h("button", {type: "button", class: "btn small", "data-rotate": s.key_id, onclick: async () => {
+                const x = await api(`/api/support/sites/${enc(s.key_id)}/rotate-key`, "POST");
+                if (!x.ok) { toast(msg(x), "error"); return; }
+                await open();
+                $("desk-key")?.replaceChildren(h("b", {}, T("New key for")), ` ${s.name}: `, h("code", {dir: "ltr"}, `${x.data.key_id} / ${x.data.key}`), h("div", {class: "muted small"}, T(x.data.note)));
+              }}, "New key"),
+              s.old_key_until ? h("div", {class: "muted small"}, `${T("old key works until")} ${when(s.old_key_until)}`) : null));
         }))) : h("p", {class: "muted"}, "No site sends its health here yet."),
       h("div", {id: "desk-key", class: "notice", role: "status"}), f);
   }
