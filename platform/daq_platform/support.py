@@ -43,9 +43,15 @@ from .services import ApiError
 log = logging.getLogger("daq_platform.support")
 SECRET_KEYS = re.compile(r"pass(word)?|passphrase|secret|token|private|api[_-]?key|^key$|_key$|cert|pem|credential|auth|community|psk|"
                          r"cookie|subscription|session|bearer|dsn|signature", re.I)
-URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s:]*(:[^/@\s]*)?@")        # rtsp://admin:pw@cam → rtsp://***@cam
-INLINE_SECRET = re.compile(r"""(?i)(["']?\b(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|key|auth|community|psk|cookie)["']?)(\s*[=:]\s*|\s+(?=["']?[^\s"']{6,}))(["']?)([^\s,;&"'}]+)""")
-BEARER = re.compile(r"(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{8,}")
+URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)\S*@")                          # rtsp://admin:p@ss@cam → rtsp://***@cam
+_NAME = r"(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|key|auth|credentials?|community|psk|cookie)"
+# name = value, the name alone or with a prefix (db_password, MQTT_PASSWORD, client_secret, auth_token), quoted or not,
+# as Python, JSON, YAML, query strings and connection strings write it; a quoted value to its closing quote
+INLINE_SECRET = re.compile(r"(?i)([\"']?\b[\w.-]*?" + _NAME + r"[\"']?)(\s*[=:]\s*)(?:([\"'])[^\"'\n]*\3|[^\s,&\"'}\]]+)")
+SPACED_SECRET = re.compile(r"(?i)\b((?:pass(?:word|wd|phrase)?|secret|api[_-]?key|apikey)\s+)[^\s,;]{6,}")   # "apikey hunter2xx"
+BEARER = re.compile(r"(?i)\b(bearer|basic|negotiate)\s+[A-Za-z0-9._~+/=-]{8,}")
+DIGEST = re.compile(r"(?i)\b(digest)\s+\S.*")
+PEM = re.compile(r"-----BEGIN ([A-Z0-9 ]+)-----.*?(-----END \1-----|$)", re.S)
 _TS_LOCK = threading.Lock()
 _LAST_TS = 0
 SKEW_MS = 5 * 60_000            # a signed message more than 5 minutes off the desk's clock is refused (no replay)
@@ -82,10 +88,14 @@ logging.getLogger("daq_platform").addHandler(RING)
 
 
 def redact_text(t: str) -> str:
-    """Secrets written inside text: credentials in URLs and 'password=…' style pairs (log lines, connection strings)."""
+    """Secrets out of free text (log lines, audit details): URL credentials, PEM blocks, Bearer/Basic/Digest values,
+    name = value pairs whose name says secret, and "password <value>"."""
+    t = PEM.sub(lambda m: f"-----BEGIN {m.group(1)}----- *** -----END {m.group(1)}-----", t)
     t = URL_USERINFO.sub(r"\1***@", t)
+    t = DIGEST.sub(lambda m: m.group(1) + " ***", t)
     t = BEARER.sub(lambda m: m.group(1) + " ***", t)
-    return INLINE_SECRET.sub(lambda m: m.group(1) + m.group(2) + m.group(3) + "***", t)
+    t = INLINE_SECRET.sub(lambda m: m.group(1) + m.group(2) + (f"{m.group(3)}***{m.group(3)}" if m.group(3) else "***"), t)
+    return SPACED_SECRET.sub(lambda m: m.group(1) + "***", t)
 
 
 def redact(x):
