@@ -363,6 +363,29 @@ def test_recheck_findings_stay_fixed():
                          ("GET /x?key=abc123secret", "abc123secret"), ("apikey hunter2xx", "hunter2xx"), ('{"token":"tok-998877"}', "tok-998877")]:
         assert secret not in redact_text(line), line
     assert redact_text("user=bob count=3 tags=12") == "user=bob count=3 tags=12"
+    # ... and the second re-check: prefixed names, PEM, Digest, ';' and raw '@' in URL passwords; ordinary words kept
+    for line, secret in [("db_password=s3cr3t", "s3cr3t"), ("MQTT_PASSWORD=mq77", "mq77"), ("client_secret=cs99", "cs99"), ("auth_token=at11", "at11"),
+                         ("access_token: tk22", "tk22"), ("credentials=cr33", "cr33"), ("{'db_password': 'dbp44'}", "dbp44"),
+                         ("-----BEGIN PRIVATE KEY-----\nMIIsecretbody\n-----END PRIVATE KEY-----", "MIIsecretbody"),
+                         ('Authorization: Digest username="u", response="abcdef0123"', "abcdef0123"), ("password=abc;def host=x", "def"),
+                         ("rtsp://admin:p@ss/w@cam1/stream", "ss/w"), ("Server=x;Password=pw55;Database=y", "pw55")]:
+        assert secret not in redact_text(line), line
+    for line in ("auth succeeded for user admin", "token refreshed at 10:00", "response=200 in 12 ms", "keyboard layout us"):
+        assert redact_text(line) == line
+    # M1 again: millions of junk elements in a tiny upload stay out of memory
+    junk = (b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Name</t>'
+            b'</is></c></row>' + b"<x/>" * 2_000_000 + b'<row r="2"><c r="A2" t="inlineStr"><is><t>P1</t></is></c></row></sheetData></worksheet>')
+    buf = io.BytesIO()
+    with zf.ZipFile(buf, "w", zf.ZIP_DEFLATED) as z:
+        z.writestr("xl/worksheets/sheet1.xml", junk)
+    data = base64.b64encode(buf.getvalue()).decode()
+    del junk
+    gc.collect()
+    tracemalloc.start()
+    assert [r["name"] for r in parse_tag_list("xlsx", data)] == ["P1"]
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 40 * 2**20, f"{peak / 2**20:.0f} MB"                    # every element kept took about 180 MB
     # M6: used every other day (twice a day, early and late) is not "used every day"
     f = 1_767_225_600_000 + 10 * 3600_000                     # 1 Jan 2026 10:00 UTC
     whole = _whole_days(f, f + 30 * DAY)

@@ -77,13 +77,16 @@ SHARED_MAX = 200_000
 _M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 
 
-def _xml_events(z: zipfile.ZipFile, name: str):
-    """One part of the workbook as a stream of (event, element), parsed safely and in constant memory: read in 64 KB
-    chunks, at most 32 MB actually unpacked (whatever the zip's header claims: no zip bomb), UTF-8 only (Excel writes
-    UTF-8; another encoding could hide a declaration), and no DOCTYPE or entity declarations at all. The caller clears
-    each element it is done with, so a large sheet never becomes a tree in memory."""
-    parser = ET.XMLPullParser(events=("end",))  # nosec B314 – UTF-8 only, DOCTYPE and entities refused below, size capped
+def _xml_events(z: zipfile.ZipFile, name: str, keep: str):
+    """The `keep` elements (rows, or shared strings) of one part of the workbook, one at a time, parsed safely and in
+    constant memory: read in 64 KB chunks, at most 32 MB actually unpacked (whatever the zip's header claims: no zip
+    bomb), UTF-8 only (Excel writes UTF-8; another encoding could hide a declaration), no DOCTYPE or entity
+    declarations at all. Every element is dropped from its parent once it has ended (each 64 KB), whatever it is, so neither a
+    large sheet nor millions of junk elements become a tree in memory; one `keep` element holds at most 5,000."""
+    parser = ET.XMLPullParser(events=("start", "end"))  # nosec B314 – UTF-8 only, DOCTYPE and entities refused below, size capped
     total, tail, first = 0, b"", True
+    stack: list = []
+    inside = 0                                         # elements inside the current `keep` element
     with z.open(name) as f:
         while True:
             chunk = f.read(65536)
@@ -101,9 +104,31 @@ def _xml_events(z: zipfile.ZipFile, name: str):
                 raise ValueError("the workbook declares XML entities")
             tail = chunk[-16:]
             parser.feed(chunk)
-            yield from parser.read_events()
+            for ev, el in parser.read_events():
+                if ev == "start":
+                    stack.append(el)
+                    if len(stack) > 32:
+                        raise ValueError(f"{name} nests elements more than 32 deep")
+                    if any(x.tag == keep for x in stack[:-1]):
+                        inside += 1
+                        if inside > 5000:
+                            raise ValueError(f"an element of {name} holds more than 5,000 others")
+                    continue
+                stack.pop()
+                if el.tag == keep and not any(x.tag == keep for x in stack):
+                    yield el
+                    inside = 0
+            # done with everything that has ended: each open element keeps only its open child (never inside an
+            # open `keep` element, whose cells are still needed)
+            for k, par in enumerate(stack):
+                if par.tag == keep:
+                    break
+                nxt = stack[k + 1] if k + 1 < len(stack) else None
+                if nxt is not None and len(par) and par[-1] is nxt:
+                    del par[:-1]
+                else:
+                    del par[:]
     parser.close()
-    yield from parser.read_events()
 
 
 def _xlsx_rows(data: bytes) -> list[list[str]]:
@@ -112,20 +137,16 @@ def _xlsx_rows(data: bytes) -> list[list[str]]:
         z = zipfile.ZipFile(io.BytesIO(data))
         shared: list[str] = []
         if "xl/sharedStrings.xml" in z.namelist():
-            for _, el in _xml_events(z, "xl/sharedStrings.xml"):
-                if el.tag == _M + "si":
-                    shared.append("".join(t.text or "" for t in el.iter(_M + "t"))[:300])
-                    el.clear()
-                    if len(shared) > SHARED_MAX:
-                        raise ValueError(f"more than {SHARED_MAX:,} texts in the workbook")
+            for el in _xml_events(z, "xl/sharedStrings.xml", _M + "si"):
+                shared.append("".join(t.text or "" for t in el.iter(_M + "t"))[:300])
+                if len(shared) > SHARED_MAX:
+                    raise ValueError(f"more than {SHARED_MAX:,} texts in the workbook")
         sheets = sorted((n for n in z.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
                         key=lambda n: int(re.search(r"(\d+)", n.rsplit("/", 1)[1]).group(1)))
         if not sheets:
             raise ValueError("no worksheet")
         rows = []
-        for _, r in _xml_events(z, sheets[0]):
-            if r.tag != _M + "row":
-                continue
+        for r in _xml_events(z, sheets[0], _M + "row"):
             cells: dict[int, str] = {}
             for c in r.iter(_M + "c"):
                 ref = re.match(r"([A-Z]{1,3})", c.get("r") or "A")
@@ -141,7 +162,6 @@ def _xlsx_rows(data: bytes) -> list[list[str]]:
                     txt = v.text if v is not None else ""
                 if col <= 200:
                     cells[col - 1] = (txt or "")[:300]
-            r.clear()
             if cells:
                 rows.append([cells.get(i, "") for i in range(max(cells) + 1)])
             if len(rows) > MAX_ROWS + 1:
