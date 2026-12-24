@@ -108,6 +108,8 @@ class Platform:
         self.updates = Updates(store, self)                     # the v1.x update channel (step 8.3)
         from .portfolio import Portfolio
         self.portfolio = Portfolio(store, self)                 # one view over many compounds (step 9.1)
+        from .residents import Residents
+        self.residents = Residents(store, self)                 # the residents' app (step 9.2)
         from .production import ProductionService
         self.production = ProductionService(store, self)
         from .control import ControlService
@@ -180,6 +182,7 @@ class Platform:
         self.updates.start()
         await self.portfolio.load()
         self.portfolio.start()
+        self.residents.start()
         self.sitekit.start()
         if self.predictive:
             await self.predictive.load()
@@ -200,6 +203,7 @@ class Platform:
         await self.support.stop()
         await self.updates.stop()
         await self.portfolio.stop()
+        await self.residents.stop()
         await self.sitekit.stop()
         await self.licensing.stop()
         await self.notify.stop()

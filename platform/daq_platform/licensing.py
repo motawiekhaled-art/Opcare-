@@ -7,7 +7,8 @@ A licence is a JSON document Opcare signs with Ed25519 (tools/licensing/opcare_l
                  "installation_id": "<optional: binds the licence to one installation>",
                  "deployment": "on-premise",                     # informational: edge, on-premise, cloud, windows
                  "sites": [{"site": "gc", "tier": "5k"}, {"site": "*", "count": 2, "tier": "1k"}],
-                 "add_ons": ["analytics", "predictive", "assistant", "sso", "multisite"],
+                 "add_ons": ["analytics", "predictive", "assistant", "sso", "multisite", "residents"],
+                 "resident_villas": 300,                          # villas with resident accounts (the residents' app, 9.2)
                  "grace_days": 30,
                  "renewal": {"url": "https://licences.opcareservices.com/api/licence/renew", "every_days": 7}},
      "key_id": "opcare-1", "signature": "<base64 Ed25519 signature of the canonical JSON of licence>"}
@@ -50,7 +51,7 @@ log = logging.getLogger("daq.licence")
 
 TIERS = {"1k": 1_000, "5k": 5_000, "20k": 20_000, "100k": 100_000, "unlimited": None}
 ADD_ONS = {"analytics": "Anomaly detection and forecasting", "predictive": "Predictive maintenance", "assistant": "Operations assistant",
-           "sso": "Single sign-on", "multisite": "Customers (multi-site)"}
+           "sso": "Single sign-on", "multisite": "Customers (multi-site)", "residents": "Residents' app"}
 EVALUATION = {"licence_id": "EVALUATION", "customer": "Evaluation", "sites": [{"site": "*", "count": 2, "tier": "5k"}],
               "add_ons": list(ADD_ONS), "grace_days": 30}
 EVALUATION_DAYS = 60
@@ -180,7 +181,8 @@ class Licensing:
         used = {"analytics": bool(getattr(self.p.analytics, "settings", {}).get("enabled")),
                 "predictive": bool(self.p.predictive and self.p.predictive.settings.get("enabled")),
                 "assistant": self._assistant_on(),
-                "sso": any(t.get("sso") for t in tenants), "multisite": bool(tenants)}
+                "sso": any(t.get("sso") for t in tenants), "multisite": bool(tenants),
+                "residents": bool(st.list_records("resident", None, 1))}
         return {"sites": sites, "tags": {s: tags.get(s, 0) for s in sorted(set(sites) | set(tags))}, "add_ons_used": used}
 
     def _assistant_on(self) -> bool:
@@ -297,6 +299,13 @@ class Licensing:
     def allows(self, add_on: str) -> bool:
         """Add-ons in the licence work, even restricted; the others are off (evaluation: all are in)."""
         return add_on in (self.current()[0].get("add_ons") or [])
+
+    def resident_villas(self) -> int | None:
+        """How many villas may have resident accounts (the residents' app is priced per villa per year, step 9.2);
+        None: no limit (the evaluation, or a licence that names none)."""
+        lic, evaluation = self.current()
+        n = lic.get("resident_villas")
+        return None if evaluation or n is None else int(n)
 
     def require(self, add_on: str) -> None:
         if not self.allows(add_on):

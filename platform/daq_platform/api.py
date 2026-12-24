@@ -691,6 +691,177 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             return Response(data, media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="opcare-support-bundle.zip"'})
         return JSONResponse(await sup.send_bundle(who["user"]))
 
+    # -- the residents' app (step 9.2): the association's side, the gate, and the residents' own routes
+    rs = platform.residents
+
+    def site_admin(who, site):
+        sc = scope_of(who)
+        if not (sc.everything or sc.site(site, "admin")):
+            raise ApiError(403, "FORBIDDEN", f"needs admin of site {site}")
+
+    async def residents_list(request):
+        who = await auth(request, "admin", tenant=True)
+        if request.method == "POST":
+            b = await body_obj(request)
+            await platform.tenancy.tree.ready()
+            site_admin(who, platform.tenancy.tree.root_of(str(b.get("villa") or "")) or "")
+            return JSONResponse(await rs.save(None, b, who["user"]), status_code=201)
+        sc = scope_of(who)
+        return JSONResponse({"residents": [r for r in await rs.list(request.query_params.get("site")) if sc.everything or sc.site(r["site"], "admin")]})
+
+    async def resident_one(request):
+        who = await auth(request, "admin", tenant=True)
+        rid = request.path_params["rid"]
+        cur = await store.run(store.get_record, "resident", rid)
+        if not cur:
+            raise ApiError(404, "NOT_FOUND", f"no resident {rid}")
+        site_admin(who, cur["site"])
+        if request.method == "DELETE":
+            await rs.delete(rid, who["user"])
+            return JSONResponse({"deleted": rid})
+        b = await body_obj(request)
+        if "villa" in b:
+            await platform.tenancy.tree.ready()
+            site_admin(who, platform.tenancy.tree.root_of(str(b["villa"])) or "")
+        return JSONResponse(await rs.save(rid, b, who["user"]))
+
+    async def resident_invite_send(request):
+        who = await auth(request, "admin", tenant=True)
+        cur = await store.run(store.get_record, "resident", request.path_params["rid"])
+        if not cur:
+            raise ApiError(404, "NOT_FOUND", "no such resident")
+        site_admin(who, cur["site"])
+        return JSONResponse(await rs.invite(cur["resident_id"], who["user"]))
+
+    async def residents_import(request):
+        who = await auth(request, "admin", tenant=True)
+        sc = scope_of(who)
+        await platform.tenancy.tree.ready()
+        allow = None if sc.everything else (lambda villa: sc.site(platform.tenancy.tree.root_of(villa) or "", "admin"))
+        return JSONResponse(await rs.import_csv((await body_obj(request)).get("csv"), who["user"], allow))
+
+    async def resident_notices(request):
+        who = await auth(request, "admin", tenant=True)
+        if request.method == "POST":
+            b = await body_obj(request)
+            site_admin(who, str(b.get("site") or ""))
+            return JSONResponse(await rs.save_notice(b, who["user"]), status_code=201)
+        sc = scope_of(who)
+        return JSONResponse({"notices": [x for x in await rs.notices(request.query_params.get("site")) if sc.everything or sc.site_visible(x["site"])]})
+
+    async def resident_notice_delete(request):
+        who = await auth(request, "admin", tenant=True)
+        n = await store.run(store.get_record, "resident_notice", request.path_params["nid"])
+        if not n:
+            raise ApiError(404, "NOT_FOUND", "no such notice")
+        site_admin(who, n["site"])
+        await rs.delete_notice(n["notice_id"], who["user"])
+        return JSONResponse({"deleted": n["notice_id"]})
+
+    async def gate_pass_check(request):
+        who = await auth(request, "operator", tenant=True)
+        b = await body_obj(request)
+        res = await rs.check_pass(b.get("code"), who["user"], use=b.get("use", True) is not False)
+        sc = scope_of(who)
+        if res.get("villa") and not sc.everything:
+            await platform.tenancy.tree.ready()
+            if not sc.site_visible(platform.tenancy.tree.root_of(res["villa"])):
+                return JSONResponse({"valid": False, "why": "unknown pass"})
+        return JSONResponse(res)
+
+    async def resident_auth(request):
+        return await rs.session(bearer(request))
+
+    async def r_code(request):
+        return JSONResponse(await rs.send_code((await body_obj(request)).get("phone")))
+
+    async def r_verify(request):
+        b = await body_obj(request)
+        return JSONResponse(await rs.verify_code(b.get("phone"), b.get("code")))
+
+    async def r_password_login(request):
+        b = await body_obj(request)
+        return JSONResponse(await rs.login_password(b.get("email"), b.get("password")))
+
+    async def r_invite_accept(request):
+        b = await body_obj(request)
+        return JSONResponse(await rs.accept_invite(b.get("token"), b.get("password")))
+
+    async def r_logout(request):
+        await resident_auth(request)
+        await rs.logout(bearer(request))
+        return JSONResponse({"signed_out": True})
+
+    async def r_password(request):
+        r = await resident_auth(request)
+        return JSONResponse(await rs.change_password(r, await body_obj(request)))
+
+    async def r_me(request):
+        return JSONResponse(await rs.me(await resident_auth(request)))
+
+    async def r_meters(request):
+        return JSONResponse(await rs.meters(await resident_auth(request)))
+
+    async def r_alerts(request):
+        r = await resident_auth(request)
+        return JSONResponse({"alerts": [{**a, "read": r["resident_id"] in (a.get("read_by") or [])} | {"read_by": None} for a in await rs.alerts(r)]})
+
+    async def r_alert_read(request):
+        r = await resident_auth(request)
+        await rs.read_alert(r, request.path_params["aid"])
+        return JSONResponse({"read": True})
+
+    async def r_requests(request):
+        r = await resident_auth(request)
+        if request.method == "POST":
+            return JSONResponse(await rs.request(r, await body_obj(request)), status_code=201)
+        return JSONResponse({"requests": await rs.requests(r)})
+
+    async def r_notices(request):
+        r = await resident_auth(request)
+        return JSONResponse({"notices": await rs.notices(r["site"])})
+
+    async def r_passes(request):
+        r = await resident_auth(request)
+        if request.method == "POST":
+            return JSONResponse(await rs.make_pass(r, await body_obj(request)), status_code=201)
+        return JSONResponse({"passes": await rs.passes(r)})
+
+    async def r_pass_one(request):
+        r = await resident_auth(request)
+        code = request.path_params["code"]
+        if request.method == "DELETE":
+            await rs.cancel_pass(r, code)
+            return JSONResponse({"cancelled": code})
+        p = await store.run(store.get_record, "resident_pass", code)
+        if not p or p["villa"] != r["villa"]:
+            raise ApiError(404, "NOT_FOUND", "no such pass")
+        return Response(await asyncio.to_thread(rs.qr_svg, code), media_type="image/svg+xml")
+
+    async def r_push_key(request):
+        await resident_auth(request)
+        return JSONResponse({"public_key": (await platform.notify.vapid())["public"]})
+
+    async def r_push_subscribe(request):
+        r = await resident_auth(request)
+        await rs.subscribe(r, (await body_obj(request)).get("subscription"))
+        return JSONResponse({"subscribed": True})
+
+    async def resident_page(request):
+        """The residents' app: an installable web app with its own start page, manifest and service worker."""
+        return FileResponse(WEB_DIR / "resident" / "index.html", headers={"Cache-Control": "no-cache"})
+
+    async def resident_file(request):
+        name = request.path_params["name"]
+        if name not in ("sw.js", "manifest.webmanifest", "resident.js", "resident.css", "icon-192.png", "icon-512.png", "icon.svg"):
+            raise ApiError(404, "NOT_FOUND", "no such file")
+        media = {"sw.js": "text/javascript", "resident.js": "text/javascript", "resident.css": "text/css",
+                 "manifest.webmanifest": "application/manifest+json", "icon.svg": "image/svg+xml"}.get(name)
+        headers = {"Cache-Control": "no-cache"}
+        if name == "sw.js":
+            headers["Service-Worker-Allowed"] = "/resident/"
+        return FileResponse(WEB_DIR / "resident" / name, media_type=media, headers=headers)
+
     # -- portfolio and multi-site (step 9.1)
     pf = platform.portfolio
 
@@ -2836,6 +3007,29 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/support/link/bundle", support_link_bundle, methods=["GET", "POST"]),
         Route("/api/support/heartbeat", support_heartbeat, methods=["POST"]),
         Route("/api/support/bundle", support_bundle_in, methods=["POST"]),
+        Route("/api/residents", residents_list, methods=["GET", "POST"]),
+        Route("/api/residents/import", residents_import, methods=["POST"]),
+        Route("/api/residents/{rid}", resident_one, methods=["PUT", "DELETE"]),
+        Route("/api/residents/{rid}/invite", resident_invite_send, methods=["POST"]),
+        Route("/api/resident-notices", resident_notices, methods=["GET", "POST"]),
+        Route("/api/resident-notices/{nid}", resident_notice_delete, methods=["DELETE"]),
+        Route("/api/gate/passes/check", gate_pass_check, methods=["POST"]),
+        Route("/api/resident/login/code", r_code, methods=["POST"]),
+        Route("/api/resident/login/verify", r_verify, methods=["POST"]),
+        Route("/api/resident/login/password", r_password_login, methods=["POST"]),
+        Route("/api/resident/invite", r_invite_accept, methods=["POST"]),
+        Route("/api/resident/logout", r_logout, methods=["POST"]),
+        Route("/api/resident/password", r_password, methods=["POST"]),
+        Route("/api/resident/me", r_me, methods=["GET"]),
+        Route("/api/resident/meters", r_meters, methods=["GET"]),
+        Route("/api/resident/alerts", r_alerts, methods=["GET"]),
+        Route("/api/resident/alerts/{aid}/read", r_alert_read, methods=["POST"]),
+        Route("/api/resident/requests", r_requests, methods=["GET", "POST"]),
+        Route("/api/resident/notices", r_notices, methods=["GET"]),
+        Route("/api/resident/passes", r_passes, methods=["GET", "POST"]),
+        Route("/api/resident/passes/{code}", r_pass_one, methods=["GET", "DELETE"]),
+        Route("/api/resident/push/key", r_push_key, methods=["GET"]),
+        Route("/api/resident/push/subscribe", r_push_subscribe, methods=["POST"]),
         Route("/api/portfolio", portfolio_view, methods=["GET"]),
         Route("/api/portfolio/month", portfolio_month, methods=["GET"]),
         Route("/api/portfolio/report", portfolio_report_in, methods=["POST"]),
@@ -3072,6 +3266,9 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/push/key", push_key, methods=["GET"]),
         Route("/api/push/subscribe", push_subscribe, methods=["POST"]),
         Route("/api/push/unsubscribe", push_unsubscribe, methods=["POST"]),
+        Route("/resident", resident_page),
+        Route("/resident/", resident_page),
+        Route("/resident/{name}", resident_file),
         Route("/app", app_page),
         Route("/app/", app_page),
         Route("/app/{name}", app_file),

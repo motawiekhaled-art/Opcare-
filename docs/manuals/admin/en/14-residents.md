@@ -1,0 +1,51 @@
+# The residents' app
+
+The residents' app gives each villa's residents their own page on their phone: their villa's electricity, water and gas
+use, alerts when water runs all night in their villa, service requests to the FM team, the owners' association's
+notices, and passes for their visitors. Residents see their own villa only, never another's, and nothing of the
+platform itself.
+
+The app is at **https://<your server>/resident/**. It opens in the phone's browser; *Add to Home Screen* installs it
+like an app, and *Turn on alerts on this phone* (on the villa page) lets leak alerts and notices arrive as
+notifications. It is in Arabic, with English one tap away.
+
+## Adding residents (the owners' association)
+
+**Admin → Residents.** Add each resident with the villa (its asset id, for example `villa-c012`), the name, a phone
+number and/or an e-mail address, and the language. Several residents may share a villa.
+
+For a whole compound, **Import from a file**: a CSV with the columns `villa,name,phone,email,language` (at most 2,000
+lines a file). A line whose phone or e-mail is already known updates that resident. Lines that fail are listed with
+the reason.
+
+**Deactivate** signs the resident out at once and stops their sign-in, for example when a villa is sold.
+
+The licence counts the villas that have an active resident (chapter 9).
+
+## How residents sign in
+
+- **With their phone:** they type the number the association registered, and a 6-digit code arrives by SMS (or
+  WhatsApp, if SMS is not set up; Notifications, chapter 6). A code is valid for 10 minutes; at most 5 codes an hour per
+  number. The app never says whether a number is registered.
+- **With e-mail and password:** press **Invite** next to the resident. They get an e-mail with a link, valid for 7 days,
+  to set their password; afterwards they sign in with e-mail and password. A resident who signed in by phone can also
+  set a password on the villa page.
+
+A sign-in lasts 90 days on that phone. A new password, deactivation or *Sign out* ends it.
+
+## What reaches the FM team
+
+A resident's request becomes a work order on their villa, in the state *requested*, with their name and photo. The FM
+team opens, works and closes it as any work order (in the technician app too). The resident sees each change: sent,
+being handled, work in progress, done, with what was done.
+
+## Notices
+
+**Notices to residents:** the compound's site id, a title and text (in English and Arabic). Every resident of the
+compound sees it in the app, and those who turned alerts on get a notification.
+
+## Visitor passes at the gate
+
+A resident makes a pass for a visitor, a day and a number of hours; the app shows its code and QR. At the gate, the
+guard opens the technician app → **Scan**, scans the QR (or types the code) and sees *Let the visitor in* or *Do not let
+in* with the reason. A pass works once, only in its hours, and the resident can cancel it.

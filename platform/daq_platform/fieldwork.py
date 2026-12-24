@@ -120,6 +120,9 @@ class FieldWork:
         if isinstance(data.get("prediction"), dict) and user == "predictive":            # a request from the predictive model (6.2)
             doc["prediction"] = data["prediction"]
             doc["state"] = "requested"
+        if isinstance(data.get("resident"), dict) and user.startswith("resident:"):     # a resident's request (step 9.2)
+            doc["resident"] = {k: str(data["resident"].get(k) or "")[:120] for k in ("resident_id", "name", "villa")}
+            doc["state"], doc["assignee"] = "requested", ""
         if link:
             doc["link"] = link
         wo_id = await self.store.run(self.store.create_work_order, doc)
@@ -169,7 +172,7 @@ class FieldWork:
                 await self.platform.alarms.comment(w["alarm_id"], f"work order #{w['wo_id']} done by {user}: {w['result'][:200]}", user)
         if changed:
             keep = {k: w[k] for k in ("title", "asset_id", "alarm_id", "priority", "state", "assignee", "created_by", "description", "log", "result", "photos")}
-            for k in ("maintenance", "link", "lockout", "prediction"):
+            for k in ("maintenance", "link", "lockout", "prediction", "resident"):
                 if w.get(k):
                     keep[k] = w[k]
             await self.store.run(self.store.update_work_order, w["wo_id"], keep)
@@ -193,7 +196,7 @@ class FieldWork:
         w["photos"] = (w.get("photos") or []) + [pid]
         w["log"].append({"ts": ms_to_iso(self.clock()), "by": user, "kind": "photo", "text": _txt(caption, 200), "photo_id": pid})
         keep = {k: w[k] for k in ("title", "asset_id", "alarm_id", "priority", "state", "assignee", "created_by", "description", "log", "result", "photos")}
-        for k in ("maintenance", "link", "lockout", "prediction"):            # a photo keeps what the work order was opened from
+        for k in ("maintenance", "link", "lockout", "prediction", "resident"):  # a photo keeps what the work order was opened from
             if w.get(k):
                 keep[k] = w[k]
         await self.store.run(self.store.update_work_order, w["wo_id"], keep)

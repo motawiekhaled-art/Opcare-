@@ -54,6 +54,10 @@ def build(a) -> dict:
         lic["installation_id"] = a.installation
     if a.deployment:
         lic["deployment"] = a.deployment
+    if getattr(a, "resident_villas", None) is not None:              # the residents' app, per villa per year (9.2)
+        if "residents" not in lic["add_ons"]:
+            sys.exit("--resident-villas needs --add-on residents")
+        lic["resident_villas"] = a.resident_villas
     if a.renewal_url:
         lic["renewal"] = {"url": a.renewal_url, "every_days": a.renewal_days}
     return lic
@@ -75,6 +79,7 @@ def main() -> None:
     i.add_argument("--site", action="append", help="SITE=TIER, e.g. gc=20k")
     i.add_argument("--any-sites", action="append", help="NxTIER, e.g. 2x5k: any 2 further sites")
     i.add_argument("--add-on", action="append")
+    i.add_argument("--resident-villas", type=int, help="villas that may have resident accounts (with --add-on residents)")
     i.add_argument("--installation")
     i.add_argument("--deployment", choices=["edge", "on-premise", "cloud", "windows"])
     i.add_argument("--renewal-url")

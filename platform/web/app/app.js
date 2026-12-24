@@ -1,7 +1,8 @@
 /* Opcare technician app (roadmap 2.4): an installable web app for the phone.
      my alarms     acknowledge, put aside for a while with a reason, add a note, open a work order
      work orders   start, notes, photos (shrunk on the phone before sending), close with what was done
-     scan          the QR sticker on a pump or a meter opens its card: live values, alarms, open work orders
+     scan          the QR sticker on a pump or a meter opens its card: live values, alarms, open work orders; at the
+                   gate, a visitor's pass (QR or code) is checked and used once (residents' app, step 9.2)
      rounds        meter readings typed in; kept on the phone when there is no signal and sent when it comes back
    Arabic by default; the language button switches. Alerts arrive by Web Push once turned on (service worker sw.js).
    Plain JavaScript, no build step. */
@@ -342,7 +343,23 @@
     const box = h("div", {class: "scan"});
     const search = {q: ""};
     const results = h("div");
-    put(view, box,
+    const passOut = h("div", {id: "pass-result"});
+    async function checkPass(code) {
+      const r = await api("/api/gate/passes/check", "POST", {code});
+      if (!r.ok) { put(passOut, h("div", {class: "card"}, msg(r))); return; }
+      const p = r.data;
+      const why = {"already used": T("Already used", "استُخدم من قبل"), "unknown pass": T("Unknown pass", "تصريح غير معروف"),
+        "not valid at this time": T("Not valid at this time", "غير صالح في هذا الوقت"), "cancelled by the resident": T("Cancelled by the resident", "ألغاه الساكن")}[p.why] || p.why;
+      put(passOut, h("div", {class: `card ${p.valid ? "ok" : "bad"}`, "data-pass-valid": String(p.valid)},
+        h("h2", {}, p.valid ? T("Let the visitor in", "اسمح بدخول الزائر") : T("Do not let in", "لا تسمح بالدخول")), p.valid ? null : h("p", {}, why),
+        p.visitor ? h("p", {}, h("b", {}, p.visitor), p.plate ? ` · ${p.plate}` : "") : null,
+        p.villa_name ? h("p", {class: "muted"}, `${T("To", "إلى")} ${p.villa_name} · ${T("pass from", "تصريح من")} ${p.by || ""}`) : null));
+    }
+    const PASS = /\b([A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4})\b/;
+    put(view, box, passOut,
+      h("form", {class: "card", id: "pass-check", onsubmit: (e) => { e.preventDefault(); const v = e.target.querySelector("input").value.trim(); if (v) checkPass(v); }},
+        h("label", {class: "f"}, h("span", {}, T("Visitor pass code", "رمز تصريح الزائر")), h("input", {id: "pass-code", autocapitalize: "characters", dir: "ltr", placeholder: "XXXX-XXXX-XXXX"})),
+        h("button", {type: "submit", class: "btn block"}, T("Check the pass", "تحقق من التصريح"))),
       h("form", {class: "card", id: "asset-search", onsubmit: async (e) => {
         e.preventDefault();
         const q = search.q.trim().toLowerCase();
@@ -373,6 +390,8 @@
           const codes = await det.detect(video);
           const hit = codes.map((c) => c.rawValue.match(/#asset\/([^/?#]+)/)).find(Boolean);
           if (hit) { stopCamera(); location.hash = `#asset/${hit[1]}`; return; }
+          const pass = codes.map((c) => String(c.rawValue).toUpperCase().match(PASS)).find(Boolean);
+          if (pass) { stopCamera(); checkPass(pass[1]); return; }
         } catch (e) { /* frame not ready */ }
         setTimeout(loop, 250);
       };
