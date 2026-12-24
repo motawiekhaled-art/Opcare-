@@ -39,7 +39,12 @@ import zipfile
 from .services import ApiError
 
 log = logging.getLogger("daq_platform.support")
-SECRET_KEYS = re.compile(r"pass(word)?|secret|token|private|api[_-]?key|^key$|_key$|cert|pem|credential|auth", re.I)
+SECRET_KEYS = re.compile(r"pass(word)?|passphrase|secret|token|private|api[_-]?key|^key$|_key$|cert|pem|credential|auth|community|psk|"
+                         r"cookie|subscription|session|bearer|dsn|signature", re.I)
+URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s:]*(:[^/@\s]*)?@")        # rtsp://admin:pw@cam → rtsp://***@cam
+INLINE_SECRET = re.compile(r"(?i)\b(pass(?:word)?|pwd|secret|token|api[_-]?key|community|psk)(\s*[=:]\s*)([^\s,;&\"']+)")
+SKEW_MS = 5 * 60_000            # a signed message more than 5 minutes off the desk's clock is refused (no replay)
+MAX_HEARTBEAT = 256 * 1024
 SILENT_RULE = {"rule_id": "support.site-silent", "name": "Site silent (remote support)", "name_ar": "موقع صامت (الدعم عن بعد)", "priority": "high",
                "message": "A site has not sent its health for three intervals: its platform, its internet or its link to Opcare is down."}
 MAX_BUNDLE = 10 * 1024 * 1024
@@ -71,16 +76,30 @@ RING = RingLog()
 logging.getLogger("daq_platform").addHandler(RING)
 
 
+def redact_text(t: str) -> str:
+    """Secrets written inside text: credentials in URLs and 'password=…' style pairs (log lines, connection strings)."""
+    return INLINE_SECRET.sub(lambda m: m.group(1) + m.group(2) + "***", URL_USERINFO.sub(r"\1***@", t))
+
+
 def redact(x):
     if isinstance(x, dict):
         return {k: ("***" if SECRET_KEYS.search(str(k)) and v not in (None, "", False) else redact(v)) for k, v in x.items()}
     if isinstance(x, list):
-        return [redact(v) for v in x]
+        out, hide = [], False
+        for v in x:                          # ["--password", "x"]: the value after a secret's name is hidden too
+            out.append("***" if hide and isinstance(v, str) else redact(v))
+            hide = isinstance(v, str) and bool(SECRET_KEYS.search(v)) and len(v) < 40
+        return out
+    if isinstance(x, str):
+        return redact_text(x)
     return x
 
 
-def sign(key: str, body: bytes) -> str:
-    return hmac.new(key.encode(), body, hashlib.sha256).hexdigest()
+def sign(key: str, body: bytes, ts: int | None = None, request_id: str = "") -> str:
+    """HMAC-SHA256 over the time, the bundle request's id and the body: a captured message cannot be replayed later,
+    nor a bundle sent to answer another request."""
+    msg = body if ts is None else f"{ts}\n{request_id}\n".encode() + body
+    return hmac.new(key.encode(), msg, hashlib.sha256).hexdigest()
 
 
 class Support:
@@ -220,10 +239,11 @@ class Support:
             st["pending"] = None
         return self.link_status()
 
-    def _post(self, url: str, body: bytes, ctype: str, query: str = "") -> dict:
+    def _post(self, url: str, body: bytes, ctype: str, query: str = "", request_id: str = "") -> dict:
+        ts = int(time.time() * 1000)
         req = urllib.request.Request(url + query, data=body, method="POST", headers={
-            "Content-Type": ctype, "X-Opcare-Key": self.settings["key_id"], "X-Opcare-Signature": sign(self.key, body),
-            "User-Agent": "opcare-platform-support"})
+            "Content-Type": ctype, "X-Opcare-Key": self.settings["key_id"], "X-Opcare-Time": str(ts),
+            "X-Opcare-Signature": sign(self.key, body, ts, request_id), "User-Agent": "opcare-platform-support"})
         with urllib.request.urlopen(req, timeout=20) as r:              # nosec B310 – https (or localhost), the admin's setting
             return json.loads(r.read() or b"{}")
 
@@ -239,10 +259,9 @@ class Support:
             rules = [getattr(r, "doc", r) for r in self.p.alarms.rules.values()]
             z.writestr("alarm-rules.json", json.dumps(rules, indent=1, default=str))
             z.writestr("licence.json", json.dumps(redact(await self.p.licensing.status()), indent=1, default=str))
-            z.writestr("log.txt", "\n".join(RING.lines))
-            audit = await self.store.run(self.store.audit_log)
-            audit = audit[:500] if isinstance(audit, list) else audit
-            z.writestr("audit.json", json.dumps(audit, indent=1, default=str))
+            z.writestr("log.txt", "\n".join(redact_text(line) for line in RING.lines))
+            audit = await self.store.run(self.store.audit_log, 500)
+            z.writestr("audit.json", json.dumps(redact(audit), indent=1, default=str))
             z.writestr("README.txt", "Opcare platform support bundle. Passwords, secrets, keys, tokens and certificates are replaced by ***.\n")
         return buf.getvalue()
 
@@ -254,7 +273,7 @@ class Support:
             raise ApiError(409, "BUNDLES_OFF", "support bundles are turned off at this site")
         data = await self.bundle()
         rid = st["pending"]["request_id"]
-        await asyncio.to_thread(self._post, self.settings["url"] + "/api/support/bundle", data, "application/zip", f"?request={rid}")
+        await asyncio.to_thread(self._post, self.settings["url"] + "/api/support/bundle", data, "application/zip", f"?request={rid}", rid)
         st.setdefault("bundles_sent", []).append({"request_id": rid, "at": self.clock(), "by": user, "bytes": len(data)})
         st["bundles_sent"] = st["bundles_sent"][-20:]
         st["pending"] = None
@@ -299,14 +318,32 @@ class Support:
         await self._silent(key_id, False)
         await self.store.run(self.store.audit, user, "support.site-delete", key_id, "")
 
-    async def _verify(self, key_id: str | None, signature: str | None, body: bytes) -> dict:
+    def _lock(self, key_id: str) -> asyncio.Lock:
+        """One change at a time per site: a heartbeat and a bundle arriving together must not lose each other's change."""
+        self._locks = getattr(self, "_locks", {})
+        return self._locks.setdefault(key_id, asyncio.Lock())
+
+    async def _verify(self, key_id: str | None, signature: str | None, body: bytes, ts: str | None, request_id: str = "") -> dict:
         d = await self.store.run(self.store.get_record, "support_site", key_id or "") if key_id else None
-        if not d or not signature or not hmac.compare_digest(sign(d["key"], body), str(signature)):
+        try:
+            t = int(ts or "")
+        except ValueError:
+            t = None
+        if not d or not signature or t is None or not hmac.compare_digest(sign(d["key"], body, t, request_id or ""), str(signature)):
             raise ApiError(401, "UNAUTHORIZED", "unknown site or bad signature")
+        if abs(int(time.time() * 1000) - t) > SKEW_MS or t <= int(d.get("last_ts") or 0):
+            raise ApiError(401, "UNAUTHORIZED", "the message is too old or was already received (check the site's clock)")
+        d["last_ts"] = t
         return d
 
-    async def desk_heartbeat(self, key_id: str | None, signature: str | None, body: bytes) -> dict:
-        d = await self._verify(key_id, signature, body)
+    async def desk_heartbeat(self, key_id: str | None, signature: str | None, body: bytes, ts: str | None = None) -> dict:
+        if len(body) > MAX_HEARTBEAT:
+            raise ApiError(413, "TOO_LARGE", "a heartbeat is at most 256 KB")
+        async with self._lock(str(key_id)):
+            return await self._heartbeat(key_id, signature, body, ts)
+
+    async def _heartbeat(self, key_id, signature, body, ts) -> dict:
+        d = await self._verify(key_id, signature, body, ts)
         try:
             msg = json.loads(body)
         except ValueError as e:
@@ -323,6 +360,10 @@ class Support:
                 "latest": await upd.desk_latest() if upd else {}}
 
     async def desk_request_bundle(self, key_id: str, body: dict, user: str) -> dict:
+        async with self._lock(key_id):
+            return await self._request_bundle(key_id, body, user)
+
+    async def _request_bundle(self, key_id: str, body: dict, user: str) -> dict:
         d = await self.store.run(self.store.get_record, "support_site", key_id)
         if not d:
             raise ApiError(404, "NOT_FOUND", f"site {key_id} not found")
@@ -331,14 +372,18 @@ class Support:
         await self.store.run(self.store.audit, user, "support.bundle-request", key_id, d["pending"]["note"])
         return d["pending"]
 
-    async def desk_bundle(self, key_id: str | None, signature: str | None, request_id: str | None, body: bytes) -> dict:
+    async def desk_bundle(self, key_id: str | None, signature: str | None, request_id: str | None, body: bytes, ts: str | None = None) -> dict:
         if len(body) > MAX_BUNDLE:
             raise ApiError(413, "TOO_LARGE", "a bundle is at most 10 MB")
-        d = await self._verify(key_id, signature, body)
+        async with self._lock(str(key_id)):
+            return await self._bundle_in(key_id, signature, request_id, body, ts)
+
+    async def _bundle_in(self, key_id, signature, request_id, body, ts) -> dict:
+        d = await self._verify(key_id, signature, body, ts, request_id or "")
         if not d.get("pending") or d["pending"]["request_id"] != request_id:
             raise ApiError(409, "NO_REQUEST", "no such bundle request")
         try:
-            zipfile.ZipFile(io.BytesIO(body)).testzip()
+            await asyncio.to_thread(lambda: zipfile.ZipFile(io.BytesIO(body)).testzip())
         except zipfile.BadZipFile as e:
             raise ApiError(400, "BAD_REQUEST", "a zip file") from e
         bid = uuid.uuid4().hex[:12]

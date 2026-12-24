@@ -76,14 +76,19 @@ XML_MAX = 64 * 1024 * 1024
 
 
 def _xml(z: zipfile.ZipFile, name: str):
-    """One part of the workbook, parsed safely: at most 64 MB unpacked (no zip bomb), and no DOCTYPE or entity
-    declarations at all (no entity expansion, no external entities) – a spreadsheet part never has them."""
-    if z.getinfo(name).file_size > XML_MAX:
-        raise ValueError(f"{name} is too large")
-    raw = z.read(name)
+    """One part of the workbook, parsed safely: at most 64 MB actually unpacked (read as a stream and cut there, whatever
+    the zip's header claims: no zip bomb), UTF-8 only (Excel writes UTF-8; another encoding could hide a declaration),
+    and no DOCTYPE or entity declarations at all (no entity expansion, no external entities)."""
+    with z.open(name) as f:
+        raw = f.read(XML_MAX + 1)
+    if len(raw) > XML_MAX:
+        raise ValueError(f"{name} unpacks to more than 64 MB")
+    head = raw[:4]
+    if head.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in raw[:200]:
+        raise ValueError("the workbook is not UTF-8")
     if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
         raise ValueError("the workbook declares XML entities")
-    return ET.fromstring(raw)  # nosec B314 – DOCTYPE and entities refused above, size capped
+    return ET.fromstring(raw)  # nosec B314 – UTF-8 only, DOCTYPE and entities refused above, size capped while unpacking
 
 
 def _xlsx_rows(data: bytes) -> list[list[str]]:
@@ -429,23 +434,25 @@ class SiteKit:
                      "data_type": p.get("data_type"), "device": None, "address": None, "tag_id": t} for t, p in sorted(pts.items())]
             origin = f"source {sid}"
         else:
-            rows = parse_tag_list(str(body.get("format") or "csv"), body.get("content"))
+            rows = await asyncio.to_thread(parse_tag_list, str(body.get("format") or "csv"), body.get("content"))
             origin = f"{body.get('format') or 'csv'} file {str(body.get('file_name') or '')[:80]}".strip()
         equipment = await self._equipment(site)
         templates = await self._templates()
-        for i, r in enumerate(rows):
-            r["i"] = i
-            if not r.get("tag_id"):                     # find the acquired point by its name
-                r["tag_id"] = acq["by_name"].get(r["name"].lower())
-            p = acq["points"].get(r["tag_id"] or "")
-            if r["tag_id"] and not p:
-                r["tag_id"] = None
-            r["source_id"] = p["source_id"] if p else None
-            if p:
-                r["data_type"] = r.get("data_type") or p.get("data_type")
-                r["unit"] = r.get("unit") or p.get("unit")
-            r["suggestion"] = suggest_row(r, equipment, templates, site)
-            await asyncio.sleep(0) if i % 500 == 499 else None
+
+        def suggest_all():                                  # CPU work: in a thread, never on the event loop
+            for i, r in enumerate(rows):
+                r["i"] = i
+                if not r.get("tag_id"):                     # find the acquired point by its name
+                    r["tag_id"] = acq["by_name"].get(r["name"].lower())
+                p = acq["points"].get(r["tag_id"] or "")
+                if r["tag_id"] and not p:
+                    r["tag_id"] = None
+                r["source_id"] = p["source_id"] if p else None
+                if p:
+                    r["data_type"] = r.get("data_type") or p.get("data_type")
+                    r["unit"] = r.get("unit") or p.get("unit")
+                r["suggestion"] = suggest_row(r, equipment, templates, site)
+        await asyncio.to_thread(suggest_all)
         doc = {"list_id": uuid.uuid4().hex[:12], "name": name, "site": site, "origin": origin, "created": self.clock(), "by": user, "rows": rows}
         await self.store.run(self.store.save_record, "taglist", doc["list_id"], site, doc)
         await self.store.run(self.store.audit, user, "taglist.import", doc["list_id"], f"{site}: {len(rows)} rows from {origin}")
@@ -493,13 +500,14 @@ class SiteKit:
         w.writerow(self.CSV_COLS)
         for r in doc["rows"]:
             d, s = r.get("decision") or {}, r["suggestion"]
-            w.writerow([r["i"], r["name"], r.get("description") or "", r.get("unit") or "", r.get("tag_id") or "", r.get("source_id") or "",
+            w.writerow([_cell(x) for x in (r["i"], r["name"], r.get("description") or "", r.get("unit") or "", r.get("tag_id") or "", r.get("source_id") or "",
                         d.get("asset_id") or s.get("asset_id") or "", d.get("role") or s.get("role") or "",
-                        d.get("mode") or ("map" if r.get("tag_id") else ""), s["confidence"], s.get("target") or ""])
+                        d.get("mode") or ("map" if r.get("tag_id") else ""), s["confidence"], s.get("target") or "")])
         return buf.getvalue()
 
     @staticmethod
     def _from_csv(text: str) -> list[dict]:
+        text = "\n".join(_uncell_line(line) for line in str(text or "").splitlines())
         rows = list(csv.DictReader(io.StringIO(str(text or "").lstrip("\ufeff"))))
         out = []
         for r in rows:
@@ -757,7 +765,8 @@ class SiteKit:
         await self.store.run(self.store.audit, user, "commissioning.mark", site, str(body.get("item") or body.get("rule")))
         return await self.commissioning(site)
 
-    async def go_live(self, site: str, body: dict, user: str) -> dict:
+    async def go_live(self, site: str, body: dict, user: str, at: int | None = None) -> dict:
+        """at: a past go-live time, for tests and replays only: never from the API (a user's name proves nothing)."""
         c = await self.commissioning(site)
         body = body if isinstance(body, dict) else {}
         exceptions = str(body.get("exceptions") or "").strip()
@@ -767,7 +776,7 @@ class SiteKit:
             raise ApiError(409, "NOT_READY", "not ready to go live: " + "; ".join(c["blockers"][:5]) +
                            " (or give the agreed exceptions, at least 10 characters)")
         rec = await self._rec("commissioning", site)
-        at = int(body.get("at") or self.clock()) if body.get("at") and user == "platform" else self.clock()
+        at = int(at) if at is not None else self.clock()
         rec["went_live"] = {"at": at, "by": user, "exceptions": exceptions[:1000] if not c["ready"] else "", "blockers": c["blockers"]}
         await self.store.run(self.store.save_record, "commissioning", site, None, rec)
         await self.store.run(self.store.audit, user, "commissioning.go-live", site, exceptions[:200])
@@ -810,8 +819,11 @@ class SiteKit:
             # days to be used: the window's length in days (30 at the end), not the dates it touches (a window that starts
             # mid-day touches 31 dates, and a day cut in two must not count twice)
             need = max(1, round((t - f) / DAY))
+            used = await self._slices_used(f, need)
+            w["days_used"] = used
             hours = {int(k): v for k, v in g["hours"].items() if f <= int(k) < t}
-            data = round(sum(hours.values()) / len(hours), 2) if hours else None
+            expected = max(len(hours), int((t - f) // HOUR))           # an hour without a sample (platform down) counts as 0
+            data = round(sum(hours.values()) / expected, 2) if hours else None
             alarms = await self._alarms_acted(ids, f, t)
             wos = [o for o in await self.store.run(self.store.work_orders, "done", f, t, None, 5000) if o.get("asset_id") in ids
                    and o.get("closed_ms") and f <= o["closed_ms"] < t]
@@ -851,6 +863,18 @@ class SiteKit:
             status = "on_track" if all(x["passed"] or x.get("on_track", True) for x in crit) else "at_risk"
         return {"gate": "Gate 8: a real compound live on the pack for 30 days", "site": site, "went_live": live, "criteria": crit, "weeks": weeks,
                 "ready": ready, "signed": ready and bool(g["signoffs"]), "signoffs": g["signoffs"], "status": status}
+
+    async def _slices_used(self, f: int, n: int) -> int:
+        """How many of the n 24-hour slices since go-live had a named person signed in (a slice, not a calendar date:
+        a whole calendar day without use always leaves a slice empty)."""
+        rows = await self.store.run(self.store.usage, _day(f - DAY), _day(f + (n + 1) * DAY))
+        spans = [(u["first_ms"], u["last_ms"]) for u in rows if u.get("first_ms") is not None]
+        count = 0
+        for k in range(n):
+            a, b = f + k * DAY, f + (k + 1) * DAY
+            if any(a <= x < b or a <= y < b or (x < a and y >= b) for x, y in spans):
+                count += 1
+        return count
 
     async def _alarms_acted(self, ids: set[str], f: int, t: int) -> dict:
         ev = await self.store.run(self.store.alarm_events, f, t + 30 * 60_000, None, None, None, None, 100_000)
@@ -919,10 +943,28 @@ def _address_text(address) -> str | None:
     return None
 
 
+HELD_MAX = DAY      # a point that reports by exception counts as current for at most a day without a new value
+
+
 def _fresh(v: dict | None, now: int, within: int) -> bool:
-    """A good value (OPC quality 192 and above; none given counts as good) received within the time, or held by a point
-    whose source is connected (points that report by exception send only changes)."""
-    return bool(v) and v.get("ts_ms") is not None and (v.get("q") is None or v["q"] >= 192) and (now - v["ts_ms"] <= within or bool(v.get("source_up")))
+    """A good value (OPC quality 192 and above; none given counts as good) received within the time, or, for a point
+    that reports by exception, held for at most a day while its source is connected (a gateway that stays connected
+    while the devices behind it are dead does not keep stale values 'current' for ever)."""
+    if not v or v.get("ts_ms") is None or not (v.get("q") is None or v["q"] >= 192):
+        return False
+    age = now - v["ts_ms"]
+    return age <= within or (bool(v.get("source_up")) and age <= HELD_MAX)
+
+
+def _cell(x) -> str:
+    """A CSV cell that Excel will not run as a formula (names come from contractors' files and from devices)."""
+    t = str(x)
+    return "'" + t if t[:1] in ("=", "+", "-", "@", "\t", "\r") else t
+
+
+def _uncell_line(line: str) -> str:
+    """The exported cells read back: a leading quote added by _cell is removed again."""
+    return re.sub(r"(^|,)'([=+\-@])", r"\1\2", line)
 
 
 def _day(ms: int) -> str:

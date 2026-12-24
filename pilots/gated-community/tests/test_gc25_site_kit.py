@@ -176,7 +176,7 @@ def test_the_pilot_site_kit():
             f -= f % MINUTE
             await p.platform.store.run(p.platform.store._x, "DELETE FROM uptime_minutes WHERE minute_ms < ?", (int(time.time() * 1000) - 2 * 3600_000,))
             await p.platform.store.run(replay, p.platform.store, p.platform.sitekit, "hs1", eq, f)
-            await p.platform.sitekit.go_live("hs1", {"exceptions": "replayed month for GC.25", "at": f}, "platform")
+            await p.platform.sitekit.go_live("hs1", {"exceptions": "replayed month for GC.25"}, "platform", at=f)
             st, g = await call("GET", "/api/site-kit/gate8/hs1", tok)
             assert g["status"] == "ready", g["criteria"]
             st, g = await call("POST", "/api/site-kit/gate8/hs1/sign", tok, {"name": "Khaled", "customer": "Dr. Hany, Dar Al Shifa Hospital"})
