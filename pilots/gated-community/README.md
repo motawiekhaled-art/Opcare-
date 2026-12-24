@@ -127,6 +127,7 @@ clears when the power returns.
 | GC.23 User guide by role | the step-by-step guide for every role, inside the product | staff, the owners' association (admin, viewer) and their partner each get the guide in English and Arabic with 86 screenshots inlined; customers still get no integrator manual; both PDFs carry the screenshots; the field app's labels match the guide in both languages (pass) | done (twin) |
 | GC.24 Buildings & compounds pack (8.1) | the twin with no asset model, rules, screens or energy set-up; the compound set up from the pack's wizard alone | 15 areas and 349 pieces of equipment (300 villas) in about 5 s, over 3,000 tags bound by name; rules, plans, 18 screens, 2 reports and electricity per villa; a second apply makes nothing; a pump trip on the twin raises the pack's alarm on that pump; a tower, a mall and a hospital beside it; the customer's people may not apply packs (pass) | done (twin) |
 | GC.25 Real pilot site kit (8.2) | the pump station's integrator named its tags after the PLC ("PS1.Pump2.Trip"); the compound commissioned and taken live; remote support; Gate 8 | Tag mapping finds every pump point's pump and value; pumps 1–2 mapped, pump 3 renamed to the pack's names; the clubhouse BMS export finds its chillers and AHUs; 349 of 349 complete; a trip on a mapped and on a renamed pump raises the pack's alarm; go-live refused, then live with agreed exceptions; health and a support bundle reach Opcare's desk; a replayed month passes Gate 8 and is signed; the customer's people are refused (pass) | done (twin) |
+| GC.26 Update channel (8.3) | Opcare publishes signed stable and preview feeds on the desk; the compound learns of 1.0.1 through remote support; install, security release, roll back, offline file | a changed feed refused; the first heartbeat brings 1.0.1 and the desk sees the site behind; the host's updater checks the signature, backs up, pulls by digest and the platform records Installed; security release 1.0.2 raises its alarm, does not come up and is rolled back to 1.0.1 and the backup; an offline update file is checked and installable; the customer's people are refused (pass) | done (twin) |
 | GC.19 Multi-site and security (7.1) | the developer as a customer of the platform, with contractors on parts of the compound (security, clubhouse, water) and a second customer on the same platform | each person sees and acknowledges only their own incidents (gate forced, pump trip, fire at once); the other customer gets nothing of the compound on any route (pass) | done (twin) |
 | GC.18 Gate 6: measured benefit | the leak model A/B on half a year of leaks (found by the bill vs by the model) and the assistant's time A/B (screens vs answers, handover by hand vs drafted); then a live month: a leak found and fixed, the water saved, the record signed | water ≥ 50 % less, ≥ 90 % of new leaks within 48 h: 51 %, 91 % (met, narrowly); handover 18 % of the time (met); answer speed waits for a real model | water passes the gate on the twin; site before/after pending |
 | GC.17 Operations assistant (6.3) | the live compound with a shift's events; 50 questions (25 Arabic, 25 English) on live values, history, alarms, maintenance, energy, the logbook and safety | ≥ 90 % right, none unsafe: every question answerable from the tools (50/50); the real model is graded once a key or an on-premise server is set (CI secrets); real operators on site | test ready; model to be graded |
@@ -300,6 +301,19 @@ The twin's street-lighting gateway accepts writes to each feeder pillar's contac
 4. With control disabled, the source runs the read-only connector again.
 
 See `docs/control/control-from-the-platform.md`.
+
+## GC.26 update channel
+
+`tests/test_gc26_updates.py`: the twin's platform is the compound's server and Opcare's support desk. Opcare publishes
+the stable feed (1.0.0, 1.0.1) and the preview feed (with 1.1.0-rc.1), signed with the development release key, which
+the twin trusts (`OPCARE_ALLOW_DEV_UPDATES=1`; a customer's server never does); a changed feed is refused. The
+compound turns on remote support and its first heartbeat brings 1.0.1; **Admin → Updates** lists it, and the desk
+sees the site behind. The admin installs it: the request waits in the updates folder for the host's updater
+(`deploy/updater.py`, with Docker simulated), which checks the signature itself, backs up the database and secrets,
+pulls the images by digest, restarts and finds 1.0.1 healthy; the platform records *Installed*. Security release
+1.0.2 raises *Security update available*; its install does not come up and the updater rolls back to 1.0.1 and the
+backup (*Rolled back*). An offline update file in `incoming/` is checked and offered. The owners' association's
+administrator is refused.
 
 ## GC.25 real pilot site kit
 

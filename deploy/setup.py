@@ -159,11 +159,16 @@ def init(a) -> None:
     write_secret(SECRETS / "edge" / "mqtt_password", password())
     tls_files(a.hostname)
     mosquitto_passwd(accounts())
+    for d in (HERE / "updates", HERE / "updates" / "incoming"):          # requests for the host's updater (step 8.3)
+        d.mkdir(parents=True, exist_ok=True)
+        if hasattr(os, "chown") and os.geteuid() == 0:
+            os.chown(d, OPCARE_UID, OPCARE_UID)
     print(f"Set up site '{a.site}' (edge node '{a.edge_id}') in {HERE}.")
     print(f"First admin: user '{a.admin}', password in {SECRETS / 'platform' / 'admin_password'}")
     print("Next: docker compose -f deploy/docker-compose.yml up -d --build   then open https://"
           f"{a.hostname}:{a.https_port}  (browsers trust it once the site CA {SECRETS / 'tls' / 'ca.pem'} is installed; "
           f"on this computer also http://127.0.0.1:{a.http_port})")
+    print("One-click updates (Admin → Updates): sudo python3 deploy/updater.py install")
 
 
 def add_edge(a) -> None:

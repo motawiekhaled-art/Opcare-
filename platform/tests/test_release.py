@@ -37,13 +37,19 @@ def test_release_workflow():
     assert on["push"]["tags"] == ["v*"] and "publish" in on["workflow_dispatch"]["inputs"]
     assert wf["permissions"] == {"contents": "read"}                              # least privilege; jobs widen only what they need
     jobs = wf["jobs"]
-    assert set(jobs) == {"version", "images", "offline", "windows", "sbom", "release"}
+    assert set(jobs) == {"version", "images", "offline", "windows", "sbom", "feed", "release"}
     assert jobs["images"]["permissions"]["id-token"] == "write" and jobs["images"]["permissions"]["packages"] == "write"
     names = {m["name"] for m in jobs["images"]["strategy"]["matrix"]["include"]}
     assert {"daq-platform", "edge-agent", "connector-modbus-control"} <= names
     text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert text.count("cosign sign") >= 3 and "release_verify.py" in text
-    assert set(jobs["release"]["needs"]) == {"version", "images", "offline", "windows", "sbom"}
+    assert set(jobs["release"]["needs"]) == {"version", "images", "offline", "windows", "sbom", "feed"}
+    # the update feed (step 8.3): signed with Opcare's release key; a publishing run without the key stops
+    feed = "\n".join(st.get("run", "") for st in jobs["feed"]["steps"])
+    assert "OPCARE_RELEASE_KEY secret is missing" in feed and 'if [ "$PUBLISH" = "true" ]' in feed and "opcare_release.py package" in feed
+    assert "opcare_release.py check-keys" in feed and "update-images.tar" in feed          # sites can verify it; Opcare's images only
+    sign_step = next(st for st in jobs["feed"]["steps"] if "opcare_release.py package" in st.get("run", ""))
+    assert "pipefail" in sign_step.get("shell", "") and "| head" not in sign_step["run"]    # a failed verify fails the job
 
 
 def test_signature_identity_is_the_release_workflow_only():

@@ -727,6 +727,33 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return Response(data, media_type="application/zip",
                         headers={"Content-Disposition": f'attachment; filename="support-{request.path_params["kid"]}-{request.path_params["bid"]}.zip"'})
 
+    # -- the v1.x update channel (step 8.3)
+    upd = platform.updates
+
+    async def updates_get(request):
+        await auth(request, "admin")
+        await upd.read_result()
+        return JSONResponse(await upd.status())
+
+    async def updates_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await upd.save(await body_obj(request), who["user"]))
+
+    async def updates_check(request):
+        await auth(request, "admin")
+        return JSONResponse(await upd.check())
+
+    async def updates_install(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await upd.install(await body_obj(request), who["user"]))
+
+    async def updates_feed_get(request):            # public: a feed is signed and holds nothing secret
+        return JSONResponse(await upd.desk_get(request.path_params["channel"]))
+
+    async def updates_feed_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await upd.desk_put(request.path_params["channel"], await body_obj(request), who["user"]))
+
     # -- Gate 7: product launch
     from .launch import LaunchGate
     launch = LaunchGate(store, platform)
@@ -2713,6 +2740,12 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/site-kit/commissioning/{site}/go-live", commissioning_live, methods=["POST"]),
         Route("/api/site-kit/gate8/{site}", gate8_get, methods=["GET"]),
         Route("/api/site-kit/gate8/{site}/sign", gate8_sign, methods=["POST"]),
+        Route("/api/updates", updates_get, methods=["GET"]),
+        Route("/api/updates", updates_put, methods=["PUT"]),
+        Route("/api/updates/check", updates_check, methods=["POST"]),
+        Route("/api/updates/install", updates_install, methods=["POST"]),
+        Route("/api/updates/feeds/{channel}", updates_feed_get, methods=["GET"]),
+        Route("/api/updates/feeds/{channel}", updates_feed_put, methods=["PUT"]),
         Route("/api/support/link", support_link_get, methods=["GET"]),
         Route("/api/support/link", support_link_put, methods=["PUT"]),
         Route("/api/support/link/send", support_link_send, methods=["POST"]),

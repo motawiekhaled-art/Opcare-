@@ -90,3 +90,12 @@ Give control only on the customer's written request, and test every point on sit
 1. Open **Admin → Remote support**.
 2. Type **Opcare's support desk**, the **Site key id** and the **Site key** that Opcare gave you, tick **Send this site's health to Opcare**, press **Save**, then **Send now**.
 3. When Opcare asks for a support bundle, press **Send the bundle**. It holds no passwords and no history.
+
+## Install an update
+
+1. Open **Admin → Updates**. It shows **This installation**, the number of **Updates** and **Fixes until**.
+2. Press **Check now**. Each available release shows what it changes; *security* marks a release that fixes a security problem.
+3. Read the **Release notes**, press **Install**, then **Install now**. The platform restarts on the new version within a few minutes; sign in again.
+4. **Earlier updates** shows *Installed*, or *Rolled back* if the new version did not start (the server is then back on the previous version, with its data).
+
+A server without internet: copy the update file Opcare sends into `deploy/updates/incoming`; it appears under **Offline update files**.

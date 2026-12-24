@@ -39,11 +39,11 @@
 
   async function open() {
     const root = $("view-admin");
-    const [l, d] = await Promise.all([api("/api/support/link"), api("/api/support/sites")]);
+    const [l, d, fs, fp] = await Promise.all([api("/api/support/link"), api("/api/support/sites"), api("/api/updates/feeds/stable"), api("/api/updates/feeds/preview")]);
     if (!l.ok) { root.replaceChildren(h("p", {class: "error"}, msg(l))); return; }
     root.replaceChildren(h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#admin", class: "small"}, "Administration"), h("h1", {}, "Remote support"),
       h("p", {class: "muted"}, "The site sends its health to Opcare; nothing connects into the site. Opcare's support desk sees every site."))),
-      h("div", {class: "admin-grid"}, linkPanel(l.data), d.ok ? deskPanel(d.data.sites) : null));
+      h("div", {class: "admin-grid"}, linkPanel(l.data), d.ok ? deskPanel(d.data.sites) : null, d.ok ? feedsPanel({stable: fs.ok ? fs.data : null, preview: fp.ok ? fp.data : null}) : null));
   }
 
   function linkPanel(s) {
@@ -88,7 +88,8 @@
       sites.length ? h("table", {class: "grid", id: "desk-sites"}, h("thead", {}, h("tr", {}, ["Site", "State", "Last health", "Version", "Sources down", "Unacknowledged", "Licence", "Bundles", ""].map((x) => h("th", {scope: "col"}, x)))),
         h("tbody", {}, sites.map((s) => { const hl = s.last?.health || {};
           return h("tr", {"data-site": s.key_id}, h("th", {scope: "row"}, s.name, h("div", {class: "muted small", translate: "no"}, s.key_id)),
-            h("td", {}, h("span", {class: `chip ${STATE[s.state]}`}, T(s.state))), h("td", {}, when(s.last?.received)), h("td", {translate: "no"}, hl.version || "—"),
+            h("td", {}, h("span", {class: `chip ${STATE[s.state]}`}, T(s.state))), h("td", {}, when(s.last?.received)),
+            h("td", {translate: "no"}, hl.version || "—", s.channel ? h("div", {class: "muted small"}, T(s.channel)) : null, s.behind ? h("span", {class: "chip warn"}, T("update available")) : null),
             h("td", {translate: "no"}, (hl.sources?.down || []).join(", ") || "0"), h("td", {}, hl.alarms?.unacked ?? "—"), h("td", {}, T(hl.licence?.state || "—")),
             h("td", {}, s.bundles.map((b) => h("button", {type: "button", class: "btn small link", onclick: () => download(`/api/support/sites/${enc(s.key_id)}/bundles/${enc(b.bundle_id)}`, `support-${s.key_id}-${b.bundle_id}.zip`)}, when(b.at))),
               s.pending ? h("div", {class: "muted small"}, T("asked")) : null),
@@ -96,6 +97,26 @@
               const note = $("desk-note")?.value || ""; const x = await api(`/api/support/sites/${enc(s.key_id)}/request-bundle`, "POST", {note}); x.ok ? toast(T("Asked.")) : toast(msg(x), "error"); open(); }}, "Ask for a bundle")));
         }))) : h("p", {class: "muted"}, "No site sends its health here yet."),
       h("div", {id: "desk-key", class: "notice", role: "status"}), f);
+  }
+
+  function feedsPanel(feeds) {
+    const f = h("form", {class: "p-form", id: "feed-form"},
+      h("div", {class: "p-row"}, field("Channel", h("select", {name: "channel", id: "feed-channel"}, h("option", {value: "stable"}, T("stable")), h("option", {value: "preview"}, T("preview")))),
+        field("Signed feed file", h("input", {type: "file", name: "file", id: "feed-file", accept: ".json"}))),
+      h("button", {type: "submit", class: "btn", id: "feed-publish"}, "Publish the feed"));
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const file = f.file.files[0]; if (!file) { toast(T("Choose the file."), "error"); return; }
+      let doc; try { doc = JSON.parse(await file.text()); } catch (err) { toast(T("Not a JSON file."), "error"); return; }
+      const x = await api(`/api/updates/feeds/${f.channel.value}`, "PUT", doc);
+      x.ok ? toast(`${T("Published")}: ${x.data.latest}`) : toast(msg(x), "error"); open();
+    });
+    return h("section", {class: "panel", id: "sup-feeds"}, h("h2", {}, "Release feeds (Opcare)"),
+      h("p", {class: "muted small"}, T("Sites read these signed feeds through remote support (made with tools/release/opcare_release.py).")),
+      h("table", {class: "grid", id: "feed-list"}, h("tbody", {}, ["stable", "preview"].map((ch) => { const d = feeds[ch]?.feed;
+        return h("tr", {"data-channel": ch}, h("th", {scope: "row"}, T(ch)), h("td", {translate: "no"}, d ? d.versions.map((v) => v.version).join(", ") : "—"),
+          h("td", {class: "small"}, d ? `${T("feed issued")} ${when(Date.parse(d.issued))} · ${feeds[ch].key_id}` : T("not published")));
+      }))), f);
   }
 
   window.OpcareSupport = {open};
