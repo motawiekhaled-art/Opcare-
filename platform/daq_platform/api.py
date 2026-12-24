@@ -720,6 +720,14 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         who = await auth(request, "admin")
         return JSONResponse(await sup.desk_request_bundle(request.path_params["kid"], await body_obj(request), who["user"]))
 
+    async def support_desk_status(request):
+        await auth(request, "admin")
+        return JSONResponse(await sup.desk_status())
+
+    async def support_site_rotate(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await sup.desk_rotate(request.path_params["kid"], who["user"]))
+
     async def support_site_bundle(request):
         who = await auth(request, "admin")
         data = await sup.desk_get_bundle(request.path_params["kid"], request.path_params["bid"])
@@ -2753,8 +2761,10 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/support/heartbeat", support_heartbeat, methods=["POST"]),
         Route("/api/support/bundle", support_bundle_in, methods=["POST"]),
         Route("/api/support/sites", support_sites, methods=["GET", "POST"]),
+        Route("/api/support/desk-status", support_desk_status, methods=["GET"]),
         Route("/api/support/sites/{kid}", support_site_delete, methods=["DELETE"]),
         Route("/api/support/sites/{kid}/request-bundle", support_site_request, methods=["POST"]),
+        Route("/api/support/sites/{kid}/rotate-key", support_site_rotate, methods=["POST"]),
         Route("/api/support/sites/{kid}/bundles/{bid}", support_site_bundle, methods=["GET"]),
         Route("/api/gate7", gate7_get, methods=["GET"]),
         Route("/api/gate7/evidence", gate7_evidence, methods=["POST"]),

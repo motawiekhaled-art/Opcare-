@@ -104,3 +104,37 @@ def test_a_real_rollback_on_timescaledb(tmp_path):
     assert "OPCARE_VERSION=1.0.0" in (d / ".env").read_text()
     for name in kept + ["opcare"]:
         psql("postgres", f"DROP DATABASE IF EXISTS {name} WITH (FORCE)", "postgres")
+
+
+def test_the_restore_drill_on_timescaledb(tmp_path):
+    """deploy/restore_drill.py: a fresh backup restored into opcare_drill and checked; the live database untouched;
+    a damaged dump fails the drill."""
+    import sys
+    sys.path.insert(0, str(ROOT / "deploy"))
+    import restore_drill
+    psql("postgres", "DO $$BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'opcare') THEN CREATE ROLE opcare LOGIN SUPERUSER; END IF; END$$;", "postgres")
+    psql("postgres", "DROP DATABASE IF EXISTS opcare WITH (FORCE)", "postgres")
+    psql("postgres", "CREATE DATABASE opcare OWNER opcare", "postgres")
+    psql("opcare", "CREATE EXTENSION IF NOT EXISTS timescaledb; CREATE TABLE schema_version (version int); INSERT INTO schema_version VALUES (17);"
+                   "CREATE TABLE users (username text); INSERT INTO users VALUES ('admin'), ('op1');"
+                   "CREATE TABLE assets (asset_id text); INSERT INTO assets SELECT 'a' || g FROM generate_series(1, 40) g;"
+                   "CREATE TABLE audit_log (id serial, action text); INSERT INTO audit_log (action) SELECT 'x' FROM generate_series(1, 25);"
+                   "CREATE TABLE alarm_events (id serial); INSERT INTO alarm_events DEFAULT VALUES;"
+                   "CREATE TABLE readings (ts timestamptz NOT NULL, tag text, v double precision);"
+                   "SELECT create_hypertable('readings', 'ts', chunk_time_interval => interval '1 hour');"
+                   "INSERT INTO readings SELECT now() - g * interval '1 minute', 't', g FROM generate_series(1, 600) g;")
+    d = tmp_path / "deploy"
+    d.mkdir()
+    res = restore_drill.Drill(d, DockerHost(d), state=tmp_path / "state").run()
+    assert res["passed"], res["problems"]
+    assert res["restored"]["readings"] == 600 and res["restored"]["assets"] == 40 and res["restored"]["schema_version"] == 17
+    assert psql("postgres", "SELECT count(*) FROM pg_database WHERE datname = 'opcare_drill'", "postgres") == "0"
+    assert psql("opcare", "SELECT count(*) FROM readings") == "600"                  # the live database untouched
+    report = sorted((tmp_path / "state" / "drills").glob("drill-*.json"))
+    assert report and '"passed": true' in report[-1].read_text()
+    bad = tmp_path / "bad.dump"
+    good = pathlib.Path(res["dump"]).read_bytes()
+    bad.write_bytes(good[: len(good) // 2])                                           # cut in half
+    res = restore_drill.Drill(d, DockerHost(d), state=tmp_path / "state2").run(bad)
+    assert not res["passed"] and res["problems"]
+    psql("postgres", "DROP DATABASE IF EXISTS opcare WITH (FORCE)", "postgres")

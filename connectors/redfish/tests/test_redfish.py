@@ -73,7 +73,7 @@ def test_legacy_bmc_over_https_with_sessions():
             sens = {i["name"]: i for i in (await h.admin("browse", {"path": f"{D}/System.Embedded.1"}))["result"]["items"]}
             assert sens["CPU1 Temp (°C)"]["address"] == {"device": D, "sensor": "CPU1 Temp"} and sens["Fan 1 (rpm)"]["info"]["from"] == "Thermal"
             assert sens["Fan 3 health"]["address"] == {"device": D, "sensor": "Fan 3", "field": "health"}
-            t = (await h.admin("test_connection"))["result"]["devices"][0]
+            t = (await h.admin("test_connection", timeout_ms=20000))["result"]["devices"][0]
             assert t["ok"] and t["info"]["redfish"] == "1.17.0" and t["info"]["sensors"] == 12 and t["info"]["points_found"] == "15 of 16"
             assert h.schema_errors() == []
         assert bmc.writes == [] and bmc.logins >= 1 and bmc.logouts >= 1 and not bmc.sessions             # sessions closed again
@@ -131,7 +131,7 @@ def test_dmtf_public_rackmount1_mockup():
             assert v["cpu1-legacy"]["v"] == 41 and v["cpu1"]["v"] == 37 and v["intake"]["v"] == 25
             assert v["state"]["v"] == "On" and v["health"]["v"] == "OK" and v["serial"]["v"] == "437XR1138R2" and v["watts"]["v"] > 0
             assert v["cpu2"]["q"] == 0 and v["cpu2"]["f"] == ["NOT_PRESENT"]                      # the mockup's CPU2 Temp is Disabled
-            t = (await h.admin("test_connection"))["result"]["devices"][0]
+            t = (await h.admin("test_connection", timeout_ms=20000))["result"]["devices"][0]
             assert t["ok"] and t["info"]["model"] and t["info"]["sensors"] > 30
     asyncio.run(run())
 

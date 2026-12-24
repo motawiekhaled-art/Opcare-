@@ -38,6 +38,16 @@ connected and down, alarms, the licence, free disk, uptime, errors logged. It is
 firewall, signed with the site's key; nothing connects into the site. Opcare gives the desk's address, the key id and
 the key; type them, tick *Send this site's health to Opcare*, *Save* and *Send now*.
 
+The key is kept encrypted in the database with the server's data key (`deploy/secrets/platform/data_key`, made at
+installation; servers installed before 9.0 get it with their next update). When Opcare gives the site a **new key**,
+the old one keeps working for 7 days: type the new key and *Save* when convenient. The old key stops as soon as the
+site sends with the new one.
+
+**At Opcare (the support desk):** the line above the sites shows how many are ok, silent, warning or behind on updates.
+*New key* on a site's row makes a new key, shown once (the old one keeps working as above).
+`GET /api/support/desk-status` gives the same summary as JSON for an outside monitor (`ok` is false while a site is
+silent).
+
 When Opcare asks for a **support bundle**, it appears on the same page (with *Ask me first*, the default): press
 *Send the bundle*. A bundle holds the health, the settings and source configurations with every password, secret, key,
 token and certificate replaced by `***`, the alarm rules, the last log lines and audit records; no history and no

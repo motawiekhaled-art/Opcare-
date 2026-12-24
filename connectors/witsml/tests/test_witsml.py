@@ -87,6 +87,8 @@ def test_backfill_partial_results_restart_and_depth_log():
                 assert any(q[2].startswith("returnElements=data-only;maxReturnNodes=300") for q in store.queries)
                 diag = (await h.admin("get_diagnostics"))["result"]["connector"]
                 assert diag["partial"] >= rows_1h // 300 and diag["backfilled_rows"] >= rows_1h - 1
+                # the depth log is read in its own poll, after the time log's back-fill: wait for it (slow runners)
+                await h.wait_for(lambda: all(any(k.endswith(f".{n}") for k in h.mq.latest()) for n in ("depth", "gas", "missing")), 30, "depth log")
                 v = {k.split(".")[-1]: x for k, x in h.mq.latest().items()}
                 assert v["time"]["v"].endswith("Z") and (v["missing"]["q"], v["missing"]["f"]) == (4, ["NOT_FOUND"])
                 assert v["depth"]["v"] > 3000 and v["gas"]["q"] == 192

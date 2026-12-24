@@ -644,9 +644,17 @@ class SiteKit:
             binds.setdefault(aid, {})[role] = tag
             r["decision"] = {"asset_id": aid, "role": role, "mode": mode, "status": "applied", "tag": tag, "at": self.clock(), "by": user}
             results.append({"i": r["i"], "status": "applied", "tag": tag})
-        # renames: one new revision per source
+        # renames: one new revision per source; remembered so they can be undone for equipment whose bindings fail
+        old_cfgs = {}
+        renamed_for: dict[str, list[tuple[str, str, str]]] = {}              # asset -> [(source, old tag, new tag)]
+        for aid, roles in binds.items():
+            for sid, ren in renames.items():
+                for old_t, new_t in ren.items():
+                    if new_t in roles.values():
+                        renamed_for.setdefault(aid, []).append((sid, old_t, new_t))
         for sid, ren in renames.items():
             cfg = await self.store.run(self.store.get_source, sid)
+            old_cfgs[sid] = json.loads(json.dumps(cfg))
             for pt in cfg.get("points") or []:
                 if pt.get("tag_id") in ren:
                     pt["tag_id"] = ren[pt["tag_id"]]
@@ -654,17 +662,37 @@ class SiteKit:
         svc = AssetService(self.store)
         if renames:
             await asyncio.sleep(0.2)                      # the renamed tags are registered by the new revision
+        moved = {o: n for ren in renames.values() for o, n in ren.items()}
+        undo: dict[str, dict[str, str]] = {}                                  # source -> {new tag: old tag}
+        failed_aids: set[str] = set()
         for aid, roles in binds.items():
             cur = (await self.store.run(self.store.asset_tags, [aid])).get(aid, [])
-            keep = [{"role": b["role"], "tag_id": b["tag_id"]} for b in cur if b["role"] not in roles and b["tag_id"] not in roles.values()]
+            # every other binding of this equipment stays, and follows its tag when the tag is renamed (no binding is
+            # left on a name that no longer exists)
+            keep = [{"role": b["role"], "tag_id": moved.get(b["tag_id"], b["tag_id"])} for b in cur if b["role"] not in roles]
+            keep = [b for b in keep if b["tag_id"] not in roles.values() or b["role"] in roles]
             try:
                 await svc.update(aid, {"tags": keep + [{"role": k, "tag_id": v} for k, v in roles.items()]}, user)
             except ApiError as err:
+                failed_aids.add(aid)
+                for sid, old_t, new_t in renamed_for.get(aid, []):
+                    undo.setdefault(sid, {})[new_t] = old_t
                 for res in results:
                     r = rows.get(res["i"])
                     if r and (r.get("decision") or {}).get("asset_id") == aid and res["status"] == "applied":
-                        res.update(status="failed", why=err.message)
-                        r["decision"].update(status="failed", why=err.message)
+                        res.update(status="failed", why=err.message + (" (its renames were undone)" if renamed_for.get(aid) else ""))
+                        r["decision"].update(status="failed", why=res["why"])
+        # all or nothing per equipment: a rename whose binding failed is put back, one more revision per source
+        for sid, back in undo.items():
+            cfg = await self.store.run(self.store.get_source, sid)
+            for pt in cfg.get("points") or []:
+                if pt.get("tag_id") in back:
+                    pt["tag_id"] = back[pt["tag_id"]]
+            await self.p.save_source(cfg, user, False, sid)
+            for new_t in back:
+                renames[sid].pop(next(o for o, n in renames[sid].items() if n == new_t), None)
+        renames = {sid: ren for sid, ren in renames.items() if ren}
+        binds = {aid: roles for aid, roles in binds.items() if aid not in failed_aids}
         if binds:                                        # the site's alarm rules watch the newly bound tags at once
             await self.p.alarms.rebuild()
             await self.p.alarms.reevaluate(sorted({t for roles in binds.values() for t in roles.values()}))

@@ -547,10 +547,10 @@ class Twin:
         if first or n in (5, 15) or n % max(1, int(self.lora_period)) == 0:     # early repeats: connectors that subscribed late
             self._feed_lora(v)
         for i, z in enumerate(v["perimeter"]):
-            if first or n % 30 == 0 or self._last.get(f"pz{i}") != z:
+            if first or n in (5, 15) or n % 30 == 0 or self._last.get(f"pz{i}") != z:     # early repeats: late subscribers
                 self.broker.publish(f"gc/perimeter/zone/{i + 1}", json.dumps(z), qos=1)
                 self._last[f"pz{i}"] = dict(z)
-        if first or n % 30 == 0:
+        if first or n in (5, 15) or n % 30 == 0:
             self.broker.publish("gc/perimeter/panel", json.dumps(v["perimeter_panel"]), qos=1)
         if hasattr(self, "cams"):
             moving = v["gates"]["gate-1"]["barrier"] == "open"
