@@ -34,6 +34,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import weakref
 import zipfile
 
 from .services import ApiError
@@ -42,7 +43,8 @@ log = logging.getLogger("daq_platform.support")
 SECRET_KEYS = re.compile(r"pass(word)?|passphrase|secret|token|private|api[_-]?key|^key$|_key$|cert|pem|credential|auth|community|psk|"
                          r"cookie|subscription|session|bearer|dsn|signature", re.I)
 URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s:]*(:[^/@\s]*)?@")        # rtsp://admin:pw@cam → rtsp://***@cam
-INLINE_SECRET = re.compile(r"(?i)\b(pass(?:word)?|pwd|secret|token|api[_-]?key|community|psk)(\s*[=:]\s*)([^\s,;&\"']+)")
+INLINE_SECRET = re.compile(r"""(?i)(["']?\b(?:pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|key|auth|community|psk|cookie)["']?)(\s*[=:]\s*|\s+(?=["']?[^\s"']{6,}))(["']?)([^\s,;&"'}]+)""")
+BEARER = re.compile(r"(?i)\b(bearer|basic|token)\s+[A-Za-z0-9._~+/=-]{8,}")
 SKEW_MS = 5 * 60_000            # a signed message more than 5 minutes off the desk's clock is refused (no replay)
 MAX_HEARTBEAT = 256 * 1024
 SILENT_RULE = {"rule_id": "support.site-silent", "name": "Site silent (remote support)", "name_ar": "موقع صامت (الدعم عن بعد)", "priority": "high",
@@ -78,7 +80,9 @@ logging.getLogger("daq_platform").addHandler(RING)
 
 def redact_text(t: str) -> str:
     """Secrets written inside text: credentials in URLs and 'password=…' style pairs (log lines, connection strings)."""
-    return INLINE_SECRET.sub(lambda m: m.group(1) + m.group(2) + "***", URL_USERINFO.sub(r"\1***@", t))
+    t = URL_USERINFO.sub(r"\1***@", t)
+    t = BEARER.sub(lambda m: m.group(1) + " ***", t)
+    return INLINE_SECRET.sub(lambda m: m.group(1) + m.group(2) + m.group(3) + "***", t)
 
 
 def redact(x):
@@ -312,11 +316,20 @@ class Support:
         await self.store.run(self.store.audit, user, "support.site-delete", key_id, "")
 
     def _lock(self, key_id: str) -> asyncio.Lock:
-        """One change at a time per site: a heartbeat and a bundle arriving together must not lose each other's change."""
-        self._locks = getattr(self, "_locks", {})
-        return self._locks.setdefault(key_id, asyncio.Lock())
+        """One change at a time per site: a heartbeat and a bundle arriving together must not lose each other's change.
+        Held weakly: a lock lives only while a request uses it, so junk key ids sent by anyone cannot pile up in memory."""
+        if not hasattr(self, "_locks"):
+            self._locks = weakref.WeakValueDictionary()
+        lock = self._locks.get(key_id)
+        if lock is None:
+            lock = self._locks[key_id] = asyncio.Lock()
+        return lock
 
-    async def _verify(self, key_id: str | None, signature: str | None, body: bytes, ts: str | None, request_id: str = "") -> dict:
+    async def _verify(self, key_id: str | None, signature: str | None, body: bytes, ts: str | None, request_id: str = "",
+                      kind: str = "heartbeat") -> dict:
+        """Signature, then time. Heartbeats and bundles keep their own last time, so one never makes the other look
+        replayed; a bundle is signed when its upload starts, so it may arrive later by the time a slow (16 kbit/s) link
+        needs for its size. A bundle cannot be replayed anyway: its request is used up when it arrives."""
         d = await self.store.run(self.store.get_record, "support_site", key_id or "") if key_id else None
         try:
             t = int(ts or "")
@@ -324,9 +337,12 @@ class Support:
             t = None
         if not d or not signature or t is None or not hmac.compare_digest(sign(d["key"], body, t, request_id or ""), str(signature)):
             raise ApiError(401, "UNAUTHORIZED", "unknown site or bad signature")
-        if abs(int(time.time() * 1000) - t) > SKEW_MS or t <= int(d.get("last_ts") or 0):
+        now = int(time.time() * 1000)
+        late = SKEW_MS + (len(body) // 2 if kind == "bundle" else 0)
+        field = "last_ts" if kind == "heartbeat" else f"last_ts_{kind}"
+        if t - now > SKEW_MS or now - t > late or t <= int(d.get(field) or 0):
             raise ApiError(401, "UNAUTHORIZED", "the message is too old or was already received (check the site's clock)")
-        d["last_ts"] = t
+        d[field] = t
         return d
 
     async def desk_heartbeat(self, key_id: str | None, signature: str | None, body: bytes, ts: str | None = None) -> dict:
@@ -370,7 +386,7 @@ class Support:
             return await self._bundle_in(key_id, signature, request_id, body, ts)
 
     async def _bundle_in(self, key_id, signature, request_id, body, ts) -> dict:
-        d = await self._verify(key_id, signature, body, ts, request_id or "")
+        d = await self._verify(key_id, signature, body, ts, request_id or "", kind="bundle")
         if not d.get("pending") or d["pending"]["request_id"] != request_id:
             raise ApiError(409, "NO_REQUEST", "no such bundle request")
         try:

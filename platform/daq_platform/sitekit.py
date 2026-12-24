@@ -72,59 +72,82 @@ def _col(header: str) -> str | None:
     return None
 
 
-XML_MAX = 64 * 1024 * 1024
+XML_MAX = 32 * 1024 * 1024
+SHARED_MAX = 200_000
+_M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 
 
-def _xml(z: zipfile.ZipFile, name: str):
-    """One part of the workbook, parsed safely: at most 64 MB actually unpacked (read as a stream and cut there, whatever
-    the zip's header claims: no zip bomb), UTF-8 only (Excel writes UTF-8; another encoding could hide a declaration),
-    and no DOCTYPE or entity declarations at all (no entity expansion, no external entities)."""
+def _xml_events(z: zipfile.ZipFile, name: str):
+    """One part of the workbook as a stream of (event, element), parsed safely and in constant memory: read in 64 KB
+    chunks, at most 32 MB actually unpacked (whatever the zip's header claims: no zip bomb), UTF-8 only (Excel writes
+    UTF-8; another encoding could hide a declaration), and no DOCTYPE or entity declarations at all. The caller clears
+    each element it is done with, so a large sheet never becomes a tree in memory."""
+    parser = ET.XMLPullParser(events=("end",))  # nosec B314 – UTF-8 only, DOCTYPE and entities refused below, size capped
+    total, tail, first = 0, b"", True
     with z.open(name) as f:
-        raw = f.read(XML_MAX + 1)
-    if len(raw) > XML_MAX:
-        raise ValueError(f"{name} unpacks to more than 64 MB")
-    head = raw[:4]
-    if head.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in raw[:200]:
-        raise ValueError("the workbook is not UTF-8")
-    if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
-        raise ValueError("the workbook declares XML entities")
-    return ET.fromstring(raw)  # nosec B314 – UTF-8 only, DOCTYPE and entities refused above, size capped while unpacking
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > XML_MAX:
+                raise ValueError(f"{name} unpacks to more than {XML_MAX // 2**20} MB")
+            if first:
+                if chunk.startswith((b"\xff\xfe", b"\xfe\xff")) or b"\x00" in chunk[:200]:
+                    raise ValueError("the workbook is not UTF-8")
+                first = False
+            look = tail + chunk
+            if b"<!DOCTYPE" in look or b"<!ENTITY" in look:
+                raise ValueError("the workbook declares XML entities")
+            tail = chunk[-16:]
+            parser.feed(chunk)
+            yield from parser.read_events()
+    parser.close()
+    yield from parser.read_events()
 
 
 def _xlsx_rows(data: bytes) -> list[list[str]]:
-    """The first sheet of an .xlsx as rows of text (standard library only)."""
-    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    """The first sheet of an .xlsx as rows of text (standard library only), stopping at MAX_ROWS."""
     try:
         z = zipfile.ZipFile(io.BytesIO(data))
-        shared = []
+        shared: list[str] = []
         if "xl/sharedStrings.xml" in z.namelist():
-            for si in _xml(z, "xl/sharedStrings.xml").findall("m:si", ns):
-                shared.append("".join(t.text or "" for t in si.iter("{%s}t" % ns["m"])))
-        sheets = sorted(n for n in z.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n))
+            for _, el in _xml_events(z, "xl/sharedStrings.xml"):
+                if el.tag == _M + "si":
+                    shared.append("".join(t.text or "" for t in el.iter(_M + "t"))[:300])
+                    el.clear()
+                    if len(shared) > SHARED_MAX:
+                        raise ValueError(f"more than {SHARED_MAX:,} texts in the workbook")
+        sheets = sorted((n for n in z.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
+                        key=lambda n: int(re.search(r"(\d+)", n.rsplit("/", 1)[1]).group(1)))
         if not sheets:
             raise ValueError("no worksheet")
         rows = []
-        for r in _xml(z, sheets[0]).iter("{%s}row" % ns["m"]):
+        for _, r in _xml_events(z, sheets[0]):
+            if r.tag != _M + "row":
+                continue
             cells: dict[int, str] = {}
-            for c in r.findall("m:c", ns):
-                ref = re.match(r"([A-Z]+)", c.get("r") or "A")
+            for c in r.iter(_M + "c"):
+                ref = re.match(r"([A-Z]{1,3})", c.get("r") or "A")
                 col = 0
-                for ch in ref.group(1):
+                for ch in (ref.group(1) if ref else "A"):
                     col = col * 26 + ord(ch) - 64
-                v = c.find("m:v", ns)
+                v = c.find(_M + "v")
                 if c.get("t") == "s" and v is not None:
                     txt = shared[int(v.text)]
                 elif c.get("t") == "inlineStr":
-                    txt = "".join(t.text or "" for t in c.iter("{%s}t" % ns["m"]))
+                    txt = "".join(t.text or "" for t in c.iter(_M + "t"))
                 else:
                     txt = v.text if v is not None else ""
-                cells[col - 1] = txt or ""
+                if col <= 200:
+                    cells[col - 1] = (txt or "")[:300]
+            r.clear()
             if cells:
                 rows.append([cells.get(i, "") for i in range(max(cells) + 1)])
             if len(rows) > MAX_ROWS + 1:
                 break
         return rows
-    except (zipfile.BadZipFile, ET.ParseError, KeyError, ValueError, IndexError) as e:
+    except (zipfile.BadZipFile, ET.ParseError, KeyError, ValueError, IndexError, TypeError) as e:
         raise ApiError(422, "TAGLIST_INVALID", f"not an Excel (.xlsx) file: {e}") from e
 
 
@@ -816,10 +839,11 @@ class SiteKit:
             t = min(now, f + 30 * DAY)
             days = (now - f) / DAY
             w = await self.p.pilot.window(f, t) if t > f else {"uptime": None, "days_used": 0, "people": [], "downtime_minutes": 0, "outages": []}
-            # days to be used: the window's length in days (30 at the end), not the dates it touches (a window that starts
-            # mid-day touches 31 dates, and a day cut in two must not count twice)
-            need = max(1, round((t - f) / DAY))
-            used = await self._slices_used(f, need)
+            # days to be used: every whole calendar day (UTC) inside the window, each one on its own, so using the
+            # platform every other day can never pass; the partly covered days at either end are not required
+            whole = _whole_days(f, t)
+            need = max(1, len(whole)) if days >= 30 else len(whole)
+            used = await self._days_used(whole)
             w["days_used"] = used
             hours = {int(k): v for k, v in g["hours"].items() if f <= int(k) < t}
             expected = max(len(hours), int((t - f) // HOUR))           # an hour without a sample (platform down) counts as 0
@@ -834,7 +858,7 @@ class SiteKit:
                  "detail": f"{w['uptime']} % · {w['downtime_minutes']} minutes down or without data" if w["uptime"] is not None else "no minutes yet",
                  "on_track": w["downtime_minutes"] <= 216},
                 {"id": "used", "name": "Used every day by a named person", "passed": days >= 30 and w["days_used"] >= need,
-                 "detail": f"{min(w['days_used'], need)} of {need} days · {', '.join(w['people'][:8])}", "on_track": w["days_used"] >= need - 1},
+                 "detail": f"{min(w['days_used'], need)} of {need} whole days · {', '.join(w['people'][:8])}", "on_track": w["days_used"] >= need},
                 {"id": "data", "name": "Data complete: at least 98 % of bound tags fresh", "passed": days >= 30 and (data or 0) >= 98,
                  "detail": f"{data} % over {len(hours)} hourly samples" if data is not None else "no sample yet (hourly)", "on_track": data is None or data >= 98},
                 {"id": "alarms", "name": "At least 90 % of high and critical alarms acknowledged within 30 minutes",
@@ -864,17 +888,13 @@ class SiteKit:
         return {"gate": "Gate 8: a real compound live on the pack for 30 days", "site": site, "went_live": live, "criteria": crit, "weeks": weeks,
                 "ready": ready, "signed": ready and bool(g["signoffs"]), "signoffs": g["signoffs"], "status": status}
 
-    async def _slices_used(self, f: int, n: int) -> int:
-        """How many of the n 24-hour slices since go-live had a named person signed in (a slice, not a calendar date:
-        a whole calendar day without use always leaves a slice empty)."""
-        rows = await self.store.run(self.store.usage, _day(f - DAY), _day(f + (n + 1) * DAY))
-        spans = [(u["first_ms"], u["last_ms"]) for u in rows if u.get("first_ms") is not None]
-        count = 0
-        for k in range(n):
-            a, b = f + k * DAY, f + (k + 1) * DAY
-            if any(a <= x < b or a <= y < b or (x < a and y >= b) for x, y in spans):
-                count += 1
-        return count
+    async def _days_used(self, whole: list[str]) -> int:
+        """How many of these calendar days had a named person signed in (a usage row of that very day)."""
+        if not whole:
+            return 0
+        rows = await self.store.run(self.store.usage, whole[0], whole[-1])
+        seen = {u["day"] for u in rows if u.get("username") and (u.get("requests") or u.get("first_ms") is not None)}
+        return sum(1 for d in whole if d in seen)
 
     async def _alarms_acted(self, ids: set[str], f: int, t: int) -> dict:
         ev = await self.store.run(self.store.alarm_events, f, t + 30 * 60_000, None, None, None, None, 100_000)
@@ -969,6 +989,12 @@ def _uncell_line(line: str) -> str:
 
 def _day(ms: int) -> str:
     return datetime.fromtimestamp(ms / 1000, timezone.utc).date().isoformat()
+
+
+def _whole_days(f: int, t: int) -> list[str]:
+    """The calendar days (UTC) lying wholly inside [f, t)."""
+    start = -(-f // DAY) * DAY
+    return [_day(d) for d in range(start, t - DAY + 1, DAY)]
 
 
 def _iso_ms(s: str) -> int:

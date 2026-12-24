@@ -191,7 +191,7 @@ def test_commissioning_and_gate8_over_a_month():
             st, g = await s.call("GET", "/api/site-kit/gate8/tw1")
             crit = {c["id"]: c for c in g["criteria"]}
             assert all(c["passed"] for c in g["criteria"]), crit
-            assert crit["uptime"]["detail"].startswith("99.769") and "30 of 30" in crit["used"]["detail"] and "9 of 10" in crit["alarms"]["detail"]
+            assert crit["uptime"]["detail"].startswith("99.769") and "29 of 29 whole days" in crit["used"]["detail"] and "9 of 10" in crit["alarms"]["detail"]
             assert g["status"] == "ready" and len(g["weeks"]) == 5 and g["weeks"][0]["work_orders"] == 1 and sum(w["work_orders"] for w in g["weeks"]) == 5
             # one whole calendar day without anyone signed in: 'used every day' fails (24-hour slices, not dates)
             from daq_platform.sitekit import _day
@@ -297,13 +297,13 @@ def test_review_findings_stay_fixed():
     """From the independent review (8.2/8.3): each of these was proved before it was fixed."""
     import zipfile as zf
     from daq_platform.sitekit import SiteKit, _cell, _fresh
-    # an .xlsx whose header understates the unpacked size: cut at 64 MB while reading, not trusted
+    # an .xlsx whose header understates the unpacked size: cut at 32 MB while reading, not trusted
     buf = io.BytesIO()
     with zf.ZipFile(buf, "w", zf.ZIP_DEFLATED) as z:
         z.writestr("xl/worksheets/sheet1.xml", b"<worksheet>" + b" " * (65 * 1024 * 1024) + b"</worksheet>")
     with pytest.raises(ApiError) as e:
         parse_tag_list("xlsx", base64.b64encode(buf.getvalue()).decode())
-    assert "64 MB" in e.value.message
+    assert "32 MB" in e.value.message
     buf = io.BytesIO()
     with zf.ZipFile(buf, "w") as z:                                     # UTF-16 could hide a DOCTYPE from a byte check
         z.writestr("xl/worksheets/sheet1.xml", '<?xml version="1.0" encoding="UTF-16"?><worksheet/>'.encode("utf-16"))
@@ -332,3 +332,90 @@ def test_bundles_never_carry_secrets():
                    "argPw3", "inlinePw4"):
         assert secret not in out, secret
     assert "10.0.0.5" in out and "opcare" in out and "a.b" in out and "10.0.0.9/stream" in out and '"-v"' in out
+
+
+def test_recheck_findings_stay_fixed():
+    """From the reviewer's re-check of the fixes (M1, M2, M6, N3, N4): each was proved before it was fixed."""
+    import gc
+    import tracemalloc
+    import zipfile as zf
+    from daq_platform.sitekit import MAX_ROWS, _day, _whole_days
+    from daq_platform.support import redact_text, sign
+    # M1: a real-looking sheet far past the row cap, small to upload, is read in constant memory and stops at the cap
+    rows = "".join(f'<row r="{i}"><c r="A{i}" t="inlineStr"><is><t>PS1_P{i}_TRIP</t></is></c><c r="B{i}" t="inlineStr"><is><t>Pump {i} trip</t></is></c></row>'
+                   for i in range(2, 60_002))
+    buf = io.BytesIO()
+    with zf.ZipFile(buf, "w", zf.ZIP_DEFLATED) as z:
+        z.writestr("xl/worksheets/sheet1.xml", '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                   '<row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Description</t></is></c></row>' + rows + "</sheetData></worksheet>")
+    data = base64.b64encode(buf.getvalue()).decode()
+    del rows
+    gc.collect()
+    tracemalloc.start()
+    with pytest.raises(ApiError) as e:
+        parse_tag_list("xlsx", data)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert e.value.status == 413 and f"{MAX_ROWS:,}" in e.value.message
+    assert peak < 40 * 2**20, f"{peak / 2**20:.0f} MB"         # the whole tree took about 100 MB
+    # M2: secrets in log lines and audit details, as Python, JSON, headers and free text
+    for line, secret in [("{'password': 'hunter2'}", "hunter2"), ('{"password": "hunter3"}', "hunter3"), ("Authorization: Bearer abcdefghijkl", "abcdefghijkl"),
+                         ("GET /x?key=abc123secret", "abc123secret"), ("apikey hunter2xx", "hunter2xx"), ('{"token":"tok-998877"}', "tok-998877")]:
+        assert secret not in redact_text(line), line
+    assert redact_text("user=bob count=3 tags=12") == "user=bob count=3 tags=12"
+    # M6: used every other day (twice a day, early and late) is not "used every day"
+    f = 1_767_225_600_000 + 10 * 3600_000                     # 1 Jan 2026 10:00 UTC
+    whole = _whole_days(f, f + 30 * DAY)
+    assert len(whole) == 29 and whole[0] == "2026-01-02"
+
+    class FakeStore:
+        def __init__(self, used):
+            self.rows = [{"day": d, "username": "op.one", "requests": 9, "first_ms": 1} for d in used]
+
+        async def run(self, fn, *a):
+            return fn(*a)
+
+        def usage(self, a, b):
+            return [r for r in self.rows if a <= r["day"] <= b]
+
+    from daq_platform.sitekit import SiteKit
+    kit = SiteKit.__new__(SiteKit)
+    kit.store = FakeStore([_day(f + k * DAY) for k in range(0, 31, 2)] + [_day(f + k * DAY + 12 * 3600_000) for k in range(0, 31, 2)])
+    assert asyncio.run(kit._days_used(whole)) < 29
+    kit.store = FakeStore(whole)
+    assert asyncio.run(kit._days_used(whole)) == 29
+
+    async def desk():
+        async with Stack() as s:
+            sup = s.platform.support
+            st, reg = await s.call("POST", "/api/support/sites", "t-admin", {"name": "Slow site"})
+            kid, key = reg["key_id"], reg["key"]
+            # N3: junk key ids leave no lock behind
+            for i in range(2000):
+                with pytest.raises(ApiError):
+                    await sup.desk_heartbeat(f"junk{i}", "00", b"{}", "1")
+            gc.collect()
+            assert len(getattr(sup, "_locks", {})) < 10
+            # N4: a bundle signed when a slow upload started is still accepted, and a heartbeat signed later
+            # that arrived first does not make it look replayed
+            st, p = await s.call("POST", f"/api/support/sites/{kid}/request-bundle", "t-admin", {"note": "x"})
+            zb = io.BytesIO()
+            with zf.ZipFile(zb, "w", zf.ZIP_STORED) as z:
+                z.writestr("log.txt", "x" * (2 * 2**20))
+            bundle = zb.getvalue()
+            now = int(time.time() * 1000)
+            started = now - 10 * MINUTE                                   # 2 MB at ~16 kbit/s takes over 10 minutes
+            body = b'{"health": {}}'
+            await sup.desk_heartbeat(kid, sign(key, body, now - MINUTE, ""), body, str(now - MINUTE))
+            r = await sup.desk_bundle(kid, sign(key, bundle, started, p["request_id"]), p["request_id"], bundle, str(started))
+            assert r["ok"]
+            # but a small bundle signed long ago is refused, and a heartbeat replay still is
+            st, p = await s.call("POST", f"/api/support/sites/{kid}/request-bundle", "t-admin", {"note": "y"})
+            old = now - 3 * 3600_000
+            with pytest.raises(ApiError) as e:
+                await sup.desk_bundle(kid, sign(key, b"PK", old, p["request_id"]), p["request_id"], b"PK", str(old))
+            assert e.value.status == 401
+            with pytest.raises(ApiError) as e:
+                await sup.desk_heartbeat(kid, sign(key, body, now - MINUTE, ""), body, str(now - MINUTE))
+            assert e.value.status == 401
+    asyncio.run(desk())
