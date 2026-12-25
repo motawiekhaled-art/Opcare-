@@ -1591,5 +1591,15 @@ window.OpcareI18n.add("ar", {
  "Evidence": "الأدلة",
  "The load run and the security review are recorded by their tools (an admin's account):": "تسجّل أدوات اختبار التحميل والمراجعة الأمنية نتائجها (بحساب مسؤول):",
  "Run both on a staging copy or the twin: they add throwaway residents and delete them at the end.": "شغّلهما على نسخة تجريبية أو التوأم الرقمي: يضيفان سكاناً مؤقتين ويحذفانهم في النهاية.",
- "A day of operation, 300 residents at once, the security review of the new surfaces": "يوم تشغيل، و300 من السكان في وقت واحد، والمراجعة الأمنية للواجهات الجديدة"
+ "A day of operation, 300 residents at once, the security review of the new surfaces": "يوم تشغيل، و300 من السكان في وقت واحد، والمراجعة الأمنية للواجهات الجديدة",
+ "Welcome letter": "خطاب الترحيب",
+ "Management office: phone, hours": "مكتب الإدارة: الهاتف ومواعيد العمل",
+ "One page for the owners' association to print and hand out: the app's address with its QR code, how to sign in and install it, what it does. It uses the platform's public address when one is set (Notifications → Channels).": "صفحة واحدة تطبعها جمعية الملاك وتوزّعها: عنوان التطبيق ورمز QR، وطريقة الدخول والتثبيت، وما يقدّمه. يستخدم العنوان العام للمنصة إن كان مضبوطًا (الإشعارات ← القنوات).",
+ "Help line on the letter": "رقم المساعدة في الخطاب",
+ "Letter (English)": "الخطاب (إنجليزي)",
+ "Letter (Arabic)": "الخطاب (عربي)",
+ "Fallback model": "النموذج البديل",
+ "Used when the model above cannot be reached: for example the site's own server when the internet is down.": "يُستخدم حين يتعذّر الوصول إلى النموذج أعلاه: مثل خادم الموقع نفسه عند انقطاع الإنترنت.",
+ "Fallback": "البديل",
+ "None": "لا يوجد"
 });

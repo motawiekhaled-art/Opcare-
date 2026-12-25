@@ -38,7 +38,7 @@
     root.replaceChildren(h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#admin", class: "small"}, "Administration"), h("h1", {}, "Residents"),
       h("p", {class: "muted"}, "Residents see their own villa's meters, leak alerts, requests, notices and visitor passes in the residents' app."),
       h("p", {}, T("The app:"), " ", h("a", {href: app, target: "_blank", rel: "noopener", dir: "ltr", id: "res-app-link"}, app)))),
-      h("div", {class: "admin-grid"}, residentsPanel(r.data.residents), importPanel(), noticesPanel(n.ok ? n.data.notices : [])));
+      h("div", {class: "admin-grid"}, residentsPanel(r.data.residents), importPanel(), welcomePanel(r.data.residents), noticesPanel(n.ok ? n.data.notices : [])));
   }
 
   function residentsPanel(list) {
@@ -63,6 +63,26 @@
           h("td", {}, r.email ? h("button", {type: "button", class: "btn small", onclick: async () => { const x = await api(`/api/residents/${enc(r.resident_id)}/invite`, "POST"); x.ok ? toast(T("Invitation sent.")) : toast(msg(x), "error"); open(); }}, "Invite") : null, " ",
             h("button", {type: "button", class: "btn small", onclick: async () => { const x = await api(`/api/residents/${enc(r.resident_id)}`, "PUT", {active: !r.active}); x.ok ? open() : toast(msg(x), "error"); }}, r.active ? "Deactivate" : "Activate")))))) : h("p", {class: "muted"}, "No resident yet."),
       f);
+  }
+
+  function welcomePanel(list) {
+    // the residents' welcome letter: one page, English or Arabic, with the app's address and its QR code
+    const sites = [...new Set(list.map((r) => r.site).filter(Boolean))];
+    const site = h("input", {name: "site", dir: "ltr", value: sites[0] || "", placeholder: "gc", id: "res-welcome-site"});
+    const contact = h("input", {name: "contact", dir: "auto", id: "res-welcome-contact", placeholder: T("Management office: phone, hours")});
+    const get = async (lang) => {
+      const q = new URLSearchParams({site: site.value.trim(), lang, contact: contact.value});
+      const res = await fetch(`/api/residents/welcome?${q}`, {headers: {"Authorization": `Bearer ${token()}`}});
+      if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
+      const url = URL.createObjectURL(await res.blob());
+      const a = h("a", {href: url, download: `residents-welcome-${site.value.trim() || "site"}-${lang}.pdf`}); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
+    return h("section", {class: "panel", id: "res-welcome-panel"}, h("h2", {}, "Welcome letter"),
+      h("p", {class: "muted small"}, T("One page for the owners' association to print and hand out: the app's address with its QR code, how to sign in and install it, what it does. It uses the platform's public address when one is set (Notifications → Channels).")),
+      h("div", {class: "p-row"}, field("Site id", site), field("Help line on the letter", contact)),
+      h("div", {class: "actions"}, h("button", {type: "button", class: "btn", id: "res-welcome-en", onclick: () => get("en")}, "Letter (English)"),
+        h("button", {type: "button", class: "btn", id: "res-welcome-ar", onclick: () => get("ar")}, "Letter (Arabic)")));
   }
 
   function importPanel() {
