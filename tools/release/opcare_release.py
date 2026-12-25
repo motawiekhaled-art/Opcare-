@@ -3,7 +3,10 @@
     python tools/release/opcare_release.py keygen --out ~/opcare-keys/opcare-release-1.pem
         makes Opcare's release signing key (keep the .pem offline and backed up, or put it in the OPCARE_RELEASE_KEY
         secret of the Release workflow); put the printed public key in platform/daq_platform/release_keys.py and
-        deploy/updater.py as "opcare-release-1": (<key>, "production")
+        deploy/updater.py as "opcare-release-1": (<key>, "production"), or let trust do it:
+
+    python tools/release/opcare_release.py trust --public-key <the printed public key> [--key-id opcare-release-1]
+        puts the public key in both key tables; commit the two files in a pull request
 
     python tools/release/opcare_release.py feed --channel stable --in stable.json --out stable.json \
         --key ~/opcare-keys/opcare-release-1.pem --key-id opcare-release-1 \
@@ -133,6 +136,45 @@ def check_keys(key_id: str) -> int:
     return 1 if problems else 0
 
 
+def trust(public_key: str, key_id: str, root: pathlib.Path | None = None) -> int:
+    """Opcare's production public key into platform/daq_platform/release_keys.py and deploy/updater.py (the two tables
+    a test keeps equal), in place of the commented line. Only the public half: the private key never comes here."""
+    import re
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    pk = public_key.strip()
+    if "PRIVATE" in pk or "-----" in pk:
+        print("that is a private key: give only the 'public key' line keygen printed, and keep the .pem offline")
+        return 2
+    try:
+        raw = base64.b64decode(pk, validate=True)
+        Ed25519PublicKey.from_public_bytes(raw)
+    except Exception:                                          # noqa: BLE001
+        print("not an Ed25519 public key (base64 of 32 bytes): copy the 'public key' line keygen printed")
+        return 2
+    if not re.fullmatch(r"opcare-release-[0-9a-z-]+", key_id) or "dev" in key_id:
+        print("key id: opcare-release-<n>, not a development id")
+        return 2
+    root = root or pathlib.Path(__file__).resolve().parents[2]
+    line = f'    "{key_id}": ("{pk}", "production"),'
+    for f in (root / "platform/daq_platform/release_keys.py", root / "deploy/updater.py"):
+        text = f.read_text()
+        if f'"{key_id}"' in text and "# " + f'"{key_id}"' not in text:
+            print(f"{f.relative_to(root)}: {key_id} is already trusted")
+            return 2
+        if pk in text:
+            print(f"{f.relative_to(root)}: this key is already trusted")
+            return 2
+        new, n = re.subn(r'^    # "opcare-release-1": \("<the public key printed by keygen>", "production"\),$', line, text, count=1, flags=re.M)
+        if not n:
+            new, n = re.subn(r'^(TRUSTED: dict\[str, tuple\[str, str\]\] = \{\n)', lambda m: m.group(1) + line + "\n", text, count=1, flags=re.M)
+        if not n:
+            print(f"{f.relative_to(root)}: the key table was not found")
+            return 2
+        f.write_text(new)
+        print(f"{f.relative_to(root)}: {key_id} trusted")
+    return 0
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -160,6 +202,9 @@ def main() -> None:
             p.add_argument("--images", required=True)
     v = sub.add_parser("verify")
     v.add_argument("file")
+    tr = sub.add_parser("trust", help="put Opcare's production public key in both key tables (platform and updater)")
+    tr.add_argument("--public-key", required=True, help="the 'public key' line keygen printed (base64 of 32 bytes)")
+    tr.add_argument("--key-id", default="opcare-release-1")
     ck = sub.add_parser("check-keys", help="a publishing release: the production key is trusted by the platform and the updater")
     ck.add_argument("--key-id", required=True)
     a = ap.parse_args()
@@ -176,6 +221,8 @@ def main() -> None:
         pub = key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         print(f"private key: {out} (keep it offline, backed up)\npublic key:  {base64.b64encode(pub).decode()}")
         return
+    if a.cmd == "trust":
+        sys.exit(trust(a.public_key, a.key_id))
     if a.cmd == "check-keys":
         sys.exit(check_keys(a.key_id))
     if a.cmd == "verify":

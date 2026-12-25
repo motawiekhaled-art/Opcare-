@@ -539,3 +539,36 @@ def test_customer_servers_take_offline_files_only(tmp_path, monkeypatch):
         asyncio.run(up.install({"version": "1.0.1"}, "admin"))
     assert e.value.status == 409 and "opcare-update-1.0.1.tar" in e.value.message
     assert "OPCARE_UPDATE_SOURCE: ${OPCARE_UPDATE_SOURCE:-offline}" in (ROOT / "deploy" / "docker-compose.yml").read_text()
+
+
+def test_trust_puts_only_a_public_production_key_in_both_tables(tmp_path):
+    """tools/release/opcare_release.py trust: Opcare's public key into the platform's and the updater's key tables."""
+    import base64
+    import importlib.util
+    import shutil
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    root = pathlib.Path(__file__).resolve().parents[2]
+    for rel in ("platform/daq_platform/release_keys.py", "deploy/updater.py"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(root / rel, tmp_path / rel)
+    spec = importlib.util.spec_from_file_location("opcare_release", root / "tools/release/opcare_release.py")
+    rel = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rel)
+    key = Ed25519PrivateKey.generate()
+    pub = base64.b64encode(key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode()
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode()
+    assert rel.trust(pem, "opcare-release-1", tmp_path) == 2                       # never the private key
+    assert rel.trust("bm90IGEga2V5", "opcare-release-1", tmp_path) == 2            # not 32 bytes
+    assert rel.trust(pub, "opcare-release-dev-2", tmp_path) == 2                   # not a development id
+    assert rel.trust(pub, "opcare-release-1", tmp_path) == 0
+    assert rel.trust(pub, "opcare-release-1", tmp_path) == 2                       # once
+    tables = []
+    for f in ("platform/daq_platform/release_keys.py", "deploy/updater.py"):
+        text = (tmp_path / f).read_text()
+        assert f'"opcare-release-1": ("{pub}", "production"),' in text and "<the public key printed by keygen>" not in text
+        ns = {}
+        start = text.index("TRUSTED: dict")
+        exec(text[start:text.index("}\n", start) + 2], ns)                           # noqa: S102 — our own file
+        tables.append(ns["TRUSTED"])
+    assert tables[0] == tables[1] and tables[0]["opcare-release-1"] == (pub, "production")
