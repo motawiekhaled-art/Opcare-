@@ -161,11 +161,11 @@ class Gate9:
         rs = await self.store.run(self.store.list_records, "resident", None, 20000)
         active = [r for r in rs if f <= (r.get("last_seen") or 0) < t + HOUR]
         now = self.clock()
-        wos = await self.store.run(self.store.work_orders, None, f, t, None, 5000)
-        reqs = [w for w in wos if w.get("resident") and f <= (w.get("created_ms") or 0) < t]
+        wos = await self.store.run(self.store.work_orders, None, f, t + 1, None, 5000)
+        reqs = [w for w in wos if w.get("resident") and f <= (w.get("created_ms") or 0) <= t]
         waiting = [w["wo_id"] for w in reqs if w["state"] == "requested" and now - w["created_ms"] > REQUEST_PICKUP_MS]
-        alerts = [a for a in await self.store.run(self.store.list_records, "resident_alert", None, 20000) if f <= a.get("at", 0) < t]
-        passes = [p for p in await self.store.run(self.store.list_records, "resident_pass", None, 20000) if f <= (p.get("used_at") or 0) < t]
+        alerts = [a for a in await self.store.run(self.store.list_records, "resident_alert", None, 20000) if f <= a.get("at", 0) <= t]
+        passes = [p for p in await self.store.run(self.store.list_records, "resident_pass", None, 20000) if f <= (p.get("used_at") or 0) <= t]
         ok = bool(active) and not waiting
         return {"passed": ok, "facts": {"residents": len(rs), "active": len(active), "requests": len(reqs), "waiting_over_4h": waiting,
                                         "leak_alerts": len(alerts), "passes_used": len(passes)},
@@ -177,7 +177,7 @@ class Gate9:
                              f"؛ {len(alerts)} تنبيهات تسريب؛ {len(passes)} تصاريح زوار استُخدمت عند البوابة"}
 
     async def _bursts(self, f: int, t: int) -> list[tuple[int, int]]:
-        rows = await self.store.run(lambda: self.store.alarm_events(f - BURST_MS, t, event="active", limit=50000))
+        rows = await self.store.run(lambda: self.store.alarm_events(f - BURST_MS, t + 1, event="active", limit=50000))   # the window includes its end
         ts = sorted(iso_to_ms(r["ts"]) if isinstance(r["ts"], str) else int(r["ts"]) for r in rows)
         out, i = [], 0
         while i < len(ts):
@@ -196,7 +196,7 @@ class Gate9:
 
     async def _drafts(self, f: int, t: int) -> dict:
         drafts = await self.store.run(self.store.list_records, "ai_draft", None, 5000)
-        mine = [d for d in drafts if f <= d.get("created_ms", 0) < t]
+        mine = [d for d in drafts if f <= d.get("created_ms", 0) <= t]
         tri = [d for d in drafts if d["kind"] == "triage" and d.get("window_ms")]
         bursts = await self._bursts(f, t)
         uncovered = [b for b in bursts if not any(d["window_ms"][0] <= b[1] and d["window_ms"][1] >= b[0] for d in tri)]
