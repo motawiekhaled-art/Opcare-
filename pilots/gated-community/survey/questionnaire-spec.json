@@ -1,7 +1,7 @@
 {
  "title": "Data Acquisition Questionnaire",
  "subtitle": "Gated Residential Community",
- "date": "2026-12-12",
+ "date": "December 2026",
  "intro": "Thank you for taking the time to complete this questionnaire. It covers the whole community: the water, sewage, irrigation, electricity and lighting networks outside, the systems inside the shared buildings, security and access, and services for residents. Your answers tell us which systems hold the data and how they communicate, so we can plan the pilot.\n\nIt should take about 30 minutes. Your facility-management, maintenance or IT team may be able to help with the technical sections. If you are not sure of an answer, tick \"Not sure\" or leave it blank and continue.",
  "sections": [
   {
@@ -549,6 +549,63 @@
       "Not decided"
      ],
      "reveals": "privacy, metering accuracy requirements"
+    },
+    {
+     "id": "RS.5",
+     "type": "choice",
+     "text": "Is there an up-to-date list of residents per villa (name, mobile number, e-mail)?",
+     "options": [
+      "Yes, in Excel or CSV",
+      "Yes, in the FM company's system",
+      "On paper only",
+      "No list yet",
+      "Not sure"
+     ],
+     "comment": true,
+     "hint": "The residents' app imports this list; each resident then gets an invitation.",
+     "reveals": "residents CSV import readiness"
+    },
+    {
+     "id": "RS.6",
+     "type": "multichoice",
+     "text": "How do residents ask for repairs or report problems today? (tick all that apply)",
+     "options": [
+      "Phone call to the management office",
+      "WhatsApp or another chat group",
+      "An app or web portal",
+      "Visit to the office",
+      "E-mail"
+     ],
+     "other": true,
+     "reveals": "current request channel the app's requests replace"
+    },
+    {
+     "id": "RS.7",
+     "type": "multichoice",
+     "text": "How are visitors let in at the gates today? (tick all that apply)",
+     "options": [
+      "The guard calls the villa",
+      "Paper visitor log",
+      "Visitor app or QR code",
+      "Number-plate list (ANPR)",
+      "Residents' cards or tags only"
+     ],
+     "other": true,
+     "reveals": "gate workflow for visitor passes"
+    },
+    {
+     "id": "RS.8",
+     "type": "choice",
+     "text": "Can the owners' association send SMS to residents (an SMS provider and a sender name)?",
+     "options": [
+      "Yes, we have an SMS provider",
+      "No, but we can get one",
+      "No, e-mail only",
+      "Not sure"
+     ],
+     "comment": true,
+     "hint": "Phone-code sign-in to the residents' app sends one SMS per sign-in.",
+     "reveals": "SMS gateway for phone-code sign-in"
     }
    ]
   },
@@ -666,6 +723,74 @@
      ],
      "other": true,
      "reveals": "Source type business database / API / file"
+    }
+   ]
+  },
+  {
+   "id": "OP",
+   "title": "Operations & Energy",
+   "note": "How the compound is run day to day: shifts, the logbook, the electricity tariff.",
+   "questions": [
+    {
+     "id": "OP.1",
+     "type": "textarea",
+     "text": "Control room or security room staffing: how many shifts, at what times, and how many people per shift?",
+     "lines": 2,
+     "reveals": "logbook areas and shift times for handovers"
+    },
+    {
+     "id": "OP.2",
+     "type": "choice",
+     "text": "How is the shift handed over today?",
+     "options": [
+      "Paper logbook",
+      "Excel or shared document",
+      "Software (please name it)",
+      "Verbally only"
+     ],
+     "comment": true,
+     "reveals": "handover drafts replace or feed this"
+    },
+    {
+     "id": "OP.3",
+     "type": "choice",
+     "text": "Which electricity tariff does the compound pay for its common services (pumps, lighting, clubhouse)?",
+     "options": [
+      "One flat price per kWh",
+      "Tiered (price rises with use)",
+      "Time-of-use (a dearer peak period)",
+      "Not sure"
+     ],
+     "comment": true,
+     "hint": "If time-of-use, please give the peak hours and the prices in the notes.",
+     "reveals": "TOU tariff for pump schedules"
+    },
+    {
+     "id": "OP.4",
+     "type": "multichoice",
+     "text": "Which equipment could run at other times of day without affecting residents? (tick all that apply)",
+     "options": [
+      "Water pumps filling storage tanks",
+      "Irrigation",
+      "Pool filtration",
+      "Chillers or district cooling",
+      "Street or landscape lighting levels"
+     ],
+     "other": true,
+     "reveals": "flexible loads for energy and pump schedules"
+    },
+    {
+     "id": "OP.5",
+     "type": "choice",
+     "text": "May the platform use a cloud AI service to draft text (alarm summaries, shift handovers), or must everything stay on site?",
+     "options": [
+      "Cloud is acceptable",
+      "On site only",
+      "Decide later"
+     ],
+     "comment": true,
+     "hint": "Drafts are always approved by a person; without AI the platform writes them by rules.",
+     "reveals": "model choice: cloud or on-premise"
     }
    ]
   },
