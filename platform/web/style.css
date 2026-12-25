@@ -682,3 +682,4 @@ body.partner #live { visibility: hidden; }
 .drafts-page .warn { color: #B54708; }
 .drafts-page .page-head .actions select { max-width: 200px; }
 .drafts-page label.block { display: block; margin: 6px 0; }
+.rfig-val.rfig-window { font-size: 16px; }

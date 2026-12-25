@@ -243,6 +243,14 @@ the technicians' app — the **Maintenance** tab.
   the cloud by default, the site's own server for a closed site, each the other's fallback. Approving acknowledges
   alarms, writes the logbook or opens a work order; nothing is written to equipment. On the twin it is GC.30.
 
+- Gate 9 (Phase 9 done, **Reports → Phase 9 done**, `daq_platform/gate9.py`): a day judged from the platform's records
+  (stored keys sealed, the portfolio kept up, residents served, every AI draft decided by a person) plus two pieces of
+  evidence the server checks: 300 residents using the app at the same moment (`tools/loadtest/residents_load.py`,
+  checked against the residents the server saw itself) and the security review of the new surfaces
+  (`security/pentest/run.py --phase9`). Signed by Opcare; the report is a PDF in English and Arabic. The load run
+  found, and this step fixed, password checks on the event loop, whole-table reads on residents' screens and a missing
+  lockout on residents' password sign-in. On the twin it is GC.31.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:

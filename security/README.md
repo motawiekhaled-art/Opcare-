@@ -23,10 +23,23 @@ brute-force checks block the tester's address at the platform for five minutes (
 Exit code 1 means at least one check failed; `pentest.md` lists them. During a site acceptance test, add
 `--sat <SAT id>` to attach the results to its test D.01 (Gate 5, `docs/sat/site-acceptance-test.md`).
 
+## Phase 9 surfaces (Gate 9)
+
+`--phase9` adds the security review of the surfaces Phase 9 brought (checks PT-40 to PT-47): the residents' phone codes
+and password guessing (the e-mail locks after 5 wrong passwords, an address after 20 failed resident sign-ins in 5
+minutes), residents' sessions apart from staff sessions, one resident against another, visitor passes, invitations,
+the portfolio's signed reports and the AI drafts' roles. Run it on a staging copy or the twin: it adds two throwaway
+residents and a portfolio member and deletes them. `--gate9` records the results as Gate 9's security evidence.
+
+```bash
+python security/pentest/run.py --url http://127.0.0.1:8080 --password-file deploy/secrets/platform/admin_password --phase9 --gate9
+```
+
 ## Where it runs automatically
 
 - `platform/tests/test_security_pentest.py`: every check against a test platform with HTTPS, and the broker ACL on a
   real Mosquitto.
 - `platform/tests/test_security_gui.py`: every screen under the real Content-Security-Policy, with stored-XSS payloads.
 - `pilots/gated-community/tests/test_gc13_security.py` (GC.13): the full compound twin attacked.
+- `pilots/gated-community/tests/test_gc31_gate9.py` (GC.31): the Phase 9 checks on the twin, recorded as Gate 9 evidence.
 - CI "Release install check": `run.py` against the real single-box installation (HTTPS, broker accounts, ACL, TLS).

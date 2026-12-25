@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import collections
+import copy
 import hmac
 import logging
 import re
@@ -35,11 +37,16 @@ import time
 import uuid
 from datetime import date, datetime, timedelta
 
+from .accounts import _DUMMY_HASH as _DUMMY
 from .accounts import hash_password, password_problem, token_hash, verify_password
 from .services import ApiError
 from .store import iso_to_ms
 
 log = logging.getLogger("daq_platform.residents")
+SEEN_SAVE_MS = 5 * 60_000
+METERS_CACHE_MS = 30_000
+CACHE_MS = 30_000
+PW_FAILURES, PW_LOCK_S = 5, 300
 DAY = 86_400_000
 CODE_TTL_MS = 10 * 60_000
 CODE_TRIES = 5
@@ -65,11 +72,26 @@ def _txt(v, n: int) -> str:
     return str(v or "").strip()[:n]
 
 
+
+def _span(rows: list) -> float | None:
+    """A meter's use over rollup rows: the last reading minus the first (rows: tag, bucket, n, sum, min, max, first_ts,
+    first_v, last_ts, last_v)."""
+    if not rows:
+        return None
+    return round(max(rows, key=lambda x: x[8])[9] - min(rows, key=lambda x: x[6])[7], 3)
+
 class Residents:
     def __init__(self, store, platform, clock=lambda: int(time.time() * 1000)):
         self.store, self.p, self.clock = store, platform, clock
         self._task = None
         self._seen_leaks: set[str] = set()
+        self._seen: collections.deque = collections.deque(maxlen=500_000)   # (ms, resident) of each answer: Gate 9 counts these
+        self._saved_seen: dict[str, int] = {}
+        self._emails: dict[str, str] | None = None
+        self._pw_fails: dict[str, list[float]] = {}
+        self._meters_cache: dict[str, tuple[int, dict]] = {}
+        self._sessions: dict[str, tuple[str, int, int]] = {}      # token hash: (resident, expires, read at)
+        self._records: dict[str, tuple[dict | None, int]] = {}
 
     # ================================================================== the association: residents
     async def list(self, site: str | None = None) -> list[dict]:
@@ -136,6 +158,8 @@ class Residents:
         if cur and not active:
             await self._end_sessions(rid)
         await self.store.run(self.store.save_record, "resident", rid, doc["site"], doc)
+        self._records.pop(rid, None)
+        self._emails = None
         await self.store.run(self.store.audit, user, "resident.save", rid, f"{villa} {name} active={active}")
         return self.view(doc)
 
@@ -144,6 +168,8 @@ class Residents:
             raise ApiError(404, "NOT_FOUND", f"no resident {rid}")
         await self._end_sessions(rid)
         await self.store.run(self.store.delete_record, "resident", rid)
+        self._records.pop(rid, None)
+        self._emails = None
         await self.store.run(self.store.audit, user, "resident.delete", rid, "")
 
     async def import_csv(self, text: str, user: str, allow=None) -> dict:
@@ -177,7 +203,7 @@ class Residents:
         tok = secrets.token_urlsafe(24)
         await self.store.run(self.store.save_record, "resident_invite", token_hash(tok), rid, {"resident_id": rid, "expires": self.clock() + INVITE_MS})
         r["invited"] = self.clock()
-        await self.store.run(self.store.save_record, "resident", rid, r["site"], r)
+        await self._save_resident(r)
         n = self.p.notify
         link = f"{(n.public_url or '').rstrip('/')}/resident/#invite={tok}"
         ar = r.get("language") == "ar"
@@ -227,26 +253,73 @@ class Residents:
         await self.store.run(self.store.save_record, "resident_session", key, r["resident_id"],
                              {"key": key, "resident_id": r["resident_id"], "expires": self.clock() + SESSION_MS, "created": self.clock()})
         r["last_seen"] = self.clock()
-        await self.store.run(self.store.save_record, "resident", r["resident_id"], r["site"], r)
+        await self._save_resident(r)
         return {"token": tok, "resident": self.me_view(r)}
 
     async def _end_sessions(self, rid: str) -> None:
         for s in await self.store.run(self.store.list_records, "resident_session", rid, 1000):
             await self.store.run(self.store.delete_record, "resident_session", token_hash_of(s))
+            self._sessions.pop(token_hash_of(s), None)
+        for k in [k for k, v in self._sessions.items() if v[0] == rid]:
+            self._sessions.pop(k, None)
 
     async def session(self, token: str | None) -> dict:
         if not token or not token.startswith("rs_"):
             raise ApiError(401, "UNAUTHORIZED", "please sign in")
-        s = await self.store.run(self.store.get_record, "resident_session", token_hash(token))
-        if not s or s["expires"] < self.clock():
+        key, now = token_hash(token), self.clock()
+        hit = self._sessions.get(key)                          # kept 30 s: two database reads less on every answer (Gate 9)
+        if hit and now - hit[2] < CACHE_MS:
+            rid, expires = hit[0], hit[1]
+        else:
+            s = await self.store.run(self.store.get_record, "resident_session", key)
+            rid, expires = (s["resident_id"], s["expires"]) if s else (None, 0)
+            if s:
+                self._sessions[key] = (rid, expires, now)
+                if len(self._sessions) > 50_000:
+                    self._sessions.clear()
+        if not rid or expires < now:
+            self._sessions.pop(key, None)
             raise ApiError(401, "UNAUTHORIZED", "please sign in again")
-        r = await self.store.run(self.store.get_record, "resident", s["resident_id"])
+        r = await self._resident(rid)
         if not r or not r.get("active"):
             raise ApiError(401, "UNAUTHORIZED", "this account is not active: ask your owners' association")
+        self._seen.append((now, r["resident_id"]))
+        if now - max(self._saved_seen.get(r["resident_id"], 0), r.get("last_seen") or 0) > SEEN_SAVE_MS:     # who used the app today
+            r["last_seen"] = self._saved_seen[r["resident_id"]] = now
+            await self._save_resident(r)
         return r
+
+    async def _resident(self, rid: str) -> dict | None:
+        """A resident's record, kept 30 s and dropped whenever it is saved (a copy: callers may change it)."""
+        now = self.clock()
+        hit = self._records.get(rid)
+        if hit and now - hit[1] < CACHE_MS:
+            return copy.deepcopy(hit[0]) if hit[0] else None
+        r = await self.store.run(self.store.get_record, "resident", rid)
+        self._records[rid] = (copy.deepcopy(r) if r else None, now)
+        if len(self._records) > 50_000:
+            self._records.clear()
+        return r
+
+    async def _save_resident(self, r: dict) -> None:
+        await self.store.run(self.store.save_record, "resident", r["resident_id"], r["site"], r)
+        self._records.pop(r["resident_id"], None)
+
+    async def _by_email(self, email: str) -> dict | None:
+        """The resident with this e-mail: an index of e-mail to resident, rebuilt after any change to residents."""
+        if self._emails is None:
+            rows = await self.store.run(self.store.list_records, "resident", None, 20000)
+            self._emails = {x["email"]: x["resident_id"] for x in rows if x.get("email")}
+        rid = self._emails.get(email)
+        return await self.store.run(self.store.get_record, "resident", rid) if rid else None
+
+    def seen_between(self, f: int, t: int) -> int:
+        """How many residents this server answered between f and t (Gate 9 checks a load run's claim with it)."""
+        return len({rid for ms, rid in self._seen if f <= ms <= t})
 
     async def logout(self, token: str) -> None:
         await self.store.run(self.store.delete_record, "resident_session", token_hash(token or ""))
+        self._sessions.pop(token_hash(token or ""), None)
 
     async def send_code(self, phone) -> dict:
         """A sign-in code to the phone, if it belongs to an active resident. The answer is the same either way."""
@@ -294,8 +367,18 @@ class Residents:
 
     async def login_password(self, email, password) -> dict:
         email = _txt(email, 254).lower()
-        r = next((x for x in await self.store.run(self.store.list_records, "resident", None, 20000) if x.get("email") == email), None)
-        if not r or not r.get("password") or not r.get("active") or not verify_password(str(password or ""), r["password"]):
+        now = time.monotonic()
+        fails = [t for t in self._pw_fails.get(email, []) if now - t < PW_LOCK_S]
+        self._pw_fails[email] = fails
+        if len(fails) >= PW_FAILURES:                            # as staff accounts: 5 wrong, locked 5 minutes
+            raise ApiError(429, "LOCKED", f"too many wrong passwords: try again in {PW_LOCK_S // 60} minutes")
+        r = await self._by_email(email)
+        # scrypt off the event loop: 300 residents signing in together must not stall everyone else's answers (Gate 9)
+        ok = await asyncio.to_thread(verify_password, str(password or ""), (r or {}).get("password") or _DUMMY)
+        if not r or not r.get("password") or not r.get("active") or not ok:
+            self._pw_fails.setdefault(email, []).append(now)
+            if len(self._pw_fails) > 50_000:
+                self._pw_fails.clear()
             await asyncio.sleep(0.3)
             raise ApiError(401, "UNAUTHORIZED", "wrong e-mail or password")
         return await self._issue(r)
@@ -316,12 +399,12 @@ class Residents:
         if bad:
             raise ApiError(400, "WEAK_PASSWORD", bad)
         await self._end_sessions(r["resident_id"])
-        r["password"] = hash_password(str(password))
-        await self.store.run(self.store.save_record, "resident", r["resident_id"], r["site"], r)
+        r["password"] = await asyncio.to_thread(hash_password, str(password))
+        await self._save_resident(r)
 
     async def change_password(self, r: dict, body: dict) -> dict:
         body = body if isinstance(body, dict) else {}
-        if r.get("password") and not verify_password(str(body.get("old") or ""), r["password"]):
+        if r.get("password") and not await asyncio.to_thread(verify_password, str(body.get("old") or ""), r["password"]):
             raise ApiError(401, "UNAUTHORIZED", "the current password is wrong")
         await self._set_password(r, body.get("new"))
         return await self._issue(r)
@@ -332,29 +415,41 @@ class Residents:
                 "language": r.get("language", "ar"), "email": r.get("email"), "phone": r.get("phone"), "password_set": bool(r.get("password"))}
 
     async def me(self, r: dict) -> dict:
-        site = next((a for a in await self.store.run(self.store.list_assets) if a["asset_id"] == r["site"]), {})
+        site = await self.store.run(self.store.get_asset, r["site"]) or {}           # one asset, not the compound's 4,000
         return {**self.me_view(r), "site_name": site.get("name"), "site_name_ar": site.get("name_ar")}
 
     async def meters(self, r: dict) -> dict:
+        """The villa's meters: today, this month, last month and the last 30 days. Two queries for all the villa's meters
+        (daily figures for the months, hourly only for today), and the answer kept 30 s for the villa: 300 residents
+        opening it together stay quick (Gate 9)."""
+        now = self.clock()
+        hit = self._meters_cache.get(r["villa"])
+        if hit and now - hit[0] < METERS_CACHE_MS:
+            return hit[1]
         tz = self.p.performance.tz
         binds = (await self.store.run(self.store.asset_tags, [r["villa"]])).get(r["villa"], [])
         by_role = {b["role"]: b for b in binds}
-        now = self.clock()
         today = datetime.fromtimestamp(now / 1000, tz).date()
         loc = lambda d: int(datetime(d.year, d.month, d.day, tzinfo=tz).timestamp() * 1000)      # noqa: E731
         first = today.replace(day=1)
         prev = (first - timedelta(days=1)).replace(day=1)
+        start = min(loc(prev), loc(today - timedelta(days=30)))
         out = {"villa": r["villa"], "villa_name": r.get("villa_name"), "meters": []}
+        tags = [by_role[role]["tag_id"] for _, role, _ in METERS if by_role.get(role)]
+        all_days = await self.store.run(self.store.rollups, "rollup_1d", tags, start, loc(today)) if tags else []      # the villa's meters together
+        all_hours = await self.store.run(self.store.rollups, "rollup_1h", tags, loc(today), now) if tags else []
         for key, role, unit in METERS:
             b = by_role.get(role)
             if not b:
                 continue
             tag = b["tag_id"]
-            m = {"meter": key, "unit": b.get("unit") or unit, "reading": b.get("v"), "today": await self._delta(tag, loc(today), now),
-                 "this_month": await self._delta(tag, loc(first), now), "last_month": await self._delta(tag, loc(prev), loc(first))}
-            rows = await self.store.run(self.store.rollups, "rollup_1d", [tag], loc(today - timedelta(days=30)), loc(today))
+            days = [x for x in all_days if x[0] == tag and x[7] is not None and x[9] is not None]
+            hours = [x for x in all_hours if x[0] == tag and x[7] is not None and x[9] is not None]
+            m = {"meter": key, "unit": b.get("unit") or unit, "reading": b.get("v"), "today": _span(hours),
+                 "this_month": _span([x for x in days if x[1] >= loc(first)] + hours),
+                 "last_month": _span([x for x in days if loc(prev) <= x[1] < loc(first)])}
             m["days"] = [{"day": datetime.fromtimestamp(x[1] / 1000, tz).date().isoformat(), "use": round(x[9] - x[7], 3)}
-                         for x in sorted(rows, key=lambda x: x[1]) if x[9] is not None and x[7] is not None]
+                         for x in sorted(days, key=lambda x: x[1]) if x[1] >= loc(today - timedelta(days=30))]
             out["meters"].append(m)
         if by_role.get("electricity_power"):
             out["power_kw"] = by_role["electricity_power"].get("v")
@@ -362,16 +457,10 @@ class Residents:
             out["supply_on"] = by_role["supply_on"].get("v")
         if by_role.get("water_leak"):
             out["leak_flag"] = bool(by_role["water_leak"].get("v"))
+        self._meters_cache[r["villa"]] = (now, out)
+        if len(self._meters_cache) > 5000:
+            self._meters_cache.clear()
         return out
-
-    async def _delta(self, tag: str, f: int, t: int):
-        if t <= f:
-            return None
-        rows = await self.store.run(self.store.rollups, "rollup_1h", [tag], f, t)
-        rows = [x for x in rows if x[7] is not None and x[9] is not None]
-        if not rows:
-            return None
-        return round(max(rows, key=lambda x: x[8])[9] - min(rows, key=lambda x: x[6])[7], 3)
 
     # -- alerts
     async def alerts(self, r: dict) -> list[dict]:
@@ -433,7 +522,7 @@ class Residents:
     # -- service requests
     async def requests(self, r: dict) -> list[dict]:
         out = []
-        for w in await self.store.run(self.store.work_orders, None, None, None, None, 5000):
+        for w in await self.store.run(lambda: self.store.work_orders(asset_id=r["villa"], limit=1000)):
             if w.get("asset_id") == r["villa"] and (w.get("resident") or {}).get("villa") == r["villa"]:
                 out.append({"wo_id": w["wo_id"], "title": w["title"], "description": w.get("description"), "state": w["state"],
                             "created": w.get("created_ms"), "updated": w.get("updated_ms"), "closed": w.get("closed_ms"), "result": w.get("result") or None,
