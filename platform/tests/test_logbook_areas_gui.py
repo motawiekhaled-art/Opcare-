@@ -68,7 +68,10 @@ def test_logbook_areas_in_a_browser():
             assert v["shift"]["name"] in ("Morning", "Evening", "Night")
             # an invalid shift is refused with the platform's message, nothing changes
             ctrl = pg.locator("[data-area='utilities-control-room']")
-            await ctrl.locator("tbody tr").nth(0).locator("input[type=time]").nth(1).fill("08:00")
+            # set the time and fire the input event as a person's typing does (fill() on a time input varies by browser build)
+            await ctrl.locator("tbody tr").nth(0).locator("input[type=time]").nth(1).evaluate(
+                "(e) => { e.value = '08:00'; e.dispatchEvent(new Event('input', {bubbles: true})); }")
+            await pg.evaluate("document.getElementById('toast').hidden = true")
             await pg.click("#la-save")
             await pg.wait_for_function("!document.getElementById('toast').hidden && document.getElementById('toast').dataset.kind === 'error'")
             assert "from and to must differ" in await pg.inner_text("#toast")
