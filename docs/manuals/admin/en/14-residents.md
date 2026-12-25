@@ -22,6 +22,13 @@ the reason.
 
 The licence counts the villas that have an active resident (chapter 9).
 
+## The welcome letter
+
+**Admin → Residents → Welcome letter** makes a one-page letter for the owners' association to print and hand out, in
+English or Arabic: the app's address with its QR code, how to sign in and add it to the home screen, what it does,
+whose data is whose, and the help line you type. It uses the platform's public address (Notifications → Channels)
+when one is set; set it first, so the QR code works from residents' phones outside the compound.
+
 ## How residents sign in
 
 - **With their phone:** they type the number the association registered, and a 6-digit code arrives by SMS (or

@@ -675,3 +675,107 @@ def token_hash_of(session: dict) -> str:
     """A session record is stored under the token's hash; list_records gives the documents only, so the hash is kept in
     the document too (see _issue)."""
     return session.get("key") or ""
+
+
+WELCOME = {
+    "en": {"title": "Welcome to the residents' app", "intro": "The {site} owners' association brings each villa its own page on your phone: no app store, nothing to pay.",
+           "open": "Scan the code with your phone's camera, or type the address:", "signin": "Sign in",
+           "steps": ["Open the address. It works in any phone browser.",
+                     "Sign in with your mobile number: you get a 6-digit code by SMS. Or use the link in the invitation e-mail from your association to set a password.",
+                     "Add it to your home screen: on iPhone, Share then Add to Home Screen; on Android, the menu then Install app."],
+           "can": "What you can do", "items": ["See your villa's electricity, water and gas use: today, this month and last month.",
+                                                "Get an alert when your water meter shows a leak.",
+                                                "Ask the management for a repair, with a photo, and follow it until it is done.",
+                                                "Read the association's notices.",
+                                                "Make a pass for a visitor: the gate checks its code, and it works once."],
+           "data": "Your data", "data_text": "Only your villa's residents see your villa's figures. The management sees your requests. When a villa is sold, the association closes its accounts.",
+           "help": "Help", "help_none": "Ask your owners' association's office.", "by": "The app runs on the compound's own server and is provided by Opcare Smart Services."},
+    "ar": {"title": "مرحبًا بكم في تطبيق السكان", "intro": "تقدّم جمعية ملاك {site} لكل فيلا صفحتها على هاتفك: بدون متجر تطبيقات وبدون أي رسوم.",
+           "open": "امسح الرمز بكاميرا الهاتف، أو اكتب العنوان:", "signin": "تسجيل الدخول",
+           "steps": ["افتح العنوان. يعمل على متصفح أي هاتف.",
+                     "سجّل الدخول برقم هاتفك المحمول: يصلك رمز من 6 أرقام برسالة نصية. أو استخدم الرابط في رسالة الدعوة من جمعيتك لتعيين كلمة مرور.",
+                     "أضفه إلى الشاشة الرئيسية: على آيفون، مشاركة ثم إضافة إلى الشاشة الرئيسية؛ على أندرويد، القائمة ثم تثبيت التطبيق."],
+           "can": "ماذا يمكنك أن تفعل", "items": ["متابعة استهلاك الفيلا من الكهرباء والمياه والغاز: اليوم وهذا الشهر والشهر الماضي.",
+                                                   "تنبيه عندما يُظهر عداد المياه تسريبًا.",
+                                                   "طلب إصلاح من الإدارة مع صورة، ومتابعته حتى ينتهي.",
+                                                   "قراءة إعلانات الجمعية.",
+                                                   "إصدار تصريح لزائر: تتحقق البوابة من رمزه، ويعمل مرة واحدة."],
+           "data": "بياناتك", "data_text": "لا يرى أرقام الفيلا إلا سكانها. ترى الإدارة طلباتك. وعند بيع الفيلا تغلق الجمعية حساباتها.",
+           "help": "المساعدة", "help_none": "اسأل مكتب جمعية الملاك.", "by": "يعمل التطبيق على خادم المجمع نفسه، وتقدّمه أوبكير للخدمات الذكية."},
+}
+
+
+def welcome_pdf(site_name: str, url: str, lang: str = "en", contact: str | None = None) -> bytes:
+    """The residents' welcome letter (A4, one page) for the owners' association to hand out: the app's address with its
+    QR code, how to sign in and install it, what it does, whose data is whose, and the association's contact."""
+    import io
+
+    import segno
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.lib.units import mm
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.platypus import Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    from .report_files import FONTS, visual
+    if "Plex" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("Plex", str(FONTS / "IBMPlexSansArabic-Regular.ttf"), shapable=False))
+        pdfmetrics.registerFont(TTFont("Plex-Bold", str(FONTS / "IBMPlexSansArabic-Bold.ttf"), shapable=False))
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    rtl = lang == "ar"
+    W = WELCOME["ar" if rtl else "en"]
+    al = 2 if rtl else 0
+    TEXT_W = 170 * mm
+
+    def tx(s, font="Plex", size=10.5, width=TEXT_W):
+        """Arabic: wrapped in reading order first, then each line laid out right to left (visual() works a line at a time)."""
+        s = str(s)
+        if not rtl:
+            return s.replace("&", "&amp;").replace("<", "&lt;")
+        lines, cur = [], ""
+        for w in s.split():
+            t = f"{cur} {w}".strip()
+            if cur and stringWidth(visual(t, True), font, size) > width - 2:
+                lines.append(cur)
+                cur = w
+            else:
+                cur = t
+        lines.append(cur)
+        return "<br/>".join(visual(x, True).replace("&", "&amp;").replace("<", "&lt;") for x in lines)
+    NAVY, TEAL = colors.HexColor("#1F3B5C"), colors.HexColor("#0E7C86")
+    st = {n: ParagraphStyle(n, fontName=f, fontSize=z, leading=z * 1.4, textColor=c, alignment=al, spaceAfter=sa)
+          for n, f, z, c, sa in (("title", "Plex-Bold", 22, NAVY, 2), ("site", "Plex-Bold", 13, TEAL, 6), ("body", "Plex", 10.5, colors.black, 3),
+                                 ("h2", "Plex-Bold", 12.5, NAVY, 3), ("url", "Plex-Bold", 12, NAVY, 0), ("note", "Plex", 8.5, colors.HexColor("#4A5568"), 0))}
+    qr = io.BytesIO()
+    segno.make(url, error="m").save(qr, kind="png", scale=10, border=2)
+    qr.seek(0)
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=20 * mm, rightMargin=20 * mm, topMargin=18 * mm, bottomMargin=15 * mm,
+                            title=W["title"], author=site_name)
+    img = Image(qr, width=45 * mm, height=45 * mm)
+    side = [Paragraph(tx(W["open"], width=100 * mm), st["body"]), Spacer(1, 2 * mm), Paragraph(url.replace("&", "&amp;"), ParagraphStyle("u", parent=st["url"], alignment=al))]
+    row = [[side, img]] if not rtl else [[img, side]]
+    box = Table(row, colWidths=[115 * mm, 55 * mm] if not rtl else [55 * mm, 115 * mm])
+    box.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("BOX", (0, 0), (-1, -1), 0.8, TEAL),
+                             ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#F0F7F8")), ("LEFTPADDING", (0, 0), (-1, -1), 8), ("RIGHTPADDING", (0, 0), (-1, -1), 8)]))
+    def items(texts, marks):
+        """A list whose marks (1. 2. or •) stand in their own column, on the right in Arabic."""
+        mk = ParagraphStyle("mk", parent=st["body"], alignment=2 if rtl else 0)
+        rows = []
+        for m, t in zip(marks, texts):
+            cells = [Paragraph(m, mk), Paragraph(tx(t, width=160 * mm), st["body"])]
+            rows.append(cells[::-1] if rtl else cells)
+        tb = Table(rows, colWidths=[160 * mm, 10 * mm] if rtl else [10 * mm, 160 * mm])
+        tb.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                                ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+        return tb
+    story = [Paragraph(tx(W["title"], "Plex-Bold", 22), st["title"]), Paragraph(tx(site_name, "Plex-Bold", 13), st["site"]),
+             Paragraph(tx(W["intro"].format(site=site_name)), st["body"]), Spacer(1, 4 * mm), box, Spacer(1, 5 * mm),
+             Paragraph(tx(W["signin"], "Plex-Bold", 12.5), st["h2"]), items(W["steps"], [f"{i}." for i in range(1, 4)]),
+             Spacer(1, 3 * mm), Paragraph(tx(W["can"], "Plex-Bold", 12.5), st["h2"]), items(W["items"], ["•"] * len(W["items"])),
+             Spacer(1, 3 * mm), Paragraph(tx(W["data"], "Plex-Bold", 12.5), st["h2"]), Paragraph(tx(W["data_text"]), st["body"]),
+             Spacer(1, 3 * mm), Paragraph(tx(W["help"], "Plex-Bold", 12.5), st["h2"]), Paragraph(tx((contact or "").strip() or W["help_none"]), st["body"]),
+             Spacer(1, 6 * mm), Paragraph(tx(W["by"].format(site=site_name), "Plex", 8.5), st["note"])]
+    doc.build(story)
+    return buf.getvalue()

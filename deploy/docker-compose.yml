@@ -60,6 +60,7 @@ services:
       OPCARE_UPDATER: ${OPCARE_UPDATER:-compose}
       OPCARE_ALLOW_DEV_UPDATES: ${OPCARE_ALLOW_DEV_UPDATES:-0}   # never 1 on a customer's server
       OPCARE_UPDATE_CHANNEL: ${OPCARE_UPDATE_CHANNEL:-stable}   # the channel the host's updater installs from (deploy/.env)
+      OPCARE_UPDATE_SOURCE: ${OPCARE_UPDATE_SOURCE:-offline}    # offline files only, unless the server has a registry token (online)
     volumes:
       - ./secrets/platform:/run/opcare:ro
       - devicesecrets:/secrets

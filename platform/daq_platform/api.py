@@ -787,6 +787,25 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         site_admin(who, cur["site"])
         return JSONResponse(await rs.invite(cur["resident_id"], who["user"]))
 
+    async def residents_welcome(request):
+        """The residents' welcome letter (PDF, English or Arabic) for the owners' association to print and hand out."""
+        who = await auth(request, "admin", tenant=True)
+        q = request.query_params
+        lang, site = q.get("lang", "en"), q.get("site") or ""
+        if lang not in ("en", "ar"):
+            raise ApiError(400, "BAD_REQUEST", "lang: en or ar")
+        sc = scope_of(who)
+        if not sc.everything and not sc.site(site, "admin"):
+            raise ApiError(404, "NOT_FOUND", f"no site {site}")
+        a = await store.run(store.get_asset, site) if site else None
+        if site and not a:
+            raise ApiError(404, "NOT_FOUND", f"no site {site}")
+        name = ((a.get("name_ar") or a.get("name")) if lang == "ar" else a.get("name")) if a else ""
+        base = platform.notify.public_url or str(request.base_url).rstrip("/")
+        from .residents import welcome_pdf
+        pdf = await asyncio.to_thread(welcome_pdf, name or ("المجمع" if lang == "ar" else "the compound"), f"{base}/resident/", lang, (q.get("contact") or "")[:200])
+        return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="residents-welcome-{site or "site"}-{lang}.pdf"'})
+
     async def residents_import(request):
         who = await auth(request, "admin", tenant=True)
         sc = scope_of(who)
@@ -3104,6 +3123,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/support/bundle", support_bundle_in, methods=["POST"]),
         Route("/api/residents", residents_list, methods=["GET", "POST"]),
         Route("/api/residents/import", residents_import, methods=["POST"]),
+        Route("/api/residents/welcome", residents_welcome, methods=["GET"]),
         Route("/api/residents/{rid}", resident_one, methods=["PUT", "DELETE"]),
         Route("/api/residents/{rid}/invite", resident_invite_send, methods=["POST"]),
         Route("/api/resident-notices", resident_notices, methods=["GET", "POST"]),

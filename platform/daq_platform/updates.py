@@ -130,6 +130,11 @@ class Updates:
         # platform follows it, so an admin can never pick a channel whose updates the updater would refuse
         ch = os.environ.get("OPCARE_UPDATE_CHANNEL", "stable") if self.updater == "compose" else None
         self.server_channel = ch if ch in CHANNELS else None
+        # where the updates come from on this server (OPCARE_UPDATE_SOURCE in deploy/.env): "offline" (the default on
+        # customer servers: Opcare's images are private, no registry token on site) takes signed offline files only;
+        # "online" also installs from the feed by pulling the images by digest
+        src = os.environ.get("OPCARE_UPDATE_SOURCE", "online" if self.updater != "compose" else "offline")
+        self.source = src if src in ("online", "offline") else "offline"
         if self.server_channel:
             self.settings["channel"] = self.server_channel
         self.state = {"checked_at": None, "error": None, "issued": None, "feed": None, "kind": None, "hint": None, "history": []}
@@ -183,7 +188,7 @@ class Updates:
                 "error": self.state["error"], "issued": self.state["issued"], "development_feed": self.state.get("kind") == "development",
                 "available": self.available(), "supported_until": (self.mine() or {}).get("support_until"),
                 "one_click": self.updater == "compose" and bool(self.dir and self.dir.is_dir()), "installer": self.updater or None,
-                "server_channel": self.server_channel,
+                "server_channel": self.server_channel, "source": self.source,
                 "offline": await asyncio.to_thread(self.offline_files), "request": req, "result": res, "history": self.state["history"][-20:]}
 
     async def save(self, body: dict, user: str) -> dict:
@@ -367,6 +372,9 @@ class Updates:
             version = info["version"]
             signed = None
         else:
+            if self.source == "offline":
+                raise ApiError(409, "OFFLINE_ONLY", "this server takes updates from offline files only (OPCARE_UPDATE_SOURCE=offline in deploy/.env): "
+                                                    f"ask Opcare for opcare-update-{version}.tar and put it in deploy/updates/incoming")
             e = next((x for x in self.available() if x["version"] == version), None)
             if not e:
                 raise ApiError(404, "NOT_FOUND", f"{version} is not an update available to this installation")

@@ -20,6 +20,7 @@ The figures it used are shown under the answer. Open them when a decision depend
 - It knows only what the platform knows. It knows nothing about the outside world.
 - A customer's people get answers about their own sites only.
 - It needs the assistant add-on of the licence, and a language model your administrator chose: Claude, or a model on
-  your own servers.
+  your own servers. Under **Assistant → Settings** the administrator can also give a fallback model, used when the
+  first cannot be reached (for example your own server when the internet is down).
 
 Use the thumbs up or down under an answer. Your feedback is kept for the next improvements.

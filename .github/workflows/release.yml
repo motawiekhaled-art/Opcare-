@@ -206,12 +206,13 @@ jobs:
           # a release must be verifiable by the sites that install it: Opcare's production key in both key tables
           if [ "$PUBLISH" = "true" ]; then python tools/release/opcare_release.py check-keys --key-id "$kid"; fi
           summary=$(python -c "import re,sys;t=open('docs/release/$v.md').read();m=re.search(r'^> (.+)$',t,re.M);print(m.group(1) if m else 'Opcare DAQ $v')")
+          summary_ar=$(python -c "import re;t=open('docs/release/$v.md',encoding='utf-8').read();m=re.search(r'<!-- summary-ar: (.+?) -->',t);print(m.group(1) if m else '')")
           python tools/release/opcare_release.py package --key-id "$kid" --version "$v" --platform-image "$plat" --edge-image "$edge" \
-            --summary "$summary" --images "dl/opcare-$v-offline-update-images.tar" --out "opcare-update-$v.tar"
+            --summary "$summary" --summary-ar "$summary_ar" --images "dl/opcare-$v-offline-update-images.tar" --out "opcare-update-$v.tar"
           sha=$(python -c "import tarfile,json;t=tarfile.open('opcare-update-$v.tar');print(json.load(t.extractfile('update.json'))['update']['offline']['images_sha256'])")
           prev=""; [ -f "docs/release/feeds/$ch.json" ] && prev="--in docs/release/feeds/$ch.json"
           OPCARE_ALLOW_DEV_UPDATES=$([ "$kid" = opcare-release-dev-1 ] && echo 1 || echo 0) python tools/release/opcare_release.py feed --channel "$ch" $prev \
-            --key-id "$kid" --version "$v" --platform-image "$plat" --edge-image "$edge" --summary "$summary" --images-sha256 "$sha" --out "opcare-$v-$ch-feed.json"
+            --key-id "$kid" --version "$v" --platform-image "$plat" --edge-image "$edge" --summary "$summary" --summary-ar "$summary_ar" --images-sha256 "$sha" --out "opcare-$v-$ch-feed.json"
           OPCARE_ALLOW_DEV_UPDATES=$([ "$kid" = opcare-release-dev-1 ] && echo 1 || echo 0) python tools/release/opcare_release.py verify "opcare-$v-$ch-feed.json" > "$RUNNER_TEMP/verify.txt"
           head -3 "$RUNNER_TEMP/verify.txt"
       - uses: actions/upload-artifact@v4

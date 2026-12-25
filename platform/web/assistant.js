@@ -100,8 +100,9 @@
       h("p", {class: "muted"}, s.ready ? [T("Ready:"), " ", h("b", {translate: "no"}, s.model_name)] : T("Not ready: choose a model and give its key or server.")),
       h("form", {id: "as-settings", class: "form-grid", onsubmit: async (e) => {
         e.preventDefault(); const f = e.target;
+        const fallback = f.fb_provider.value ? {provider: f.fb_provider.value, model: f.fb_model.value, base_url: f.fb_base_url.value, api_key_secret: f.fb_api_key_secret.value} : null;
         const x = await api("/api/assistant/settings", "PUT", {enabled: f.enabled.checked, provider: f.provider.value, model: f.model.value, base_url: f.base_url.value,
-          api_key_secret: f.api_key_secret.value, max_steps: Number(f.max_steps.value)});
+          api_key_secret: f.api_key_secret.value, max_steps: Number(f.max_steps.value), fallback});
         if (!x.ok) { toast(msg(x), "error"); return; } toast(T("Saved.")); settings(root);
       }},
         h("label", {class: "check"}, h("input", {type: "checkbox", name: "enabled", checked: s.enabled ? "checked" : null, disabled: !admin}), h("span", {}, "Assistant on")),
@@ -111,6 +112,14 @@
         h("label", {class: "field"}, h("span", {}, "Server address"), h("input", {name: "base_url", value: s.base_url, disabled: !admin, translate: "no", placeholder: "https://api.anthropic.com · http://10.0.0.5:8000/v1"})),
         h("label", {class: "field"}, h("span", {}, "Secret holding the API key"), h("input", {name: "api_key_secret", value: s.api_key_secret, disabled: !admin, translate: "no"})),
         h("label", {class: "field"}, h("span", {}, "Most tool rounds per answer"), h("input", {name: "max_steps", type: "number", min: 1, max: 15, value: s.max_steps, disabled: !admin})),
+        // the second model, used when the first cannot be reached: the site's own server behind the cloud, or the other way round
+        h("h3", {class: "span-all"}, "Fallback model"),
+        h("p", {class: "muted small span-all"}, "Used when the model above cannot be reached: for example the site's own server when the internet is down."),
+        h("label", {class: "field"}, h("span", {}, "Fallback"), h("select", {name: "fb_provider", id: "as-fb-provider", disabled: !admin},
+          [["", "None"], ["openai", "On-premise or other server (OpenAI-compatible)"], ["anthropic", "Claude (Anthropic API)"]].map(([v, l]) => h("option", {value: v, selected: (s.fallback?.provider || "") === v ? "selected" : null}, T(l))))),
+        h("label", {class: "field"}, h("span", {}, "Model name"), h("input", {name: "fb_model", value: s.fallback?.model || "", disabled: !admin, translate: "no"})),
+        h("label", {class: "field"}, h("span", {}, "Server address"), h("input", {name: "fb_base_url", value: s.fallback?.base_url || "", disabled: !admin, translate: "no", placeholder: "http://10.0.0.5:8000/v1"})),
+        h("label", {class: "field"}, h("span", {}, "Secret holding the API key"), h("input", {name: "fb_api_key_secret", value: s.fallback?.api_key_secret || "", disabled: !admin, translate: "no"})),
         admin ? h("div", {class: "toolbar"}, h("button", {type: "submit", class: "btn primary", id: "as-save"}, "Save")) : h("p", {class: "muted small"}, "Only an administrator changes these.")),
       h("p", {class: "muted small"}, "The key itself is kept as a platform secret (Admin › Secrets), never in these settings. With an on-premise server nothing leaves the site."),
       h("h2", {}, "What it can read"), h("p", {class: "small"}, s.tools.map((t) => T(TOOL[t] || t)).join(" · "))));

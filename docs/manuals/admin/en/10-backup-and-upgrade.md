@@ -45,8 +45,13 @@ pilot sites and partners). Each minor release gets security fixes for 12 months 
 
 **Once, on the server:** `sudo python3 deploy/updater.py install` (it copies itself to `/usr/local/lib/opcare/`; run it
 again after an update that changes `deploy/updater.py`). It runs every minute (a systemd timer) and does the
-work the platform must not do itself: Docker, the backup, the restart. The server needs to reach Opcare's images: give
-it a read token once (`sudo docker login ghcr.io`), or use offline update files.
+work the platform must not do itself: Docker, the backup, the restart.
+
+**Where updates come from:** customer servers take Opcare's signed **offline update files** only
+(`OPCARE_UPDATE_SOURCE=offline` in `deploy/.env`, the default). The Updates page still shows the releases on your
+channel, with *Ask Opcare for the offline update file* in place of **Install**. Only a server that Opcare has given a
+read token for its images (`sudo docker login ghcr.io`) sets `OPCARE_UPDATE_SOURCE=online` and installs from the page
+directly.
 
 **Each update:**
 
@@ -54,7 +59,9 @@ it a read token once (`sudo docker login ghcr.io`), or use offline update files.
    changes. It checks every 6 hours, through remote support or the **Feed address**; press **Check now** to check at
    once. A release that fixes a security problem is marked *security* and raises the alarm *Security update
    available*.
-2. Read the release notes, then press **Install** and **Install now**.
+2. Read the release notes. Put the release's `opcare-update-<version>.tar` from Opcare into
+   `deploy/updates/incoming/` (see *A server without internet* below), then press **Install** and **Install now** on it
+   (an online server: **Install** next to the release).
 3. Within a minute the updater checks the release is Opcare's (its own copy of Opcare's keys), backs up the database
    and the secrets into its own folder `/var/lib/opcare-updater/backups/` (root only), gets the images by digest,
    restarts the platform on the new version
