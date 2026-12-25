@@ -1528,6 +1528,7 @@ window.OpcareI18n.add("ar", {
  "New key for": "مفتاح جديد لـ",
  "old key works until": "المفتاح القديم يعمل حتى",
  "Give the new key to the site's engineer now: it is not shown again. The old key works for 7 days or until the site uses the new one.": "أعطِ المفتاح الجديد لمهندس الموقع الآن: لن يظهر مرة أخرى. يعمل المفتاح القديم 7 أيام أو حتى يستخدم الموقع المفتاح الجديد.",
+ "Ask Opcare for the offline update file": "اطلب ملف التحديث دون اتصال من أوبكير",
  "Set on the server: OPCARE_UPDATE_CHANNEL in deploy/.env (admin manual, chapter 10).": "تُضبط على الخادم: OPCARE_UPDATE_CHANNEL في deploy/.env (دليل المسؤول، الفصل 10).",
  "Checked.": "تم الفحص.",
  "Opcare's signed releases for this installation: check, read what changes, install.": "إصدارات أوبكير الموقّعة لهذا التثبيت: افحص، واقرأ ما يتغير، وثبّت.",

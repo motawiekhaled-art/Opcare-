@@ -84,7 +84,7 @@
           h("th", {scope: "row", translate: "no"}, e.version, e.preview ? h("span", {class: "chip"}, T("preview")) : null, e.security ? h("span", {class: "chip must"}, T("security")) : null),
           h("td", {}, summary(e) || "", e.notes_url ? h("div", {}, h("a", {href: e.notes_url, target: "_blank", rel: "noopener"}, T("Release notes"))) : null),
           h("td", {class: "small"}, `${T("published")} ${when(e.published)}`),
-          h("td", {}, s.one_click ? [h("button", {type: "button", class: "btn primary", "data-install": e.version, disabled: running || undefined, onclick: () => install({version: e.version}, e.version)}, "Install"),
+          h("td", {}, s.one_click && s.source === "offline" ? h("span", {class: "muted small"}, T("Ask Opcare for the offline update file")) : s.one_click ? [h("button", {type: "button", class: "btn primary", "data-install": e.version, disabled: running || undefined, onclick: () => install({version: e.version}, e.version)}, "Install"),
             confirmBox(e.version, {version: e.version})] : null))))) : h("p", {class: "muted", id: "upd-none"}, s.checked_at ? T("This installation is up to date.") : T("Not checked yet."))),
       h("section", {class: "panel"}, h("h2", {}, "Offline update files"),
         h("p", {class: "muted small"}, T("For a server without internet: copy opcare-update-<version>.tar into deploy/updates/incoming on the server.")),

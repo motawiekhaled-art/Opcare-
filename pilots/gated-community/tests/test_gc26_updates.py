@@ -32,8 +32,11 @@ def test_the_update_channel(tmp_path, monkeypatch):
     deploy = tmp_path / "deploy"
     (deploy / "updates" / "incoming").mkdir(parents=True)
     (deploy / "secrets").mkdir()
-    (deploy / ".env").write_text("SITE=gc\nOPCARE_VERSION=1.0.0\nOPCARE_ALLOW_DEV_UPDATES=1\n")
+    (deploy / ".env").write_text("SITE=gc\nOPCARE_VERSION=1.0.0\nOPCARE_ALLOW_DEV_UPDATES=1\nOPCARE_UPDATE_SOURCE=online\n")
     monkeypatch.setenv("OPCARE_ALLOW_DEV_UPDATES", "1")
+    # this scenario takes updates online too (a server with a registry token); customer servers default to offline
+    # files only (test_updates.py::test_customer_servers_take_offline_files_only)
+    monkeypatch.setenv("OPCARE_UPDATE_SOURCE", "online")
     monkeypatch.setenv("OPCARE_UPDATES_DIR", str(deploy / "updates"))
     monkeypatch.setenv("OPCARE_UPDATER", "compose")
 
@@ -94,7 +97,7 @@ def test_the_update_channel(tmp_path, monkeypatch):
             assert u["history"][-1]["version"] == "1.0.1"
 
             # a security release: the alarm, then an install that does not come up
-            (deploy / ".env").write_text("SITE=gc\nOPCARE_VERSION=1.0.1\nOPCARE_ALLOW_DEV_UPDATES=1\n")
+            (deploy / ".env").write_text("SITE=gc\nOPCARE_VERSION=1.0.1\nOPCARE_ALLOW_DEV_UPDATES=1\nOPCARE_UPDATE_SOURCE=online\n")
             monkeypatch.setenv("OPCARE_VERSION_OVERRIDE", "1.0.1")
             p.platform.updates.current = "1.0.1"                             # what the restarted platform would report
             assert (await call("PUT", "/api/updates/feeds/stable", tok, feed("stable", "1.0.0", "1.0.1", "1.0.2", security=("1.0.2",))))[0] == 200

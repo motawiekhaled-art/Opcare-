@@ -97,6 +97,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("OPCARE_ALLOW_DEV_UPDATES", "1")
     monkeypatch.setenv("OPCARE_UPDATES_DIR", str(tmp_path))
     monkeypatch.setenv("OPCARE_UPDATER", "compose")
+    monkeypatch.setenv("OPCARE_UPDATE_SOURCE", "online")              # Opcare's own servers; customers' are offline only
     (tmp_path / "incoming").mkdir()
     return tmp_path
 
@@ -284,6 +285,7 @@ class FakeHost(upd_mod.Host):
 
 
 def _deploy(tmp: pathlib.Path, env: str = "SITE=gc\nOPCARE_VERSION=1.0.0\nOPCARE_ALLOW_DEV_UPDATES=1\n") -> pathlib.Path:
+    env += "" if "OPCARE_UPDATE_SOURCE" in env else "OPCARE_UPDATE_SOURCE=online\n"
     d = tmp / "deploy"
     (d / "updates" / "incoming").mkdir(parents=True)
     (d / "secrets").mkdir()
@@ -505,3 +507,35 @@ def test_the_channel_is_the_servers_where_the_updater_installs(monkeypatch):
     assert Updates(None, None).server_channel is None
     compose = (ROOT / "deploy" / "docker-compose.yml").read_text()
     assert "OPCARE_UPDATE_CHANNEL: ${OPCARE_UPDATE_CHANNEL:-stable}" in compose
+
+
+@POSIX_ONLY
+def test_customer_servers_take_offline_files_only(tmp_path, monkeypatch):
+    """The decision for 1.0.0: Opcare's images stay private and customer servers carry no registry token, so a
+    server takes signed offline update files only unless deploy/.env says OPCARE_UPDATE_SOURCE=online."""
+    import asyncio
+    from daq_platform.updates import Updates
+    # the updater: a request from the feed is refused, an offline file is installed
+    d = _deploy(tmp_path / "a", "SITE=gc\nOPCARE_VERSION=1.0.0\nOPCARE_ALLOW_DEV_UPDATES=1\nOPCARE_UPDATE_SOURCE=offline\n")
+    host = FakeHost(d)
+    u = _u(d, host, tmp_path / "a")
+    _req(d, "1.0.1", feed("stable", "1.0.0", "1.0.1"))
+    res = u.run_once()
+    assert res["status"] == "refused" and "offline files only" in res["detail"] and not any("docker pull" in c for c in host.cmds)
+    rel.package(_images(tmp_path), d / "updates" / "incoming" / "opcare-update-1.0.3.tar", rel.entry("1.0.3", **IMG))
+    _req(d, "1.0.3", file="opcare-update-1.0.3.tar", rid="r-off")
+    assert u.run_once()["status"] == "done"
+    d = _deploy(tmp_path / "b", "SITE=gc\nOPCARE_VERSION=1.0.0\nOPCARE_ALLOW_DEV_UPDATES=1\nOPCARE_UPDATE_SOURCE=\n")
+    (d / ".env").write_text("SITE=gc\nOPCARE_VERSION=1.0.0\nOPCARE_ALLOW_DEV_UPDATES=1\n")       # nothing said: offline
+    _req(d, "1.0.1", feed("stable", "1.0.0", "1.0.1"))
+    assert "offline files only" in _u(d, FakeHost(d), tmp_path / "b").run_once()["detail"]
+    # the platform: offline by default where the host's updater runs; the feed's releases are shown, not installed
+    monkeypatch.setenv("OPCARE_UPDATER", "compose")
+    monkeypatch.delenv("OPCARE_UPDATE_SOURCE", raising=False)
+    up = Updates(None, None)
+    assert up.source == "offline"
+    up.dir = tmp_path / "a" / "deploy" / "updates"
+    with pytest.raises(ApiError) as e:
+        asyncio.run(up.install({"version": "1.0.1"}, "admin"))
+    assert e.value.status == 409 and "opcare-update-1.0.1.tar" in e.value.message
+    assert "OPCARE_UPDATE_SOURCE: ${OPCARE_UPDATE_SOURCE:-offline}" in (ROOT / "deploy" / "docker-compose.yml").read_text()
