@@ -2291,6 +2291,10 @@ textarea{{width:100%;min-height:90px;font:inherit;box-sizing:border-box}}.b{{dis
         await store.run(store.audit, who["user"], "production.line.delete", request.path_params["lid"], "")
         return JSONResponse({"deleted": request.path_params["lid"]})
 
+    async def prod_settings_get(request):
+        await auth(request, "engineer")
+        return JSONResponse({"areas": prod.settings.get("areas") or [], "reasons": prod.settings.get("reasons") or []})
+
     async def prod_settings(request):
         who = await auth(request, "engineer")
         s = await prod.save_settings(await body(request), who["user"])
@@ -3360,6 +3364,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/maintenance/plans/{pid}/assets/{aid}/done", mnt_done, methods=["POST"]),
         Route("/api/maintenance/assets/{aid}", mnt_history, methods=["GET"]),
         Route("/api/production", prod_overview, methods=["GET"]),
+        Route("/api/production/settings", prod_settings_get, methods=["GET"]),
         Route("/api/production/settings", prod_settings, methods=["PUT"]),
         Route("/api/production/lines/{lid}", prod_save_line, methods=["PUT"]),
         Route("/api/production/lines/{lid}", prod_delete_line, methods=["DELETE"]),
