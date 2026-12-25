@@ -139,7 +139,7 @@ table.tags { border-collapse: collapse; width: 100%; min-width: 640px; }
 
 /* ---------------------------------------------------------------- navigation */
 .brand { flex-wrap: wrap; }
-.tabs { display: flex; gap: 4px; margin-inline-start: 12px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-inline-start: 12px; }
 .tab { padding: 8px 14px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 14px; }
 .tab:hover { background: var(--blue-soft); color: var(--ink); }
 .tab.active { background: var(--blue-soft); color: var(--blue); }
@@ -672,3 +672,13 @@ body.partner #live { visibility: hidden; }
 .pack-list { margin-top: 10px; }
 .pack-list p { margin: 2px 0 0; word-break: break-word; }
 @media (max-width: 1100px) { .pack-grid { grid-template-columns: 1fr; } .pack-types { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* Drafts (AI operations, step 9.3) */
+.drafts-page .drafts { display: grid; gap: 14px; margin-top: 14px; }
+.drafts-page .draft { border-left: 4px solid #F79009; }
+.drafts-page .draft-approved { border-left-color: #12B76A; }
+.drafts-page .draft-rejected { border-left-color: #98A2B3; opacity: .85; }
+.drafts-page .draft-text { width: 100%; font: 14px/1.5 inherit; font-family: inherit; padding: 10px; border: 1px solid #D0D5DD; border-radius: 6px; resize: vertical; }
+.drafts-page .draft .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+.drafts-page .warn { color: #B54708; }
+.drafts-page .page-head .actions select { max-width: 200px; }
+.drafts-page label.block { display: block; margin: 6px 0; }
