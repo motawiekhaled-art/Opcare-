@@ -59,3 +59,10 @@ To open a new job by hand, press **New work order**, type **What is to be done**
 ## Work without signal
 
 With no signal the top of the screen shows **Offline**. Keep working: readings, notes and closed jobs are kept on the phone and sent by themselves when the signal is back.
+
+## Visitor passes at the gate
+
+Residents give their visitors a pass in the residents' app. Open **Scan** and point the camera at the pass's QR, or type
+its code under **Visitor pass code** and press **Check the pass**. Green **Let the visitor in** shows the visitor, the car
+plate and the villa; red **Do not let in** says why (already used, not valid at this time, cancelled, unknown). A pass
+works once.

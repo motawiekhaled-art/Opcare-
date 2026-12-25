@@ -54,3 +54,7 @@ input[inputmode="decimal"] { font-size: 20px; font-weight: 700; direction: ltr; 
 .seg button.on { background: var(--brand); color: #fff; font-weight: 700; }
 .empty { text-align: center; padding: 30px 10px; color: var(--muted); }
 .login { max-width: 380px; margin: 30px auto; }
+
+/* gate pass check (residents, step 9.2) */
+.card.ok { border-inline-start: 6px solid #1E8E5A; }
+.card.bad { border-inline-start: 6px solid #C0392B; }

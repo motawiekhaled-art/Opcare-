@@ -224,6 +224,15 @@ the technicians' app — the **Maintenance** tab.
   theirs, a monthly portfolio report (PDF, English and Arabic, e-mailed on the 2nd), and a rollout that sets up a new
   compound from an existing one's pack answers. On the twin it is GC.28.
 
+- Residents' app (step 9.2, **/resident/**, `docs/manuals/admin/en/14-residents.md`): an installable web app, Arabic first,
+  for each villa's residents: their own electricity, water and gas use (today, this month, last month, 30 days), leak
+  alerts on their villa (the leak model or the meter's flag, pushed to their phone), service requests with a photo that
+  become requested work orders on the villa, the owners' association's notices, and visitor passes (code and QR) that
+  the guard checks once in the technician app. Residents sign in with a phone code (SMS or WhatsApp) or e-mail and
+  password after an invitation, and see their own villa only. The association manages residents in **Admin →
+  Residents** (CSV import). Priced per villa per year (licence add-on `residents`, `resident_villas`). On the twin it is
+  GC.29.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:

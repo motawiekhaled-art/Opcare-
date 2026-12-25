@@ -40,6 +40,9 @@ def test_numbers_are_checked_against_the_tools():
     assert A.numbers_in("Tank 1 is at 63.4 % (12:00 on 2026-12-21), pump P-2 ran 7.5 h; WO #41") == [63.4, 7.5]
     assert A.numbers_in("الخزان ١ عند ٦٣٫٤ ٪") == [63.4]
     assert A.numbers_in("1,234.5 kWh and 3,5 bar") == [1234.5, 3.5]
+    # a figure that happens to lie between 1900 and 2100 is not a year when it has a decimal point (it was skipped,
+    # and the GC.17 question on yesterday's bulk water failed on the days the intake came to about 2,000 m³)
+    assert A.numbers_in("Yesterday 2034.0 m³ came in, in 2026") == [2034.0]
     res = [{"value": 63.4211, "x": [{"kw": 1234.46}], "share": 0.42, "seconds": 5400}]
     assert A.verify("Tank 1 is at 63.4 %, 1,234.5 kWh, 42 % of it, for 90 minutes (1.5 h)", res) == []
     assert A.verify("Tank 1 is at 71.2 %", res) == [71.2]

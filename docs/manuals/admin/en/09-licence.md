@@ -7,7 +7,8 @@
 - **Sites, each with a tag tier:** 1k, 5k, 20k, 100k or unlimited. A site's tags are those its sources publish;
   calculated tags are free.
 - **Add-ons:** `analytics` (anomalies and forecasts), `predictive` (predictive maintenance), `assistant`,
-  `sso` (single sign-on), `multisite` (customers). Add-ons not in the licence are off.
+  `sso` (single sign-on), `multisite` (customers), `residents` (the residents' app, priced per villa per year: the licence
+  says how many villas may have resident accounts, `resident_villas`). Add-ons not in the licence are off.
 - **Validity:** start and end dates, and 30 days of grace.
 - Optionally, the **installation id** it is bound to, and the online renewal address.
 

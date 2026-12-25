@@ -76,8 +76,9 @@
       h("div", {class: "page-head"}, h("div", {}, h("h1", {}, customer() ? `People of ${(window.OpcareI18n?.lang === "ar" && me().tenant.name_ar) || me().tenant.name}` : "Administration"),
         h("p", {class: "muted"}, customer() ? "Who in your organization can sign in, and what each person may see and do on which equipment."
           : "Who can sign in to the platform, what each person may do, and what was changed.")),
-        customer() ? null : h("div", {class: "actions"}, h("a", {href: "#support", class: "btn", id: "admin-support"}, "Remote support"),
-          h("a", {href: "#updates", class: "btn", id: "admin-updates"}, "Updates"))),
+        h("div", {class: "actions"}, h("a", {href: "#residents", class: "btn", id: "admin-residents"}, "Residents"),
+          customer() ? null : h("a", {href: "#support", class: "btn", id: "admin-support"}, "Remote support"),
+          customer() ? null : h("a", {href: "#updates", class: "btn", id: "admin-updates"}, "Updates"))),
       h("div", {class: "admin-grid"}, state.licence ? licencePanel() : null, usersPanel(), customer() ? null : tenantsPanel(), customer() ? null : auditPanel(),
         state.history ? historyPanel() : null));
   }
