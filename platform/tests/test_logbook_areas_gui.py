@@ -58,7 +58,12 @@ def test_logbook_areas_in_a_browser():
             await ws.locator("select[aria-label='Shift pattern']").select_option("office")
             await ws.locator("tbody tr").nth(0).locator("label:has-text('Thu') input").check()
             await pg.click("#la-save")
-            await pg.wait_for_function("document.querySelectorAll('[data-area=\"utilities-control-room\"]').length === 1")
+            # the page re-renders from the server after a save: the saved area's id is then read-only
+            await pg.wait_for_function("(() => { const e = document.querySelector('[data-area=\"utilities-control-room\"] .la-id'); return e && e.disabled; })()")
+            for _ in range(100):                                  # the save has reached the server
+                if len(s.platform.production.settings["areas"]) == 2:
+                    break
+                await asyncio.sleep(0.1)
             areas = s.platform.production.settings["areas"]
             assert [a["area_id"] for a in areas] == ["utilities-control-room", "maintenance-workshop"]
             assert [x["from"] for x in areas[0]["shifts"]] == ["08:00", "16:00", "00:00"] and areas[0]["name_ar"] == "غرفة تحكم المرافق"
@@ -84,7 +89,10 @@ def test_logbook_areas_in_a_browser():
             assert await pg.locator("[data-area='maintenance-workshop']").count() == 1
             await rm.click()
             await pg.click("#la-save")
-            await pg.wait_for_function("document.querySelectorAll('[data-area]').length === 1 && !document.querySelector('[data-area=\"maintenance-workshop\"]')")
+            for _ in range(100):                                  # the save has reached the server
+                if [a["area_id"] for a in s.platform.production.settings["areas"]] == ["utilities-control-room"]:
+                    break
+                await asyncio.sleep(0.1)
             assert [a["area_id"] for a in s.platform.production.settings["areas"]] == ["utilities-control-room"]
             await pg.screenshot(path="/tmp/logbook-areas.png", full_page=True)
             # Arabic
