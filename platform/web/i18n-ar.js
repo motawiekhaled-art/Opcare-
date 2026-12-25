@@ -1579,5 +1579,16 @@ window.OpcareI18n.add("ar", {
  "alarms acknowledged": "إنذارات تم الإقرار بها",
  "Make drafts by themselves (alarm bursts; high alarms standing 30 minutes)": "إعداد المسودات تلقائياً (موجات الإنذارات، والإنذارات العالية القائمة 30 دقيقة)",
  "Let the language model rewrite the drafts (its numbers are checked against the facts)": "السماح للنموذج اللغوي بإعادة صياغة المسودات (تُطابق أرقامه مع الحقائق)",
- "The model and its fallback (the cloud, or the site's own server) are set in the assistant's settings.": "يُضبط النموذج وبديله (السحابة أو خادم الموقع) في إعدادات المساعد."
+ "The model and its fallback (the cloud, or the site's own server) are set in the assistant's settings.": "يُضبط النموذج وبديله (السحابة أو خادم الموقع) في إعدادات المساعد.",
+ "Sign Gate 9": "توقيع البوابة 9",
+ "Phase 9 done (Gate 9)": "اكتمال المرحلة 9 (البوابة 9)",
+ "Gate 9 passes on a day when the stored keys are sealed, the portfolio is kept up, residents are served and every AI draft is under a person's control, with 300 residents using the app at once and the security review of the new surfaces passed.": "تجتاز البوابة 9 في يوم تكون فيه المفاتيح المخزنة مختومة، والمحفظة محدّثة، والسكان مخدومين، وكل مسودة ذكاء اصطناعي تحت سيطرة شخص، مع 300 من السكان يستخدمون التطبيق في وقت واحد واجتياز المراجعة الأمنية للواجهات الجديدة.",
+ "The day": "اليوم",
+ "Report (English)": "التقرير (إنجليزي)",
+ "Report (Arabic)": "التقرير (عربي)",
+ "The day judged": "اليوم الذي جرى تقييمه",
+ "Evidence": "الأدلة",
+ "The load run and the security review are recorded by their tools (an admin's account):": "تسجّل أدوات اختبار التحميل والمراجعة الأمنية نتائجها (بحساب مسؤول):",
+ "Run both on a staging copy or the twin: they add throwaway residents and delete them at the end.": "شغّلهما على نسخة تجريبية أو التوأم الرقمي: يضيفان سكاناً مؤقتين ويحذفانهم في النهاية.",
+ "A day of operation, 300 residents at once, the security review of the new surfaces": "يوم تشغيل، و300 من السكان في وقت واحد، والمراجعة الأمنية للواجهات الجديدة"
 });

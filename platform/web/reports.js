@@ -58,6 +58,7 @@
     if (hash === "#pilot-gate") return gate(root);
     if (hash === "#acceptance-gate") return acceptanceGate(root);
     if (hash === "#launch-gate") return window.OpcareLaunch?.render(root);
+    if (hash === "#phase9-gate") return window.OpcareGate9?.render(root);
     if (hash === "#report-new") return edit(root, null);
     let m = hash.match(/^#report-edit-(.+)$/);
     if (m) return edit(root, decodeURIComponent(m[1]));
@@ -84,7 +85,9 @@
         h("a", {class: "panel report-card gate-card", href: "#acceptance-gate", id: "acceptance-gate-card"},
           h("b", {}, "Report acceptance (Gate 3)"), h("div", {class: "muted small"}, "The customer accepts each monthly energy and carbon report")),
         can("admin") && !window.opcareMe?.tenant ? h("a", {class: "panel report-card gate-card", href: "#launch-gate", id: "launch-gate-card"},
-          h("b", {}, "Product launch (Gate 7)"), h("div", {class: "muted small"}, "Release, IEC 62443 audit, first paying customer, certified partners")) : null),
+          h("b", {}, "Product launch (Gate 7)"), h("div", {class: "muted small"}, "Release, IEC 62443 audit, first paying customer, certified partners")) : null,
+        can("admin") && !window.opcareMe?.tenant ? h("a", {class: "panel report-card gate-card", href: "#phase9-gate", id: "phase9-gate-card"},
+          h("b", {}, "Phase 9 done (Gate 9)"), h("div", {class: "muted small"}, "A day of operation, 300 residents at once, the security review of the new surfaces")) : null),
       st.reports.length ? h("div", {class: "report-cards"}, st.reports.map((x) => h("div", {class: "panel report-card", "data-report": x.report_id},
         h("a", {class: "report-open", href: `#report-${enc(x.report_id)}`}, h("b", {translate: "no"}, pick(x, "name"))),
         h("div", {class: "muted small"}, PERIOD_TEXT[x.period], x.enabled && (x.delivery.people.length || x.delivery.rotas.length) ? [" · ", sendText(x)] : [" · ", h("span", {}, "made on request")]),

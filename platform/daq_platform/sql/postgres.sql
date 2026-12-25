@@ -245,6 +245,7 @@ CREATE TABLE IF NOT EXISTS work_orders (wo_id BIGSERIAL PRIMARY KEY, state TEXT 
     doc JSONB NOT NULL, created_ms BIGINT NOT NULL, updated_ms BIGINT NOT NULL, closed_ms BIGINT);
 CREATE INDEX IF NOT EXISTS work_orders_state ON work_orders (state, updated_ms);
 CREATE INDEX IF NOT EXISTS work_orders_created ON work_orders (created_ms);
+CREATE INDEX IF NOT EXISTS work_orders_asset ON work_orders (asset_id, wo_id);
 CREATE TABLE IF NOT EXISTS work_order_photos (photo_id TEXT PRIMARY KEY, wo_id BIGINT NOT NULL, mime TEXT NOT NULL, data BYTEA NOT NULL,
     created_ms BIGINT NOT NULL, created_by TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS work_order_photos_wo ON work_order_photos (wo_id);
