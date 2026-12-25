@@ -23,7 +23,7 @@
     reports: "operator/08-energy-and-reports", energy: "operator/08-energy-and-reports", assistant: "operator/09-assistant",
     sources: "admin/04-sources", editor: "admin/04-sources", assets: "admin/05-assets-and-templates", admin: "admin/08-people-customers-sso",
     control: "integrator/07-control-safely", sat: "integrator/04-commissioning-a-site", training: "integrator/09-partner-duties",
-    partners: "roles/09-partner-users", portfolio: "admin/13-portfolio"};
+    partners: "roles/09-partner-users", portfolio: "admin/13-portfolio", drafts: "operator/11-drafts"};
   let index = null, current = null;
 
   async function route(hash) {

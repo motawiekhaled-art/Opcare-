@@ -83,9 +83,13 @@ def test_one_view_over_local_and_linked_compounds(monkeypatch):
                 await pf.receive(m["member_id"], _sign(m["key"], body, now - 3_600_000), body, str(now - 3_600_000))  # an hour old
             req = urllib.request.Request(s.base + "/api/portfolio/report", data=b"x" * (600 * 1024), method="POST",
                                          headers={"X-Opcare-Member": m["member_id"], "Content-Type": "application/json"})
-            with pytest.raises(urllib.error.HTTPError) as he:
+            try:                                        # refused: a 413, or the server closes before the client finished sending
                 await asyncio.to_thread(urllib.request.urlopen, req)
-            assert he.value.code == 413
+                raise AssertionError("a 600 KB report was accepted")
+            except urllib.error.HTTPError as he:
+                assert he.code == 413
+            except (ConnectionResetError, BrokenPipeError, urllib.error.URLError) as e:
+                assert not isinstance(e, urllib.error.URLError) or isinstance(e.reason, (ConnectionResetError, BrokenPipeError)), e
             await asyncio.sleep(0.01)
             st, r = await s.call("POST", "/api/portfolio/links/send", "t-admin")  # a real report again (the checks above sent an empty one)
             assert r["links"][0]["last_ok"], r

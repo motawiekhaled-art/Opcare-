@@ -12,6 +12,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -113,7 +114,8 @@ class Accounts:
         if self._locked(username):
             raise AccountError(429, "LOCKED", f"too many wrong passwords; try again in {LOCK_S // 60} minutes")
         user = await self.store.run(self.store.get_user, username) if USERNAME.fullmatch(username) else None
-        ok = verify_password(str(password or ""), user["password_hash"] if user else _DUMMY_HASH)  # same time either way
+        # same time either way; off the event loop, so a sign-in never stalls other requests
+        ok = await asyncio.to_thread(verify_password, str(password or ""), user["password_hash"] if user else _DUMMY_HASH)
         if not (user and ok and user["active"]):
             self._failures.setdefault(username, []).append(time.monotonic())
             await self.store.run(self.store.audit, username or "?", "login_failed", username or "?", where)

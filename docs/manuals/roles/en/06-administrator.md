@@ -85,6 +85,16 @@ Give control only on the customer's written request, and test every point on sit
 2. Open **Acceptance → Gate 8**. Review **Week by week** with the customer every week.
 3. On day 30, when every criterion is green, fill in **Sign Gate 8** with the name of the customer's representative who accepts, and press **Sign**.
 
+## Close Phase 9 (Gate 9)
+
+1. Open **Reports → Phase 9 done (Gate 9)**. Choose **The day** to judge, or leave it empty for the last 24 hours.
+2. Four criteria come from that day's records: stored keys sealed, the portfolio kept up, residents served (requests picked up within 4 hours), and every AI draft decided by a person (each alarm burst triaged, a handover approved, nothing waiting more than 2 hours).
+3. Two need evidence, recorded by their tools on a staging copy or the twin (they add throwaway residents and delete them):
+   `python tools/loadtest/residents_load.py --url <platform> --admin-password-file <file> --setup --gate9` (300 residents at once), and
+   `python security/pentest/run.py --url <platform> --password-file <file> --phase9 --gate9` (the security review of the new surfaces).
+   Evidence counts for 30 days and only for the version that is running.
+4. When all six pass, fill in **Sign Gate 9** and press **Sign**. **Report (English)** and **Report (Arabic)** give the PDF for the customer.
+
 ## Turn on remote support
 
 1. Open **Admin → Remote support**.

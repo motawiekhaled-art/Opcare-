@@ -1026,9 +1026,11 @@ class Store:
                 "created": ms_to_iso(c), "updated": ms_to_iso(u), "closed": ms_to_iso(cl) if cl else None}
 
     def work_orders(self, state: str | None = None, from_ms: int | None = None, to_ms: int | None = None, alarm_id: str | None = None,
-                    limit: int = 500) -> list[dict]:
-        """Newest first. from/to: created or closed in the range, or open across it."""
+                    limit: int = 500, asset_id: str | None = None) -> list[dict]:
+        """Newest first. from/to: created or closed in the range, or open across it. asset_id: one asset's (a villa's)."""
         sql, params = "SELECT wo_id, doc, created_ms, updated_ms, closed_ms FROM work_orders WHERE 1 = 1", []
+        if asset_id:
+            sql, params = sql + " AND asset_id = ?", params + [asset_id]
         if state == "open":
             sql += " AND state IN ('open', 'in_progress')"
         elif state:

@@ -233,6 +233,24 @@ the technicians' app — the **Maintenance** tab.
   Residents** (CSV import). Priced per villa per year (licence add-on `residents`, `resident_villas`). On the twin it is
   GC.29.
 
+- AI operations (step 9.3, **Drafts**, `docs/manuals/operator/en/11-drafts.md`, `daq_platform/aiops.py`): drafts a
+  person approves. Alarm bursts (5 or more alarms in 15 minutes) are triaged: grouped, with the likely cause (lost
+  communication with one source, a power loss, or the first alarm upstream) and the first checks. The shift handover is
+  drafted from the shift's alarms, work orders, insights and sources down. A high alarm standing 30 minutes gets a
+  work-order draft from a table of faults. An energy and pump schedule moves pump, chiller and compressor load out of
+  the time-of-use peak, with the saving. The drafts are written by rules, so they work with no model. When the
+  assistant's model is set up it rewrites them, and its numbers must be in the draft's facts. The model has a fallback:
+  the cloud by default, the site's own server for a closed site, each the other's fallback. Approving acknowledges
+  alarms, writes the logbook or opens a work order; nothing is written to equipment. On the twin it is GC.30.
+
+- Gate 9 (Phase 9 done, **Reports → Phase 9 done**, `daq_platform/gate9.py`): a day judged from the platform's records
+  (stored keys sealed, the portfolio kept up, residents served, every AI draft decided by a person) plus two pieces of
+  evidence the server checks: 300 residents using the app at the same moment (`tools/loadtest/residents_load.py`,
+  checked against the residents the server saw itself) and the security review of the new surfaces
+  (`security/pentest/run.py --phase9`). Signed by Opcare; the report is a PDF in English and Arabic. The load run
+  found, and this step fixed, password checks on the event loop, whole-table reads on residents' screens and a missing
+  lockout on residents' password sign-in. On the twin it is GC.31.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:

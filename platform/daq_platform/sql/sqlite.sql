@@ -101,6 +101,7 @@ CREATE TABLE IF NOT EXISTS work_orders (wo_id INTEGER PRIMARY KEY AUTOINCREMENT,
     doc TEXT NOT NULL, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL, closed_ms INTEGER);
 CREATE INDEX IF NOT EXISTS work_orders_state ON work_orders (state, updated_ms);
 CREATE INDEX IF NOT EXISTS work_orders_created ON work_orders (created_ms);
+CREATE INDEX IF NOT EXISTS work_orders_asset ON work_orders (asset_id, wo_id);
 CREATE TABLE IF NOT EXISTS work_order_photos (photo_id TEXT PRIMARY KEY, wo_id INTEGER NOT NULL, mime TEXT NOT NULL, data BLOB NOT NULL,
     created_ms INTEGER NOT NULL, created_by TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS work_order_photos_wo ON work_order_photos (wo_id);

@@ -127,6 +127,8 @@ class Platform:
         self.analytics = AnalyticsService(store, self)
         from .assistant import AssistantService
         self.assistant = AssistantService(store, self)
+        from .aiops import AiOps
+        self.aiops = AiOps(store, self)                         # AI operations: drafts a person approves (step 9.3)
         from .tenancy import Tenancy
         self.tenancy = Tenancy(store)
         from .licensing import Licensing
@@ -175,6 +177,8 @@ class Platform:
         await self.selfwatch.load()
         self.selfwatch.start()
         await self.assistant.load()
+        await self.aiops.load()
+        self.aiops.start()
         await self.benefit.load()
         await self.support.load()
         self.support.start()
@@ -204,6 +208,7 @@ class Platform:
         await self.updates.stop()
         await self.portfolio.stop()
         await self.residents.stop()
+        await self.aiops.stop()
         await self.sitekit.stop()
         await self.licensing.stop()
         await self.notify.stop()

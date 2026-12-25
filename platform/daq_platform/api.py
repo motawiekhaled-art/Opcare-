@@ -185,6 +185,60 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         who = await auth(request, "admin")
         return JSONResponse(await platform.assistant.save_settings(await body_obj(request), who["user"]))
 
+    # -------------------------------------------------------------- AI operations: drafts a person approves (9.3)
+    async def ai_drafts(request):
+        who = await auth(request, "viewer")
+        q = request.query_params
+        return JSONResponse({"drafts": await platform.aiops.drafts(scope_of(who), q.get("status") or None, q.get("kind") or None),
+                             "settings": platform.aiops.view_settings()})
+
+    async def ai_make(request):                                # make a draft now
+        who = await auth(request, "operator")
+        b = await body_obj(request)
+        ao, kind = platform.aiops, b.get("kind")
+        if kind == "triage":
+            d = await ao.triage(who["user"])
+        elif kind == "handover":
+            d = await ao.handover(who["user"], area=b.get("area") or None)
+        elif kind == "work_order":
+            d = await ao.work_order(str(b.get("alarm_id") or ""), who["user"])
+        elif kind == "schedule":
+            if ROLES.get(who["role"], 0) < ROLES["engineer"]:
+                raise ApiError(403, "FORBIDDEN", "an engineer asks for energy and pump schedules")
+            days = b.get("days", 7)
+            if not isinstance(days, int) or not 1 <= days <= 31:
+                raise ApiError(400, "BAD_REQUEST", "days: 1 to 31")
+            d = await ao.schedule(who["user"], days)
+        else:
+            raise ApiError(400, "BAD_REQUEST", "kind: triage, handover, work_order or schedule")
+        return JSONResponse(d, status_code=201)
+
+    async def ai_draft(request):
+        who = await auth(request, "viewer")
+        return JSONResponse(await platform.aiops.get(request.path_params["did"], scope_of(who)))
+
+    async def ai_edit(request):
+        who = await auth(request, "operator")
+        return JSONResponse(await platform.aiops.edit(request.path_params["did"], await body_obj(request), who["user"], scope_of(who)))
+
+    async def ai_approve(request):
+        who = await auth(request, "operator")
+        return JSONResponse(await platform.aiops.approve(request.path_params["did"], await body_obj(request), who["user"],
+                                                         ROLES.get(who["role"], 0) >= ROLES["engineer"], scope_of(who)))
+
+    async def ai_reject(request):
+        who = await auth(request, "operator")
+        b = await body_obj(request)
+        return JSONResponse(await platform.aiops.reject(request.path_params["did"], b.get("reason"), who["user"], scope_of(who)))
+
+    async def ai_settings_get(request):
+        await auth(request, "viewer")
+        return JSONResponse(platform.aiops.view_settings())
+
+    async def ai_settings_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.aiops.save_settings(await body_obj(request), who["user"]))
+
     # -------------------------------------------------------------- predictive maintenance (6.2)
     def pm():
         if not platform.predictive:
@@ -772,20 +826,33 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
     async def resident_auth(request):
         return await rs.session(bearer(request))
 
+    # residents' sign-in (Gate 9 security review): 20 failed sign-ins from one address in 5 minutes block it, across the
+    # four routes; a wrong password 5 times locks that e-mail (Residents.login_password)
+    resident_throttle = LoginThrottle()
+
+    async def resident_signin(request, fn):
+        ip = client_ip(request)
+        if resident_throttle.blocked(ip):
+            raise ApiError(429, "LOCKED", "too many failed sign-ins from this address: try again in 5 minutes")
+        try:
+            return JSONResponse(await fn(await body_obj(request)))
+        except ApiError as exc:
+            if exc.status in (400, 401):
+                resident_throttle.failed(ip)
+                await store.run(store.audit, f"resident-signin@{ip}", "resident.signin-failed", request.url.path.rsplit("/", 1)[-1], exc.message[:120])
+            raise
+
     async def r_code(request):
-        return JSONResponse(await rs.send_code((await body_obj(request)).get("phone")))
+        return await resident_signin(request, lambda b: rs.send_code(b.get("phone")))
 
     async def r_verify(request):
-        b = await body_obj(request)
-        return JSONResponse(await rs.verify_code(b.get("phone"), b.get("code")))
+        return await resident_signin(request, lambda b: rs.verify_code(b.get("phone"), b.get("code")))
 
     async def r_password_login(request):
-        b = await body_obj(request)
-        return JSONResponse(await rs.login_password(b.get("email"), b.get("password")))
+        return await resident_signin(request, lambda b: rs.login_password(b.get("email"), b.get("password")))
 
     async def r_invite_accept(request):
-        b = await body_obj(request)
-        return JSONResponse(await rs.accept_invite(b.get("token"), b.get("password")))
+        return await resident_signin(request, lambda b: rs.accept_invite(b.get("token"), b.get("password")))
 
     async def r_logout(request):
         await resident_auth(request)
@@ -1024,6 +1091,34 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
     async def gate7_sign(request):
         who = await auth(request, "admin")
         return JSONResponse(await launch.sign(await body_obj(request), who))
+
+    # -- Gate 9: Phase 9 done
+    from .gate9 import Gate9, gate9_pdf
+    gate9 = Gate9(store, platform)
+
+    async def gate9_get(request):
+        await auth(request, "admin")
+        return JSONResponse(await gate9.gate(request.query_params.get("date") or None))
+
+    async def gate9_evidence(request):
+        who = await auth(request, "admin")
+        await gate9.add_evidence(await body_obj(request), who["user"])
+        return JSONResponse(await gate9.gate(request.query_params.get("date") or None))
+
+    async def gate9_sign(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await gate9.sign(await body_obj(request), who, request.query_params.get("date") or None))
+
+    async def gate9_report(request):
+        await auth(request, "admin")
+        lang = request.query_params.get("lang", "en")
+        if lang not in ("en", "ar"):
+            raise ApiError(400, "BAD_REQUEST", "lang: en or ar")
+        g = await gate9.gate(request.query_params.get("date") or None)
+        g["_security_results"] = ((await gate9.record())["evidence"].get("security") or {}).get("results") or []
+        pdf = await asyncio.to_thread(gate9_pdf, g, lang)
+        return Response(pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="gate9-{g["window"]["from"][:10]}-{lang}.pdf"'})
 
     # -- the platform's own health and audit retention (Gate 7; IEC 62443-3-3 SR 2.9, 2.10, 6.2)
     async def selfwatch_get(request):
@@ -3111,6 +3206,18 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/assistant/conversations/{cid}/turns/{tid}/feedback", as_feedback, methods=["POST"]),
         Route("/api/assistant/settings", as_settings_get, methods=["GET"]),
         Route("/api/assistant/settings", as_settings_put, methods=["PUT"]),
+        Route("/api/gate9", gate9_get, methods=["GET"]),
+        Route("/api/gate9/evidence", gate9_evidence, methods=["POST"]),
+        Route("/api/gate9/sign", gate9_sign, methods=["POST"]),
+        Route("/api/gate9/report", gate9_report, methods=["GET"]),
+        Route("/api/aiops/drafts", ai_drafts, methods=["GET"]),
+        Route("/api/aiops/drafts", ai_make, methods=["POST"]),
+        Route("/api/aiops/drafts/{did}", ai_draft, methods=["GET"]),
+        Route("/api/aiops/drafts/{did}", ai_edit, methods=["PATCH"]),
+        Route("/api/aiops/drafts/{did}/approve", ai_approve, methods=["POST"]),
+        Route("/api/aiops/drafts/{did}/reject", ai_reject, methods=["POST"]),
+        Route("/api/aiops/settings", ai_settings_get, methods=["GET"]),
+        Route("/api/aiops/settings", ai_settings_put, methods=["PUT"]),
         Route("/api/predictive", pm_list, methods=["GET"]),
         Route("/api/predictive/run", pm_run, methods=["POST"]),
         Route("/api/predictive/settings", pm_settings_get, methods=["GET"]),

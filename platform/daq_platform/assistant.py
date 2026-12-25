@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import math
 import re
 import time
@@ -41,6 +42,8 @@ from .services import ApiError
 from .tenancy import ALL, alarm_visible, insight_visible
 from .store import iso_to_ms, ms_to_iso, now_ms
 from .security import web_url
+
+log = logging.getLogger("daq_platform.assistant")
 
 H, D = 3_600_000, 86_400_000
 DEFAULTS = {"enabled": True, "provider": "anthropic", "model": "claude-sonnet-5-5", "base_url": "https://api.anthropic.com",
@@ -503,8 +506,9 @@ class AnthropicModel:
                     msgs[-1]["content"].append(block)
                 else:
                     msgs.append({"role": "user", "content": [block]})
-        body = {"model": self.model, "max_tokens": self.max_tokens, "system": system, "messages": msgs,
-                "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["input_schema"]} for t in tools]}
+        body = {"model": self.model, "max_tokens": self.max_tokens, "system": system, "messages": msgs}
+        if tools:                                              # a draft (roadmap 9.3) asks without tools
+            body["tools"] = [{"name": t["name"], "description": t["description"], "input_schema": t["input_schema"]} for t in tools]
         r = await asyncio.to_thread(_post, self.url, body, {"x-api-key": self.key, "anthropic-version": "2023-06-01"}, self.timeout)
         text = "".join(b.get("text", "") for b in r.get("content", []) if b.get("type") == "text")
         calls = [{"id": b["id"], "name": b["name"], "args": b.get("input") or {}} for b in r.get("content", []) if b.get("type") == "tool_use"]
@@ -532,8 +536,9 @@ class OpenAIModel:
                 msgs.append(x)
             else:
                 msgs.append({"role": "tool", "tool_call_id": m["id"], "content": json.dumps(m["result"], ensure_ascii=False, default=str)})
-        body = {"model": self.model, "messages": msgs, "max_tokens": self.max_tokens, "temperature": 0,
-                "tools": [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}} for t in tools]}
+        body = {"model": self.model, "messages": msgs, "max_tokens": self.max_tokens, "temperature": 0}
+        if tools:
+            body["tools"] = [{"type": "function", "function": {"name": t["name"], "description": t["description"], "parameters": t["input_schema"]}} for t in tools]
         r = await asyncio.to_thread(_post, self.url, body, {"Authorization": f"Bearer {self.key}"} if self.key else {}, self.timeout)
         msg = (r.get("choices") or [{}])[0].get("message") or {}
         calls = []
@@ -544,6 +549,26 @@ class OpenAIModel:
                 args = {}
             calls.append({"id": c.get("id") or uuid.uuid4().hex[:8], "name": c["function"]["name"], "args": args})
         return {"text": msg.get("content") or "", "calls": calls, "usage": r.get("usage")}
+
+
+class FallbackModel:
+    """The main model, and the second one for any step the main one cannot answer (no internet, the server down)."""
+
+    def __init__(self, main, back):
+        self.main, self.back = main, back
+        self.name = f"{main.name} (fallback {back.name})"
+        self.used = main.name
+
+    async def step(self, system: str, history: list[dict], tools: list[dict]) -> dict:
+        try:
+            r = await self.main.step(system, history, tools)
+            self.used = self.main.name
+            return r
+        except ModelError as e:
+            log.warning("assistant: %s failed (%s); using %s", self.main.name, e, self.back.name)
+            r = await self.back.step(system, history, tools)
+            self.used = self.back.name
+            return r
 
 
 def system_prompt(site: str, now_text: str) -> str:
@@ -575,18 +600,28 @@ class AssistantService:
     async def load(self) -> None:
         self.settings = {**DEFAULTS, **(await self.store.run(self.store.get_setting, "assistant") or {})}
 
+    def _build(self, c: dict):
+        s = self.settings
+        key = self.platform.read_secret(c.get("api_key_secret") or "") if hasattr(self.platform, "read_secret") else None
+        if c.get("provider") == "anthropic":
+            return AnthropicModel(key, c.get("model") or DEFAULTS["model"], c.get("base_url") or DEFAULTS["base_url"], s["timeout_s"], s["max_tokens"]) if key else None
+        if c.get("provider") == "openai" and c.get("base_url"):
+            return OpenAIModel(c["base_url"], c.get("model") or "", key, s["timeout_s"], s["max_tokens"])
+        return None
+
     def model(self):
+        """The model: the main one, and the fallback when the main one cannot be reached (roadmap 9.3: the cloud by
+        default, the site's own server when the internet is down, or the other way round)."""
         if self.model_override is not None:
             return self.model_override
         s = self.settings
         if not s.get("enabled"):
             return None
-        key = self.platform.read_secret(s.get("api_key_secret") or "") if hasattr(self.platform, "read_secret") else None
-        if s["provider"] == "anthropic":
-            return AnthropicModel(key, s["model"], s.get("base_url") or DEFAULTS["base_url"], s["timeout_s"], s["max_tokens"]) if key else None
-        if s["provider"] == "openai" and s.get("base_url"):
-            return OpenAIModel(s["base_url"], s["model"], key, s["timeout_s"], s["max_tokens"])
-        return None
+        main = self._build(s)
+        back = self._build(s["fallback"]) if isinstance(s.get("fallback"), dict) else None
+        if main and back:
+            return FallbackModel(main, back)
+        return main or back
 
     def view_settings(self) -> dict:
         m = self.model()
@@ -609,6 +644,16 @@ class AssistantService:
                 if k == "base_url" and v and not re.match(r"^https?://", v):
                     raise ApiError(400, "BAD_REQUEST", "base_url: http(s)://…")
                 s[k] = v
+        if "fallback" in body:                                 # the second model, used when the first cannot be reached
+            fb = body["fallback"]
+            if fb in (None, {}):
+                s.pop("fallback", None)
+            elif not isinstance(fb, dict) or fb.get("provider") not in ("anthropic", "openai"):
+                raise ApiError(400, "BAD_REQUEST", "fallback: {provider: anthropic|openai, model, base_url, api_key_secret} or null")
+            else:
+                if fb.get("base_url") and not re.match(r"^https?://", str(fb["base_url"])):
+                    raise ApiError(400, "BAD_REQUEST", "fallback.base_url: http(s)://…")
+                s["fallback"] = {k: str(fb.get(k) or "").strip()[:300] for k in ("provider", "model", "base_url", "api_key_secret")}
         for k, lo, hi in (("max_steps", 1, 15), ("timeout_s", 5, 600), ("max_tokens", 200, 8000)):
             if k in body:
                 v = body[k]
