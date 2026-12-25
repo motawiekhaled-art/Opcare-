@@ -185,6 +185,60 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         who = await auth(request, "admin")
         return JSONResponse(await platform.assistant.save_settings(await body_obj(request), who["user"]))
 
+    # -------------------------------------------------------------- AI operations: drafts a person approves (9.3)
+    async def ai_drafts(request):
+        who = await auth(request, "viewer")
+        q = request.query_params
+        return JSONResponse({"drafts": await platform.aiops.drafts(scope_of(who), q.get("status") or None, q.get("kind") or None),
+                             "settings": platform.aiops.view_settings()})
+
+    async def ai_make(request):                                # make a draft now
+        who = await auth(request, "operator")
+        b = await body_obj(request)
+        ao, kind = platform.aiops, b.get("kind")
+        if kind == "triage":
+            d = await ao.triage(who["user"])
+        elif kind == "handover":
+            d = await ao.handover(who["user"], area=b.get("area") or None)
+        elif kind == "work_order":
+            d = await ao.work_order(str(b.get("alarm_id") or ""), who["user"])
+        elif kind == "schedule":
+            if ROLES.get(who["role"], 0) < ROLES["engineer"]:
+                raise ApiError(403, "FORBIDDEN", "an engineer asks for energy and pump schedules")
+            days = b.get("days", 7)
+            if not isinstance(days, int) or not 1 <= days <= 31:
+                raise ApiError(400, "BAD_REQUEST", "days: 1 to 31")
+            d = await ao.schedule(who["user"], days)
+        else:
+            raise ApiError(400, "BAD_REQUEST", "kind: triage, handover, work_order or schedule")
+        return JSONResponse(d, status_code=201)
+
+    async def ai_draft(request):
+        who = await auth(request, "viewer")
+        return JSONResponse(await platform.aiops.get(request.path_params["did"], scope_of(who)))
+
+    async def ai_edit(request):
+        who = await auth(request, "operator")
+        return JSONResponse(await platform.aiops.edit(request.path_params["did"], await body_obj(request), who["user"], scope_of(who)))
+
+    async def ai_approve(request):
+        who = await auth(request, "operator")
+        return JSONResponse(await platform.aiops.approve(request.path_params["did"], await body_obj(request), who["user"],
+                                                         ROLES.get(who["role"], 0) >= ROLES["engineer"], scope_of(who)))
+
+    async def ai_reject(request):
+        who = await auth(request, "operator")
+        b = await body_obj(request)
+        return JSONResponse(await platform.aiops.reject(request.path_params["did"], b.get("reason"), who["user"], scope_of(who)))
+
+    async def ai_settings_get(request):
+        await auth(request, "viewer")
+        return JSONResponse(platform.aiops.view_settings())
+
+    async def ai_settings_put(request):
+        who = await auth(request, "admin")
+        return JSONResponse(await platform.aiops.save_settings(await body_obj(request), who["user"]))
+
     # -------------------------------------------------------------- predictive maintenance (6.2)
     def pm():
         if not platform.predictive:
@@ -3111,6 +3165,14 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/assistant/conversations/{cid}/turns/{tid}/feedback", as_feedback, methods=["POST"]),
         Route("/api/assistant/settings", as_settings_get, methods=["GET"]),
         Route("/api/assistant/settings", as_settings_put, methods=["PUT"]),
+        Route("/api/aiops/drafts", ai_drafts, methods=["GET"]),
+        Route("/api/aiops/drafts", ai_make, methods=["POST"]),
+        Route("/api/aiops/drafts/{did}", ai_draft, methods=["GET"]),
+        Route("/api/aiops/drafts/{did}", ai_edit, methods=["PATCH"]),
+        Route("/api/aiops/drafts/{did}/approve", ai_approve, methods=["POST"]),
+        Route("/api/aiops/drafts/{did}/reject", ai_reject, methods=["POST"]),
+        Route("/api/aiops/settings", ai_settings_get, methods=["GET"]),
+        Route("/api/aiops/settings", ai_settings_put, methods=["PUT"]),
         Route("/api/predictive", pm_list, methods=["GET"]),
         Route("/api/predictive/run", pm_run, methods=["POST"]),
         Route("/api/predictive/settings", pm_settings_get, methods=["GET"]),
