@@ -85,6 +85,13 @@ Give control only on the customer's written request, and test every point on sit
 2. Open **Acceptance → Gate 8**. Review **Week by week** with the customer every week.
 3. On day 30, when every criterion is green, fill in **Sign Gate 8** with the name of the customer's representative who accepts, and press **Sign**.
 
+## Set the logbook areas and their shifts
+
+1. Open **Admin → Logbook areas** (an engineer or an administrator).
+2. **Add an area** for each place that keeps a shift logbook: the control room, the gates, the workshop. Give its name in English and Arabic.
+3. Choose a pattern (three 8-hour shifts, two 12-hour shifts, or a day shift from Saturday to Wednesday), or type the shifts: name, from, to and the days. A shift may run past midnight.
+4. Press **Save**. The logbook, the handover drafts and Gate 9 follow these shifts from the next shift on.
+
 ## Close Phase 9 (Gate 9)
 
 1. Open **Reports → Phase 9 done (Gate 9)**. Choose **The day** to judge, or leave it empty for the last 24 hours.
