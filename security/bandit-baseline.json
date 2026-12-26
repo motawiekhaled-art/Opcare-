@@ -8,6 +8,7 @@
   "B310|connectors/file/file_connector/fs.py|with urllib.request.urlopen(req, timeout=self.timeout, context=self._ssl() if url.startswith(\"https\") else None) as r:",
   "B310|connectors/witsml/witsml_connector/store.py|with urllib.request.urlopen(req, timeout=self.timeout, context=self._ssl()) as r:",
   "B310|platform/daq_platform/assistant.py|with urllib.request.urlopen(req, timeout=timeout) as r:",
+  "B310|platform/daq_platform/fcm.py|with urllib.request.urlopen(req, timeout=15) as r:",
   "B310|platform/daq_platform/licensing.py|with urllib.request.urlopen(req, timeout=20) as r:",
   "B310|platform/daq_platform/notify_channels.py|with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:",
   "B310|platform/daq_platform/sso.py|with urllib.request.urlopen(req, timeout=timeout) as r:",

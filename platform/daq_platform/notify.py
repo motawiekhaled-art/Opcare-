@@ -244,7 +244,7 @@ def clean_channel(doc: dict, cid: str) -> dict:
     missing = [k for k in need if not str(doc.get(k) or "").strip()]
     if missing:
         raise _err(f"{missing[0]}: required for {cid} by {provider}", [f"{k}: required" for k in missing])
-    for k in ("url", "api_base"):
+    for k in ("url", "api_base", "fcm_api_base"):
         if doc.get(k) and not re.match(r"https?://", str(doc[k])):
             raise _err(f"{k}: an http:// or https:// address")
     for k, v in doc.items():

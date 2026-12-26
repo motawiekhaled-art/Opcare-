@@ -243,6 +243,12 @@ the technicians' app — the **Maintenance** tab.
   the cloud by default, the site's own server for a closed site, each the other's fallback. Approving acknowledges
   alarms, writes the logbook or opens a work order; nothing is written to equipment. On the twin it is GC.30.
 
+- Residents' store apps (`apps/residents`, Capacitor): the residents' web app for Google Play and the App Store. One app
+  for every compound: it asks once for the compound's address, then talks to that server (which answers the app's
+  origins on the residents' routes only). Push through Firebase Cloud Messaging (HTTP v1, the project's service account
+  stored as a secret); the payment page in the in-app browser; receipts to the share sheet. CI builds a debug APK and
+  an iOS simulator build (`.github/workflows/apps.yml`); signed store builds are made offline with Opcare's keys.
+
 - Gate 9 (Phase 9 done, **Reports → Phase 9 done**, `daq_platform/gate9.py`): a day judged from the platform's records
   (stored keys sealed, the portfolio kept up, residents served, every AI draft decided by a person) plus two pieces of
   evidence the server checks: 300 residents using the app at the same moment (`tools/loadtest/residents_load.py`,

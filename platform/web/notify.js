@@ -334,7 +334,8 @@
       ["language", "Template language", "en"], ["report_template", "Template for reports (optional)", "opcare_report"], ["app_secret_ref", "App secret (secret name, for replies)", "whatsapp-app-secret"], ["verify_token_ref", "Webhook verify token (secret name)", "whatsapp-verify"]],
     "whatsapp/twilio": [["account_sid", "Account SID", "AC…"], ["auth_token_ref", "Auth token (secret name)", "twilio-token"], ["sender", "WhatsApp sender", "+1…"], ["content_sid", "Template (Content SID)", "HX…"]],
     "webhook/webhook": [["url", "Address", "https://example.com/hooks/opcare"], ["secret_ref", "Signing key (secret name, optional)", "webhook-key"]],
-    "push/webpush": [["subject", "Contact for the push services", "mailto:it@compound.com"]],
+    "push/webpush": [["subject", "Contact for the push services", "mailto:it@compound.com"], ["fcm_project", "Firebase project id (residents' store apps, optional)", "opcare-residents"],
+      ["fcm_key_ref", "Firebase service account (secret name)", "fcm-service-account"]],
   };
   const PROVIDER_TEXT = {smtp: "SMTP mail server", twilio: "Twilio", cequens: "CEQUENS", victorylink: "Victory Link", smsmisr: "SMS Misr", http: "Another SMS gateway (HTTP)", meta: "WhatsApp Cloud API (Meta)", webhook: "Webhook", webpush: "Technician app (Web Push)"};
   function channelsView() {

@@ -924,6 +924,11 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             raise ApiError(404, "NOT_FOUND", "no such pass")
         return Response(await asyncio.to_thread(rs.qr_svg, code), media_type="image/svg+xml")
 
+    async def r_push_native(request):
+        r = await resident_auth(request)
+        await rs.subscribe_native(r, await body_obj(request))
+        return JSONResponse({"subscribed": True})
+
     async def r_push_key(request):
         await resident_auth(request)
         return JSONResponse({"public_key": (await platform.notify.vapid())["public"]})
@@ -3149,6 +3154,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/resident/passes/{code}", r_pass_one, methods=["GET", "DELETE"]),
         Route("/api/resident/push/key", r_push_key, methods=["GET"]),
         Route("/api/resident/push/subscribe", r_push_subscribe, methods=["POST"]),
+        Route("/api/resident/push/native", r_push_native, methods=["POST"]),
         Route("/api/portfolio", portfolio_view, methods=["GET"]),
         Route("/api/portfolio/month", portfolio_month, methods=["GET"]),
         Route("/api/portfolio/report", portfolio_report_in, methods=["POST"]),
