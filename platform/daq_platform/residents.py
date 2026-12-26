@@ -743,7 +743,7 @@ def welcome_pdf(site_name: str, url: str, lang: str = "en", contact: str | None 
                 cur = t
         lines.append(cur)
         return "<br/>".join(visual(x, True).replace("&", "&amp;").replace("<", "&lt;") for x in lines)
-    NAVY, TEAL = colors.HexColor("#1F3B5C"), colors.HexColor("#0E7C86")
+    NAVY, TEAL = colors.HexColor("#0B1F4D"), colors.HexColor("#0A6FC2")      # the logo's navy and blue
     st = {n: ParagraphStyle(n, fontName=f, fontSize=z, leading=z * 1.4, textColor=c, alignment=al, spaceAfter=sa)
           for n, f, z, c, sa in (("title", "Plex-Bold", 22, NAVY, 2), ("site", "Plex-Bold", 13, TEAL, 6), ("body", "Plex", 10.5, colors.black, 3),
                                  ("h2", "Plex-Bold", 12.5, NAVY, 3), ("url", "Plex-Bold", 12, NAVY, 0), ("note", "Plex", 8.5, colors.HexColor("#4A5568"), 0))}
@@ -770,7 +770,8 @@ def welcome_pdf(site_name: str, url: str, lang: str = "en", contact: str | None 
         tb.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                                 ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
         return tb
-    story = [Paragraph(tx(W["title"], "Plex-Bold", 22), st["title"]), Paragraph(tx(site_name, "Plex-Bold", 13), st["site"]),
+    from .report_files import logo_flowable
+    story = [logo_flowable(42, rtl), Spacer(1, 5 * mm), Paragraph(tx(W["title"], "Plex-Bold", 22), st["title"]), Paragraph(tx(site_name, "Plex-Bold", 13), st["site"]),
              Paragraph(tx(W["intro"].format(site=site_name)), st["body"]), Spacer(1, 4 * mm), box, Spacer(1, 5 * mm),
              Paragraph(tx(W["signin"], "Plex-Bold", 12.5), st["h2"]), items(W["steps"], [f"{i}." for i in range(1, 4)]),
              Spacer(1, 3 * mm), Paragraph(tx(W["can"], "Plex-Bold", 12.5), st["h2"]), items(W["items"], ["•"] * len(W["items"])),

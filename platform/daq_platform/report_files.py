@@ -18,6 +18,19 @@ import re
 from datetime import datetime
 
 FONTS = pathlib.Path(__file__).with_name("fonts")
+LOGO = FONTS / "opcare-logo.png"                                # Opcare Smart Services' logo, on every PDF
+LOGO_ASPECT = 880 / 301
+
+
+def logo_flowable(width_mm: float = 38, rtl: bool = False):
+    """The Opcare logo for the top of a ReportLab story (start side: left, or right in Arabic); a spacer if missing."""
+    from reportlab.lib.units import mm
+    from reportlab.platypus import Image, Spacer
+    if not LOGO.exists():
+        return Spacer(1, 1)
+    img = Image(str(LOGO), width=width_mm * mm, height=width_mm * mm / LOGO_ASPECT)
+    img.hAlign = "RIGHT" if rtl else "LEFT"
+    return img
 PRIO_COLORS = {"critical": "#C0392B", "high": "#E67E22", "medium": "#D4AC0D", "low": "#2E86C1"}
 WORDS = {
     "en": {"period": "Period", "generated": "Generated", "total": "Total", "alarms": "Alarms",
@@ -206,11 +219,16 @@ def pdf(report: dict, lang: str = "en") -> bytes:
 
     def header():
         nonlocal y
-        c.setFillColor("#0B3D91")
-        c.rect(0, PH - 70, PW, 70, stroke=0, fill=1)
-        text(X(M), PH - 34, pick(report, "name", lang), 17, True, "start", "#FFFFFF")
-        text(X(M), PH - 54, f"{pick(report, 'site', lang)} · {W['period']}: {pick(report['period'], 'label', lang)}", 10, False, "start", "#DCE6F5")
-        text(X(PW - M), PH - 34, "Opcare DAQ", 11, True, "end", "#FFFFFF")
+        lw, lh = 102, 102 / LOGO_ASPECT                         # the Opcare logo at the end of the header
+        if LOGO.exists():
+            c.drawImage(str(LOGO), (M if rtl else PW - M - lw), PH - 26 - lh, lw, lh, mask="auto")
+        else:
+            text(X(PW - M), PH - 34, "Opcare", 11, True, "end", "#0B1F4D")
+        text(X(M), PH - 34, pick(report, "name", lang), 17, True, "start", "#0B1F4D")
+        text(X(M), PH - 54, f"{pick(report, 'site', lang)} · {W['period']}: {pick(report['period'], 'label', lang)}", 10, False, "start", "#5B6B7B")
+        c.setStrokeColor("#0A6FC2")
+        c.setLineWidth(1.2)
+        c.line(M, PH - 66, PW - M, PH - 66)
         y = PH - 70 - 26
 
     def footer():

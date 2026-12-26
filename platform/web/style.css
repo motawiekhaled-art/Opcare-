@@ -20,7 +20,7 @@ button, input, select { font: inherit; }
 /* header */
 .top { background: #fff; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 20px; }
 .brand { display: flex; align-items: center; gap: 16px; }
-.logo { height: 40px; width: auto; display: block; }
+.logo { height: 40px; width: auto; display: block; mix-blend-mode: multiply; }
 .divider { width: 1px; height: 32px; background: var(--line); }
 .app-title { font-weight: 700; font-size: 16px; color: var(--ink); }
 .app-sub { font-size: 12px; color: var(--muted); }

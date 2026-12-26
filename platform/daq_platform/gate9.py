@@ -346,7 +346,8 @@ def gate9_pdf(g: dict, lang: str = "en") -> bytes:
         tb.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), HEAD), ("GRID", (0, 0), (-1, -1), 0.4, LINE), ("VALIGN", (0, 0), (-1, -1), "TOP")] + (styles or [])))
         return tb
     verdict = W["passed"] if g["signed"] else W["ready"] if g["ready"] else W["not"]
-    story = [Paragraph(tx(W["title"]), st["title"]), Spacer(1, 2 * mm), Paragraph(tx(f"{W['sub']} {g['version']}"), st["note"]), Spacer(1, 5 * mm),
+    from .report_files import logo_flowable
+    story = [logo_flowable(38, rtl), Spacer(1, 4 * mm), Paragraph(tx(W["title"]), st["title"]), Spacer(1, 2 * mm), Paragraph(tx(f"{W['sub']} {g['version']}"), st["note"]), Spacer(1, 5 * mm),
              table([[W["verdict"], W["window"]], [Paragraph(tx(verdict), st["big"]), f"{g['window']['from']} – {g['window']['to']}"]], [70 * mm, 110 * mm]),
              Spacer(1, 6 * mm)]
     rows = [[W["step"], W["criterion"], W["result"], W["detail"]]]

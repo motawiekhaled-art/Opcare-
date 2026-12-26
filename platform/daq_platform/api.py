@@ -939,7 +939,7 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
 
     async def resident_file(request):
         name = request.path_params["name"]
-        if name not in ("sw.js", "manifest.webmanifest", "resident.js", "resident.css", "icon-192.png", "icon-512.png", "icon.svg"):
+        if name not in ("sw.js", "manifest.webmanifest", "resident.js", "resident.css", "icon-192.png", "icon-512.png", "icon.svg", "logo.png"):
             raise ApiError(404, "NOT_FOUND", "no such file")
         media = {"sw.js": "text/javascript", "resident.js": "text/javascript", "resident.css": "text/css",
                  "manifest.webmanifest": "application/manifest+json", "icon.svg": "image/svg+xml"}.get(name)

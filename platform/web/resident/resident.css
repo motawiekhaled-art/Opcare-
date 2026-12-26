@@ -1,4 +1,4 @@
-:root { --navy: #0B3D91; --ink: #1B2430; --muted: #5B6675; --line: #D8DFE8; --bg: #F3F6FA; --ok: #1E8E5A; --warn: #B7791F; --bad: #C0392B; }
+:root { --navy: #0B1F4D; --ink: #1B2430; --muted: #5B6675; --line: #D8DFE8; --bg: #F3F6FA; --ok: #1E8E5A; --warn: #B7791F; --bad: #C0392B; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Tahoma, "IBM Plex Sans Arabic", sans-serif; background: var(--bg); color: var(--ink); padding-bottom: 76px; }
 .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: var(--navy); color: #fff; }
@@ -33,3 +33,6 @@ button.primary { background: var(--navy); color: #fff; }
 .toast { position: fixed; bottom: 84px; inset-inline: 16px; background: var(--ink); color: #fff; padding: 12px 16px; border-radius: 10px; }
 .toast[data-kind=error] { background: var(--bad); }
 .error { color: var(--bad); }
+
+.brand-logo { display: flex; justify-content: center; padding: 18px 0 6px; }
+.brand-logo img { height: 56px; width: auto; mix-blend-mode: multiply; }   /* the white of the logo takes the page colour */

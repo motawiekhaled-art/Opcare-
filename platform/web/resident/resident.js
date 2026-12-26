@@ -74,7 +74,7 @@
         h("button", {class: "btn primary", type: "submit"}, t("enter")));
       f.addEventListener("submit", async (e) => { e.preventDefault(); const r = await api("/api/resident/invite", "POST", {token: inv[1], password: f.pw.value});
         if (!r.ok) { toast(err(r), "error"); return; } done(r.data); });
-      view().replaceChildren(f); return;
+      view().replaceChildren(h("div", {class: "brand-logo"}, h("img", {src: "/resident/logo.png", alt: "Opcare Smart Services"})), f); return;
     }
     const p = h("form", {class: "card", id: "r-phone"}, h("h2", {}, t("signin")), h("label", {}, t("phone")),
       h("input", {name: "phone", type: "tel", inputmode: "tel", autocomplete: "tel", dir: "ltr", required: true, placeholder: "+20…"}),
@@ -87,7 +87,7 @@
       h("label", {}, t("password")), h("input", {name: "password", type: "password", autocomplete: "current-password", required: true}), h("button", {class: "btn", type: "submit"}, t("enter")));
     em.addEventListener("submit", async (e) => { e.preventDefault(); const r = await api("/api/resident/login/password", "POST", {email: em.email.value, password: em.password.value});
       if (!r.ok) { toast(err(r), "error"); return; } done(r.data); });
-    view().replaceChildren(p, em);
+    view().replaceChildren(h("div", {class: "brand-logo"}, h("img", {src: "/resident/logo.png", alt: "Opcare Smart Services"})), p, em);
     $("r-verify").addEventListener("click", async () => { const r = await api("/api/resident/login/verify", "POST", {phone: p.phone.value, code: p.code.value});
       if (!r.ok) { toast(err(r), "error"); return; } done(r.data); });
   }
