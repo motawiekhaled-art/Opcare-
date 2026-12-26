@@ -1,0 +1,10 @@
+{
+  "appId": "com.opcareservices.residents",
+  "appName": "Opcare Residents",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "android": { "allowMixedContent": false },
+  "plugins": {
+    "PushNotifications": { "presentationOptions": ["badge", "sound", "alert"] }
+  }
+}

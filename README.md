@@ -249,6 +249,12 @@ the technicians' app — the **Maintenance** tab.
   callback (Paymob's HMAC-SHA512, Fawry's SHA-256 signature) arrives with the same amount; receipts in English and
   Arabic; cash recorded by hand. Test mode unless the server sets `OPCARE_PAYMENTS_LIVE=1`. On the twin it is GC.33.
 
+- Residents' store apps (`apps/residents`, Capacitor): the residents' web app for Google Play and the App Store. One app
+  for every compound: it asks once for the compound's address, then talks to that server (which answers the app's
+  origins on the residents' routes only). Push through Firebase Cloud Messaging (HTTP v1, the project's service account
+  stored as a secret); the payment page in the in-app browser; receipts to the share sheet. CI builds a debug APK and
+  an iOS simulator build (`.github/workflows/apps.yml`); signed store builds are made offline with Opcare's keys.
+
 - Gate 9 (Phase 9 done, **Reports → Phase 9 done**, `daq_platform/gate9.py`): a day judged from the platform's records
   (stored keys sealed, the portfolio kept up, residents served, every AI draft decided by a person) plus two pieces of
   evidence the server checks: 300 residents using the app at the same moment (`tools/loadtest/residents_load.py`,

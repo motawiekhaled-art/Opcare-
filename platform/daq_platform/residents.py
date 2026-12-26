@@ -30,6 +30,7 @@ import base64
 import collections
 import copy
 import hmac
+import json
 import logging
 import re
 import secrets
@@ -633,15 +634,50 @@ class Residents:
             raise ApiError(400, "BAD_REQUEST", "subscription: {endpoint, keys}")
         await self.store.run(self.store.save_push_subscription, sub["endpoint"], f"resident:{r['resident_id']}", {"endpoint": sub["endpoint"], "keys": sub["keys"]})
 
+    async def subscribe_native(self, r: dict, body: dict) -> None:
+        """The store app's push registration: an FCM token (Android, or iOS through Firebase)."""
+        body = body if isinstance(body, dict) else {}
+        token, plat = str(body.get("token") or ""), body.get("platform")
+        if plat not in ("android", "ios") or not re.fullmatch(r"[A-Za-z0-9:_\-]{20,4096}", token):
+            raise ApiError(400, "BAD_REQUEST", "platform: android or ios, and token: the app's FCM registration token")
+        await self.store.run(self.store.save_push_subscription, f"fcm:{token}", f"resident:{r['resident_id']}", {"fcm": token, "platform": plat})
+
+    def _fcm(self):
+        cfg = self.p.notify.channels.get("push") or {}
+        raw = self.p.read_secret(cfg.get("fcm_key_ref")) if cfg.get("fcm_project") else None
+        if not raw:
+            return None
+        try:
+            return json.loads(raw), cfg["fcm_project"], cfg.get("fcm_api_base")
+        except ValueError:
+            log.warning("resident push: the FCM service account secret is not JSON")
+            return None
+
     async def _push(self, rid: str, title: str, body: str, url: str, tag: str) -> int:
         from . import webpush
         subs = await self.store.run(self.store.push_subscriptions, f"resident:{rid}")
         if not subs:
             return 0
         n = self.p.notify
+        ok = 0
+        native = [s for s in subs if s.get("fcm")]
+        if native:
+            fcm_cfg = self._fcm()
+            from . import fcm
+            for sub in native if fcm_cfg else []:
+                try:
+                    await asyncio.to_thread(fcm.send, fcm_cfg[0], fcm_cfg[1], sub["fcm"], title, body, {"url": url, "tag": tag}, fcm_cfg[2])
+                    ok += 1
+                except fcm.FcmError as e:
+                    if e.gone:
+                        await self.store.run(self.store.delete_push_subscription, sub["endpoint"])
+                    else:
+                        log.warning("resident push (app): %s", e)
+            subs = [s for s in subs if not s.get("fcm")]
+            if not subs:
+                return ok
         vapid = await n.vapid()
         subject = (n.channels.get("push") or {}).get("subject") or "mailto:info@opcareservices.com"
-        ok = 0
         for sub in subs:
             try:
                 await asyncio.to_thread(webpush.send, sub, {"title": title, "body": body, "url": f"/resident/{url}", "tag": tag}, vapid, subject)

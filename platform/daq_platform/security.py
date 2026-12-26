@@ -83,6 +83,16 @@ class RateLimiter:
         return 0.0
 
 
+# The residents' store apps (Capacitor) load the app from the phone (capacitor://localhost on iOS, https://localhost on
+# Android) and call the compound's server: only the residents' routes and the health check answer them. Sign-in is by
+# a bearer token the app keeps, never a cookie, so this opens nothing a web page could use.
+NATIVE_APP_ORIGINS = {b"capacitor://localhost", b"https://localhost", b"http://localhost"}
+
+
+def native_cors_path(path: str) -> bool:
+    return path.startswith("/api/resident/") or path == "/api/health"
+
+
 class SecurityMiddleware:
     def __init__(self, app, max_body: int | None = None, rate: "RateLimiter | None" = None):
         self.app = app
@@ -94,16 +104,27 @@ class SecurityMiddleware:
             return await self.app(scope, receive, send)
         https = scope.get("scheme") == "https"
         api = scope.get("path", "").startswith("/api/")
+        origin = dict(scope.get("headers", [])).get(b"origin")
+        cors = origin in NATIVE_APP_ORIGINS and native_cors_path(scope.get("path", ""))
 
         async def send_wrapped(message):
             if message["type"] == "http.response.start":
                 headers = [(k, v) for k, v in message.get("headers", []) if k.lower() not in MANAGED]
                 headers += HEADERS + ([HSTS] if https else [])
+                if cors:
+                    headers = [(k, b"cross-origin" if k == b"cross-origin-resource-policy" else v) for k, v in headers]
+                    headers += [(b"access-control-allow-origin", origin), (b"vary", b"origin")]
                 if api and not any(k.lower() == b"cache-control" for k, _ in headers):
                     headers.append((b"cache-control", b"no-store"))
                 message = {**message, "headers": headers}
             await send(message)
 
+        if cors and scope.get("method") == "OPTIONS":                 # the app's preflight
+            await send_wrapped({"type": "http.response.start", "status": 204,
+                                "headers": [(b"access-control-allow-methods", b"GET, POST, DELETE"),
+                                            (b"access-control-allow-headers", b"authorization, content-type"), (b"access-control-max-age", b"600")]})
+            await send_wrapped({"type": "http.response.body", "body": b""})
+            return
         wait = self.rate.allow(scope)
         if wait:
             body = json.dumps({"error": {"code": "RATE_LIMITED", "message": "too many requests from this client; slow down"}}).encode()

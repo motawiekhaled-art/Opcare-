@@ -9,6 +9,11 @@ The app is at **https://<your server>/resident/**. It opens in the phone's brows
 like an app, and *Turn on alerts on this phone* (on the villa page) lets leak alerts and notices arrive as
 notifications. It is in Arabic, with English one tap away.
 
+Residents can also install **Opcare Residents** from Google Play or the App Store. On the first start the app asks for
+the compound's address (the one on the welcome letter); after that it is the same app, with notifications through
+Firebase. For those notifications, set the Firebase project id and service account under **Alarms → Notify → Channels
+→ Push** (Opcare gives both; see `apps/residents/README.md`).
+
 ## Adding residents (the owners' association)
 
 **Admin → Residents.** Add each resident with the villa (its asset id, for example `villa-c012`), the name, a phone

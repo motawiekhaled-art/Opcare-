@@ -1,8 +1,14 @@
 /* Opcare residents' app (roadmap step 9.2): the villa's meters, leak alerts, service requests, visitor passes, the
-   owners' association's notices, and its charges, paid by card or wallet (Paymob) or at Fawry. Arabic first; English with the button at the top. Sign in with a phone code or with
-   e-mail and password (after the association's invitation). */
+   owners' association's notices, and its charges, paid by card or wallet (Paymob) or at Fawry. Arabic first; English
+   with the button at the top. Sign in with a phone code or with e-mail and password (after the association's
+   invitation). The same file runs in the store apps (apps/residents, Capacitor): there native.js sets
+   window.OPCARE_BASE to the compound's server and window.OpcareNative for push, the payment page and files. */
 (() => {
   "use strict";
+  if (window.OPCARE_HOLD) return;                // the store app is asking for the compound's address first
+  const BASE = window.OPCARE_BASE || "";         // "" in the browser: the page comes from the compound's server
+  const NATIVE = window.OpcareNative || null;
+  const ASSET = NATIVE ? "" : "/resident/";
   const W = {
     ar: {home: "فيلتي", alerts: "التنبيهات", requests: "الطلبات", passes: "التصاريح", notices: "الإعلانات", signin: "تسجيل الدخول",
       phone: "رقم الهاتف المسجّل", send_code: "أرسل الرمز", code: "الرمز", enter: "دخول", or_email: "أو بالبريد الإلكتروني وكلمة المرور",
@@ -18,7 +24,7 @@
       charges: "المدفوعات", st_due: "مستحق", st_paid: "مدفوع", due_by: "الاستحقاق", pay_card: "ادفع بالبطاقة أو المحفظة", pay_fawry: "ادفع في فوري",
       fawry_ref: "الرقم المرجعي لفوري", fawry_how: "ادفع هذا الرقم في أي منفذ فوري أو تطبيق بنك أو محفظة قبل:", receipt: "الإيصال", no_charges: "لا توجد مطالبات.",
       total_due: "إجمالي المستحق", paid_on: "دُفع في", via_paymob: "بطاقة/محفظة", via_fawry: "فوري", via_office: "مكتب الإدارة", no_gateway: "ادفع في مكتب الإدارة.",
-      checking: "جارٍ التحقق من الدفع…"},
+      checking: "جارٍ التحقق من الدفع…", change_compound: "تغيير المجمع"},
     en: {home: "My villa", alerts: "Alerts", requests: "Requests", passes: "Passes", notices: "Notices", signin: "Sign in",
       phone: "Your registered phone number", send_code: "Send the code", code: "Code", enter: "Sign in", or_email: "Or with e-mail and password",
       email: "E-mail", password: "Password", code_sent: "If the number is registered for a villa, a code is on its way.", set_pw: "Set your password",
@@ -33,7 +39,7 @@
       charges: "Payments", st_due: "Due", st_paid: "Paid", due_by: "Due", pay_card: "Pay by card or wallet", pay_fawry: "Pay at Fawry",
       fawry_ref: "Fawry reference number", fawry_how: "Pay this number at any Fawry outlet, bank app or wallet before:", receipt: "Receipt", no_charges: "No charges.",
       total_due: "Total due", paid_on: "Paid on", via_paymob: "card/wallet", via_fawry: "Fawry", via_office: "management office", no_gateway: "Pay at the management office.",
-      checking: "Checking the payment…"},
+      checking: "Checking the payment…", change_compound: "Change compound"},
   };
   let lang = (() => { try { return localStorage.getItem("opcare-resident-lang") || "ar"; } catch (e) { return "ar"; } })();
   const t = (k) => W[lang][k] || k;
@@ -53,7 +59,7 @@
   const store = {get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } }};
   const token = () => store.get("opcare-resident-token");
   async function api(path, method = "GET", body) {
-    const res = await fetch(path, {method, headers: {"Authorization": `Bearer ${token() || ""}`, "Content-Type": "application/json"},
+    const res = await fetch(BASE + path, {method, headers: {"Authorization": `Bearer ${token() || ""}`, "Content-Type": "application/json"},
       body: body === undefined ? undefined : JSON.stringify(body)});
     let data = null; try { data = await res.json(); } catch (e) { data = null; }
     if (res.status === 401 && !path.includes("/login") && path !== "/api/resident/invite") { store.set("opcare-resident-token", null); route(); }
@@ -82,7 +88,7 @@
         h("button", {class: "btn primary", type: "submit"}, t("enter")));
       f.addEventListener("submit", async (e) => { e.preventDefault(); const r = await api("/api/resident/invite", "POST", {token: inv[1], password: f.pw.value});
         if (!r.ok) { toast(err(r), "error"); return; } done(r.data); });
-      view().replaceChildren(h("div", {class: "brand-logo"}, h("img", {src: "/resident/logo.png", alt: "Opcare Smart Services"})), f); return;
+      view().replaceChildren(h("div", {class: "brand-logo"}, h("img", {src: `${ASSET}logo.png`, alt: "Opcare Smart Services"})), f); return;
     }
     const p = h("form", {class: "card", id: "r-phone"}, h("h2", {}, t("signin")), h("label", {}, t("phone")),
       h("input", {name: "phone", type: "tel", inputmode: "tel", autocomplete: "tel", dir: "ltr", required: true, placeholder: "+20…"}),
@@ -95,7 +101,7 @@
       h("label", {}, t("password")), h("input", {name: "password", type: "password", autocomplete: "current-password", required: true}), h("button", {class: "btn", type: "submit"}, t("enter")));
     em.addEventListener("submit", async (e) => { e.preventDefault(); const r = await api("/api/resident/login/password", "POST", {email: em.email.value, password: em.password.value});
       if (!r.ok) { toast(err(r), "error"); return; } done(r.data); });
-    view().replaceChildren(h("div", {class: "brand-logo"}, h("img", {src: "/resident/logo.png", alt: "Opcare Smart Services"})), p, em);
+    view().replaceChildren(h("div", {class: "brand-logo"}, h("img", {src: `${ASSET}logo.png`, alt: "Opcare Smart Services"})), p, em);
     $("r-verify").addEventListener("click", async () => { const r = await api("/api/resident/login/verify", "POST", {phone: p.phone.value, code: p.code.value});
       if (!r.ok) { toast(err(r), "error"); return; } done(r.data); });
   }
@@ -131,11 +137,17 @@
     pw.addEventListener("submit", async (e) => { e.preventDefault(); const r = await api("/api/resident/password", "POST", {old: pw.old?.value, new: pw.new.value});
       if (!r.ok) { toast(err(r), "error"); return; } store.set("opcare-resident-token", r.data.token); toast(t("saved")); });
     return h("div", {}, h("div", {class: "card"}, h("h2", {}, t("settings")),
-      ("Notification" in window && "serviceWorker" in navigator && "PushManager" in window) ? h("button", {class: "btn", type: "button", onclick: enablePush}, t("alerts_on")) : null, " ",
+      (NATIVE || ("Notification" in window && "serviceWorker" in navigator && "PushManager" in window)) ? h("button", {class: "btn", type: "button", id: "r-alerts", onclick: enablePush}, t("alerts_on")) : null, " ",
+      NATIVE ? h("button", {class: "btn", type: "button", id: "r-change-compound", onclick: () => NATIVE.reset()}, t("change_compound")) : null, " ",
       h("button", {class: "btn", type: "button", onclick: async () => { await api("/api/resident/logout", "POST"); store.set("opcare-resident-token", null); route(); }}, t("signout"))), pw);
   }
 
   async function enablePush() {
+    if (NATIVE) {
+      try { const tok = await NATIVE.pushToken(); const r = await api("/api/resident/push/native", "POST", tok); r.ok ? toast(t("alerts_ok")) : toast(err(r), "error"); }
+      catch (e) { toast(String(e.message || e), "error"); }
+      return;
+    }
     try {
       const reg = await navigator.serviceWorker.ready;
       if (await Notification.requestPermission() !== "granted") return;
@@ -193,7 +205,7 @@
       const state = p.used_at ? "used" : p.valid_until < now ? "expired" : "valid";
       let qr = null;
       if (state === "valid") {
-        const res = await fetch(`/api/resident/passes/${encodeURIComponent(p.code)}`, {headers: {"Authorization": `Bearer ${token()}`}});
+        const res = await fetch(`${BASE}/api/resident/passes/${encodeURIComponent(p.code)}`, {headers: {"Authorization": `Bearer ${token()}`}});
         if (res.ok) qr = h("img", {class: "qr", alt: p.code, src: URL.createObjectURL(await res.blob())});
       }
       return h("div", {class: "card", "data-pass": p.code}, h("b", {}, p.visitor), " ", h("span", {class: `chip ${state === "valid" ? "ok" : ""}`}, t(state)),
@@ -216,12 +228,17 @@
     const pay = async (c, gateway) => {
       const x = await api(`/api/resident/charges/${encodeURIComponent(c.charge_id)}/pay`, "POST", {gateway});
       if (!x.ok) { toast(err(x), "error"); return; }
-      if (x.data.redirect) { sessionStorage.setItem("opcare-paying", c.charge_id); location.href = x.data.redirect; return; }
+      if (x.data.redirect) {
+        sessionStorage.setItem("opcare-paying", c.charge_id);
+        if (NATIVE) { await NATIVE.openPayment(x.data.redirect); charges(); return; }      // the in-app browser; back here when it closes
+        location.href = x.data.redirect; return;
+      }
       charges();
     };
     const receipt = async (c) => {
-      const res = await fetch(`/api/resident/charges/${encodeURIComponent(c.charge_id)}/receipt?lang=${lang}`, {headers: {"Authorization": `Bearer ${token()}`}});
+      const res = await fetch(`${BASE}/api/resident/charges/${encodeURIComponent(c.charge_id)}/receipt?lang=${lang}`, {headers: {"Authorization": `Bearer ${token()}`}});
       if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
+      if (NATIVE) { await NATIVE.sharePdf(await res.blob(), `receipt-${c.charge_id}.pdf`); return; }
       const url = URL.createObjectURL(await res.blob());
       const a = h("a", {href: url, download: `receipt-${c.charge_id}.pdf`}); document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -269,6 +286,7 @@
     badge();
   }
   window.addEventListener("hashchange", route);
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/resident/sw.js", {scope: "/resident/"}).catch(() => {});
+  if (!NATIVE && "serviceWorker" in navigator) navigator.serviceWorker.register("/resident/sw.js", {scope: "/resident/"}).catch(() => {});
+  if (NATIVE) NATIVE.onResume(() => { if (token()) route(); });
   route();
 })();
