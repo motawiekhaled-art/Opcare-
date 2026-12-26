@@ -206,6 +206,8 @@ class CequensSender(Sender):
         text = msg["text"]
         body = {"senderName": c["sender"], "messageType": "text" if _plain(text) else "unicode",
                 "recipients": _eg_number(msg["to"], c.get("number_format", "international")), "messageText": text}
+        if self.public_url and c.get("dlr_key_ref"):
+            body["dlrUrl"] = dlr_url(self.public_url, self.secret("dlr_key_ref"))
         base = (c.get("api_base") or "https://apis.cequens.com").rstrip("/")
         status, resp = _http("POST", f"{base}/sms/v1/messages", json.dumps(body).encode(),
                              {"Authorization": f"Bearer {self.secret('token_ref')}", "Content-Type": "application/json", "Accept": "application/json"})
@@ -257,6 +259,44 @@ class SmsMisrSender(Sender):
         if str(j.get("code")) != "1901":
             raise SendError(f"SMS Misr refused the message: code {j.get('code')}" + (f" {j['message']}" if j.get("message") else ""))
         return str(j.get("smsid") or "smsmisr-1901")
+
+
+# ------------------------------------------------------------------ delivery receipts from the Egyptian aggregators
+# CEQUENS takes the receipt address with each message (dlrUrl); Victory Link and SMS Misr have it set on the account.
+# These receipts are not signed, so the address carries a long random key (a stored secret) that the platform checks.
+# Field names differ between providers and account types, so the common ones are all accepted.
+DLR_ID_KEYS = ("messageid", "message_id", "msgid", "smsid", "sms_id", "smsguid", "id")
+DLR_STATUS_KEYS = ("status", "dlrstatus", "dlr_status", "deliverystatus", "delivery_status", "state", "stat")
+DLR_ERROR_KEYS = ("error", "errorcode", "error_code", "errormessage", "reason", "description", "err")
+DLR_DELIVERED = {"delivered", "delivrd", "success", "successful", "delivered to handset"}
+DLR_FAILED = {"failed", "failure", "undelivered", "undeliv", "undeliverable", "rejected", "rejectd", "expired", "expird", "deleted"}
+# numeric codes mean different things at each provider, so they are not guessed
+
+
+def dlr_url(public_url: str, key: str) -> str:
+    return f"{public_url.rstrip('/')}/api/notify/inbound/sms-dlr/{urllib.parse.quote(key, safe='')}"
+
+
+def dlr_fields(data: dict) -> tuple[str | None, str | None, str | None]:
+    """(message reference, delivered | undelivered | None, error text) from one receipt, whatever the provider calls them."""
+    flat = {}
+
+    def walk(d, depth=0):
+        if isinstance(d, dict) and depth < 4:
+            for k, v in d.items():
+                if isinstance(v, (dict, list)):
+                    walk(v, depth + 1)
+                elif v is not None:
+                    flat.setdefault(str(k).lower(), str(v))
+        elif isinstance(d, list) and depth < 4:
+            for x in d[:1]:
+                walk(x, depth + 1)
+    walk(data)
+    ref = next((flat[k] for k in DLR_ID_KEYS if flat.get(k)), None)
+    raw = next((flat[k] for k in DLR_STATUS_KEYS if flat.get(k)), "").strip().lower()
+    status = "delivered" if raw in DLR_DELIVERED else "undelivered" if raw in DLR_FAILED or raw.startswith(("fail", "undeliv", "reject", "expir")) else None
+    error = next((flat[k] for k in DLR_ERROR_KEYS if flat.get(k) and flat[k] not in ("0", "000")), None) if status == "undelivered" else None
+    return ref, status, error
 
 
 SMS_SENDERS = {"twilio": TwilioSender, "cequens": CequensSender, "victorylink": VictoryLinkSender, "smsmisr": SmsMisrSender, "http": HttpSmsSender}
