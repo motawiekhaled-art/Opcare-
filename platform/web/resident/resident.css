@@ -36,3 +36,5 @@ button.primary { background: var(--navy); color: #fff; }
 
 .brand-logo { display: flex; justify-content: center; padding: 18px 0 6px; }
 .brand-logo img { height: 56px; width: auto; mix-blend-mode: multiply; }   /* the white of the logo takes the page colour */
+.fawry { margin: 10px 0; padding: 10px; border: 1px dashed var(--navy); border-radius: 8px; text-align: center; }
+.card .row .btn { margin-block: 4px; }

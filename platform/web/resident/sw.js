@@ -1,6 +1,6 @@
 /* Opcare residents' app – service worker (roadmap step 9.2). The app's own files are kept on the phone so it opens
    without signal; leak alerts and notices arrive by Web Push and open the app where they belong. */
-const SHELL = "opcare-resident-v2";   // v2: the Opcare logo and icon
+const SHELL = "opcare-resident-v3";   // v3: payments
 const FILES = ["/resident/", "/resident/resident.js", "/resident/resident.css", "/resident/manifest.webmanifest", "/resident/icon-192.png", "/resident/logo.png"];
 
 self.addEventListener("install", (e) => {

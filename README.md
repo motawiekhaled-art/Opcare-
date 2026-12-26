@@ -243,6 +243,12 @@ the technicians' app — the **Maintenance** tab.
   the cloud by default, the site's own server for a closed site, each the other's fallback. Approving acknowledges
   alarms, writes the logbook or opens a work order; nothing is written to equipment. On the twin it is GC.30.
 
+- Residents' fees (**Admin → Residents → Fees and payments**, `daq_platform/payments.py`): the owners' association
+  bills villas (a service charge for all 300 at once, or a single villa); residents pay in the app by card or wallet on
+  Paymob's hosted page or at a Fawry outlet with a reference number. A charge is paid only when the gateway's signed
+  callback (Paymob's HMAC-SHA512, Fawry's SHA-256 signature) arrives with the same amount; receipts in English and
+  Arabic; cash recorded by hand. Test mode unless the server sets `OPCARE_PAYMENTS_LIVE=1`. On the twin it is GC.33.
+
 - Gate 9 (Phase 9 done, **Reports → Phase 9 done**, `daq_platform/gate9.py`): a day judged from the platform's records
   (stored keys sealed, the portfolio kept up, residents served, every AI draft decided by a person) plus two pieces of
   evidence the server checks: 300 residents using the app at the same moment (`tools/loadtest/residents_load.py`,

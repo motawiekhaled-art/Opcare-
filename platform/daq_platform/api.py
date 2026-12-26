@@ -845,6 +845,85 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
     async def resident_auth(request):
         return await rs.session(bearer(request))
 
+    # -- residents' fees: the association issues charges, residents pay by Paymob or Fawry, the gateways' signed callbacks
+    pay = platform.payments
+
+    async def villas_of_site(site):
+        await platform.tenancy.tree.ready()
+        return {vid: a.get("name") or vid for vid, a in (await rs._villas()).items() if platform.tenancy.tree.root_of(vid) == site}
+
+    async def payment_settings_get(request):
+        who = await auth(request, "admin", tenant=True)
+        site = request.path_params["site"]
+        site_admin(who, site)
+        return JSONResponse(await pay.settings(site))
+
+    async def payment_settings_put(request):
+        who = await auth(request, "admin", tenant=True)
+        site = request.path_params["site"]
+        site_admin(who, site)
+        platform.licensing.require("residents")
+        return JSONResponse(await pay.save_settings(site, await body_obj(request), who["user"]))
+
+    async def charges_list(request):
+        who = await auth(request, "admin", tenant=True)
+        if request.method == "POST":
+            b = await body_obj(request)
+            site_admin(who, str(b.get("site") or ""))
+            platform.licensing.require("residents")
+            return JSONResponse(await pay.issue(b, who["user"], villas_of_site), status_code=201)
+        site = request.query_params.get("site")
+        sc = scope_of(who)
+        rows = [c for c in await pay.charges(site) if sc.everything or sc.site(c["site"], "admin")]
+        state = request.query_params.get("state")
+        if state:
+            rows = [c for c in rows if c["state"] == state]
+        return JSONResponse({"summary": pay.summary(rows), "charges": [{**c, "amount": f"{c['amount_pt'] / 100:.2f}"} for c in rows[:5000]]})
+
+    async def charge_change(request):
+        who = await auth(request, "admin", tenant=True)
+        c = await pay.get(request.path_params["cid"])
+        site_admin(who, c["site"])
+        return JSONResponse(await pay.change(c["charge_id"], await body_obj(request), who["user"]))
+
+    async def r_charges(request):
+        r = await resident_auth(request)
+        rows = await pay.charges(villa=r["villa"])
+        return JSONResponse({"charges": [pay.resident_view(c) for c in rows if c["state"] != "cancelled"],
+                             "gateways": [g for g in ("paymob", "fawry") if (await pay.settings(r["site"]))[g].get("enabled")]})
+
+    async def r_charge_pay(request):
+        r = await resident_auth(request)
+        b = await body_obj(request)
+        return JSONResponse(await pay.pay(r, request.path_params["cid"], str(b.get("gateway") or "")))
+
+    async def r_charge_receipt(request):
+        r = await resident_auth(request)
+        c = await pay.get(request.path_params["cid"])
+        if c["villa"] != r["villa"]:
+            raise ApiError(404, "NOT_FOUND", "no such charge")
+        if c["state"] != "paid":
+            raise ApiError(409, "CONFLICT", "a receipt is made once the charge is paid")
+        from .payments import receipt_pdf
+        lang = "ar" if request.query_params.get("lang", r.get("language")) == "ar" else "en"
+        name = (await rs.me(r)).get("site_name") or c["site"]
+        data = await asyncio.to_thread(receipt_pdf, c, name, platform.performance.tz, lang)
+        return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="receipt-{c["charge_id"]}.pdf"'})
+
+    async def paymob_callback(request):
+        try:
+            body = json.loads(await request.body() or b"{}")
+        except ValueError:
+            raise ApiError(403, "FORBIDDEN", "bad signature") from None
+        return JSONResponse(await pay.paymob_callback(body, request.query_params.get("hmac", "")))
+
+    async def fawry_callback(request):
+        try:
+            body = json.loads(await request.body() or b"{}")
+        except ValueError:
+            raise ApiError(403, "FORBIDDEN", "bad signature") from None
+        return JSONResponse(await pay.fawry_callback(body))
+
     # residents' sign-in (Gate 9 security review): 20 failed sign-ins from one address in 5 minutes block it, across the
     # four routes; a wrong password 5 times locks that e-mail (Residents.login_password)
     resident_throttle = LoginThrottle()
@@ -3175,6 +3254,15 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/resident/notices", r_notices, methods=["GET"]),
         Route("/api/resident/passes", r_passes, methods=["GET", "POST"]),
         Route("/api/resident/passes/{code}", r_pass_one, methods=["GET", "DELETE"]),
+        Route("/api/residents/payment-settings/{site}", payment_settings_get, methods=["GET"]),
+        Route("/api/residents/payment-settings/{site}", payment_settings_put, methods=["PUT"]),
+        Route("/api/residents/charges", charges_list, methods=["GET", "POST"]),
+        Route("/api/residents/charges/{cid}", charge_change, methods=["PATCH"]),
+        Route("/api/resident/charges", r_charges, methods=["GET"]),
+        Route("/api/resident/charges/{cid}/pay", r_charge_pay, methods=["POST"]),
+        Route("/api/resident/charges/{cid}/receipt", r_charge_receipt, methods=["GET"]),
+        Route("/api/payments/paymob/callback", paymob_callback, methods=["POST"]),
+        Route("/api/payments/fawry/callback", fawry_callback, methods=["POST"]),
         Route("/api/resident/push/key", r_push_key, methods=["GET"]),
         Route("/api/resident/push/subscribe", r_push_subscribe, methods=["POST"]),
         Route("/api/portfolio", portfolio_view, methods=["GET"]),
