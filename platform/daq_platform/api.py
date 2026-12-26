@@ -848,9 +848,55 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
     # -- residents' fees: the association issues charges, residents pay by Paymob or Fawry, the gateways' signed callbacks
     pay = platform.payments
 
-    async def villas_of_site(site):
-        await platform.tenancy.tree.ready()
-        return {vid: a.get("name") or vid for vid, a in (await rs._villas()).items() if platform.tenancy.tree.root_of(vid) == site}
+    villas_of_site = pay.villas_of_site
+    bills = platform.bills
+
+    async def tariff_get(request):
+        who = await auth(request, "admin", tenant=True)
+        site_admin(who, request.path_params["site"])
+        return JSONResponse(await bills.tariff(request.path_params["site"]))
+
+    async def tariff_put(request):
+        who = await auth(request, "admin", tenant=True)
+        site_admin(who, request.path_params["site"])
+        platform.licensing.require("residents")
+        return JSONResponse(await bills.save_tariff(request.path_params["site"], await body_obj(request), who["user"]))
+
+    async def bill_runs(request):
+        who = await auth(request, "admin", tenant=True)
+        if request.method == "POST":
+            b = await body_obj(request)
+            site_admin(who, str(b.get("site") or ""))
+            platform.licensing.require("residents")
+            return JSONResponse(await bills.draft(str(b["site"]), b.get("month"), who["user"], villas_of_site), status_code=201)
+        sc = scope_of(who)
+        runs = [r for r in await bills.runs(request.query_params.get("site")) if sc.everything or sc.site(r["site"], "admin")]
+        return JSONResponse({"runs": [{k: r.get(k) for k in ("run_id", "site", "month", "state", "to_date", "totals", "created", "issued_at")} for r in runs]})
+
+    async def bill_run_get(request):
+        who = await auth(request, "admin", tenant=True)
+        r = await bills.get(request.path_params["rid"])
+        site_admin(who, r["site"])
+        return JSONResponse(r)
+
+    async def bill_run_delete(request):
+        who = await auth(request, "admin", tenant=True)
+        r = await bills.get(request.path_params["rid"])
+        site_admin(who, r["site"])
+        await bills.discard(r["run_id"], who["user"])
+        return JSONResponse({"deleted": r["run_id"]})
+
+    async def bill_run_line(request):
+        who = await auth(request, "admin", tenant=True)
+        r = await bills.get(request.path_params["rid"])
+        site_admin(who, r["site"])
+        return JSONResponse(await bills.edit_line(r["run_id"], await body_obj(request), who["user"]))
+
+    async def bill_run_issue(request):
+        who = await auth(request, "admin", tenant=True)
+        r = await bills.get(request.path_params["rid"])
+        site_admin(who, r["site"])
+        return JSONResponse(await bills.issue(r["run_id"], who["user"]))
 
     async def payment_settings_get(request):
         who = await auth(request, "admin", tenant=True)
@@ -3261,6 +3307,13 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/resident/passes/{code}", r_pass_one, methods=["GET", "DELETE"]),
         Route("/api/residents/payment-settings/{site}", payment_settings_get, methods=["GET"]),
         Route("/api/residents/payment-settings/{site}", payment_settings_put, methods=["PUT"]),
+        Route("/api/residents/tariffs/{site}", tariff_get, methods=["GET"]),
+        Route("/api/residents/tariffs/{site}", tariff_put, methods=["PUT"]),
+        Route("/api/residents/bills", bill_runs, methods=["GET", "POST"]),
+        Route("/api/residents/bills/{rid}", bill_run_get, methods=["GET"]),
+        Route("/api/residents/bills/{rid}", bill_run_delete, methods=["DELETE"]),
+        Route("/api/residents/bills/{rid}/lines", bill_run_line, methods=["PATCH"]),
+        Route("/api/residents/bills/{rid}/issue", bill_run_issue, methods=["POST"]),
         Route("/api/residents/charges", charges_list, methods=["GET", "POST"]),
         Route("/api/residents/charges/{cid}", charge_change, methods=["PATCH"]),
         Route("/api/resident/charges", r_charges, methods=["GET"]),

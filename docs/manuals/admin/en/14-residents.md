@@ -88,3 +88,21 @@ not mark it paid: check it in the gateway's dashboard. Refunds are made in the g
 > Note: a new server takes **test payments only**: Paymob test keys and Fawry's staging server. Live payments need
 > `OPCARE_PAYMENTS_LIVE=1` in the server's environment (`deploy/.env`), set by Opcare once the association's gateway
 > accounts are live.
+
+## Utility bills from the meters
+
+When the compound resells electricity, water or gas to the villas, the platform prepares each month's bills from the
+villa meters (**Admin → Residents → Fees and payments → Utility bills from the meters**).
+
+1. **The tariff**, per utility: the price bands (`50:0.68, 100:0.78, *:1.55` means the first 50 kWh at 0.68 EGP, the
+   next 50 at 0.78, the rest at 1.55), charged **progressively** (each band at its price) or **whole** (all the month's
+   use at the price of the band it falls in), and a fixed monthly fee. Set how many days after issuing a bill is due.
+2. **The draft**: on the 1st of each month (or with **Prepare from the meters** for a chosen month) every villa gets a
+   line per utility: the last reading before the month, the last reading in it, the use and the amount.
+3. **The checks**: a meter that went backwards (replaced or reset), no readings in the month, no meter, or a use more
+   than 3 times the compound's median. **Correct** a line by typing the month's use, or leave the villa out, always with
+   the reason; a meter that went backwards must be corrected or left out before issuing. A new draft for the same month
+   keeps the corrections.
+4. **Issue the bills** (from the 1st of the next month): each villa gets one charge, *Utilities, <month>*, with its
+   meters, and the residents see it under **Payments** and pay it like any charge. Issued bills are not changed;
+   cancel a charge to correct it.

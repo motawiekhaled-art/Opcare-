@@ -248,6 +248,8 @@
       list.length ? list.map((c) => h("div", {class: "card", "data-charge": c.charge_id},
         h("b", {}, pick(c, "title")), " ", h("span", {class: `chip ${c.state === "paid" ? "ok" : "warn"}`}, t(`st_${c.state}`)),
         h("div", {class: "big"}, `${num(Number(c.amount), 2)} ${cur()}`),
+        (c.breakdown || []).length ? h("div", {class: "breakdown"}, c.breakdown.map((b) => h("div", {class: "row"},
+          h("span", {}, lang === "ar" ? b.name_ar : b.name), h("span", {class: "muted", dir: "ltr"}, `${num(b.use, 1)} ${b.unit}`), h("span", {dir: "ltr"}, `${num(Number(b.amount), 2)}`)))) : null,
         c.state === "due" && c.due ? h("div", {class: "muted"}, `${t("due_by")}: ${c.due}`) : null,
         c.state === "paid" ? [h("div", {class: "muted"}, `${t("paid_on")} ${when(c.paid_at)} · ${t(`via_${c.paid_via}`)}`),
           h("button", {class: "btn", type: "button", "data-receipt": c.charge_id, onclick: () => receipt(c)}, t("receipt"))] : null,

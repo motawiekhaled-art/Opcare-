@@ -207,17 +207,39 @@ class Payments:
         if len(villas) > 5000:
             raise ApiError(400, "BAD_REQUEST", "villas: at most 5,000 at once")
         batch = f"b-{secrets.token_hex(4)}"
-        now = self.clock()
         made = []
         for v in villas:
-            cid = f"ch-{datetime.now().strftime('%y%m')}-{secrets.token_hex(5)}"
-            doc = {"charge_id": cid, "batch": batch, "site": site, "villa": v, "villa_name": known[v], "title": title,
-                   "title_ar": str(body.get("title_ar") or "").strip()[:120] or None, "amount_pt": amount, "currency": "EGP", "due": due,
-                   "state": "due", "created": now, "by": user, "attempts": [], "paid_at": None, "paid_via": None, "paid_ref": None}
-            await self.store.run(self.store.save_record, "resident_charge", cid, v, doc)
-            made.append(doc)
+            made.append(await self.add_charge(site=site, villa=v, villa_name=known[v], title=title, title_ar=str(body.get("title_ar") or "").strip()[:120] or None,
+                                              amount_pt=amount, due=due, user=user, extra={"batch": batch}))
         await self.store.run(self.store.audit, user, "payments.issue", site, f"{title}: {len(made)} villas × {egp(amount)} EGP ({batch})")
         return {"batch": batch, "issued": len(made), "amount": egp(amount), "charges": [c["charge_id"] for c in made]}
+
+    async def add_charge(self, *, site: str, villa: str, villa_name: str | None, title: str, title_ar: str | None, amount_pt: int, due: str | None,
+                         user: str, extra: dict | None = None, notify: bool = True) -> dict:
+        """One charge on one villa (issued by hand, by a utility bill run or by a recurring charge)."""
+        cid = f"ch-{datetime.now().strftime('%y%m')}-{secrets.token_hex(5)}"
+        doc = {"charge_id": cid, "site": site, "villa": villa, "villa_name": villa_name, "title": title, "title_ar": title_ar, "amount_pt": int(amount_pt),
+               "currency": "EGP", "due": due, "state": "due", "created": self.clock(), "by": user, "attempts": [], "paid_at": None, "paid_via": None,
+               "paid_ref": None, **(extra or {})}
+        await self.store.run(self.store.save_record, "resident_charge", cid, villa, doc)
+        if notify:
+            await self._tell(doc, "مطالبة جديدة", "New charge")
+        return doc
+
+    async def _tell(self, c: dict, title_ar: str, title_en: str) -> None:
+        rs = self.p.residents
+        for r in await self.store.run(self.store.list_records, "resident", None, 20000):
+            if r.get("villa") == c["villa"] and r.get("active"):
+                ar = r.get("language") == "ar"
+                try:
+                    await rs._push(r["resident_id"], title_ar if ar else title_en,
+                                   f"{(c.get('title_ar') or c['title']) if ar else c['title']}: {egp(c['amount_pt'])} EGP", "#charges", f"charge-{c['charge_id']}")
+                except Exception as e:      # noqa: BLE001  (a push failing must not stop the charge)
+                    log.warning("payment push: %s", e)
+
+    async def villas_of_site(self, site: str) -> dict[str, str]:
+        await self.p.tenancy.tree.ready()
+        return {vid: a.get("name") or vid for vid, a in (await self.p.residents._villas()).items() if self.p.tenancy.tree.root_of(vid) == site}
 
     async def get(self, cid: str) -> dict:
         c = await self.store.run(self.store.get_record, "resident_charge", cid)
@@ -261,7 +283,7 @@ class Payments:
     # -- the resident pays
     @staticmethod
     def resident_view(c: dict) -> dict:
-        keep = ("charge_id", "title", "title_ar", "currency", "due", "state", "created", "paid_at", "paid_via", "paid_ref")
+        keep = ("charge_id", "title", "title_ar", "currency", "due", "state", "created", "paid_at", "paid_via", "paid_ref", "kind", "breakdown")
         open_fawry = next((a for a in reversed(c.get("attempts") or []) if a["gateway"] == "fawry" and a.get("status") == "pending"), None)
         return {k: c.get(k) for k in keep} | {"amount": egp(c["amount_pt"]),
                                               "fawry": {"reference": open_fawry["fawry_ref"], "expires": open_fawry.get("expires")} if open_fawry else None}
@@ -377,15 +399,7 @@ class Payments:
         return "paid"
 
     async def _tell_paid(self, c: dict) -> None:
-        rs = self.p.residents
-        for r in await self.store.run(self.store.list_records, "resident", None, 20000):
-            if r.get("villa") == c["villa"] and r.get("active"):
-                ar = r.get("language") == "ar"
-                try:
-                    await rs._push(r["resident_id"], "تم الدفع" if ar else "Payment received",
-                                   f"{c.get('title_ar') or c['title'] if ar else c['title']}: {egp(c['amount_pt'])} EGP", "#charges", f"charge-{c['charge_id']}")
-                except Exception as e:      # noqa: BLE001  (a push failing must not undo the payment)
-                    log.warning("payment push: %s", e)
+        await self._tell(c, "تم الدفع", "Payment received")
 
     async def paymob_callback(self, body: dict, hmac_given: str) -> dict:
         obj = (body or {}).get("obj") if isinstance(body, dict) else None
@@ -459,6 +473,9 @@ def receipt_pdf(c: dict, site_name: str, tz, lang: str = "en") -> bytes:
     title = (c.get("title_ar") or c["title"]) if rtl else c["title"]
     rows = [(W["villa"], c.get("villa_name") or c["villa"]), (W["for"], title), (W["amount"], f"{egp(c['amount_pt'])} EGP"), (W["paid"], paid),
             (W["via"], W.get(c.get("paid_via") or "", c.get("paid_via") or "")), (W["ref"], c.get("paid_ref") or "—"), (W["charge"], c["charge_id"])]
+    for b in c.get("breakdown") or []:                 # a utility bill: each meter's reading and use
+        reading = f"{b['opening']:g} → {b['closing']:g}" if b.get("opening") is not None and b.get("closing") is not None else ""
+        rows.insert(3, ((b.get("name_ar") or b["name"]) if rtl else b["name"], f"{b['use']:g} {b['unit']} {reading}  ·  {b['amount']} EGP".strip()))
     data = [[Paragraph(tx(k), st["k"]), Paragraph(tx(v), st["v"])] for k, v in rows]
     if rtl:
         data = [r[::-1] for r in data]
