@@ -649,7 +649,8 @@ def portfolio_pdf(doc: dict, lang: str = "en", title: str | None = None) -> byte
         rows.append(cells)
     n = len(head)
     widths = [44 * mm, 30 * mm, 16 * mm] + [(269 - 44 - 30 - 16 - 24) * mm / (n - 4)] * (n - 4) + [24 * mm]
-    story = [Paragraph(tx(f"{title or W['title']} · {doc['month']}"), st["title"]), Spacer(1, 3 * mm),
+    from .report_files import logo_flowable
+    story = [logo_flowable(34, lang == "ar"), Spacer(1, 3 * mm), Paragraph(tx(f"{title or W['title']} · {doc['month']}"), st["title"]), Spacer(1, 3 * mm),
              Paragraph(tx(f"{doc['from']} – {doc['to']} · {len(doc['sites'])} {W['sites']}"), st["body"]), Spacer(1, 4 * mm)]
     story.append(table(rows, widths) if len(rows) > 1 else Paragraph(tx(W["none"]), st["body"]))
     story += [Spacer(1, 2 * mm), Paragraph(tx(W["note"] + " ▲ " + W["best"] + " · ▼ " + W["worst"]), st["note"])]
