@@ -709,6 +709,10 @@ class Residents:
                 await self.p.bills.tick(self.p.payments.villas_of_site)      # the month's utility bill drafts, on the 1st
             except Exception:                                 # noqa: BLE001
                 log.exception("utility bills")
+            try:
+                await self.p.fees.tick(self.p.payments.villas_of_site)       # recurring charges; reminders once a day
+            except Exception:                                 # noqa: BLE001
+                log.exception("fees")
 
 
 def token_hash_of(session: dict) -> str:

@@ -106,3 +106,14 @@ villa meters (**Admin → Residents → Fees and payments → Utility bills from
 4. **Issue the bills** (from the 1st of the next month): each villa gets one charge, *Utilities, <month>*, with its
    meters, and the residents see it under **Payments** and pay it like any charge. Issued bills are not changed;
    cancel a charge to correct it.
+
+## Recurring charges, reminders and collections
+
+- **Recurring charges**: a title, an amount, the villas (`all` or a list), the day of the month it is issued (1–28)
+  and how many days later it is due. It is issued once a month, on that day; *Pause* stops it until *Resume*.
+- **Reminders**: residents with a charge still due get a notification 3 days before the due date, on the day, and 7
+  days after, each once (and an SMS too if you tick it and the SMS channel is set up). Paid charges are not reminded.
+- **Collections**: for the months you choose, what was issued and paid, the collection rate, the split between
+  one-off, recurring and utility charges, how it was paid (Paymob, Fawry, office), what is still owed by days past due
+  (current, 1–30, 31–60, 61–90, over 90) and the villas that owe most. **Excel for the accountant** downloads the same
+  as a workbook with three sheets: *Summary*, *Owing* and *Charges* (every charge, filterable).

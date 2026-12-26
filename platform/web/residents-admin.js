@@ -55,7 +55,9 @@
       const [cfg, ch] = await Promise.all([api(`/api/residents/payment-settings/${enc(st.site)}`), api(`/api/residents/charges?site=${enc(st.site)}`)]);
       if (!cfg.ok) { box.replaceChildren(h("p", {class: "error"}, msg(cfg))); return; }
       const [tf, runs] = await Promise.all([api(`/api/residents/tariffs/${enc(st.site)}`), api(`/api/residents/bills?site=${enc(st.site)}`)]);
-      box.replaceChildren(gatewaysForm(cfg.data), issueForm(), billsPanel(tf.ok ? tf.data : null, runs.ok ? runs.data.runs : []), chargesTable(ch.ok ? ch.data : {summary: {}, charges: []}));
+      const [rc, fs] = await Promise.all([api(`/api/residents/recurring?site=${enc(st.site)}`), api(`/api/residents/fees-settings/${enc(st.site)}`)]);
+      box.replaceChildren(gatewaysForm(cfg.data), issueForm(), recurringPanel(rc.ok ? rc.data.recurring : [], fs.ok ? fs.data : {}), billsPanel(tf.ok ? tf.data : null, runs.ok ? runs.data.runs : []),
+        collectionsPanel(), chargesTable(ch.ok ? ch.data : {summary: {}, charges: []}));
     };
     const gatewaysForm = (c) => {
       const pm = c.paymob || {}, fw = c.fawry || {};
@@ -157,6 +159,62 @@
       wrap.append(f, h("div", {class: "p-row"}, field("Month", month), draft),
         runs.length ? h("ul", {class: "plain", id: "bills-runs"}, runs.map((r) => h("li", {}, h("a", {href: "#residents", onclick: (e) => { e.preventDefault(); show(r.run_id); }}, `${r.month} · ${T(r.state)} · ${r.totals.amount} EGP`)))) : null, out);
       return wrap;
+    };
+    // recurring charges and reminders
+    const recurringPanel = (list, fs) => {
+      const f = h("form", {class: "p-form", id: "rc-new"},
+        h("div", {class: "p-row"}, field("Title", h("input", {name: "title", required: true, placeholder: T("Service charge")})), field("Title in Arabic", h("input", {name: "title_ar", dir: "rtl"})),
+          field("Amount (EGP)", h("input", {name: "amount", required: true, inputmode: "decimal", dir: "ltr"})),
+          field("Issued on day", h("input", {name: "day", type: "number", min: 1, max: 28, value: 1})), field("Due after (days)", h("input", {name: "due_days", type: "number", min: 1, max: 60, value: 15}))),
+        field("Villas", h("input", {name: "villas", dir: "ltr", placeholder: T("all, or villa ids separated by commas")})),
+        h("button", {type: "submit", class: "btn"}, "Add the recurring charge"));
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const v = f.villas.value.trim();
+        const x = await api("/api/residents/recurring", "POST", {site: st.site, title: f.title.value, title_ar: f.title_ar.value, amount: f.amount.value, day: Number(f.day.value),
+          due_days: Number(f.due_days.value), villas: !v || v.toLowerCase() === "all" ? "all" : v.split(",").map((y) => y.trim()).filter(Boolean)});
+        x.ok ? (toast(T("Saved.")), load()) : toast(msg(x), "error");
+      });
+      const rem = h("form", {class: "p-form", id: "fees-reminders"},
+        h("label", {class: "check"}, h("input", {type: "checkbox", name: "on", checked: fs.reminders !== false ? true : undefined}), " ", T("Remind residents 3 days before, on the due date and 7 days after")),
+        h("label", {class: "check"}, h("input", {type: "checkbox", name: "sms", checked: fs.sms ? true : undefined}), " ", T("Also by SMS (the SMS channel must be set up)")),
+        h("button", {type: "submit", class: "btn small"}, "Save"));
+      rem.addEventListener("submit", async (e) => { e.preventDefault(); const x = await api(`/api/residents/fees-settings/${enc(st.site)}`, "PUT", {reminders: rem.on.checked, sms: rem.sms.checked}); x.ok ? toast(T("Saved.")) : toast(msg(x), "error"); });
+      return h("div", {id: "rc"}, h("h3", {}, "Recurring charges"),
+        list.length ? h("table", {class: "grid"}, h("tbody", {}, list.map((r) => h("tr", {"data-recurring": r.recurring_id, class: r.active ? "" : "muted"},
+          h("td", {}, r.title), h("td", {dir: "ltr"}, `${(r.amount_pt / 100).toFixed(2)} EGP`), h("td", {}, `${T("day")} ${r.day}`), h("td", {}, r.villas === "all" ? T("all villas") : `${r.villas.length} ${T("villas")}`),
+          h("td", {class: "small"}, r.last_month ? `${T("last issued")} ${r.last_month}` : ""),
+          h("td", {}, h("button", {type: "button", class: "btn small", onclick: async () => { const x = await api(`/api/residents/recurring/${enc(r.recurring_id)}`, "PUT", {active: !r.active}); x.ok ? load() : toast(msg(x), "error"); }}, r.active ? "Pause" : "Resume"), " ",
+            h("button", {type: "button", class: "btn small", onclick: async () => { const x = await api(`/api/residents/recurring/${enc(r.recurring_id)}`, "DELETE"); x.ok ? load() : toast(msg(x), "error"); }}, "Remove")))))) : null,
+        f, h("h3", {}, "Reminders"), rem);
+    };
+    // collections: the accountant's view and workbook
+    const collectionsPanel = () => {
+      const now = new Date();
+      const ym = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const from = h("input", {type: "month", id: "col-from", value: ym(new Date(now.getFullYear(), now.getMonth() - 11, 1))});
+      const to = h("input", {type: "month", id: "col-to", value: ym(now)});
+      const out = h("div", {id: "col-out"});
+      const q = () => `site=${enc(st.site)}&from=${from.value}&to=${to.value}`;
+      const showIt = async () => {
+        const r = await api(`/api/residents/collections?${q()}`);
+        if (!r.ok) { toast(msg(r), "error"); return; }
+        const d = r.data;
+        out.replaceChildren(h("p", {id: "col-summary"}, `${T("Issued")}: ${d.issued} · ${T("Paid")}: ${d.paid} · ${T("Collection rate")}: ${d.rate ?? "—"}% · ${T("Outstanding today")}: ${d.outstanding_total} EGP`),
+          h("table", {class: "grid"}, h("thead", {}, h("tr", {}, ["Month", "Issued", "Paid", "Outstanding", "Rate"].map((x) => h("th", {scope: "col"}, x)))),
+            h("tbody", {}, d.months.map((m) => h("tr", {}, h("td", {}, m.month), h("td", {dir: "ltr"}, m.issued), h("td", {dir: "ltr"}, m.paid), h("td", {dir: "ltr"}, m.outstanding), h("td", {}, m.rate ?? "—"))))),
+          h("p", {class: "small"}, `${T("Days past due")}: ` + Object.entries(d.aging).map(([k, v]) => `${T(k)} ${v}`).join(" · ")),
+          d.owing.length ? h("p", {class: "small"}, `${T("Owing most")}: ` + d.owing.slice(0, 10).map((o) => `${o.villa_name || o.villa} ${o.amount}`).join(" · ")) : null);
+      };
+      const xlsx = async () => {
+        const res = await fetch(`/api/residents/collections/xlsx?${q()}`, {headers: {"Authorization": `Bearer ${token()}`}});
+        if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
+        const url = URL.createObjectURL(await res.blob());
+        const a = h("a", {href: url, download: `collections-${st.site}-${from.value}-${to.value}.xlsx`}); document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      };
+      return h("div", {id: "col"}, h("h3", {}, "Collections"), h("div", {class: "p-row"}, field("From", from), field("To", to),
+        h("button", {type: "button", class: "btn", id: "col-show", onclick: showIt}, "Show"), h("button", {type: "button", class: "btn", id: "col-xlsx", onclick: xlsx}, "Excel for the accountant")), out);
     };
     const chargesTable = (d) => h("div", {id: "fees-charges"}, h("h3", {}, "Charges"),
       h("p", {id: "fees-summary"}, `${T("Due")}: ${d.summary.due || "0.00"} EGP (${d.summary.due_count || 0}) · ${T("Paid")}: ${d.summary.paid || "0.00"} EGP (${d.summary.paid_count || 0})`),
