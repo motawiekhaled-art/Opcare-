@@ -26,7 +26,7 @@ def ui_text() -> str:
 
 
 def test_every_manual_has_its_chapters():
-    want = {("operator", "en"): 11, ("operator", "ar"): 11, ("admin", "en"): 14, ("integrator", "en"): 9, ("roles", "en"): 10, ("roles", "ar"): 10}
+    want = {("operator", "en"): 11, ("operator", "ar"): 11, ("admin", "en"): 14, ("admin", "ar"): 14, ("integrator", "en"): 9, ("roles", "en"): 10, ("roles", "ar"): 10}
     for (m, lang), n in want.items():
         ch = LIB.chapters(m, lang)
         assert len(ch) == n, (m, lang, [c["id"] for c in ch])
@@ -34,7 +34,7 @@ def test_every_manual_has_its_chapters():
             assert c["title"] and c["title"] != c["id"], (m, lang, c)          # every chapter starts with "# Title"
             assert c["sections"], (m, lang, c["id"])
     # the Arabic operator manual has the same chapters, so the language switch and the help land on the same page
-    for m in ("operator", "roles"):
+    for m in ("operator", "roles", "admin"):
         assert [c["id"] for c in LIB.chapters(m, "ar")] == [c["id"] for c in LIB.chapters(m, "en")], m
     assert set(CUSTOMER_MANUALS) == {"operator", "admin", "roles"} and set(MANUALS) == {"operator", "admin", "integrator", "roles"}
 
@@ -116,7 +116,7 @@ def test_search_in_both_languages():
 
 
 def test_pdfs_of_every_manual():
-    for m, lang in (("operator", "en"), ("operator", "ar"), ("admin", "en"), ("integrator", "en"), ("roles", "en"), ("roles", "ar")):
+    for m, lang in (("operator", "en"), ("operator", "ar"), ("admin", "en"), ("admin", "ar"), ("integrator", "en"), ("roles", "en"), ("roles", "ar")):
         pdf = LIB.pdf(m, lang)
         assert pdf.startswith(b"%PDF") and len(pdf) > 30_000, (m, lang)
     try:
@@ -127,6 +127,9 @@ def test_pdfs_of_every_manual():
     page = pdfplumber.open(io.BytesIO(LIB.pdf("operator", "ar"))).pages[2]
     bullets = [c["x0"] for c in page.chars if c["text"] == "•"]
     assert bullets and min(bullets) > page.width / 2          # Arabic lists: the bullet on the right
+    # a Latin name joined to an Arabic letter ("وBACnet") keeps its letters in order, in tables too
+    text = pdfplumber.open(io.BytesIO(LIB.pdf("admin", "ar"))).pages[2].extract_text()
+    assert "BACnet" in text and "MQTT" in text and "tenCAB" not in text, text[:400]
 
 
 # ------------------------------------------------------------------ the API, as staff and as a customer's people
