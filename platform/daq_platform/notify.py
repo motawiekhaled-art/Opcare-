@@ -882,7 +882,7 @@ class Notifier:
         return await self.ack_by(last["person_id"], [p["page_id"] for p in pages], "reply")
 
     async def receipt(self, ref: str, status: str, error: str | None = None) -> bool:
-        """A delivery receipt from Twilio or Meta: delivered, read, failed, undelivered."""
+        """A delivery receipt from Twilio, Meta or an Egyptian SMS aggregator: delivered, read, failed, undelivered."""
         m = await self.store.run(self.store.message_by_ref, ref)
         if not m:
             return False

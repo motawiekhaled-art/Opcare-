@@ -169,7 +169,7 @@ the technicians' app — the **Maintenance** tab.
   tag tier plus add-ons: signed files that work offline, renewed online where there is internet; beyond the licence
   everything works for 30 days, then new sources lock, while data collection never stops. On the twin it is GC.20.
 - Manuals, training, partners and IEC 62443 (step 7.3): the operator manual (English and Arabic), the administrator
-  manual, the integrator and partner manual and the step-by-step user guide by role (English and Arabic, with
+  manual (English and Arabic), the integrator and partner manual and the step-by-step user guide by role (English and Arabic, with
   screenshots; GC.23) live inside the product (**?** on every page opens the chapter for it,
   search, PDF per manual; `docs/manuals/`). **Training** has three certification tracks with labs on the twin and a
   timed exam; a pass gives a signed certificate anyone can check at `/verify/<number>`. Partners own their customers in
@@ -260,7 +260,8 @@ the technicians' app — the **Maintenance** tab.
 - Egyptian SMS providers (**Alarms → Notify → Channels**, `daq_platform/notify_channels.py`): besides Twilio and any
   HTTP gateway, the SMS channel speaks CEQUENS (API token), Victory Link and SMS Misr (user name and a password kept as a
   secret) directly. Arabic texts go as Unicode, numbers go in the format each provider takes (01… or 201…), and a refusal
-  is logged with the provider's own reason. Alarm messages and residents' sign-in codes both use it. On the twin it is
+  is logged with the provider's own reason; their delivery receipts mark each message delivered or undelivered. Alarm
+  messages and residents' sign-in codes both use it. On the twin it is
   GC.32.
 
 ## Production (Phase 4)

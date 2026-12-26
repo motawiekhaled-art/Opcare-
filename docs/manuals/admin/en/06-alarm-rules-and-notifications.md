@@ -63,3 +63,11 @@ The sender name must be approved by the provider (and through it by the operator
 Arabic messages go as Unicode, so a part holds 70 characters instead of 160. The residents' sign-in codes use the same
 channel. After saving, send yourself a test from **People**. When the provider refuses a message, the delivery log
 shows its reason, for example "out of credit" or "sender name not accepted".
+
+**Delivery receipts.** To see whether each SMS reached the phone, store a long random key (at least 16 characters) as
+a secret and name it in **Receipt key**. CEQUENS is told the receipt address with every message. For Victory Link and
+SMS Misr, ask the provider to send delivery receipts to `<public address>/api/notify/inbound/sms-dlr/<the key>`. The
+delivery log then shows **delivered** or **undelivered** with the operator's reason. The platform reads the usual field
+names (a message id such as `messageId` or `SMSID`, a status such as `Delivered`, `UNDELIV`, `Rejected` or `Expired`);
+numeric status codes, which mean different things at each provider, are left alone. Anyone who knows the address can
+post receipts, so treat the key like a password and change it if it leaks.

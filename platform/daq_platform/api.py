@@ -2736,6 +2736,34 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
             await notifier.reply(frm.removeprefix("whatsapp:"), "whatsapp" if frm.startswith("whatsapp:") else "sms", str(form["Body"]))
         return Response("<Response/>", media_type="application/xml")
 
+    async def inbound_sms_dlr(request):
+        """Delivery receipts from CEQUENS, Victory Link and SMS Misr (POST JSON or form, or GET with a query)."""
+        from .notify_channels import dlr_fields
+        import hmac as _hmac
+        import urllib.parse as _up
+        cfg = notifier.channels.get("sms", {})
+        expected = platform.read_secret(cfg.get("dlr_key_ref")) if cfg.get("provider") in ("cequens", "victorylink", "smsmisr") else None
+        if not expected or len(expected) < 16 or not _hmac.compare_digest(_up.unquote(request.path_params["key"]).encode(), expected.encode()):
+            raise ApiError(403, "FORBIDDEN", "unknown receipt address")
+        raw = await request.body() if request.method == "POST" else b""
+        data: dict = dict(request.query_params)
+        if raw:
+            try:
+                body = json.loads(raw)
+            except ValueError:
+                body = dict(_up.parse_qsl(raw.decode("utf-8", "replace"), keep_blank_values=True))
+            items = body if isinstance(body, list) else [body]
+        else:
+            items = [data]
+        seen = 0
+        for item in items[:100]:
+            if not isinstance(item, dict):
+                continue
+            ref, status, error = dlr_fields({**data, **item})
+            if ref and status:
+                seen += await notifier.receipt(ref, status, error)
+        return JSONResponse({"ok": True, "matched": seen})
+
     async def inbound_meta(request):
         from .notify_channels import meta_signature_ok
         cfg = notifier.channels.get("whatsapp", {})
@@ -3310,6 +3338,7 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/notify/log", notify_log, methods=["GET"]),
         Route("/api/notify/inbound/twilio", inbound_twilio, methods=["POST"]),
         Route("/api/notify/inbound/meta", inbound_meta, methods=["GET", "POST"]),
+        Route("/api/notify/inbound/sms-dlr/{key}", inbound_sms_dlr, methods=["GET", "POST"]),
         Route("/api/notify/{coll}", notify_list, methods=["GET"]),
         Route("/api/notify/{coll}", notify_create, methods=["POST"]),
         Route("/api/notify/{coll}/{nid}", notify_update, methods=["PUT"]),
