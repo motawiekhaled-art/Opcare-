@@ -20,7 +20,7 @@
       new_pass: "تصريح زائر جديد", visitor: "اسم الزائر", plate: "رقم السيارة (اختياري)", day: "اليوم", hours: "المدة (ساعات)", make: "أنشئ التصريح",
       valid: "صالح", used: "استُخدم", expired: "انتهى", cancel: "إلغاء", show_at_gate: "اعرض هذا الرمز على البوابة", no_passes: "لا توجد تصاريح.",
       no_notices: "لا توجد إعلانات.", settings: "الإعدادات", alerts_on: "فعّل التنبيهات على هذا الهاتف", alerts_ok: "التنبيهات مفعّلة.",
-      signout: "تسجيل الخروج", old_pw: "كلمة المرور الحالية", new_pw: "كلمة المرور الجديدة", saved: "تم الحفظ.", mark_read: "قرأته", sent: "تم الإرسال.",
+      signout: "تسجيل الخروج", old_pw: "كلمة المرور الحالية", new_pw: "كلمة المرور الجديدة", saved: "تم الحفظ.", mark_read: "قرأته", sent: "تم الإرسال.", privacy: "سياسة الخصوصية",
       charges: "المدفوعات", st_due: "مستحق", st_paid: "مدفوع", due_by: "الاستحقاق", pay_card: "ادفع بالبطاقة أو المحفظة", pay_fawry: "ادفع في فوري",
       fawry_ref: "الرقم المرجعي لفوري", fawry_how: "ادفع هذا الرقم في أي منفذ فوري أو تطبيق بنك أو محفظة قبل:", receipt: "الإيصال", no_charges: "لا توجد مطالبات.",
       total_due: "إجمالي المستحق", paid_on: "دُفع في", via_paymob: "بطاقة/محفظة", via_fawry: "فوري", via_office: "مكتب الإدارة", no_gateway: "ادفع في مكتب الإدارة.",
@@ -35,7 +35,7 @@
       new_pass: "New visitor pass", visitor: "Visitor's name", plate: "Car plate (optional)", day: "Day", hours: "For (hours)", make: "Make the pass",
       valid: "Valid", used: "Used", expired: "Expired", cancel: "Cancel", show_at_gate: "Show this code at the gate", no_passes: "No passes.",
       no_notices: "No notices.", settings: "Settings", alerts_on: "Turn on alerts on this phone", alerts_ok: "Alerts are on.",
-      signout: "Sign out", old_pw: "Current password", new_pw: "New password", saved: "Saved.", mark_read: "Mark as read", sent: "Sent.",
+      signout: "Sign out", old_pw: "Current password", new_pw: "New password", saved: "Saved.", mark_read: "Mark as read", sent: "Sent.", privacy: "Privacy policy",
       charges: "Payments", st_due: "Due", st_paid: "Paid", due_by: "Due", pay_card: "Pay by card or wallet", pay_fawry: "Pay at Fawry",
       fawry_ref: "Fawry reference number", fawry_how: "Pay this number at any Fawry outlet, bank app or wallet before:", receipt: "Receipt", no_charges: "No charges.",
       total_due: "Total due", paid_on: "Paid on", via_paymob: "card/wallet", via_fawry: "Fawry", via_office: "management office", no_gateway: "Pay at the management office.",
@@ -116,6 +116,7 @@
     const [me, m] = await Promise.all([api("/api/resident/me"), api("/api/resident/meters")]);
     if (!me.ok) return;
     $("title").textContent = `${me.data.villa_name || me.data.villa} · ${pick(me.data, "site_name")}`;
+    store.set("opcare-resident-title", JSON.stringify(me.data));
     const cards = (m.data?.meters || []).map((x) => {
       const max = Math.max(...x.days.map((d) => d.use), 0.001);
       return h("div", {class: "card", "data-meter": x.meter}, h("h2", {}, t(x.meter)),
@@ -139,7 +140,8 @@
     return h("div", {}, h("div", {class: "card"}, h("h2", {}, t("settings")),
       (NATIVE || ("Notification" in window && "serviceWorker" in navigator && "PushManager" in window)) ? h("button", {class: "btn", type: "button", id: "r-alerts", onclick: enablePush}, t("alerts_on")) : null, " ",
       NATIVE ? h("button", {class: "btn", type: "button", id: "r-change-compound", onclick: () => NATIVE.reset()}, t("change_compound")) : null, " ",
-      h("button", {class: "btn", type: "button", onclick: async () => { await api("/api/resident/logout", "POST"); store.set("opcare-resident-token", null); route(); }}, t("signout"))), pw);
+      h("p", {}, h("a", {href: `${BASE || ""}/resident/privacy.html`, target: "_blank", rel: "noopener", id: "r-privacy"}, t("privacy"))),
+      h("button", {class: "btn", type: "button", onclick: async () => { await api("/api/resident/logout", "POST"); store.set("opcare-resident-token", null); store.set("opcare-resident-title", null); route(); }}, t("signout"))), pw);
   }
 
   async function enablePush() {
@@ -281,6 +283,7 @@
     applyLang();
     if (!token()) { signin(); return; }
     $("tabs").hidden = false;
+    try { const m = JSON.parse(store.get("opcare-resident-title") || "null"); if (m) $("title").textContent = `${m.villa_name || m.villa} · ${pick(m, "site_name")}`; } catch (e) { /* first visit */ }
     const tab = (location.hash.slice(1) || "home").split(/[?=]/)[0];
     document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
     const screens = {home, alerts, requests, passes, notices, charges};
