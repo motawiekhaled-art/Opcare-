@@ -251,6 +251,12 @@ the technicians' app — the **Maintenance** tab.
   found, and this step fixed, password checks on the event loop, whole-table reads on residents' screens and a missing
   lockout on residents' password sign-in. On the twin it is GC.31.
 
+- Egyptian SMS providers (**Alarms → Notify → Channels**, `daq_platform/notify_channels.py`): besides Twilio and any
+  HTTP gateway, the SMS channel speaks CEQUENS (API token), Victory Link and SMS Misr (user name and a password kept as a
+  secret) directly. Arabic texts go as Unicode, numbers go in the format each provider takes (01… or 201…), and a refusal
+  is logged with the provider's own reason. Alarm messages and residents' sign-in codes both use it. On the twin it is
+  GC.32.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:

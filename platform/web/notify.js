@@ -322,6 +322,11 @@
     "email/smtp": [["host", "Mail server", "smtp.office365.com"], ["port", "Port", "587"], ["security", "Security", "starttls|ssl|none"], ["username", "User name", "alarms@compound.com"],
       ["password_ref", "Password (secret name)", "smtp-password"], ["sender", "From address", "alarms@compound.com"], ["sender_name", "From name", "Compound alarms"]],
     "sms/twilio": [["account_sid", "Account SID", "AC…"], ["auth_token_ref", "Auth token (secret name)", "twilio-token"], ["sender", "From number or messaging service", "+1… or MG…"]],
+    "sms/cequens": [["sender", "Sender name", "OpcareGdn"], ["token_ref", "API token (secret name)", "cequens-token"], ["number_format", "Number format", "international|local"]],
+    "sms/victorylink": [["username", "User name", "opcare"], ["password_ref", "Password (secret name)", "victorylink-password"], ["sender", "Sender name", "Opcare"],
+      ["number_format", "Number format", "local|international"]],
+    "sms/smsmisr": [["username", "User name", "opcare"], ["password_ref", "Password (secret name)", "smsmisr-password"], ["sender", "Sender token", "b611afb9…"],
+      ["environment", "Environment", "1 live | 2 test"]],
     "sms/http": [["url", "Gateway address", "https://sms.example.com/send"], ["method", "Method", "POST|GET"], ["content_type", "Body", "json|form"], ["token_ref", "API key (secret name)", "sms-key"],
       ["body", "Body (JSON, with {to} {to_digits} {text})", '{"to": "{to}", "text": "{text}"}'], ["headers", "Headers (JSON; {secret} is the key)", '{"Authorization": "Bearer {secret}"}'],
       ["success_contains", "Answer must contain (optional)", ""]],
@@ -331,7 +336,7 @@
     "webhook/webhook": [["url", "Address", "https://example.com/hooks/opcare"], ["secret_ref", "Signing key (secret name, optional)", "webhook-key"]],
     "push/webpush": [["subject", "Contact for the push services", "mailto:it@compound.com"]],
   };
-  const PROVIDER_TEXT = {smtp: "SMTP mail server", twilio: "Twilio", http: "Another SMS gateway (HTTP)", meta: "WhatsApp Cloud API (Meta)", webhook: "Webhook", webpush: "Technician app (Web Push)"};
+  const PROVIDER_TEXT = {smtp: "SMTP mail server", twilio: "Twilio", cequens: "CEQUENS", victorylink: "Victory Link", smsmisr: "SMS Misr", http: "Another SMS gateway (HTTP)", meta: "WhatsApp Cloud API (Meta)", webhook: "Webhook", webpush: "Technician app (Web Push)"};
   function channelsView() {
     const c = st.channels;
     if (!c) return h("p", {class: "muted"}, "Not available.");
@@ -367,7 +372,7 @@
         for (const [k] of FIELDS[`${ch.channel}/${f.provider}`]) {
           let v = f[k];
           if ((k === "body" || k === "headers") && typeof v === "string" && v.trim()) { try { v = JSON.parse(v); } catch (err) { st.error = `${k}: not valid JSON.`; render(); return; } }
-          if (k === "port" && v !== "" && v !== undefined) v = Number(v);
+          if ((k === "port" || k === "environment") && v !== "" && v !== undefined) v = Number(v);
           if (v !== "" && v !== undefined && v !== null) doc[k] = v;
         }
         const r = await api(`/api/notify/channels/${ch.channel}`, "PUT", doc);
@@ -378,6 +383,7 @@
         h("div", {class: "form-grid"}, fields.map(([k, label, ph]) => field(label, h("input", {name: k, value: show(k, f[k]), placeholder: ph, list: k.endsWith("_ref") ? "secret-names" : undefined,
           oninput: (e) => { f[k] = e.target.value; }})))),
         ch.channel === "whatsapp" && provider === "meta" ? h("p", {class: "muted small"}, "Register a message template with four parameters: {{1}} priority, {{2}} alarm, {{3}} time, {{4}} acknowledge link. Replies and read receipts: point the app's webhook to <public address>/api/notify/inbound/meta.") : null,
+        ["cequens", "victorylink", "smsmisr"].includes(provider) ? h("p", {class: "muted small"}, "The sender name must be registered with the provider before messages are delivered. Arabic messages are sent as Unicode (70 characters a part).") : null,
         provider === "twilio" ? h("p", {class: "muted small"}, "Replies (\"ACK\") and delivery receipts: set the number's incoming-message webhook to <public address>/api/notify/inbound/twilio.") : null,
         h("label", {class: "check"}, h("input", {type: "checkbox", checked: f.enabled ? true : undefined, onchange: (e) => { f.enabled = e.target.checked; }}), " In service"),
         st.error ? h("div", {class: "error", role: "alert", id: "notify-error"}, st.error) : null,

@@ -1,5 +1,5 @@
-"""Delivery channels for notifications (roadmap 2.2): e-mail (SMTP), SMS (Twilio, or any HTTP SMS gateway such as the
-Egyptian operators' and aggregators' APIs), WhatsApp (Meta WhatsApp Cloud API, or Twilio) and a webhook (Teams, Slack, a
+"""Delivery channels for notifications (roadmap 2.2): e-mail (SMTP), SMS (Twilio; the Egyptian aggregators CEQUENS,
+Victory Link and SMS Misr; or any other HTTP SMS gateway), WhatsApp (Meta WhatsApp Cloud API, or Twilio) and a webhook (Teams, Slack, a
 ticketing system ...). Python standard library only: smtplib and urllib, run in a thread by the caller.
 
 Every sender has send(msg) -> provider reference, and raises SendError with a readable reason. Passwords and tokens are
@@ -16,8 +16,10 @@ import hashlib
 import hmac
 import json
 import smtplib
+import re
 import socket
 import ssl
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,7 +29,7 @@ from email.utils import formataddr, make_msgid
 
 TIMEOUT_S = 15
 CHANNELS = ("whatsapp", "sms", "email", "webhook", "push")
-PROVIDERS = {"email": ("smtp",), "sms": ("twilio", "http"), "whatsapp": ("meta", "twilio"), "webhook": ("webhook",), "push": ("webpush",)}
+PROVIDERS = {"email": ("smtp",), "sms": ("twilio", "cequens", "victorylink", "smsmisr", "http"), "whatsapp": ("meta", "twilio"), "webhook": ("webhook",), "push": ("webpush",)}
 
 
 class SendError(Exception):
@@ -162,6 +164,104 @@ class HttpSmsSender(Sender):
         return str(ref) if ref else f"http-{status}"
 
 
+# ------------------------------------------------------------------ Egyptian SMS aggregators
+# Each needs a sender name registered with the aggregator (and through it with the operators / NTRA) before messages
+# are delivered. Arabic text goes as Unicode (70 characters a part instead of 160).
+def _plain(text: str) -> bool:
+    return all(ord(ch) < 128 for ch in text)
+
+
+def _eg_number(to: str, fmt: str) -> str:
+    """+201001234567 -> 201001234567 (international) or 01001234567 (local, Egyptian numbers only)."""
+    digits = re.sub(r"\D", "", to)
+    if fmt == "local" and digits.startswith("20"):
+        return "0" + digits[2:]
+    return digits
+
+
+def _find_ref(obj, depth: int = 0):
+    """The first message id in a JSON answer whose exact shape the provider does not fix."""
+    if depth > 4:
+        return None
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if re.fullmatch(r"(?i)(message_?id|msg_?id|sms_?id|id|sentsmsids?)", k) and isinstance(v, (str, int)) and str(v):
+                return str(v)
+        for v in obj.values():
+            r = _find_ref(v, depth + 1)
+            if r:
+                return r
+    if isinstance(obj, list):
+        for v in obj:
+            r = _find_ref(v, depth + 1)
+            if r:
+                return r
+    return None
+
+
+class CequensSender(Sender):
+    """CEQUENS SMS API: POST /sms/v1/messages with the API token (Communication Platform > Developers) as Bearer."""
+    def send(self, msg: dict) -> str:
+        c = self.cfg
+        text = msg["text"]
+        body = {"senderName": c["sender"], "messageType": "text" if _plain(text) else "unicode",
+                "recipients": _eg_number(msg["to"], c.get("number_format", "international")), "messageText": text}
+        base = (c.get("api_base") or "https://apis.cequens.com").rstrip("/")
+        status, resp = _http("POST", f"{base}/sms/v1/messages", json.dumps(body).encode(),
+                             {"Authorization": f"Bearer {self.secret('token_ref')}", "Content-Type": "application/json", "Accept": "application/json"})
+        try:
+            ref = _find_ref(json.loads(resp))
+        except ValueError:
+            ref = None
+        return ref or f"cequens-{status}"
+
+
+VICTORYLINK_CODES = {"-1": "user is not subscribed", "-5": "out of credit", "-11": "invalid language", "-12": "empty message",
+                     "-13": "sender name not accepted (empty or longer than 12 characters)", "-25": "sending rate too high", "-100": "other error"}
+
+
+class VictoryLinkSender(Sender):
+    """Victory Link bulk SMS (SMSSender/SendSMS, form post). The answer is a number: 0 sent, -10 already queued."""
+    URL = "https://smsvas.vlserv.com/VLSMSPlatformResellerAPI/NewSendingAPI/api/SMSSender/SendSMS"
+
+    def send(self, msg: dict) -> str:
+        c = self.cfg
+        text, sms_id = msg["text"], str(uuid.uuid4())
+        form = {"UserName": c["username"], "Password": self.secret("password_ref"), "SMSText": text, "SMSLang": "e" if _plain(text) else "a",
+                "SMSSender": c["sender"], "SMSReceiver": _eg_number(msg["to"], c.get("number_format", "local")), "SMSID": sms_id}
+        url = c.get("api_base") or self.URL
+        _, resp = _http("POST", url, urllib.parse.urlencode(form).encode(), {"Content-Type": "application/x-www-form-urlencoded"})
+        text = resp[:400].decode("utf-8", "replace")
+        m = re.search(r"-?\d+", text)
+        code = m.group(0) if m else None
+        if code in ("0", "-10"):
+            return sms_id
+        raise SendError(f"Victory Link refused the message: {VICTORYLINK_CODES.get(code, text[:120] or 'no answer')}" + (f" (code {code})" if code else ""))
+
+
+class SmsMisrSender(Sender):
+    """SMS Misr (POST /api/SMS/ with the account in the query, as its API expects). Answer code 1901 means sent.
+    sender is the sender token SMS Misr shows for the approved sender name; environment 1 sends for real, 2 is SMS
+    Misr's test mode (nothing delivered)."""
+    def send(self, msg: dict) -> str:
+        c = self.cfg
+        text = msg["text"]
+        q = {"environment": str(c.get("environment", 1)), "username": c["username"], "password": self.secret("password_ref"), "sender": c["sender"],
+             "mobile": _eg_number(msg["to"], c.get("number_format", "international")), "language": "1" if _plain(text) else "2", "message": text}
+        base = (c.get("api_base") or "https://smsmisr.com").rstrip("/")
+        _, resp = _http("POST", f"{base}/api/SMS/?" + urllib.parse.urlencode(q), b"", {"Accept": "application/json"})
+        try:
+            j = {k.lower(): v for k, v in json.loads(resp).items()}
+        except (ValueError, AttributeError):
+            raise SendError(f"SMS Misr answered: {resp[:120].decode('utf-8', 'replace')}") from None
+        if str(j.get("code")) != "1901":
+            raise SendError(f"SMS Misr refused the message: code {j.get('code')}" + (f" {j['message']}" if j.get("message") else ""))
+        return str(j.get("smsid") or "smsmisr-1901")
+
+
+SMS_SENDERS = {"twilio": TwilioSender, "cequens": CequensSender, "victorylink": VictoryLinkSender, "smsmisr": SmsMisrSender, "http": HttpSmsSender}
+
+
 class MetaWhatsAppSender(Sender):
     """WhatsApp Cloud API. Business-initiated messages need an approved template; its body takes 4 parameters:
     {{1}} priority, {{2}} alarm, {{3}} time, {{4}} acknowledge link. Without a template, plain text (only delivered inside
@@ -202,7 +302,7 @@ def make_sender(channel: str, cfg: dict, secret, public_url: str | None) -> Send
     if channel == "email":
         return SmtpSender(cfg, secret, public_url)
     if channel == "sms":
-        return TwilioSender(cfg, secret, public_url) if p == "twilio" else HttpSmsSender(cfg, secret, public_url)
+        return SMS_SENDERS.get(p, HttpSmsSender)(cfg, secret, public_url)
     if channel == "whatsapp":
         return TwilioSender(cfg, secret, public_url, whatsapp=True) if p == "twilio" else MetaWhatsAppSender(cfg, secret, public_url)
     return WebhookSender(cfg, secret, public_url)

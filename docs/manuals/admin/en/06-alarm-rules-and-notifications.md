@@ -43,7 +43,23 @@ For a condition on several values (pump running and no flow, the network loss ab
 | **People** | each person with their channels: field app push, e-mail, SMS, WhatsApp |
 | **On-call rotas** | shifts and members in order: who is on call now |
 | **Escalation policies** | which alarms (priority, branch of the asset tree) go to which rota, with **escalation steps**: for example the on-call technician at once, the supervisor if nobody acknowledges within 10 minutes, the facility manager after 30 |
-| **Channels** | the mail server, the SMS gateway (Twilio or any HTTP gateway), WhatsApp, webhooks to other systems |
+| **Channels** | the mail server, the SMS provider (Twilio, CEQUENS, Victory Link, SMS Misr or any HTTP gateway), WhatsApp, webhooks to other systems |
 
 **On call now** and **Escalations in progress** show the current state. Every message is kept with its delay and
 delivery status. Secrets (the mail password, the SMS key) are given by their secret name and never shown.
+
+### SMS in Egypt
+
+Pick the provider the compound has an account with under **Channels → SMS → Provider**:
+
+| Provider | What to enter | Notes |
+|---|---|---|
+| **CEQUENS** | sender name; the API token (Communication Platform → Developers → Create API key) as a secret | numbers sent as 201… |
+| **Victory Link** | user name; the password as a secret; sender name (up to 12 characters) | numbers sent as 01… (change **Number format** if your account wants 201…) |
+| **SMS Misr** | API user name; the API password as a secret; the **sender token** shown for your approved sender name | **Environment** 2 is SMS Misr's test mode: nothing is delivered. Use 1 to send |
+| **Another SMS gateway (HTTP)** | the address, body and headers of any other gateway | for operators or aggregators not listed |
+
+The sender name must be approved by the provider (and through it by the operators) before messages are delivered.
+Arabic messages go as Unicode, so a part holds 70 characters instead of 160. The residents' sign-in codes use the same
+channel. After saving, send yourself a test from **People**. When the provider refuses a message, the delivery log
+shows its reason, for example "out of credit" or "sender name not accepted".
