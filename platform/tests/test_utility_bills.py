@@ -87,6 +87,8 @@ def test_monthly_bills_from_the_meters_to_charges():
             assert st == 200 and r["electricity"]["bands"][-1] == {"upto": None, "price": 1.55}, r
             st, r = await s.call("POST", "/api/residents/bills", "t-admin", {"site": "c1", "month": "2099-01"})
             assert st == 400
+            st, r = await s.call("POST", "/api/residents/bills", "t-admin", {})
+            assert st == 400 and "site" in r["error"]["message"]
 
             # the draft
             st, run = await s.call("POST", "/api/residents/bills", "t-admin", {"site": "c1", "month": month})

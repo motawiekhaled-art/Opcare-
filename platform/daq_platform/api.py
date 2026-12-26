@@ -868,6 +868,8 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
             b = await body_obj(request)
             site_admin(who, str(b.get("site") or ""))
             platform.licensing.require("residents")
+            if not b.get("site"):
+                raise ApiError(400, "BAD_REQUEST", "site: required")
             return JSONResponse(await bills.draft(str(b["site"]), b.get("month"), who["user"], villas_of_site), status_code=201)
         sc = scope_of(who)
         runs = [r for r in await bills.runs(request.query_params.get("site")) if sc.everything or sc.site(r["site"], "admin")]
