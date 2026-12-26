@@ -11,6 +11,7 @@
   "B310|platform/daq_platform/fcm.py|with urllib.request.urlopen(req, timeout=15) as r:",
   "B310|platform/daq_platform/licensing.py|with urllib.request.urlopen(req, timeout=20) as r:",
   "B310|platform/daq_platform/notify_channels.py|with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:",
+  "B310|platform/daq_platform/payments.py|with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:",
   "B310|platform/daq_platform/sso.py|with urllib.request.urlopen(req, timeout=timeout) as r:",
   "B310|platform/daq_platform/webpush.py|with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:",
   "B314|connectors/camera/camera_connector/onvif.py|return ET.fromstring(body)",

@@ -1,8 +1,8 @@
-/* Opcare residents' app (roadmap step 9.2): the villa's meters, leak alerts, service requests, visitor passes and the
-   owners' association's notices. Arabic first; English with the button at the top. Sign in with a phone code or with
-   e-mail and password (after the association's invitation). The same file runs in the store apps (apps/residents,
-   Capacitor): there native.js sets window.OPCARE_BASE to the compound's server and window.OpcareNative for push, the
-   payment page and files. */
+/* Opcare residents' app (roadmap step 9.2): the villa's meters, leak alerts, service requests, visitor passes, the
+   owners' association's notices, and its charges, paid by card or wallet (Paymob) or at Fawry. Arabic first; English
+   with the button at the top. Sign in with a phone code or with e-mail and password (after the association's
+   invitation). The same file runs in the store apps (apps/residents, Capacitor): there native.js sets
+   window.OPCARE_BASE to the compound's server and window.OpcareNative for push, the payment page and files. */
 (() => {
   "use strict";
   if (window.OPCARE_HOLD) return;                // the store app is asking for the compound's address first
@@ -20,7 +20,11 @@
       new_pass: "تصريح زائر جديد", visitor: "اسم الزائر", plate: "رقم السيارة (اختياري)", day: "اليوم", hours: "المدة (ساعات)", make: "أنشئ التصريح",
       valid: "صالح", used: "استُخدم", expired: "انتهى", cancel: "إلغاء", show_at_gate: "اعرض هذا الرمز على البوابة", no_passes: "لا توجد تصاريح.",
       no_notices: "لا توجد إعلانات.", settings: "الإعدادات", alerts_on: "فعّل التنبيهات على هذا الهاتف", alerts_ok: "التنبيهات مفعّلة.",
-      signout: "تسجيل الخروج", old_pw: "كلمة المرور الحالية", new_pw: "كلمة المرور الجديدة", saved: "تم الحفظ.", mark_read: "قرأته", sent: "تم الإرسال.", change_compound: "تغيير المجمع"},
+      signout: "تسجيل الخروج", old_pw: "كلمة المرور الحالية", new_pw: "كلمة المرور الجديدة", saved: "تم الحفظ.", mark_read: "قرأته", sent: "تم الإرسال.",
+      charges: "المدفوعات", st_due: "مستحق", st_paid: "مدفوع", due_by: "الاستحقاق", pay_card: "ادفع بالبطاقة أو المحفظة", pay_fawry: "ادفع في فوري",
+      fawry_ref: "الرقم المرجعي لفوري", fawry_how: "ادفع هذا الرقم في أي منفذ فوري أو تطبيق بنك أو محفظة قبل:", receipt: "الإيصال", no_charges: "لا توجد مطالبات.",
+      total_due: "إجمالي المستحق", paid_on: "دُفع في", via_paymob: "بطاقة/محفظة", via_fawry: "فوري", via_office: "مكتب الإدارة", no_gateway: "ادفع في مكتب الإدارة.",
+      checking: "جارٍ التحقق من الدفع…", change_compound: "تغيير المجمع"},
     en: {home: "My villa", alerts: "Alerts", requests: "Requests", passes: "Passes", notices: "Notices", signin: "Sign in",
       phone: "Your registered phone number", send_code: "Send the code", code: "Code", enter: "Sign in", or_email: "Or with e-mail and password",
       email: "E-mail", password: "Password", code_sent: "If the number is registered for a villa, a code is on its way.", set_pw: "Set your password",
@@ -31,7 +35,11 @@
       new_pass: "New visitor pass", visitor: "Visitor's name", plate: "Car plate (optional)", day: "Day", hours: "For (hours)", make: "Make the pass",
       valid: "Valid", used: "Used", expired: "Expired", cancel: "Cancel", show_at_gate: "Show this code at the gate", no_passes: "No passes.",
       no_notices: "No notices.", settings: "Settings", alerts_on: "Turn on alerts on this phone", alerts_ok: "Alerts are on.",
-      signout: "Sign out", old_pw: "Current password", new_pw: "New password", saved: "Saved.", mark_read: "Mark as read", sent: "Sent.", change_compound: "Change compound"},
+      signout: "Sign out", old_pw: "Current password", new_pw: "New password", saved: "Saved.", mark_read: "Mark as read", sent: "Sent.",
+      charges: "Payments", st_due: "Due", st_paid: "Paid", due_by: "Due", pay_card: "Pay by card or wallet", pay_fawry: "Pay at Fawry",
+      fawry_ref: "Fawry reference number", fawry_how: "Pay this number at any Fawry outlet, bank app or wallet before:", receipt: "Receipt", no_charges: "No charges.",
+      total_due: "Total due", paid_on: "Paid on", via_paymob: "card/wallet", via_fawry: "Fawry", via_office: "management office", no_gateway: "Pay at the management office.",
+      checking: "Checking the payment…", change_compound: "Change compound"},
   };
   let lang = (() => { try { return localStorage.getItem("opcare-resident-lang") || "ar"; } catch (e) { return "ar"; } })();
   const t = (k) => W[lang][k] || k;
@@ -208,6 +216,49 @@
     view().replaceChildren(f, cards.length ? cards : h("p", {class: "muted"}, t("no_passes")));
   }
 
+  const cur = () => (lang === "ar" ? "ج.م" : "EGP");
+  async function charges() {
+    const r = await api("/api/resident/charges");
+    const list = r.data?.charges || [];
+    const gws = r.data?.gateways || [];
+    const due = list.filter((c) => c.state === "due");
+    const total = due.reduce((s, c) => s + Number(c.amount), 0);
+    const back = location.hash.includes("charges") && sessionStorage.getItem("opcare-paying");
+    if (back) { sessionStorage.removeItem("opcare-paying"); toast(t("checking")); setTimeout(() => { if (location.hash.startsWith("#charges")) charges(); }, 4000); }
+    const pay = async (c, gateway) => {
+      const x = await api(`/api/resident/charges/${encodeURIComponent(c.charge_id)}/pay`, "POST", {gateway});
+      if (!x.ok) { toast(err(x), "error"); return; }
+      if (x.data.redirect) {
+        sessionStorage.setItem("opcare-paying", c.charge_id);
+        if (NATIVE) { await NATIVE.openPayment(x.data.redirect); charges(); return; }      // the in-app browser; back here when it closes
+        location.href = x.data.redirect; return;
+      }
+      charges();
+    };
+    const receipt = async (c) => {
+      const res = await fetch(`${BASE}/api/resident/charges/${encodeURIComponent(c.charge_id)}/receipt?lang=${lang}`, {headers: {"Authorization": `Bearer ${token()}`}});
+      if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
+      if (NATIVE) { await NATIVE.sharePdf(await res.blob(), `receipt-${c.charge_id}.pdf`); return; }
+      const url = URL.createObjectURL(await res.blob());
+      const a = h("a", {href: url, download: `receipt-${c.charge_id}.pdf`}); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
+    view().replaceChildren(
+      due.length ? h("div", {class: "card", id: "r-total"}, h("div", {class: "muted"}, t("total_due")), h("div", {class: "big"}, `${num(total, 2)} ${cur()}`)) : null,
+      list.length ? list.map((c) => h("div", {class: "card", "data-charge": c.charge_id},
+        h("b", {}, pick(c, "title")), " ", h("span", {class: `chip ${c.state === "paid" ? "ok" : "warn"}`}, t(`st_${c.state}`)),
+        h("div", {class: "big"}, `${num(Number(c.amount), 2)} ${cur()}`),
+        c.state === "due" && c.due ? h("div", {class: "muted"}, `${t("due_by")}: ${c.due}`) : null,
+        c.state === "paid" ? [h("div", {class: "muted"}, `${t("paid_on")} ${when(c.paid_at)} · ${t(`via_${c.paid_via}`)}`),
+          h("button", {class: "btn", type: "button", "data-receipt": c.charge_id, onclick: () => receipt(c)}, t("receipt"))] : null,
+        c.state === "due" && c.fawry ? h("div", {class: "fawry"}, h("div", {class: "muted"}, t("fawry_ref")), h("div", {class: "code", dir: "ltr"}, c.fawry.reference),
+          h("div", {class: "muted"}, `${t("fawry_how")} ${when(c.fawry.expires)}`)) : null,
+        c.state === "due" ? h("div", {class: "row"},
+          gws.includes("paymob") ? h("button", {class: "btn primary", type: "button", "data-pay": "paymob", onclick: () => pay(c, "paymob")}, t("pay_card")) : null,
+          gws.includes("fawry") && !c.fawry ? h("button", {class: "btn", type: "button", "data-pay": "fawry", onclick: () => pay(c, "fawry")}, t("pay_fawry")) : null,
+          gws.length ? null : h("div", {class: "muted"}, t("no_gateway"))) : null)) : h("p", {class: "muted"}, t("no_charges")));
+  }
+
   async function notices() {
     const r = await api("/api/resident/notices");
     const list = r.data?.notices || [];
@@ -219,6 +270,9 @@
     const r = await api("/api/resident/alerts");
     const n = (r.data?.alerts || []).filter((a) => !a.read).length;
     $("badge").hidden = !n; $("badge").textContent = n;
+    const c = await api("/api/resident/charges");
+    const d = (c.data?.charges || []).filter((x) => x.state === "due").length;
+    $("badge-pay").hidden = !d; $("badge-pay").textContent = d;
   }
 
   async function route() {
@@ -227,7 +281,7 @@
     $("tabs").hidden = false;
     const tab = (location.hash.slice(1) || "home").split(/[?=]/)[0];
     document.querySelectorAll("#tabs a").forEach((a) => a.classList.toggle("on", a.dataset.tab === tab));
-    const screens = {home, alerts, requests, passes, notices};
+    const screens = {home, alerts, requests, passes, notices, charges};
     await (screens[tab] || home)();
     badge();
   }

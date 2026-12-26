@@ -109,6 +109,10 @@ window.Capacitor = {getPlatform: () => "android", isNativePlatform: () => true, 
     register() { setTimeout(() => this._l.registration && this._l.registration({value: "fcm-token-" + "x".repeat(40)}), 50); },
   },
   App: {addListener() { return Promise.resolve({remove() {}}); }},
+  Browser: {_l: {}, addListener(ev, fn) { this._l[ev] = fn; return Promise.resolve({remove() {}}); },
+            async open(o) { window.__opened = o.url; setTimeout(() => this._l.browserFinished && this._l.browserFinished(), 100); }},
+  Filesystem: {async writeFile(o) { window.__file = {path: o.path, size: atob(o.data).length, head: atob(o.data).slice(0, 4)}; return {uri: "file:///cache/" + o.path}; }},
+  Share: {async share(o) { window.__shared = o.url; }},
 }};
 """
 
@@ -201,7 +205,35 @@ def test_store_app_against_the_compound_server():
                     await asyncio.sleep(0.1)
                 else:
                     raise AssertionError("the gone token was kept")
-                # change compound: back to the first screen
+                # a charge paid by card in the in-app browser, then the receipt to the share sheet
+                from test_payments import ENV as PENV, Gateways, paymob_tx, post
+                from daq_platform import payments as P
+                os.environ.update(PENV)
+                gw = Gateways()
+                try:
+                    await s.platform.payments.save_settings("c1", {"paymob": {"enabled": True, "public_key": "egy_pk_test_1", "secret_key_ref": "pm-secret",
+                                                                              "hmac_secret_ref": "pm-hmac", "integration_ids": [4097558], "api_base": gw.base}}, "test")
+                    st, r = await s.call("POST", "/api/residents/charges", "t-admin", {"site": "c1", "title": "Gate card", "amount": "150", "villas": [villa]})
+                    assert st == 201, r
+                    await pg.click("a[data-tab=charges]")
+                    await pg.click("[data-charge] [data-pay=paymob]")
+                    await pg.wait_for_function("window.__opened")
+                    assert (await pg.evaluate("window.__opened")).startswith(gw.base + "/unifiedcheckout/?publicKey=egy_pk_test_1")
+                    tx = paymob_tx(gw.got[-1]["json"]["special_reference"], 15000)
+                    st, r = await asyncio.to_thread(post, s.base + "/api/payments/paymob/callback?hmac=" + P.paymob_hmac(tx, PENV["OPCARE_SECRET_PM_HMAC"]), {"type": "TRANSACTION", "obj": tx})
+                    assert r["result"] == "paid", r
+                    await pg.click("a[data-tab=home]")
+                    await pg.click("a[data-tab=charges]")
+                    await pg.click("[data-charge] [data-receipt]")
+                    await pg.wait_for_function("window.__shared")
+                    f = await pg.evaluate("window.__file")
+                    assert f["head"] == "%PDF" and f["path"].startswith("receipt-ch-") and await pg.evaluate("window.__shared") == "file:///cache/" + f["path"]
+                finally:
+                    gw.close()
+                    for k in PENV:
+                        os.environ.pop(k, None)
+                # change compound (on the villa page): back to the first screen
+                await pg.click("a[data-tab=home]")
                 await pg.click("#r-change-compound")
                 await pg.wait_for_selector("#r-server")
                 assert not errors, errors
