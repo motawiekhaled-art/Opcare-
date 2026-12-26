@@ -237,6 +237,8 @@ def clean_channel(doc: dict, cid: str) -> dict:
     if provider not in PROVIDERS[cid]:
         raise _err(f"provider: {' or '.join(PROVIDERS[cid])}")
     need = {("email", "smtp"): ("host", "sender"), ("sms", "twilio"): ("account_sid", "auth_token_ref", "sender"), ("sms", "http"): ("url",),
+            ("sms", "cequens"): ("sender", "token_ref"), ("sms", "victorylink"): ("username", "password_ref", "sender"),
+            ("sms", "smsmisr"): ("username", "password_ref", "sender"),
             ("whatsapp", "meta"): ("phone_number_id", "access_token_ref"), ("whatsapp", "twilio"): ("account_sid", "auth_token_ref", "sender"),
             ("webhook", "webhook"): ("url",), ("push", "webpush"): ("subject",)}[(cid, provider)]
     missing = [k for k in need if not str(doc.get(k) or "").strip()]
@@ -252,6 +254,13 @@ def clean_channel(doc: dict, cid: str) -> dict:
             raise _err(f"{k}: do not put passwords or tokens here; store them as a secret and give its name in {k}_ref")
     if cid == "push" and not re.match(r"(mailto:|https://)", str(doc.get("subject"))):
         raise _err("subject: a contact for the push services, mailto:someone@company.com or https://…")
+    if doc.get("number_format", "local") not in ("local", "international"):
+        raise _err("number_format: local (01…) or international (201…)")
+    if provider == "smsmisr" and str(doc.get("environment", 1)) not in ("1", "2"):
+        raise _err("environment: 1 (live) or 2 (SMS Misr test mode)")
+    limit = {"cequens": 11, "victorylink": 12}.get(provider)
+    if cid == "sms" and limit and len(str(doc.get("sender"))) > limit and not str(doc["sender"]).isdigit():
+        raise _err(f"sender: the sender name registered with the provider, at most {limit} characters")
     if cid == "email" and doc.get("security", "starttls") not in ("starttls", "ssl", "none"):
         raise _err("security: starttls, ssl or none")
     keep = {"provider": provider, "enabled": doc.get("enabled", True) is not False}

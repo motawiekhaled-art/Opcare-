@@ -1,5 +1,5 @@
-"""Stand-ins for the notification providers, for tests: Twilio's Messages API, Meta's WhatsApp Cloud API, an HTTP SMS
-gateway, a webhook receiver (one HTTP server) and a minimal SMTP server. They record what they receive, answer like the
+"""Stand-ins for the notification providers, for tests: Twilio's Messages API, Meta's WhatsApp Cloud API, the Egyptian
+SMS aggregators (CEQUENS, Victory Link, SMS Misr), an HTTP SMS gateway, a webhook receiver (one HTTP server) and a minimal SMTP server. They record what they receive, answer like the
 real services, and can be told to fail. Nothing leaves the machine."""
 from __future__ import annotations
 
@@ -76,6 +76,18 @@ class Providers:
                 if path.startswith("/push/"):                            # a browser push service (Web Push, reports 2.4)
                     kind, item = "push", {"kind": "push", "to": path, "raw": raw, "headers": dict(self.headers)}
                     reply = {}
+                elif path.startswith("/cequens/"):                       # CEQUENS SMS API
+                    kind, j = "cequens", json.loads(raw or b"{}")
+                    item = {"kind": kind, "to": j.get("recipients"), "body": j.get("messageText"), "json": j, "auth": self.headers.get("Authorization")}
+                    reply = {"replyCode": 0, "replyMessage": "Message sent", "data": {"SentSMSIDs": [{"SMSId": f"cq{len(prov.received)}"}]}}
+                elif path.startswith("/victorylink/"):                   # Victory Link SendSMS (form post, numeric answer)
+                    kind, form = "victorylink", dict(urllib.parse.parse_qsl(raw.decode()))
+                    item = {"kind": kind, "to": form.get("SMSReceiver"), "body": form.get("SMSText"), "form": form}
+                    reply = 0 if form.get("Password") == "vl-pass" else -1
+                elif path.startswith("/smsmisr/"):                       # SMS Misr (account and message in the query)
+                    kind, q = "smsmisr", dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+                    item = {"kind": kind, "to": q.get("mobile"), "body": q.get("message"), "query": q}
+                    reply = {"Code": "1901", "SMSID": 7000 + len(prov.received)} if q.get("password") == "misr-pass" else {"Code": "1903", "Message": "Invalid username or password"}
                 elif "/Messages.json" in path:
                     kind, form = "twilio", dict(urllib.parse.parse_qsl(raw.decode()))
                     item = {"kind": kind, "to": form.get("To", "").removeprefix("whatsapp:"), "whatsapp": form.get("To", "").startswith("whatsapp:"),
