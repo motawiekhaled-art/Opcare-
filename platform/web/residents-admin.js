@@ -1,5 +1,6 @@
 /* Opcare DAQ – Admin → Residents (roadmap step 9.2): the owners' association's side of the residents' app. Residents
-   by villa (by hand or from a CSV), invitations by e-mail, notices to the compound, and the link to the app. */
+   by villa (by hand or from a CSV), invitations by e-mail, notices to the compound, the link to the app, and fees
+   (charges to villas, paid through Paymob or Fawry). */
 (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -38,7 +39,84 @@
     root.replaceChildren(h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#admin", class: "small"}, "Administration"), h("h1", {}, "Residents"),
       h("p", {class: "muted"}, "Residents see their own villa's meters, leak alerts, requests, notices and visitor passes in the residents' app."),
       h("p", {}, T("The app:"), " ", h("a", {href: app, target: "_blank", rel: "noopener", dir: "ltr", id: "res-app-link"}, app)))),
-      h("div", {class: "admin-grid"}, residentsPanel(r.data.residents), importPanel(), welcomePanel(r.data.residents), noticesPanel(n.ok ? n.data.notices : [])));
+      h("div", {class: "admin-grid"}, residentsPanel(r.data.residents), importPanel(), welcomePanel(r.data.residents), noticesPanel(n.ok ? n.data.notices : []),
+        feesPanel(r.data.residents)));
+  }
+
+  // ------------------------------------------------------------------ fees: charges to villas, paid by Paymob or Fawry
+  function feesPanel(list) {
+    const sites = [...new Set(list.map((r) => r.site).filter(Boolean))];
+    const st = {site: sites[0] || ""};
+    const box = h("div", {id: "fees-body"});
+    const site = h("input", {id: "fees-site", dir: "ltr", value: st.site, placeholder: "gc"});
+    const load = async () => {
+      st.site = site.value.trim();
+      if (!st.site) { box.replaceChildren(h("p", {class: "muted"}, T("Type the compound's site id."))); return; }
+      const [cfg, ch] = await Promise.all([api(`/api/residents/payment-settings/${enc(st.site)}`), api(`/api/residents/charges?site=${enc(st.site)}`)]);
+      if (!cfg.ok) { box.replaceChildren(h("p", {class: "error"}, msg(cfg))); return; }
+      box.replaceChildren(gatewaysForm(cfg.data), issueForm(), chargesTable(ch.ok ? ch.data : {summary: {}, charges: []}));
+    };
+    const gatewaysForm = (c) => {
+      const pm = c.paymob || {}, fw = c.fawry || {};
+      const f = h("form", {class: "p-form", id: "fees-gateways"},
+        h("h3", {}, "Paymob (card and wallets)"),
+        h("label", {class: "check"}, h("input", {type: "checkbox", name: "pm_on", checked: pm.enabled ? true : undefined}), " ", T("On")),
+        h("div", {class: "p-row"}, field("Public key", h("input", {name: "pm_public", dir: "ltr", value: pm.public_key || "", placeholder: "egy_pk_test_…"})),
+          field("Secret key (secret name)", h("input", {name: "pm_secret", dir: "ltr", value: pm.secret_key_ref || "", placeholder: "paymob-secret"})),
+          field("HMAC secret (secret name)", h("input", {name: "pm_hmac", dir: "ltr", value: pm.hmac_secret_ref || "", placeholder: "paymob-hmac"})),
+          field("Integration ids", h("input", {name: "pm_ids", dir: "ltr", value: (pm.integration_ids || []).join(","), placeholder: "4097558,4097559"}))),
+        h("p", {class: "muted small"}, T("In the Paymob dashboard, set the transaction processed callback to:"), " ", h("code", {dir: "ltr"}, c.callbacks.paymob)),
+        h("h3", {}, "Fawry (pay at Fawry)"),
+        h("label", {class: "check"}, h("input", {type: "checkbox", name: "fw_on", checked: fw.enabled ? true : undefined}), " ", T("On")),
+        h("div", {class: "p-row"}, field("Merchant code", h("input", {name: "fw_code", dir: "ltr", value: fw.merchant_code || ""})),
+          field("Secure key (secret name)", h("input", {name: "fw_key", dir: "ltr", value: fw.secure_key_ref || "", placeholder: "fawry-secure-key"})),
+          field("Environment", h("select", {name: "fw_env"}, ["staging", "production"].map((e) => h("option", {value: e, selected: (fw.environment || "staging") === e ? true : undefined}, e)))),
+          field("Reference valid for (hours)", h("input", {name: "fw_hours", type: "number", min: 1, max: 720, value: fw.expiry_hours || 72}))),
+        h("p", {class: "muted small"}, T("Ask Fawry to send the server notification (v2) to:"), " ", h("code", {dir: "ltr"}, c.callbacks.fawry)),
+        c.live_allowed ? null : h("p", {class: "muted small", id: "fees-test-only"}, T("Test mode: this server takes test payments only (Paymob test keys, Fawry staging).")),
+        h("button", {type: "submit", class: "btn"}, "Save the gateways"));
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const x = await api(`/api/residents/payment-settings/${enc(st.site)}`, "PUT", {
+          paymob: {enabled: f.pm_on.checked, public_key: f.pm_public.value.trim(), secret_key_ref: f.pm_secret.value.trim(), hmac_secret_ref: f.pm_hmac.value.trim(), integration_ids: f.pm_ids.value},
+          fawry: {enabled: f.fw_on.checked, merchant_code: f.fw_code.value.trim(), secure_key_ref: f.fw_key.value.trim(), environment: f.fw_env.value, expiry_hours: Number(f.fw_hours.value)}});
+        x.ok ? toast(T("Saved.")) : toast(msg(x), "error");
+      });
+      return f;
+    };
+    const issueForm = () => {
+      const f = h("form", {class: "p-form", id: "fees-issue"}, h("h3", {}, "Issue a charge"),
+        h("div", {class: "p-row"}, field("Title", h("input", {name: "title", required: true, placeholder: T("Service charge, January")})),
+          field("Title in Arabic", h("input", {name: "title_ar", dir: "rtl"})),
+          field("Amount (EGP)", h("input", {name: "amount", required: true, inputmode: "decimal", dir: "ltr", placeholder: "1500"})),
+          field("Due", h("input", {name: "due", type: "date"}))),
+        field("Villas", h("input", {name: "villas", dir: "ltr", placeholder: T("all, or villa ids separated by commas")})),
+        h("button", {type: "submit", class: "btn"}, "Issue"));
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const v = f.villas.value.trim();
+        const x = await api("/api/residents/charges", "POST", {site: st.site, title: f.title.value, title_ar: f.title_ar.value, amount: f.amount.value, due: f.due.value || null,
+          villas: !v || v.toLowerCase() === "all" ? "all" : v.split(",").map((y) => y.trim()).filter(Boolean)});
+        if (!x.ok) { toast(msg(x), "error"); return; }
+        toast(`${T("Issued")}: ${x.data.issued} × ${x.data.amount} EGP`); load();
+      });
+      return f;
+    };
+    const chargesTable = (d) => h("div", {id: "fees-charges"}, h("h3", {}, "Charges"),
+      h("p", {id: "fees-summary"}, `${T("Due")}: ${d.summary.due || "0.00"} EGP (${d.summary.due_count || 0}) · ${T("Paid")}: ${d.summary.paid || "0.00"} EGP (${d.summary.paid_count || 0})`),
+      d.charges.length ? h("table", {class: "grid"}, h("thead", {}, h("tr", {}, ["Villa", "Title", "Amount", "Due", "State", ""].map((x) => h("th", {scope: "col"}, x)))),
+        h("tbody", {}, d.charges.slice(0, 500).map((c) => h("tr", {"data-charge": c.charge_id},
+          h("td", {translate: "no"}, c.villa_name || c.villa), h("td", {}, c.title), h("td", {dir: "ltr"}, `${c.amount} EGP`), h("td", {}, c.due || "—"),
+          h("td", {}, h("span", {class: `chip${c.state === "paid" ? " ok" : ""}`}, T(c.state)), c.state === "paid" ? h("div", {class: "muted small"}, `${c.paid_via} · ${c.paid_ref || ""}`) : null,
+            (c.attempts || []).some((a) => a.status === "mismatch") ? h("div", {class: "error small"}, T("A payment did not match the amount: check the gateway.")) : null),
+          h("td", {}, c.state === "due" ? [h("button", {type: "button", class: "btn small", onclick: async () => {
+            const note = prompt(T("How was it paid? (cash, bank transfer and its reference)")); if (!note) return;
+            const x = await api(`/api/residents/charges/${enc(c.charge_id)}`, "PATCH", {action: "paid", note}); x.ok ? load() : toast(msg(x), "error"); }}, "Record a payment"), " ",
+            h("button", {type: "button", class: "btn small", onclick: async () => { const x = await api(`/api/residents/charges/${enc(c.charge_id)}`, "PATCH", {action: "cancel"}); x.ok ? load() : toast(msg(x), "error"); }}, "Cancel")] : null))))) : h("p", {class: "muted"}, "No charges yet."));
+    setTimeout(load, 0);
+    return h("section", {class: "panel", id: "res-fees"}, h("h2", {}, "Fees and payments"),
+      h("p", {class: "muted small"}, T("Charges to villas, paid by residents in the app by card or wallet (Paymob) or at Fawry. A charge is marked paid only when the gateway's signed callback says so.")),
+      h("div", {class: "p-row"}, field("Site id", site), h("button", {type: "button", class: "btn", id: "fees-load", onclick: load}, "Show")), box);
   }
 
   function residentsPanel(list) {

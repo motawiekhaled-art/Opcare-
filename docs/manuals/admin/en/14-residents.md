@@ -56,3 +56,30 @@ compound sees it in the app, and those who turned alerts on get a notification.
 A resident makes a pass for a visitor, a day and a number of hours; the app shows its code and QR. At the gate, the
 guard opens the technician app → **Scan**, scans the QR (or types the code) and sees *Let the visitor in* or *Do not let
 in* with the reason. A pass works once, only in its hours, and the resident can cancel it.
+
+## Fees and payments
+
+**Admin → Residents → Fees and payments** bills villas and lets residents pay in the app. The money goes straight from
+the resident to the association's gateway account; card numbers never reach the platform.
+
+1. **Set up the gateways** for the compound (its site id), with the accounts the association opened:
+   - **Paymob** (cards and wallets): the public key, the secret key and the HMAC secret (both stored as secrets, by
+     name), and the integration ids of card and wallet. In the Paymob dashboard, set the *transaction processed
+     callback* to the address shown under the form.
+   - **Fawry** (pay at Fawry): the merchant code and the secure key (a secret), and how long a reference stays valid.
+     Ask Fawry to send the *server notification (v2)* to the address shown.
+2. **Issue a charge**: a title in English and Arabic, the amount in EGP, the due date, and the villas (`all`, or villa
+   ids separated by commas). Each villa gets its own charge, and its residents see it under **Payments**.
+3. The resident presses **Pay by card or wallet** (Paymob's own page opens) or **Pay at Fawry** (the app shows a
+   reference number to pay at any Fawry outlet, bank app or wallet). A charge becomes **paid** only when the
+   gateway's signed callback arrives with the same amount; the resident gets a notification and can download a
+   receipt (English or Arabic).
+4. **Record a payment** for cash or a bank transfer at the office (say how it was paid), or **Cancel** a charge
+   issued by mistake.
+
+The list shows what is due and paid. A gateway payment whose amount does not match the charge is shown in red and does
+not mark it paid: check it in the gateway's dashboard. Refunds are made in the gateway's dashboard.
+
+> Note: a new server takes **test payments only**: Paymob test keys and Fawry's staging server. Live payments need
+> `OPCARE_PAYMENTS_LIVE=1` in the server's environment (`deploy/.env`), set by Opcare once the association's gateway
+> accounts are live.
