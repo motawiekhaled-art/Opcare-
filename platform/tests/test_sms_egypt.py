@@ -153,3 +153,80 @@ def test_channel_form_offers_the_egyptian_providers():
             assert not errors, errors
             await browser.close()
     asyncio.run(run())
+
+
+def test_receipt_fields_whatever_the_provider_calls_them():
+    from daq_platform.notify_channels import dlr_fields
+    assert dlr_fields({"messageId": "cq1", "status": "Delivered"}) == ("cq1", "delivered", None)
+    assert dlr_fields({"SMSID": "u-1", "DLRStatus": "UNDELIV", "ErrorCode": "34"}) == ("u-1", "undelivered", "34")
+    assert dlr_fields({"data": [{"SMSId": "x", "Status": "rejected", "Reason": "blocked number"}]}) == ("x", "undelivered", "blocked number")
+    assert dlr_fields({"smsid": "7001", "status": "2"})[1] is None                 # numeric codes are not guessed
+    assert dlr_fields({"status": "delivered"})[0] is None
+
+
+def test_delivery_receipts_from_the_egyptian_providers():
+    key = "k3y-For-Receipts-0123456789"
+    env = {"OPCARE_SECRET_CQ_TOKEN": "cequens-api-token", "OPCARE_SECRET_VL_PASS": "vl-pass", "OPCARE_SECRET_MISR_PASS": "misr-pass",
+           "OPCARE_SECRET_SMS_DLR": key, "OPCARE_SECRET_SHORT_DLR": "short"}
+
+    def post(url, body: bytes, ctype="application/json", method="POST"):
+        import urllib.request
+        req = urllib.request.Request(url, data=body if method == "POST" else None, method=method, headers={"Content-Type": ctype})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    async def run():
+        import json
+        import urllib.parse
+        prov = Providers()
+        os.environ.update(env)
+        try:
+            async with Stack() as s:
+                await configure(s, prov)
+
+                async def status_of(ref):
+                    st, log = await s.call("GET", "/api/notify/log?hours=1", token="t-eng")
+                    return next(m for m in log if m.get("provider_ref") == ref or m.get("ref") == ref)
+
+                # CEQUENS: the receipt address goes with the message; a JSON receipt marks it delivered
+                cfg = {"provider": "cequens", "sender": "OpcareGdn", "token_ref": "cq-token", "dlr_key_ref": "sms-dlr", "api_base": prov.base + "/cequens"}
+                assert (await s.call("PUT", "/api/notify/channels/sms", token="t-admin", body=cfg))[0] == 200
+                st, r = await s.call("POST", "/api/notify/test", body={"person": "mona", "channel": "sms"})
+                assert r["status"] == "sent", r
+                dlr = prov.wait("cequens", 1)[0]["json"]["dlrUrl"]
+                assert dlr == f"{s.base}/api/notify/inbound/sms-dlr/{key}"
+                st, _ = await asyncio.to_thread(post, dlr.replace(key, "wrong-key-0123456789"), json.dumps({"messageId": r["provider_ref"], "status": "Delivered"}).encode())
+                assert st == 403
+                st, body = await asyncio.to_thread(post, dlr, json.dumps({"messageId": r["provider_ref"], "status": "Delivered"}).encode())
+                assert st == 200 and json.loads(body)["matched"] == 1
+                assert (await status_of(r["provider_ref"]))["status"] == "delivered"
+                # Victory Link: a GET receipt with our SMSID; undelivered, with the reason
+                cfg = {"provider": "victorylink", "username": "opcare", "password_ref": "vl-pass", "sender": "Opcare", "dlr_key_ref": "sms-dlr",
+                       "api_base": prov.base + "/victorylink/SendSMS"}
+                assert (await s.call("PUT", "/api/notify/channels/sms", token="t-admin", body=cfg))[0] == 200
+                st, r = await s.call("POST", "/api/notify/test", body={"person": "mona", "channel": "sms"})
+                q = urllib.parse.urlencode({"SMSID": r["provider_ref"], "Status": "UNDELIV", "ErrorCode": "Absent subscriber"})
+                st, _ = await asyncio.to_thread(post, f"{s.base}/api/notify/inbound/sms-dlr/{key}?{q}", b"", method="GET")
+                assert st == 200
+                m = await status_of(r["provider_ref"])
+                assert m["status"] == "undelivered" and "Absent subscriber" in (m.get("error") or "")
+                # SMS Misr: a form receipt
+                cfg = {"provider": "smsmisr", "username": "opcare", "password_ref": "misr-pass", "sender": "tok", "dlr_key_ref": "sms-dlr",
+                       "api_base": prov.base + "/smsmisr"}
+                assert (await s.call("PUT", "/api/notify/channels/sms", token="t-admin", body=cfg))[0] == 200
+                st, r = await s.call("POST", "/api/notify/test", body={"person": "mona", "channel": "sms"})
+                st, _ = await asyncio.to_thread(post, f"{s.base}/api/notify/inbound/sms-dlr/{key}",
+                                                urllib.parse.urlencode({"SMSID": r["provider_ref"], "Status": "Delivered"}).encode(), "application/x-www-form-urlencoded")
+                assert st == 200 and (await status_of(r["provider_ref"]))["status"] == "delivered"
+                # a short key is refused even when it matches
+                assert (await s.call("PUT", "/api/notify/channels/sms", token="t-admin", body={**cfg, "dlr_key_ref": "short-dlr"}))[0] == 200
+                st, _ = await asyncio.to_thread(post, f"{s.base}/api/notify/inbound/sms-dlr/short", b"{}")
+                assert st == 403
+        finally:
+            prov.close()
+            for k in list(SECRETS) + list(env):
+                os.environ.pop(k, None)
+    asyncio.run(run())

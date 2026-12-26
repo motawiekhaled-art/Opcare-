@@ -69,6 +69,7 @@ STATE_AR = {"requested": "مطلوب (بانتظار المخطط)", "open": "م
 
 AR = re.compile(r"[؀-ۿݐ-ݿࢠ-ࣿﭐ-﷿ﹰ-﻿]")
 LTR = re.compile(r"[A-Za-z0-9]")
+AR_SPLIT = re.compile(AR.pattern + r"+|[^" + AR.pattern[1:-1] + r"]+")
 
 # Arabic letters in their joined forms (Unicode presentation forms): (isolated, final, initial, medial); None where a
 # letter does not join the next one. The PDF draws these glyphs as they are, so the letters join in every PDF reader
@@ -147,7 +148,9 @@ def visual(text: str, rtl: bool) -> str:
     two Latin runs belong to them, elsewhere they follow the paragraph."""
     if not AR.search(text):
         return text
-    toks = re.findall(r"[،؛؟]|[^\s،؛؟]+|\s+", text)
+    toks = [part for t in re.findall(r"[،؛؟]|[^\s،؛؟]+|\s+", text)
+            # a Latin word joined to an Arabic letter ("وOPC", "لـ Modbus") is two runs, so the Latin keeps its order
+            for part in (AR_SPLIT.findall(t) if AR.search(t) and LTR.search(t) else [t])]
     kinds = ["R" if AR.search(t) else "L" if LTR.search(t) else "N" for t in toks]
     for i, k in enumerate(kinds):
         if k == "N":
