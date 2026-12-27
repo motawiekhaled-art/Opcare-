@@ -191,6 +191,8 @@ class Sky:
                 self.ports[kind] = srv.sockets[0].getsockname()[1]
         if asterix:
             self.udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            if hasattr(socket, "SIO_UDP_CONNRESET"):        # Windows: don't turn an unreachable port into errors on this socket
+                self.udp.ioctl(socket.SIO_UDP_CONNRESET, False)
             self.asterix_to = asterix
         self.period = period_s
         self.task = asyncio.create_task(self._loop())
@@ -215,7 +217,10 @@ class Sky:
                     except ConnectionError:
                         pass
             if self.udp:
-                self.udp.sendto(asterix_datagram(sts, now), self.asterix_to)
+                try:
+                    self.udp.sendto(asterix_datagram(sts, now), self.asterix_to)
+                except OSError:                      # nobody listening yet (Windows reports the ICMP "port unreachable" here)
+                    pass
             await asyncio.sleep(self.period)
 
     def stop(self) -> None:

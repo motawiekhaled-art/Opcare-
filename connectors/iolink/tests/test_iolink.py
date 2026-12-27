@@ -20,7 +20,9 @@ import pathlib
 import struct
 import sys
 import tempfile
+import urllib.error
 import urllib.request
+import warnings
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
@@ -173,6 +175,21 @@ async def test_json_rest_master_and_auth():
         m2.stop()
 
 
+def fetch_sample(url: str, tries: int = 4):
+    """A public sample file, with retries: raw.githubusercontent.com answers 503 "Backend.max_conn reached" when busy."""
+    import time
+    for i in range(tries):
+        try:
+            return urllib.request.urlopen(url, timeout=30).read()
+        except urllib.error.HTTPError as e:
+            if e.code < 500 and e.code != 429:
+                raise
+        except (urllib.error.URLError, TimeoutError, OSError):
+            pass
+        time.sleep(5 * (i + 1))
+    return None
+
+
 @pytest.mark.skipif(not have("iodd_parser"), reason="iodd-parser (the official IODD XSDs) is installed in CI")
 def test_interop_iodd_parser():
     from iodd_parser import IODDParser
@@ -180,7 +197,11 @@ def test_interop_iodd_parser():
     if os.environ.get("OPCARE_IODD_SAMPLES"):
         for url in ("https://raw.githubusercontent.com/united-manufacturing-hub/umh-archive/main/sensorconnect/src/iodd_files/ifm-000174-20150804-IODD1.1.xml",
                     "https://raw.githubusercontent.com/domdeger/IOLink.NET/main/samples/iodds/Balluff-BISM4A308240107S4-CCM-20210928-IODD1.1.xml"):
-            files.append((url.rsplit("/", 1)[-1], urllib.request.urlopen(url, timeout=30).read()))
+            data = fetch_sample(url)
+            if data is None:                           # GitHub's raw file server busy: our own IODDs are still checked
+                warnings.warn(f"sample IODD not downloaded (server busy): {url}")
+                continue
+            files.append((url.rsplit("/", 1)[-1], data))
     d = tempfile.mkdtemp()
     for name, data in files:
         z = os.path.join(d, name + ".zip")
