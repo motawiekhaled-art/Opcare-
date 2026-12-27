@@ -320,10 +320,14 @@ def test_hosted_demo_screens(tmp_path):
             errors = []
             pg.on("pageerror", lambda e: errors.append(str(e)))
             await pg.goto(page_file.as_uri())
+            # the sign-in box can appear a moment after the page: wait until the page is either asking or signed in
+            await pg.wait_for_function("() => { const u = document.querySelector('#login-user'); return (u && u.offsetParent !== null) "
+                                       "|| ((document.querySelector('#user') || {}).textContent || '').trim() !== ''; }")
             if await pg.locator("#login-user").is_visible():
                 await pg.fill("#login-user", "admin")
                 await pg.fill("#login-pass", "Opcare@2026")
                 await pg.click("#login-btn")
+            await pg.wait_for_selector("#login", state="hidden")
             await pg.wait_for_selector("#source-list")
             await pg.click("#tab-screens")
             await pg.wait_for_selector("[data-screen='mcc01']")
