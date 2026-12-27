@@ -34,6 +34,7 @@
   const pct = (v) => (v === null || v === undefined ? "—" : `${v}%`);
   const ym = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   const st = {site: null, month: null};
+  let shown = 0;     // the newest route() call; an older one that finishes later must not paint over it
 
   async function download(path, name) {
     const res = await fetch(path, {headers: {"Authorization": `Bearer ${token()}`}});
@@ -49,18 +50,20 @@
   }
 
   async function route() {
-    const root = $("view-board");
+    const root = $("view-board"), mine = ++shown;
     const me = (await api("/api/me")).data || {};
     const list = await sites();
+    if (mine !== shown) return;
     if (!st.site) st.site = list[0]?.id || "";
     if (!st.month) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); st.month = ym(d); }
-    const siteSel = h("select", {id: "board-site", onchange: (e) => { st.site = e.target.value; route(); }}, list.map((x) => h("option", {value: x.id, selected: x.id === st.site ? true : undefined}, x.name || x.id)));
-    const month = h("input", {type: "month", id: "board-month", value: st.month, onchange: (e) => { st.month = e.target.value; route(); }});
+    const siteSel = h("select", {id: "board-site", onchange: (e) => { if (e.target.value === st.site) return; st.site = e.target.value; route(); }}, list.map((x) => h("option", {value: x.id, selected: x.id === st.site ? true : undefined}, x.name || x.id)));
+    const month = h("input", {type: "month", id: "board-month", value: st.month, onchange: (e) => { if (!e.target.value || e.target.value === st.month) return; st.month = e.target.value; route(); }});
     const head = h("div", {class: "p-row"}, h("label", {class: "field"}, h("span", {}, T("Compound")), siteSel), h("label", {class: "field"}, h("span", {}, T("Month")), month),
       h("button", {type: "button", class: "btn", id: "board-pack-en", onclick: () => download(`/api/board/${encodeURIComponent(st.site)}/pack?month=${st.month}&lang=en`, `board-pack-${st.site}-${st.month}-en.pdf`)}, "Board pack (English)"),
       h("button", {type: "button", class: "btn", id: "board-pack-ar", onclick: () => download(`/api/board/${encodeURIComponent(st.site)}/pack?month=${st.month}&lang=ar`, `board-pack-${st.site}-${st.month}-ar.pdf`)}, "Board pack (Arabic)"));
     if (!st.site) { root.replaceChildren(h("h1", {}, "Board"), h("p", {class: "muted"}, "No compound on this server yet.")); return; }
     const r = await api(`/api/board/${encodeURIComponent(st.site)}?month=${st.month}`);
+    if (mine !== shown) return;
     if (!r.ok) { root.replaceChildren(h("h1", {}, "Board"), head, h("p", {class: "error"}, msg(r))); return; }
     const d = r.data, c = d.collections, t = d.totals, rq = d.requests;
     const tile = (label, value, id) => h("div", {class: "kpi", id}, h("div", {class: "muted small"}, T(label)), h("div", {class: "big"}, value));
@@ -88,7 +91,9 @@
       h("p", {}, `${T("Received")}: ${rq.received} · ${T("Done")}: ${rq.done} · ${T("Median time to close")}: ${rq.median_hours ?? "—"} h · ${T("Within the service level")} (${rq.sla_hours} h): ${pct(rq.within_sla_pct)} · ${T("Open past it now")}: ${rq.open_past_sla}`),
       rq.oldest_open.length ? h("ul", {class: "plain"}, rq.oldest_open.map((w) => h("li", {}, `#${w.wo_id} ${w.title} · ${w.villa} · ${w.days} ${T("days")}`))) : null);
     const canEdit = me.role === "admin" || (me.roles || []).some((x) => x.role === "admin" && (x.asset === "*" || x.asset === st.site));
-    root.replaceChildren(h("h1", {}, "Board"), head, kpis, budget, aging, losses, requests, canEdit ? await adminPanels(d.year) : null);
+    const admin = canEdit ? await adminPanels(d.year) : null;
+    if (mine !== shown) return;
+    root.replaceChildren(h("h1", {}, "Board"), head, kpis, budget, aging, losses, requests, admin);
   }
 
   const CATS = [["service", "Service charges and fees"], ["utilities", "Utility bills to villas"], ["electricity", "Electricity bought"], ["water", "Water bought"], ["gas", "Gas bought"],
