@@ -54,7 +54,8 @@
       if (!st.site) { box.replaceChildren(h("p", {class: "muted"}, T("Type the compound's site id."))); return; }
       const [cfg, ch] = await Promise.all([api(`/api/residents/payment-settings/${enc(st.site)}`), api(`/api/residents/charges?site=${enc(st.site)}`)]);
       if (!cfg.ok) { box.replaceChildren(h("p", {class: "error"}, msg(cfg))); return; }
-      box.replaceChildren(gatewaysForm(cfg.data), issueForm(), chargesTable(ch.ok ? ch.data : {summary: {}, charges: []}));
+      const [tf, runs] = await Promise.all([api(`/api/residents/tariffs/${enc(st.site)}`), api(`/api/residents/bills?site=${enc(st.site)}`)]);
+      box.replaceChildren(gatewaysForm(cfg.data), issueForm(), billsPanel(tf.ok ? tf.data : null, runs.ok ? runs.data.runs : []), chargesTable(ch.ok ? ch.data : {summary: {}, charges: []}));
     };
     const gatewaysForm = (c) => {
       const pm = c.paymob || {}, fw = c.fawry || {};
@@ -101,6 +102,61 @@
         toast(`${T("Issued")}: ${x.data.issued} × ${x.data.amount} EGP`); load();
       });
       return f;
+    };
+    // utility bills: the tariff, the month's draft from the meters, checks, issue
+    const UT = [["electricity", "Electricity", "kWh"], ["water", "Water", "m³"], ["gas", "Gas", "m³"]];
+    const bandsText = (b) => (b || []).map((x) => `${x.upto === null ? "*" : x.upto}:${x.price}`).join(", ");
+    const billsPanel = (tf, runs) => {
+      const wrap = h("div", {id: "bills"}, h("h3", {}, "Utility bills from the meters"));
+      if (!tf) return wrap;
+      const f = h("form", {class: "p-form", id: "bills-tariff"},
+        UT.map(([k, label, unit]) => h("div", {class: "p-row", "data-utility": k},
+          h("label", {class: "check"}, h("input", {type: "checkbox", name: `${k}_on`, checked: tf[k]?.enabled ? true : undefined}), " ", T(label)),
+          field(`${T("Price bands")} (${unit}:EGP)`, h("input", {name: `${k}_bands`, dir: "ltr", value: bandsText(tf[k]?.bands), placeholder: "50:0.68, 100:0.78, *:1.55"})),
+          field("Charged", h("select", {name: `${k}_method`}, h("option", {value: "progressive", selected: tf[k]?.method !== "whole" ? true : undefined}, T("progressively (each band at its price)")),
+            h("option", {value: "whole", selected: tf[k]?.method === "whole" ? true : undefined}, T("whole (all at the band's price)")))),
+          field("Fixed fee (EGP a month)", h("input", {name: `${k}_fee`, inputmode: "decimal", dir: "ltr", value: tf[k]?.fixed_fee ?? 0})))),
+        h("div", {class: "p-row"}, field("Due after (days)", h("input", {name: "due_days", type: "number", min: 1, max: 60, value: tf.due_days || 15})),
+          h("label", {class: "check"}, h("input", {type: "checkbox", name: "auto", checked: tf.auto_draft !== false ? true : undefined}), " ", T("Prepare the drafts on the 1st of each month"))),
+        h("button", {type: "submit", class: "btn"}, "Save the tariff"));
+      f.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const body = {due_days: Number(f.due_days.value), auto_draft: f.auto.checked};
+        UT.forEach(([k]) => { body[k] = {enabled: f[`${k}_on`].checked, bands: f[`${k}_bands`].value, method: f[`${k}_method`].value, fixed_fee: f[`${k}_fee`].value || 0}; });
+        const x = await api(`/api/residents/tariffs/${enc(st.site)}`, "PUT", body);
+        x.ok ? toast(T("Saved.")) : toast(msg(x), "error");
+      });
+      const prev = new Date(); prev.setDate(1); prev.setMonth(prev.getMonth() - 1);
+      const month = h("input", {id: "bills-month", type: "month", value: `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, "0")}`});
+      const out = h("div", {id: "bills-run"});
+      const show = async (rid) => {
+        const r = await api(`/api/residents/bills/${enc(rid)}`);
+        if (!r.ok) { toast(msg(r), "error"); return; }
+        const run = r.data;
+        const edit = async (ln) => {
+          const v = prompt(T("The month's use (leave empty to leave this villa out)"), ln.override ?? ln.use ?? ""); if (v === null) return;
+          const note = prompt(T("Why? (a meter replaced, a reading taken by hand …)")); if (!note) return;
+          const x = await api(`/api/residents/bills/${enc(rid)}/lines`, "PATCH", v.trim() === "" ? {villa: ln.villa, utility: ln.utility, exclude: true, note} : {villa: ln.villa, utility: ln.utility, use: Number(v), note});
+          x.ok ? show(rid) : toast(msg(x), "error");
+        };
+        out.replaceChildren(h("p", {id: "bills-totals"}, `${run.month}${run.to_date ? ` (${T("to date")})` : ""} · ${T(run.state)} · ${run.totals.villas} ${T("villas")} · ${run.totals.amount} EGP · ${run.totals.flagged} ${T("to check")}`),
+          h("table", {class: "grid"}, h("thead", {}, h("tr", {}, ["Villa", "Utility", "Reading", "Use", "Amount", "Check", ""].map((x) => h("th", {scope: "col"}, x)))),
+            h("tbody", {}, run.lines.map((ln) => h("tr", {"data-line": `${ln.villa}/${ln.utility}`, class: ln.excluded ? "muted" : ""},
+              h("td", {translate: "no"}, ln.villa_name || ln.villa), h("td", {}, T(ln.utility)),
+              h("td", {dir: "ltr", class: "small"}, ln.opening !== undefined ? `${ln.opening} → ${ln.closing}` : "—"),
+              h("td", {dir: "ltr"}, ln.override !== null && ln.override !== undefined ? `${ln.override} ${ln.unit} ✎` : ln.use !== undefined ? `${ln.use} ${ln.unit}` : "—"),
+              h("td", {dir: "ltr"}, `${(ln.amount_pt / 100).toFixed(2)}`),
+              h("td", {class: "small"}, ln.flags.length && !ln.excluded && (ln.override === null || ln.override === undefined) ? h("span", {class: "error"}, ln.flags.map(T).join("; ")) : (ln.note || "")),
+              h("td", {}, run.state === "draft" ? h("button", {type: "button", class: "btn small", onclick: () => edit(ln)}, "Correct") : null))))),
+          run.state === "draft" ? h("div", {class: "actions"},
+            h("button", {type: "button", class: "btn primary", id: "bills-issue", onclick: async () => { const x = await api(`/api/residents/bills/${enc(rid)}/issue`, "POST"); x.ok ? (toast(T("Issued")), load()) : toast(msg(x), "error"); }}, "Issue the bills"), " ",
+            h("button", {type: "button", class: "btn", onclick: async () => { const x = await api(`/api/residents/bills/${enc(rid)}`, "DELETE"); x.ok ? load() : toast(msg(x), "error"); }}, "Discard the draft")) : null);
+      };
+      const draft = h("button", {type: "button", class: "btn", id: "bills-draft", onclick: async () => {
+        const x = await api("/api/residents/bills", "POST", {site: st.site, month: month.value}); x.ok ? show(x.data.run_id) : toast(msg(x), "error"); }}, "Prepare from the meters");
+      wrap.append(f, h("div", {class: "p-row"}, field("Month", month), draft),
+        runs.length ? h("ul", {class: "plain", id: "bills-runs"}, runs.map((r) => h("li", {}, h("a", {href: "#residents", onclick: (e) => { e.preventDefault(); show(r.run_id); }}, `${r.month} · ${T(r.state)} · ${r.totals.amount} EGP`)))) : null, out);
+      return wrap;
     };
     const chargesTable = (d) => h("div", {id: "fees-charges"}, h("h3", {}, "Charges"),
       h("p", {id: "fees-summary"}, `${T("Due")}: ${d.summary.due || "0.00"} EGP (${d.summary.due_count || 0}) · ${T("Paid")}: ${d.summary.paid || "0.00"} EGP (${d.summary.paid_count || 0})`),

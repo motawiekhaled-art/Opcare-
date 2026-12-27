@@ -705,6 +705,10 @@ class Residents:
                 await self.scan_leaks()
             except Exception:                                 # noqa: BLE001 – the loop must keep running
                 log.exception("residents loop")
+            try:
+                await self.p.bills.tick(self.p.payments.villas_of_site)      # the month's utility bill drafts, on the 1st
+            except Exception:                                 # noqa: BLE001
+                log.exception("utility bills")
 
 
 def token_hash_of(session: dict) -> str:

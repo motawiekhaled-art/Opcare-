@@ -249,6 +249,11 @@ the technicians' app — the **Maintenance** tab.
   callback (Paymob's HMAC-SHA512, Fawry's SHA-256 signature) arrives with the same amount; receipts in English and
   Arabic; cash recorded by hand. Test mode unless the server sets `OPCARE_PAYMENTS_LIVE=1`. On the twin it is GC.33.
 
+- Utility bills from the meters (`daq_platform/billing.py`): the association's tariff per utility (price bands charged
+  progressively or whole, a fixed fee); on the 1st of each month a draft for every villa from its electricity, water and
+  gas registers, with the lines to check (a meter that went backwards, no readings, far above the compound's median);
+  corrections with a reason; issued as one charge per villa, paid in the app like any charge. On the twin it is GC.34.
+
 - Residents' store apps (`apps/residents`, Capacitor): the residents' web app for Google Play and the App Store. One app
   for every compound: it asks once for the compound's address, then talks to that server (which answers the app's
   origins on the residents' routes only). Push through Firebase Cloud Messaging (HTTP v1, the project's service account

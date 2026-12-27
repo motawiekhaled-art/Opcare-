@@ -112,6 +112,8 @@ class Platform:
         self.residents = Residents(store, self)                 # the residents' app (step 9.2)
         from .payments import Payments
         self.payments = Payments(store, self)                   # residents' fees by Paymob and Fawry
+        from .billing import UtilityBills
+        self.bills = UtilityBills(store, self)                  # utility bills from the villa meters
         from .production import ProductionService
         self.production = ProductionService(store, self)
         from .control import ControlService
