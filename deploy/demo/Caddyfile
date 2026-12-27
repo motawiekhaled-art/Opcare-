@@ -1,0 +1,8 @@
+{$DOMAIN} {
+	encode gzip
+	# the demo payment pages (no money moves); everything else is the platform
+	handle_path /demo-pay/* {
+		reverse_proxy demo:8091
+	}
+	reverse_proxy demo:8090
+}

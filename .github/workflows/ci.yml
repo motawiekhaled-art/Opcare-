@@ -1492,6 +1492,15 @@ jobs:
           curl -fs http://127.0.0.1:8090/app/ > /dev/null
           docker logs twin | tail -5
           docker rm -f twin
+      - name: "Public demo compound image: seeds itself, the platform and the demo payment page answer"
+        run: |
+          docker build -f deploy/demo/Dockerfile -t opcare/demo:ci .
+          docker run -d --name demo -p 8090:8090 -p 8091:8091 -e DEMO_ADMIN_PASSWORD=ci-admin-Pass-2027 -e DEMO_REVIEWER_PASSWORD=ci-review-Pass-2027 opcare/demo:ci
+          for i in $(seq 1 150); do docker logs demo 2>&1 | grep -q "demo compound ready" && break; sleep 2; done
+          docker logs demo 2>&1 | grep "demo compound ready"
+          curl -fs http://127.0.0.1:8090/api/health
+          curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:8091/unifiedcheckout/?clientSecret=x | grep -q 404
+          docker rm -f demo
       - name: Modbus connector image
         run: docker build -f connectors/modbus/Dockerfile -t opcare/connector-modbus:ci .
       - name: "Control images (spec 12a): build, the control package imports, and the read-only images have none of it"

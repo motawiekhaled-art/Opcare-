@@ -259,6 +259,10 @@ the technicians' app — the **Maintenance** tab.
   collections report (issued, paid, rate, by kind and by gateway, owed by days past due, the villas that owe) and an Excel
   workbook for the association's accountant. On the twin it is GC.35.
 
+- Public demo compound (`deploy/demo`): the twin with the platform on a cloud server behind HTTPS, for store reviewers
+  and sales: seeded bills, notices and residents, a reviewer account, demo payment pages that move no money but send the
+  real gateways' signed callbacks, in memory and fresh every night. On the twin it is GC.36.
+
 - Residents' store apps (`apps/residents`, Capacitor): the residents' web app for Google Play and the App Store. One app
   for every compound: it asks once for the compound's address, then talks to that server (which answers the app's
   origins on the residents' routes only). Push through Firebase Cloud Messaging (HTTP v1, the project's service account

@@ -170,10 +170,11 @@ class Payments:
                 if not 1 <= hours <= 24 * 30:
                     raise ApiError(400, "BAD_REQUEST", "fawry.expiry_hours: 1 to 720")
                 clean |= {"merchant_code": str(g.get("merchant_code") or "")[:100], "secure_key_ref": g.get("secure_key_ref"), "environment": env, "expiry_hours": hours}
-            if g.get("api_base"):
-                if not re.match(r"https?://", str(g["api_base"])):
-                    raise ApiError(400, "BAD_REQUEST", f"{gw}.api_base: an http:// or https:// address")
-                clean["api_base"] = str(g["api_base"]).rstrip("/")
+            for k in ("api_base", "checkout_base"):         # checkout_base: where residents' browsers open the payment page, if not api_base
+                if g.get(k):
+                    if not re.match(r"https?://", str(g[k])):
+                        raise ApiError(400, "BAD_REQUEST", f"{gw}.{k}: an http:// or https:// address")
+                    clean[k] = str(g[k]).rstrip("/")
             out[gw] = clean
         await self.store.run(self.store.save_record, "payment_settings", site, site, out)
         await self.store.run(self.store.audit, user, "payments.settings", site, ", ".join(g for g in GATEWAYS if out[g]["enabled"]) or "off")
@@ -340,7 +341,7 @@ class Payments:
         cs = j.get("client_secret")
         if not cs:
             raise GatewayError("Paymob answered without a client secret")
-        url = f"{base}/unifiedcheckout/?" + urllib.parse.urlencode({"publicKey": cfg["public_key"], "clientSecret": cs})
+        url = f"{cfg.get('checkout_base') or base}/unifiedcheckout/?" + urllib.parse.urlencode({"publicKey": cfg["public_key"], "clientSecret": cs})
         return {"gateway": "paymob", "redirect": url, "_keep": {"intention": str(j.get("id") or "")}}
 
     async def _fawry(self, c: dict, r: dict, cfg: dict, ref: str) -> dict:

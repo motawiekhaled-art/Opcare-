@@ -1,0 +1,35 @@
+# The public demo compound on a small cloud server (2 vCPU, 4 GB is enough).
+#   1. Point a domain at the server (an A record), e.g. demo.opcareservices.com.
+#   2. cp deploy/demo/.env.example deploy/demo/.env and set the passwords (the file never goes into git).
+#   3. docker compose -f deploy/demo/docker-compose.yml --env-file deploy/demo/.env up -d --build
+# The demo is ready a few minutes after it starts (it first runs the twin through about 40 days), and starts again
+# from scratch at 03:30 Cairo time every night. Caddy gets the HTTPS certificate by itself (Let's Encrypt).
+services:
+  demo:
+    build:
+      context: ../..
+      dockerfile: deploy/demo/Dockerfile
+    restart: always
+    environment:
+      DEMO_PUBLIC_URL: https://${DOMAIN:?set DOMAIN in deploy/demo/.env}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?set DEMO_ADMIN_PASSWORD in deploy/demo/.env}
+      DEMO_REVIEWER_PASSWORD: ${DEMO_REVIEWER_PASSWORD:?set DEMO_REVIEWER_PASSWORD in deploy/demo/.env}
+      DEMO_REVIEWER_EMAIL: ${DEMO_REVIEWER_EMAIL:-reviewer@opcareservices.com}
+    expose:
+      - "8090"
+      - "8091"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      - demo
+volumes:
+  caddy-data:
