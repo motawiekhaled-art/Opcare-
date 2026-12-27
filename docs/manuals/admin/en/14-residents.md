@@ -117,3 +117,25 @@ villa meters (**Admin → Residents → Fees and payments → Utility bills from
   one-off, recurring and utility charges, how it was paid (Paymob, Fawry, office), what is still owed by days past due
   (current, 1–30, 31–60, 61–90, over 90) and the villas that owe most. **Excel for the accountant** downloads the same
   as a workbook with three sheets: *Summary*, *Owing* and *Charges* (every charge, filterable).
+
+## The board's view
+
+**Board** (a tab of its own) gives the owners' association board its compound month by month. Anyone with a role on
+the site sees it, including the association's own people when the compound is a customer; admins of the site also set
+it up.
+
+- **Figures at the top**: collected this month and this year, owed today, net this year, requests within the service level.
+- **Budget against actual**: per category, the month and the year so far, with *better (+) / worse (−)*. Income is
+  what residents paid in the month (service charges and fees; utility bills). Electricity, water and gas bought are
+  the utility's bills for the **supply meters** (entered under **Energy**, or made by the meters' utility). The other
+  expenses are those the association records here (maintenance, security, cleaning, staff, other).
+- **Utility losses**: what the compound bought (the supply meters' bills whose reading period ends in the month)
+  against what it billed the villas (the month's issued utility bills). The difference is network loss, theft,
+  common areas or meters not read; a supply meter that also feeds pumps, the clubhouse or street lighting shows those
+  too.
+- **Residents' requests**: received and done in the month, the median time to close, the share within the
+  association's service level (hours) and those open past it now.
+- **Board pack**: the same as a PDF in English or Arabic, for the board's monthly meeting.
+
+To set it up (admins): the service level and the supply meters per utility, the year's budget (a yearly amount per
+category, spread over the months), and the expenses as they come.

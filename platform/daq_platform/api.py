@@ -951,6 +951,84 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="collections-{site}-{rep["from"]}-{rep["to"]}.xlsx"'})
 
+    # -- the board's view: money, utilities and service, and the monthly board pack
+    board = platform.board
+
+    def board_site(who, site, need="viewer"):
+        sc = scope_of(who)
+        if sc.everything:
+            return
+        if not sc.site(site, "viewer"):
+            raise ApiError(404, "NOT_FOUND", f"no site {site}")
+        if need == "admin" and not sc.site(site, "admin"):
+            raise ApiError(403, "FORBIDDEN", f"needs admin of site {site}")
+
+    async def board_month(request):
+        who = await auth(request, "viewer", tenant=True)
+        board_site(who, request.path_params["site"])
+        return JSONResponse(await board.month(request.path_params["site"], request.query_params.get("month")))
+
+    async def board_pack(request):
+        who = await auth(request, "viewer", tenant=True)
+        site = request.path_params["site"]
+        board_site(who, site)
+        rep = await board.month(site, request.query_params.get("month"))
+        lang = "ar" if request.query_params.get("lang") == "ar" else "en"
+        a = await store.run(store.get_asset, site) or {}
+        name = (a.get("name_ar") if lang == "ar" else None) or a.get("name") or site
+        data = await asyncio.to_thread(board.pack_pdf, rep, name, lang)
+        await store.run(store.audit, who["user"], "board.pack", site, f"{rep['month']} {lang}")
+        return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="board-pack-{site}-{rep["month"]}-{lang}.pdf"'})
+
+    async def board_settings_get(request):
+        who = await auth(request, "viewer", tenant=True)
+        board_site(who, request.path_params["site"])
+        return JSONResponse(await board.settings(request.path_params["site"]))
+
+    async def board_settings_put(request):
+        who = await auth(request, "admin", tenant=True)
+        board_site(who, request.path_params["site"], "admin")
+        return JSONResponse(await board.save_settings(request.path_params["site"], await body_obj(request), who["user"]))
+
+    async def board_budget_get(request):
+        who = await auth(request, "viewer", tenant=True)
+        board_site(who, request.path_params["site"])
+        try:
+            year = int(request.path_params["year"])
+        except ValueError:
+            raise ApiError(400, "BAD_REQUEST", "year") from None
+        return JSONResponse(await board.budget(request.path_params["site"], year))
+
+    async def board_budget_put(request):
+        who = await auth(request, "admin", tenant=True)
+        board_site(who, request.path_params["site"], "admin")
+        try:
+            year = int(request.path_params["year"])
+        except ValueError:
+            raise ApiError(400, "BAD_REQUEST", "year") from None
+        return JSONResponse(await board.save_budget(request.path_params["site"], year, await body_obj(request), who["user"]))
+
+    async def board_expenses(request):
+        site = request.path_params["site"]
+        who = await auth(request, "viewer", tenant=True)
+        board_site(who, site)
+        return JSONResponse({"expenses": await board.expenses(site, request.query_params.get("month"))})
+
+    async def board_expense_add(request):
+        site = request.path_params["site"]
+        who = await auth(request, "admin", tenant=True)
+        board_site(who, site, "admin")
+        return JSONResponse(await board.add_expense(site, await body_obj(request), who["user"]), status_code=201)
+
+    async def board_expense_delete(request):
+        who = await auth(request, "admin", tenant=True)
+        doc = await store.run(store.get_record, "board_expense", request.path_params["eid"])
+        if not doc:
+            raise ApiError(404, "NOT_FOUND", "no such expense")
+        board_site(who, doc["site"], "admin")
+        await board.delete_expense(doc["expense_id"], who["user"])
+        return JSONResponse({"deleted": doc["expense_id"]})
+
     async def bill_run_issue(request):
         who = await auth(request, "admin", tenant=True)
         r = await bills.get(request.path_params["rid"])
@@ -3366,6 +3444,15 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/resident/passes/{code}", r_pass_one, methods=["GET", "DELETE"]),
         Route("/api/residents/payment-settings/{site}", payment_settings_get, methods=["GET"]),
         Route("/api/residents/payment-settings/{site}", payment_settings_put, methods=["PUT"]),
+        Route("/api/board/expenses/{eid}", board_expense_delete, methods=["DELETE"]),
+        Route("/api/board/{site}", board_month, methods=["GET"]),
+        Route("/api/board/{site}/pack", board_pack, methods=["GET"]),
+        Route("/api/board/{site}/settings", board_settings_get, methods=["GET"]),
+        Route("/api/board/{site}/settings", board_settings_put, methods=["PUT"]),
+        Route("/api/board/{site}/budget/{year}", board_budget_get, methods=["GET"]),
+        Route("/api/board/{site}/budget/{year}", board_budget_put, methods=["PUT"]),
+        Route("/api/board/{site}/expenses", board_expenses, methods=["GET"]),
+        Route("/api/board/{site}/expenses", board_expense_add, methods=["POST"]),
         Route("/api/residents/recurring", recurring_list, methods=["GET", "POST"]),
         Route("/api/residents/recurring/{rid}", recurring_one, methods=["PUT", "DELETE"]),
         Route("/api/residents/fees-settings/{site}", fees_settings_get, methods=["GET"]),
