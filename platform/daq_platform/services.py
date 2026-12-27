@@ -116,6 +116,8 @@ class Platform:
         self.bills = UtilityBills(store, self)                  # utility bills from the villa meters
         from .fees import Fees
         self.fees = Fees(store, self)                           # recurring charges, reminders, collections
+        from .board import Board
+        self.board = Board(store, self)                         # the owners' association board's view and pack
         from .production import ProductionService
         self.production = ProductionService(store, self)
         from .control import ControlService

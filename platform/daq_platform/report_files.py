@@ -168,6 +168,23 @@ def visual(text: str, rtl: bool) -> str:
 
 
 # ---------------------------------------------------------------------------------------------------------- PDF
+def rtl_markup(text: str, font: str, size: float, width: float) -> str:
+    """Arabic text for a ReportLab Paragraph of the given width (points): wrapped in reading order first, then each line
+    laid out right to left; visual() works a line at a time, so letting ReportLab wrap the laid-out text would put the
+    lines in the wrong order."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    lines, cur = [], ""
+    for w in str(text).split():
+        t = f"{cur} {w}".strip()
+        if cur and stringWidth(visual(t, True), font, size) > width - 2:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = t
+    lines.append(cur)
+    return "<br/>".join(visual(x, True).replace("&", "&amp;").replace("<", "&lt;") for x in lines)
+
+
 def pdf(report: dict, lang: str = "en") -> bytes:
     try:
         from reportlab.lib.pagesizes import A4

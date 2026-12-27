@@ -259,6 +259,11 @@ the technicians' app — the **Maintenance** tab.
   collections report (issued, paid, rate, by kind and by gateway, owed by days past due, the villas that owe) and an Excel
   workbook for the association's accountant. On the twin it is GC.35.
 
+- The board's view (**Board** tab, `daq_platform/board.py`): the owners' association board's month: budget against
+  actual (income from paid charges, utilities from the supply meters' bills, expenses it records), collections, utility
+  losses (bought against billed to the villas), residents' requests against the service level, and the monthly board
+  pack PDF in English and Arabic. On the twin it is GC.37.
+
 - Residents' store apps (`apps/residents`, Capacitor): the residents' web app for Google Play and the App Store. One app
   for every compound: it asks once for the compound's address, then talks to that server (which answers the app's
   origins on the residents' routes only). Push through Firebase Cloud Messaging (HTTP v1, the project's service account
