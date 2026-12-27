@@ -78,7 +78,11 @@ def test_savings_match_the_engineers_calculation_and_the_truth():
             light = sv["street-lighting"]
             assert abs(light["savings"] - truth["lighting"]) <= 0.01 * truth["lighting"] and 36 < light["savings_pct"] < 40, (light["savings"], truth["lighting"])
             villas = sv["villas"]
-            assert abs(villas["savings"]) <= villas["uncertainty"]["absolute"], villas                      # no measure: no savings
+            # no measure: no savings. The band is the 90 % one, so 1 run in 10 lands outside it by design, more often in winter
+            # when the reporting weather leaves the base period's range; twice the band (about 3.3 sigma) still catches a
+            # real error, which would be the whole villa load, not a few percent of it
+            assert abs(villas["savings"]) <= 2 * villas["uncertainty"]["absolute"], villas
+            assert abs(villas["savings"]) <= 0.05 * villas["actual"], villas
             # the engineer's workbook, its own formulas recalculated by LibreOffice
             if shutil.which("soffice") or shutil.which("libreoffice") or os.environ.get("OPCARE_REQUIRE_LIBREOFFICE"):
                 for bid in ("pump-station", "street-lighting"):
