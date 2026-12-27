@@ -259,6 +259,11 @@ the technicians' app — the **Maintenance** tab.
   collections report (issued, paid, rate, by kind and by gateway, owed by days past due, the villas that owe) and an Excel
   workbook for the association's accountant. On the twin it is GC.35.
 
+- The board's view (**Board** tab, `daq_platform/board.py`): the owners' association board's month: budget against
+  actual (income from paid charges, utilities from the supply meters' bills, expenses it records), collections, utility
+  losses (bought against billed to the villas), residents' requests against the service level, and the monthly board
+  pack PDF in English and Arabic. On the twin it is GC.37.
+
 - Public demo compound (`deploy/demo`): the twin with the platform on a cloud server behind HTTPS, for store reviewers
   and sales: seeded bills, notices and residents, a reviewer account, demo payment pages that move no money but send the
   real gateways' signed callbacks, in memory and fresh every night. On the twin it is GC.36.

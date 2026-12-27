@@ -45,7 +45,7 @@
     <div class="sn-group" data-group="analyse"><button type="button" class="sn-head" aria-expanded="true" title="Analyse"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h14M5 14v-4M9 14V5M13 14V8M17 14v-2"/></svg><span class="sn-label">Analyse</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
       <ul class="sn-items"><li><a href="#insights" id="tab-insights" class="tab">Insights</a><ul class="sn-sub"><li><a href="#insights-all" class="sn-link">All</a></li><li><a href="#insights-forecasts" class="sn-link">Forecasts</a></li></ul></li><li><a href="#assistant" id="tab-assistant" class="tab">Assistant</a></li><li><a href="#drafts" id="tab-drafts" class="tab staff-only">Drafts</a></li></ul></div>
     <div class="sn-group" data-group="report"><button type="button" class="sn-head" aria-expanded="true" title="Reporting"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h7l4 4v12H5zM12 2v4h4M8 10h5M8 13h5"/></svg><span class="sn-label">Reporting</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
-      <ul class="sn-items"><li><a href="#reports" id="tab-reports" class="tab staff-only">Reports</a></li></ul></div>
+      <ul class="sn-items"><li><a href="#reports" id="tab-reports" class="tab staff-only">Reports</a></li><li><a href="#board" id="tab-board" class="tab">Board</a></li></ul></div>
     <div class="sn-group" data-group="configure"><button type="button" class="sn-head" aria-expanded="true" title="Configure"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.1 2.1M13.6 13.6l2.1 2.1M4.3 15.7l2.1-2.1M13.6 6.4l2.1-2.1"/></svg><span class="sn-label">Configure</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
       <ul class="sn-items"><li><a href="#assets" id="tab-assets" class="tab staff-only">Assets</a><ul class="sn-sub"><li><a href="#templates" class="sn-link">Templates</a></li><li><a href="#calcs" class="sn-link">Calculations</a></li><li><a href="#packs" class="sn-link" data-role="engineer">Industry packs</a></li><li><a href="#tagmap" class="sn-link" data-role="engineer">Tag mapping</a></li></ul></li><li><a href="#sources" id="tab-sources" class="tab staff-only">Sources</a><ul class="sn-sub"><li><a href="#new-source" class="sn-link" data-role="engineer">New source</a></li></ul></li></ul></div>
     <div class="sn-group" data-group="business"><button type="button" class="sn-head" aria-expanded="true" title="Business"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="3"/><path d="M2 17c0-3 2.2-5 5-5s5 2 5 5"/><circle cx="14" cy="6" r="2.5"/><path d="M13 11c2.5 0 5 1.5 5 4.5"/></svg><span class="sn-label">Business</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
@@ -136,6 +136,7 @@
 <main id="view-assistant" class="page reports-page assistant-page" hidden></main>
 <main id="view-sat" class="page reports-page sat-page" hidden></main>
 <main id="view-portfolio" class="page reports-page portfolio-page" hidden></main>
+<main id="view-board" class="page reports-page board-page" hidden></main>
 <main id="view-drafts" class="page reports-page drafts-page" hidden></main>
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
@@ -216,6 +217,7 @@
 <script src="/static/support.js"></script>
 <script src="/static/updates.js"></script>
 <script src="/static/portfolio.js"></script>
+<script src="/static/board.js"></script>
 <script src="/static/aiops.js"></script>
 <script src="/static/residents-admin.js"></script>
 <script src="/static/logbook-areas.js"></script>
