@@ -894,6 +894,63 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
         site_admin(who, r["site"])
         return JSONResponse(await bills.edit_line(r["run_id"], await body_obj(request), who["user"]))
 
+    fees = platform.fees
+
+    async def recurring_list(request):
+        who = await auth(request, "admin", tenant=True)
+        if request.method == "POST":
+            b = await body_obj(request)
+            site_admin(who, str(b.get("site") or ""))
+            platform.licensing.require("residents")
+            return JSONResponse(await fees.save_recurring(None, b, who["user"], villas_of_site), status_code=201)
+        sc = scope_of(who)
+        return JSONResponse({"recurring": [r for r in await fees.recurring(request.query_params.get("site")) if sc.everything or sc.site(r["site"], "admin")]})
+
+    async def recurring_one(request):
+        who = await auth(request, "admin", tenant=True)
+        rid = request.path_params["rid"]
+        cur = await store.run(store.get_record, "recurring_charge", rid)
+        if not cur:
+            raise ApiError(404, "NOT_FOUND", f"no recurring charge {rid}")
+        site_admin(who, cur["site"])
+        if request.method == "DELETE":
+            await fees.delete_recurring(rid, who["user"])
+            return JSONResponse({"deleted": rid})
+        b = await body_obj(request)
+        b.pop("site", None)
+        return JSONResponse(await fees.save_recurring(rid, b, who["user"], villas_of_site))
+
+    async def fees_settings_get(request):
+        who = await auth(request, "admin", tenant=True)
+        site_admin(who, request.path_params["site"])
+        return JSONResponse(await fees.settings(request.path_params["site"]))
+
+    async def fees_settings_put(request):
+        who = await auth(request, "admin", tenant=True)
+        site_admin(who, request.path_params["site"])
+        return JSONResponse(await fees.save_settings(request.path_params["site"], await body_obj(request), who["user"]))
+
+    async def collections(request):
+        who = await auth(request, "admin", tenant=True)
+        q = request.query_params
+        site = q.get("site") or ""
+        site_admin(who, site)
+        rep = await fees.collections(site, q.get("from"), q.get("to"))
+        rep.pop("_charges")
+        return JSONResponse(rep)
+
+    async def collections_xlsx(request):
+        who = await auth(request, "admin", tenant=True)
+        q = request.query_params
+        site = q.get("site") or ""
+        site_admin(who, site)
+        rep = await fees.collections(site, q.get("from"), q.get("to"))
+        name = (await store.run(store.get_asset, site) or {}).get("name") or site
+        data = await asyncio.to_thread(fees.workbook, rep, name, platform.performance.tz)
+        await store.run(store.audit, who["user"], "fees.collections-export", site, f"{rep['from']}..{rep['to']}")
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="collections-{site}-{rep["from"]}-{rep["to"]}.xlsx"'})
+
     async def bill_run_issue(request):
         who = await auth(request, "admin", tenant=True)
         r = await bills.get(request.path_params["rid"])
@@ -3309,6 +3366,12 @@ button{{font-size:18px;padding:12px 22px;border:0;border-radius:8px;background:#
         Route("/api/resident/passes/{code}", r_pass_one, methods=["GET", "DELETE"]),
         Route("/api/residents/payment-settings/{site}", payment_settings_get, methods=["GET"]),
         Route("/api/residents/payment-settings/{site}", payment_settings_put, methods=["PUT"]),
+        Route("/api/residents/recurring", recurring_list, methods=["GET", "POST"]),
+        Route("/api/residents/recurring/{rid}", recurring_one, methods=["PUT", "DELETE"]),
+        Route("/api/residents/fees-settings/{site}", fees_settings_get, methods=["GET"]),
+        Route("/api/residents/fees-settings/{site}", fees_settings_put, methods=["PUT"]),
+        Route("/api/residents/collections", collections, methods=["GET"]),
+        Route("/api/residents/collections/xlsx", collections_xlsx, methods=["GET"]),
         Route("/api/residents/tariffs/{site}", tariff_get, methods=["GET"]),
         Route("/api/residents/tariffs/{site}", tariff_put, methods=["PUT"]),
         Route("/api/residents/bills", bill_runs, methods=["GET", "POST"]),

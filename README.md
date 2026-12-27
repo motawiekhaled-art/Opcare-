@@ -254,6 +254,11 @@ the technicians' app — the **Maintenance** tab.
   gas registers, with the lines to check (a meter that went backwards, no readings, far above the compound's median);
   corrections with a reason; issued as one charge per villa, paid in the app like any charge. On the twin it is GC.34.
 
+- Recurring charges, reminders and collections (`daq_platform/fees.py`): the monthly service charge issued by itself on
+  its day, once; reminders 3 days before, on the due date and 7 days after (push, SMS if wanted), each once; the
+  collections report (issued, paid, rate, by kind and by gateway, owed by days past due, the villas that owe) and an Excel
+  workbook for the association's accountant. On the twin it is GC.35.
+
 - Residents' store apps (`apps/residents`, Capacitor): the residents' web app for Google Play and the App Store. One app
   for every compound: it asks once for the compound's address, then talks to that server (which answers the app's
   origins on the residents' routes only). Push through Firebase Cloud Messaging (HTTP v1, the project's service account
