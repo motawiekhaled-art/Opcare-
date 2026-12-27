@@ -20,7 +20,11 @@ choose your company's sign-in. You then use your usual work password.
 
 ## The page
 
-- **The tabs** at the top lead to the parts of the platform you may use. You see only the tabs your role allows.
+- **The menu** down the side (on the left in English, on the right in Arabic) leads to the parts of the platform you may use, grouped by job: Operate, Maintain, Energy and production, Analyse, Reporting, Configure, Business and Administration. You see only what your role allows.
+  - The page you are on is marked, and its sub-pages (for example Energy's utility bills and tariffs) show under it.
+  - Type in **Search the menu** to find a page; Enter opens it.
+  - Close a group you rarely use, or collapse the menu to icons with the arrow beside the search box. The menu remembers both on this computer.
+  - On a phone, the **menu button** at the top opens it.
 - **The live indicator** (Live, Connecting, Offline) shows whether values are arriving right now.
 - **The ع button** switches the whole interface to Arabic. **EN** switches it back.
 - **Your name** opens the password change.
