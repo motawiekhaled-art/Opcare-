@@ -1128,9 +1128,9 @@ def create_app(platform: Platform, tokens: dict[str, dict], demo_info: dict | No
 
     async def resident_file(request):
         name = request.path_params["name"]
-        if name not in ("sw.js", "manifest.webmanifest", "resident.js", "resident.css", "icon-192.png", "icon-512.png", "icon.svg", "logo.png"):
+        if name not in ("sw.js", "manifest.webmanifest", "resident.js", "resident.css", "icon-192.png", "icon-512.png", "icon.svg", "logo.png", "privacy.html"):
             raise ApiError(404, "NOT_FOUND", "no such file")
-        media = {"sw.js": "text/javascript", "resident.js": "text/javascript", "resident.css": "text/css",
+        media = {"sw.js": "text/javascript", "resident.js": "text/javascript", "resident.css": "text/css", "privacy.html": "text/html",
                  "manifest.webmanifest": "application/manifest+json", "icon.svg": "image/svg+xml"}.get(name)
         headers = {"Cache-Control": "no-cache"}
         if name == "sw.js":
