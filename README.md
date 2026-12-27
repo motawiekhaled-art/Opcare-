@@ -329,6 +329,10 @@ faster). Sign in as `admin` / `Opcare@2026` (shown on the sign-in screen). Detai
 from Artifacts. Unzip it and double-click `opcare-demo.html`: the real screens run with a simulated
 substation and pump station, no server needed. Send the file to anyone who should try it.
 Build it locally with `python tools/demo/build_web_demo.py opcare-demo.html`.
+The page takes its screens from `platform/web/index.html`, so it has the same side menu as the platform (left in
+English, right in Arabic, a drawer on a phone). Pages that need the real server (the board, residents, portfolio,
+AI drafts, industry packs, tag lists, two acceptance pages, training, partners, updates and support) are left out
+of its menu: the list is `DEMO_NOT_SERVED` in the build script.
 
 ## Users and sign-in
 
