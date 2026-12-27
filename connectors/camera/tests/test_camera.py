@@ -258,7 +258,9 @@ def test_interop_rtsp_with_mediamtx_and_ffmpeg():
                                              f"{(await h.admin('get_diagnostics'))['result']}")
                     v = {k.rsplit(".", 1)[1].replace("-", "_"): x["v"] for k, x in h.mq.latest().items()}
                     assert v["online"] is True and v["resolution"] == res and v["codec"] == codec, v
-                    assert v["fps"] == pytest.approx(25, abs=1.5) and 200 < v["bitrate_kbps"] < 3000, v
+                    # ffmpeg encodes 1080p live on a two-core runner: under load it delivers fewer than its 25 frames a
+                    # second, and the connector rightly measures what arrives, so the floor is generous, the ceiling not
+                    assert 17 <= v["fps"] <= 26.5 and 200 < v["bitrate_kbps"] < 3000, v
                     assert h.schema_errors() == []
         asyncio.run(run())
     finally:

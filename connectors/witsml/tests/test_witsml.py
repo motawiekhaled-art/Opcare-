@@ -56,7 +56,8 @@ def test_queries_and_parsers():
         assert hs[0].curves[5].mnemonic == "HKLD" and hs[0].curves[5].unit == "kN" and hs[1].index_type == "measured depth"
         code, xml, _ = store.get_from_store("log", S.q_log_data(hs[0], ["HKLD"], hs[0].end, "1.4.1.1"), "returnElements=data-only")
         ld = S.parse_log_data(S.ET.fromstring(xml))
-        assert code == 1 and ld.mnemonics == ["TIME", "HKLD"] and ld.units == ["s", "kN"] and len(ld.rows) == 1
+        # from the header's last row on: that row, plus the next one if the store's 5-second clock ticked in between
+        assert code == 1 and ld.mnemonics == ["TIME", "HKLD"] and ld.units == ["s", "kN"] and 1 <= len(ld.rows) <= 2
         assert S.parse_time(ld.rows[0][0]) == S.parse_time(hs[0].end)
     finally:
         store.stop()
