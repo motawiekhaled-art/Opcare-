@@ -14,32 +14,13 @@
 <body>
 <header class="top">
   <div class="brand">
+    <button type="button" class="btn ghost nav-toggle" id="nav-toggle" aria-label="Menu" aria-controls="sidenav" aria-expanded="false"><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     <img src="/static/opcare-logo.png" alt="Opcare Smart Services" class="logo">
     <span class="divider" aria-hidden="true"></span>
     <div>
       <div class="app-title">Data Acquisition Platform</div>
       <div class="app-sub" id="app-sub">Live values</div>
     </div>
-    <nav class="tabs" aria-label="Main">
-      <a href="#portfolio" id="tab-portfolio" class="tab">Portfolio</a>
-      <a href="#screens" id="tab-screens" class="tab staff-only">Screens</a>
-      <a href="#live" id="tab-live" class="tab">Live values</a>
-      <a href="#alarms" id="tab-alarms" class="tab">Alarms <span id="alarm-badge" class="alarm-badge" hidden aria-live="polite"></span></a>
-      <a href="#reports" id="tab-reports" class="tab staff-only">Reports</a>
-      <a href="#energy" id="tab-energy" class="tab staff-only">Energy</a>
-      <a href="#maintenance" id="tab-maintenance" class="tab staff-only">Maintenance</a>
-      <a href="#production" id="tab-production" class="tab staff-only">Production</a>
-      <a href="#control" id="tab-control" class="tab staff-only">Control</a>
-      <a href="#insights" id="tab-insights" class="tab">Insights</a>
-      <a href="#assistant" id="tab-assistant" class="tab">Assistant</a>
-      <a href="#drafts" id="tab-drafts" class="tab staff-only">Drafts</a>
-      <a href="#sat" id="tab-sat" class="tab staff-only">Acceptance</a>
-      <a href="#assets" id="tab-assets" class="tab staff-only">Assets</a>
-      <a href="#sources" id="tab-sources" class="tab staff-only">Sources</a>
-      <a href="#training" id="tab-training" class="tab partner-ok">Training</a>
-      <a href="#partners" id="tab-partners" class="tab partner-ok" hidden>Partners</a>
-      <a href="#admin" id="tab-admin" class="tab" hidden>Admin</a>
-    </nav>
   </div>
   <div class="top-right">
     <span class="live" id="live" data-state="connecting"><span class="dot" aria-hidden="true"></span><span id="live-text">Connecting</span></span>
@@ -51,6 +32,30 @@
 </header>
 <div id="licence-banner" class="licence-banner" role="status" hidden></div>
 <div class="accent" aria-hidden="true"><span></span><i></i></div>
+<aside class="sidenav" id="sidenav">
+  <div class="sn-top"><input type="search" id="nav-search" class="sn-search" placeholder="Search the menu" aria-label="Search the menu" autocomplete="off">
+    <button type="button" class="btn ghost sn-mini-btn" id="nav-mini" aria-label="Collapse the menu" title="Collapse the menu"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M12 4 6 10l6 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+  <nav class="tabs tree" aria-label="Main">
+    <div class="sn-group" data-group="operate"><button type="button" class="sn-head" aria-expanded="true" title="Operate"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h4l2-6 4 12 2-6h4"/></svg><span class="sn-label">Operate</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+      <ul class="sn-items"><li><a href="#screens" id="tab-screens" class="tab staff-only">Screens</a></li><li><a href="#live" id="tab-live" class="tab">Live values</a></li><li><a href="#alarms" id="tab-alarms" class="tab">Alarms <span id="alarm-badge" class="alarm-badge" hidden aria-live="polite"></span></a><ul class="sn-sub"><li><a href="#alarms-history" class="sn-link">History</a></li><li><a href="#alarms-rules" class="sn-link staff-only">Rules</a></li><li><a href="#alarms-figures" class="sn-link staff-only">Figures</a></li><li><a href="#alarms-notify" class="sn-link staff-only">Notify</a></li></ul></li><li><a href="#control" id="tab-control" class="tab staff-only">Control</a><ul class="sn-sub"><li><a href="#control-grants" class="sn-link" data-role="admin">Control grants</a></li></ul></li></ul></div>
+    <div class="sn-group" data-group="maintain"><button type="button" class="sn-head" aria-expanded="true" title="Maintain"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5a4 4 0 0 0-5 5L3 15l2 2 6.5-6.5a4 4 0 0 0 5-5l-2.5 2.5-2-2z"/></svg><span class="sn-label">Maintain</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+      <ul class="sn-items"><li><a href="#maintenance" id="tab-maintenance" class="tab staff-only">Maintenance</a><ul class="sn-sub"><li><a href="#maintenance-risk" class="sn-link">Failure risk</a></li></ul></li><li><a href="#sat" id="tab-sat" class="tab staff-only">Acceptance</a><ul class="sn-sub"><li><a href="#commissioning" class="sn-link">Commissioning</a></li><li><a href="#gate8" class="sn-link">Gate 8</a></li></ul></li></ul></div>
+    <div class="sn-group" data-group="energy"><button type="button" class="sn-head" aria-expanded="true" title="Energy and production"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2 4 11h5l-1 7 7-9h-5z"/></svg><span class="sn-label">Energy and production</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+      <ul class="sn-items"><li><a href="#energy" id="tab-energy" class="tab staff-only">Energy</a><ul class="sn-sub"><li><a href="#energy-performance" class="sn-link">Performance and savings</a></li><li><a href="#energy-carbon" class="sn-link">Carbon and ESG</a></li><li><a href="#energy-bills" class="sn-link">Utility bills</a></li><li><a href="#energy-meters" class="sn-link">Meters</a></li><li><a href="#energy-tariffs" class="sn-link">Tariffs</a></li></ul></li><li><a href="#production" id="tab-production" class="tab staff-only">Production</a></li></ul></div>
+    <div class="sn-group" data-group="analyse"><button type="button" class="sn-head" aria-expanded="true" title="Analyse"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17h14M5 14v-4M9 14V5M13 14V8M17 14v-2"/></svg><span class="sn-label">Analyse</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+      <ul class="sn-items"><li><a href="#insights" id="tab-insights" class="tab">Insights</a><ul class="sn-sub"><li><a href="#insights-all" class="sn-link">All</a></li><li><a href="#insights-forecasts" class="sn-link">Forecasts</a></li></ul></li><li><a href="#assistant" id="tab-assistant" class="tab">Assistant</a></li><li><a href="#drafts" id="tab-drafts" class="tab staff-only">Drafts</a></li></ul></div>
+    <div class="sn-group" data-group="report"><button type="button" class="sn-head" aria-expanded="true" title="Reporting"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2h7l4 4v12H5zM12 2v4h4M8 10h5M8 13h5"/></svg><span class="sn-label">Reporting</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+      <ul class="sn-items"><li><a href="#reports" id="tab-reports" class="tab staff-only">Reports</a></li></ul></div>
+    <div class="sn-group" data-group="configure"><button type="button" class="sn-head" aria-expanded="true" title="Configure"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="3"/><path d="M10 2v3M10 15v3M2 10h3M15 10h3M4.3 4.3l2.1 2.1M13.6 13.6l2.1 2.1M4.3 15.7l2.1-2.1M13.6 6.4l2.1-2.1"/></svg><span class="sn-label">Configure</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+      <ul class="sn-items"><li><a href="#assets" id="tab-assets" class="tab staff-only">Assets</a><ul class="sn-sub"><li><a href="#templates" class="sn-link">Templates</a></li><li><a href="#calcs" class="sn-link">Calculations</a></li><li><a href="#packs" class="sn-link" data-role="engineer">Industry packs</a></li><li><a href="#tagmap" class="sn-link" data-role="engineer">Tag mapping</a></li></ul></li><li><a href="#sources" id="tab-sources" class="tab staff-only">Sources</a><ul class="sn-sub"><li><a href="#new-source" class="sn-link" data-role="engineer">New source</a></li></ul></li></ul></div>
+    <div class="sn-group" data-group="business"><button type="button" class="sn-head" aria-expanded="true" title="Business"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="7" r="3"/><path d="M2 17c0-3 2.2-5 5-5s5 2 5 5"/><circle cx="14" cy="6" r="2.5"/><path d="M13 11c2.5 0 5 1.5 5 4.5"/></svg><span class="sn-label">Business</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+      <ul class="sn-items"><li><a href="#portfolio" id="tab-portfolio" class="tab">Portfolio</a></li><li><a href="#training" id="tab-training" class="tab partner-ok">Training</a></li><li><a href="#partners" id="tab-partners" class="tab partner-ok" hidden>Partners</a></li></ul></div>
+    <div class="sn-group" data-group="admin"><button type="button" class="sn-head" aria-expanded="true" title="Administration"><svg class="sn-ico" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2 3 5v5c0 4 3 7 7 8 4-1 7-4 7-8V5z"/></svg><span class="sn-label">Administration</span><svg class="sn-caret" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg></button>
+      <ul class="sn-items"><li><a href="#admin" id="tab-admin" class="tab" hidden>Admin</a><ul class="sn-sub"><li><a href="#residents" class="sn-link">Residents</a></li><li><a href="#logbook-areas" class="sn-link">Logbook areas</a></li><li><a href="#updates" class="sn-link">Updates</a></li><li><a href="#support" class="sn-link">Remote support</a></li></ul></li></ul></div>
+    <p class="sn-empty muted" id="nav-empty" hidden>Nothing in the menu matches.</p>
+  </nav>
+</aside>
+<div class="sn-backdrop" id="nav-backdrop" hidden></div>
 
 <main class="layout" id="view-live">
   <section class="panel sources" aria-labelledby="h-sources">
@@ -220,5 +225,6 @@
 <script src="/static/launch.js"></script>
 <script src="/static/gate9.js"></script>
 <script src="/static/lang-btn.js"></script>
+<script src="/static/sidenav.js"></script>
 </body>
 </html>

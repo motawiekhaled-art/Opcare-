@@ -1628,3 +1628,10 @@ window.OpcareI18n.add("ar", {
  "at least one shift.": "وردية واحدة على الأقل.",
  "each shift needs at least one day.": "كل وردية تحتاج إلى يوم واحد على الأقل."
 });
+
+window.OpcareI18n.add("ar", {
+  // the side menu (a tree, on the right in Arabic)
+  "Operate": "التشغيل", "Maintain": "الصيانة والاستلام", "Energy and production": "الطاقة والإنتاج", "Analyse": "التحليل", "Reporting": "التقارير",
+  "Configure": "الإعداد", "Business": "الأعمال", "Search the menu": "ابحث في القائمة", "Collapse the menu": "طيّ القائمة",
+  "Expand the menu": "توسيع القائمة", "Menu": "القائمة", "Nothing in the menu matches.": "لا شيء في القائمة يطابق البحث."
+});
