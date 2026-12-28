@@ -557,7 +557,9 @@
   const SCOPE_TEXT = {1: "Scope 1", 2: "Scope 2", 3: "Scope 3 (residents)"};
   const CAT_TEXT = {stationary: "Fuel burnt on site", mobile: "Vehicles", fugitive: "Refrigerant leaks", electricity: "Electricity", gas: "Natural gas", other: "Other"};
   const QUALITY_TEXT = {metered: "metered", receipts: "receipts", estimated: "estimated"};
+  let co2Shown = 0;   // the newest carbonPage() call; an older one that finishes later must not paint over it
   async function carbonPage(root) {
+    const mine = ++co2Shown;
     await load(true);
     const ov = await api("/api/energy/carbon");
     if (!ov.ok) throw new Error(msg(ov));
@@ -567,6 +569,7 @@
     const inv = q.to > q.from && C.sources.length ? await api(`/api/energy/carbon/inventory?from=${q.from}&to=${q.to}&interval=month`) : null;
     if (inv && !inv.ok) throw new Error(msg(inv));
     const I = inv?.data;
+    if (mine !== co2Shown) return;
     const period = h("form", {class: "panel report-period", id: "co2-period", onsubmit: (e) => { e.preventDefault(); carbonPage(root); }},
       h("label", {class: "field"}, h("span", {}, "From"), h("input", {type: "date", id: "co2-from", value: q.from, onchange: (e) => { q.from = e.target.value; }})),
       h("label", {class: "field"}, h("span", {}, "to (not included)"), h("input", {type: "date", id: "co2-to", value: q.to, onchange: (e) => { q.to = e.target.value; }})),

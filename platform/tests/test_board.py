@@ -111,7 +111,6 @@ def test_board_month_and_pack():
             for lang in ("en", "ar"):
                 st, h, pdf = await asyncio.to_thread(raw, f"{s.base}/api/board/c1/pack?month={month}&lang={lang}", "t-view")
                 assert st == 200 and pdf[:4] == b"%PDF"
-                open(f"/tmp/board-pack-{lang}.pdf", "wb").write(pdf)
                 try:
                     import pdfplumber
                     text = " ".join((pg.extract_text() or "").replace("\n", " ") for pg in pdfplumber.open(io.BytesIO(pdf)).pages)
