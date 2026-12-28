@@ -37,7 +37,9 @@ def test_carbon_page_in_arabic_entry_factor_and_worksheet(tmp_path):
             await pg.wait_for_selector("#co2-entry")
             await pg.fill("#co2-from", str(f))
             await pg.fill("#co2-to", str(t))
+            old_form = await pg.query_selector("#co2-entry")
             await pg.click("#co2-period button[type=submit]")
+            await pg.wait_for_function("(el) => !el.isConnected", arg=old_form)   # redrawn for the chosen period
             before_api = (await s.call("GET", f"/api/energy/carbon/inventory?from={f}&to={t}", token="t-view"))[1]["totals"]["scope1"]
             shows = "v => { const e = document.querySelector('#co2-s1'); return e && Math.abs(parseFloat(e.textContent.replace(/,/g, '')) - v) < 0.051; }"
             await pg.wait_for_function(shows, arg=before_api)          # the chosen period loaded, not the default one still on screen
