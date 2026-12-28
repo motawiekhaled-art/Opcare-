@@ -232,8 +232,9 @@ async def _gui():
         await pg.fill("#sat-new [name=sat_id]", "west-sat")
         await pg.click("#sat-new button[type=submit]")
         await pg.wait_for_selector("#sat-start")
-        assert "Download the protocol (PDF)" in await pg.inner_text("#sat-pdf")
+        assert "Download the protocol (PDF)" in await pg.text_content("#sat-pdf")
         async with pg.expect_download() as dl:
+            await pg.click("#sat-export")   # the file is in the Export menu
             await pg.click("#sat-pdf")
         assert (await dl.value).suggested_filename == "west-sat.pdf"
         await pg.click("#sat-start")

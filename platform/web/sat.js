@@ -76,10 +76,7 @@
     const head = h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#sat", class: "small"}, "Site acceptance"), h("h1", {}, d.title),
       h("p", {class: "muted keep"}, `${d.site} · ${d.client || ""} · ${T("revision")} ${d.revision} · `, h("strong", {id: "sat-status"}, T(d.status)), d.started ? ` · ${T("started")} ${d.started.slice(0, 16).replace("T", " ")}` : "")),
       h("div", {class: "actions"},
-        h("button", {class: "btn", id: "sat-pdf", onclick: async () => {
-          const res = await fetch(`/api/sat/${enc(sid)}/pdf`, {headers: {"Authorization": `Bearer ${token()}`}}); if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
-          const a = h("a", {href: URL.createObjectURL(await res.blob()), download: `${sid}.pdf`}); document.body.append(a); a.click(); a.remove();
-        }}, pdfName),
+        window.OpcareShare.menu({id: "sat-export", files: [{id: "sat-pdf", format: "pdf", label: pdfName, url: `/api/sat/${enc(sid)}/pdf`, name: `${sid}.pdf`}]}),
         d.status === "draft" && can("engineer") ? h("button", {class: "btn primary", id: "sat-start", onclick: () => act("/start")}, "Start the test") : null,
         testing && can("engineer") ? h("button", {class: "btn", id: "sat-evaluate", onclick: () => act("/evaluate")}, "Evaluate from the platform's records") : null,
         testing && can("admin") ? h("button", {class: "btn primary", id: "sat-issue", onclick: () => act("/issue")}, "Issue for signature") : null,

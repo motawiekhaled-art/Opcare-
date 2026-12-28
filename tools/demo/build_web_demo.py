@@ -65,6 +65,7 @@ BANNER_CSS = """
 @media (max-width:900px){.demo-banner{margin-inline-start:0}}
 .demo-banner a{color:#0B57B8}
 #sidenav .demo-off{display:none!important}
+#doc-pdf{display:none!important}
 .demo-banner .b-ar,[dir="rtl"] .demo-banner .b-en{display:none}
 [dir="rtl"] .demo-banner .b-ar{display:inline}
 body{background:#F4F6FA}
@@ -72,7 +73,50 @@ body{background:#F4F6FA}
 """
 
 
-def build() -> str:
+def docs_bundle(images: Path | None = None) -> dict:
+    """The manuals for the "?" button: every chapter's HTML, the index and what the search looks through, made by the
+    platform's own code (daq_platform.manuals). Screenshots are inlined as data: URIs, or, with `images`, written to
+    images/manual-img/<manual>/... beside the page and linked by relative path, so a hosted demo loads each only when
+    its chapter is opened."""
+    from daq_platform.manuals import MANUALS, Library, generated, plain, to_html
+    lib = Library()
+    index = lib.index(MANUALS)
+
+    def picture(manual: str):
+        if images is None:
+            return lambda src: lib.image_uri(manual, src)
+
+        def to_file(src: str) -> str | None:
+            f = lib.image_path(manual, src)
+            if not f:
+                return None
+            rel = Path("manual-img") / manual / src
+            (images / rel).parent.mkdir(parents=True, exist_ok=True)
+            (images / rel).write_bytes(f.read_bytes())
+            return rel.as_posix()
+        return to_file
+
+    chapters, search = {}, []
+    for m in index:
+        for lang, chs in m["languages"].items():
+            for ch in chs:
+                raw = lib._blocks(lib.root / m["manual"] / lang / f"{ch['id']}.md")
+                blocks = [generated(b["name"], lang) if b["t"] == "gen" else b for b in raw]
+                chapters[f"{m['manual']}/{lang}/{ch['id']}"] = {
+                    "manual": m["manual"], "lang": lang, "id": ch["id"], "html": to_html(blocks, picture(m["manual"])),
+                    "title": next((b["text"] for b in blocks if b["t"] == "h" and b["level"] == 1), ch["id"])}
+                section = None
+                for b in raw:                                  # what Library.search reads, block by block
+                    if b["t"] == "h" and b["level"] >= 2:
+                        section = b
+                    text = plain(b.get("text") or " ".join(b.get("items") or []) or " ".join(" ".join(r) for r in b.get("rows", [])))
+                    if text.strip():
+                        search.append([m["manual"], lang, ch["id"], ch["title"], section["id"] if section else None,
+                                       section["text"] if section else None, text, 1 if b["t"] == "h" else 0])
+    return {"manuals": index, "chapters": chapters, "search": search}
+
+
+def build(images: Path | None = None) -> str:
     html = (WEB / "index.html").read_text(encoding="utf-8")
     logo = "data:image/png;base64," + base64.b64encode((WEB / "opcare-logo.png").read_bytes()).decode()
     body = re.search(r"<body[^>]*>(.*)</body>", html, re.S).group(1)
@@ -96,7 +140,8 @@ def build() -> str:
                "window.__DEMO_PREDICTIVE__ = " + (ROOT / "tools" / "demo" / "demo_predictive.json").read_text(encoding="utf-8").strip() + ";\n"
                "window.__DEMO_INSIGHTS__ = " + (ROOT / "tools" / "demo" / "demo_insights.json").read_text(encoding="utf-8").strip() + ";\n"
                "window.__DEMO_ASSETS__ = " + (ROOT / "tools" / "demo" / "demo_assets.json").read_text(encoding="utf-8").strip() + ";")
-    return ("<title>Opcare DAQ Live Demo</title>\n"
+    return ('<meta charset="utf-8">\n'
+            "<title>Opcare DAQ Live Demo</title>\n"
             '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
             f'<link rel="icon" href="{logo}">\n'
             "<style>\n" + (WEB / "style.css").read_text(encoding="utf-8") + (WEB / "hmi.css").read_text(encoding="utf-8") + BANNER_CSS + "</style>\n"
@@ -104,6 +149,8 @@ def build() -> str:
             + body.strip() + "\n"
             + script(catalog)
             + script("window.OPCARE_ENERGY = " + json.dumps({"presets": ENERGY_PRESETS, "utilities": ENERGY_UTILITIES}, ensure_ascii=False) + ";")
+            + '<script type="application/json" id="demo-docs">'
+            + json.dumps(docs_bundle(images), ensure_ascii=False).replace("</", "<\\/") + "</script>\n"
             + script((ROOT / "tools" / "demo" / "web" / "mock-backend.js").read_text(encoding="utf-8"))
             + script(MENU_TRIM)
             + "".join(script((WEB / name).read_text(encoding="utf-8")) for name in gui_scripts(html)))
@@ -118,6 +165,8 @@ def gui_scripts(html: str) -> list[str]:
 
 
 if __name__ == "__main__":
-    out = Path(sys.argv[1] if len(sys.argv) > 1 else "opcare-web-demo.html")
-    out.write_text(build(), encoding="utf-8")
+    # python tools/demo/build_web_demo.py [out.html] [--images]   (--images: the manuals' screenshots as files beside it)
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    out = Path(args[0] if args else "opcare-web-demo.html")
+    out.write_text(build(out.parent if "--images" in sys.argv else None), encoding="utf-8")
     print(f"wrote {out} ({out.stat().st_size // 1024} KB)")

@@ -206,15 +206,9 @@
           h("p", {class: "small"}, `${T("Days past due")}: ` + Object.entries(d.aging).map(([k, v]) => `${T(k)} ${v}`).join(" · ")),
           d.owing.length ? h("p", {class: "small"}, `${T("Owing most")}: ` + d.owing.slice(0, 10).map((o) => `${o.villa_name || o.villa} ${o.amount}`).join(" · ")) : null);
       };
-      const xlsx = async () => {
-        const res = await fetch(`/api/residents/collections/xlsx?${q()}`, {headers: {"Authorization": `Bearer ${token()}`}});
-        if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
-        const url = URL.createObjectURL(await res.blob());
-        const a = h("a", {href: url, download: `collections-${st.site}-${from.value}-${to.value}.xlsx`}); document.body.append(a); a.click(); a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 10000);
-      };
       return h("div", {id: "col"}, h("h3", {}, "Collections"), h("div", {class: "p-row"}, field("From", from), field("To", to),
-        h("button", {type: "button", class: "btn", id: "col-show", onclick: showIt}, "Show"), h("button", {type: "button", class: "btn", id: "col-xlsx", onclick: xlsx}, "Excel for the accountant")), out);
+        h("button", {type: "button", class: "btn", id: "col-show", onclick: showIt}, "Show"), window.OpcareShare.menu({id: "col-export", files: [{id: "col-xlsx", format: "xlsx", label: "Excel for the accountant",
+          url: () => `/api/residents/collections/xlsx?${q()}`, name: () => `collections-${st.site}-${from.value}-${to.value}.xlsx`}]})), out);
     };
     const chargesTable = (d) => h("div", {id: "fees-charges"}, h("h3", {}, "Charges"),
       h("p", {id: "fees-summary"}, `${T("Due")}: ${d.summary.due || "0.00"} EGP (${d.summary.due_count || 0}) · ${T("Paid")}: ${d.summary.paid || "0.00"} EGP (${d.summary.paid_count || 0})`),
@@ -262,19 +256,12 @@
     const sites = [...new Set(list.map((r) => r.site).filter(Boolean))];
     const site = h("input", {name: "site", dir: "ltr", value: sites[0] || "", placeholder: "gc", id: "res-welcome-site"});
     const contact = h("input", {name: "contact", dir: "auto", id: "res-welcome-contact", placeholder: T("Management office: phone, hours")});
-    const get = async (lang) => {
-      const q = new URLSearchParams({site: site.value.trim(), lang, contact: contact.value});
-      const res = await fetch(`/api/residents/welcome?${q}`, {headers: {"Authorization": `Bearer ${token()}`}});
-      if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
-      const url = URL.createObjectURL(await res.blob());
-      const a = h("a", {href: url, download: `residents-welcome-${site.value.trim() || "site"}-${lang}.pdf`}); document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
-    };
     return h("section", {class: "panel", id: "res-welcome-panel"}, h("h2", {}, "Welcome letter"),
       h("p", {class: "muted small"}, T("One page for the owners' association to print and hand out: the app's address with its QR code, how to sign in and install it, what it does. It uses the platform's public address when one is set (Notifications → Channels).")),
       h("div", {class: "p-row"}, field("Site id", site), field("Help line on the letter", contact)),
-      h("div", {class: "actions"}, h("button", {type: "button", class: "btn", id: "res-welcome-en", onclick: () => get("en")}, "Letter (English)"),
-        h("button", {type: "button", class: "btn", id: "res-welcome-ar", onclick: () => get("ar")}, "Letter (Arabic)")));
+      h("div", {class: "actions"}, window.OpcareShare.menu({id: "res-welcome-export", print: false, files: ["en", "ar"].map((lang) => ({id: `res-welcome-${lang}`, format: "pdf", lang,
+        url: () => `/api/residents/welcome?${new URLSearchParams({site: site.value.trim(), lang, contact: contact.value})}`,
+        name: () => `residents-welcome-${site.value.trim() || "site"}-${lang}.pdf`}))})));
   }
 
   function importPanel() {

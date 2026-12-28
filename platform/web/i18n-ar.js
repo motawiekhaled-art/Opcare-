@@ -1633,6 +1633,6 @@ window.OpcareI18n.add("ar", {
 window.OpcareI18n.add("ar", {
   // the side menu (a tree, on the right in Arabic)
   "Operate": "التشغيل", "Maintain": "الصيانة والاستلام", "Energy and production": "الطاقة والإنتاج", "Analyse": "التحليل", "Reporting": "التقارير",
-  "Configure": "الإعداد", "Business": "الأعمال", "Search the menu": "ابحث في القائمة", "Instructions": "التعليمات", "Hide instructions": "إخفاء التعليمات", "Collapse the menu": "طيّ القائمة",
+  "Configure": "الإعداد", "Business": "الأعمال", "Search the menu": "ابحث في القائمة", "Instructions": "التعليمات", "Hide instructions": "إخفاء التعليمات", "Download": "تنزيل", "Print": "طباعة", "Share…": "مشاركة…", "Copy link": "نسخ الرابط", "Link copied.": "نُسخ الرابط.", "Send by e-mail now": "أرسل بالبريد الآن", "file": "ملف", "Collapse the menu": "طيّ القائمة",
   "Expand the menu": "توسيع القائمة", "Menu": "القائمة", "Nothing in the menu matches.": "لا شيء في القائمة يطابق البحث."
 });

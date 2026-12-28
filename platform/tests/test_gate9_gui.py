@@ -34,6 +34,7 @@ def test_gate9_page_in_a_browser(tmp_path):
             assert "not recorded yet" in await pg.inner_text("[data-criterion=load]")
             for lang in ("en", "ar"):
                 async with pg.expect_download() as dl:
+                    await pg.click("#g9-export")   # the file is in the Export menu
                     await pg.click(f"#g9-pdf-{lang}")
                 path = tmp_path / f"g9-{lang}.pdf"
                 await (await dl.value).save_as(path)

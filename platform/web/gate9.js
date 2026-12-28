@@ -30,15 +30,6 @@
   const field = (label, input) => h("label", {class: "field"}, h("span", {}, T(label)), input);
   let day = "";
 
-  async function download(lang) {
-    const q = new URLSearchParams({lang}); if (day) q.set("date", day);
-    const res = await fetch(`/api/gate9/report?${q}`, {headers: {"Authorization": `Bearer ${token()}`}});
-    if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
-    const url = URL.createObjectURL(await res.blob());
-    const a = h("a", {href: url, download: `gate9-${day || "last-24h"}-${lang}.pdf`}); document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
-  }
-
   async function render(root) {
     const r = await api(`/api/gate9${day ? `?date=${day}` : ""}`);
     if (!r.ok) { root.replaceChildren(h("p", {class: "error"}, msg(r))); return; }
@@ -59,8 +50,9 @@
       h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#reports", class: "small"}, T("Reports")), h("h1", {}, T("Phase 9 done (Gate 9)")),
         h("p", {class: "muted"}, T("Gate 9 passes on a day when the stored keys are sealed, the portfolio is kept up, residents are served and every AI draft is under a person's control, with 300 residents using the app at once and the security review of the new surfaces passed."))),
         h("div", {class: "actions"}, field("The day", pick),
-          h("button", {type: "button", class: "btn", id: "g9-pdf-en", onclick: () => download("en")}, T("Report (English)")),
-          h("button", {type: "button", class: "btn", id: "g9-pdf-ar", onclick: () => download("ar")}, T("Report (Arabic)")))),
+          window.OpcareShare.menu({id: "g9-export", files: ["en", "ar"].map((lang) => ({id: `g9-pdf-${lang}`, format: "pdf", lang,
+            url: () => { const q = new URLSearchParams({lang}); if (day) q.set("date", day); return `/api/gate9/report?${q}`; },
+            name: () => `gate9-${day || "last-24h"}-${lang}.pdf`}))}))),
       h("section", {class: "panel"}, h("div", {class: "report-figs", id: "gate9-verdict"},
         h("div", {class: `rfig ${g.signed ? "ok" : g.ready ? "" : "bad"}`}, h("div", {class: "rfig-label"}, "Gate 9"), h("div", {class: "rfig-val", id: "gate9-status"}, verdict)),
         h("div", {class: "rfig"}, h("div", {class: "rfig-label"}, T("The day judged")), h("div", {class: "rfig-val rfig-window", translate: "no"}, `${g.window.from} – ${g.window.to}`)),

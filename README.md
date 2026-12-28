@@ -295,6 +295,13 @@ the technicians' app — the **Maintenance** tab.
   changes to them; a paragraph that reports state (a report's period, the revision being edited) has class `keep` and
   stays visible. The **?** button in the header still opens the manual for the page. On the twin it is GC.39.
 
+- One **Export** button per report (`platform/web/share.js`): instead of a row of buttons, a menu with the files in
+  each format and language (PDF and Excel, English and Arabic; Word where a report offers it), **Print**, **Share…**
+  (the PDF in the page's language, on devices that share files: WhatsApp, e-mail) and **Copy link**, plus **Send by
+  e-mail now** where the report sends. Used by reports and sent reports, the board pack, the portfolio's monthly
+  report, Gate 9, the residents' welcome letter, the SAT, the monthly benefit report, the GHG worksheet, the savings
+  workbook and the collections workbook. Keyboard: arrows, Home/End, Esc. On the twin it is GC.40.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:
@@ -339,6 +346,10 @@ The page takes its screens from `platform/web/index.html`, so it has the same si
 English, right in Arabic, a drawer on a phone). Pages that need the real server (the board, residents, portfolio,
 AI drafts, industry packs, tag lists, two acceptance pages, training, partners, updates and support) are left out
 of its menu: the list is `DEMO_NOT_SERVED` in the build script.
+The manuals are built into the page (from `docs/manuals` with the platform's own `daq_platform.manuals`), so the **?**
+button opens the chapter for the page and its search works without a server; `--images` writes the screenshots as files
+beside the page (`manual-img/`) instead of inlining them, for a hosted copy. Report files (PDF, Excel) need the
+platform: in the demo the Export menu's downloads say so and Print works.
 
 ## Users and sign-in
 
