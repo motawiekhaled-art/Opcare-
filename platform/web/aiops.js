@@ -50,7 +50,7 @@
     }
     const head = h("div", {class: "page-head"}, h("div", {}, h("h1", {}, T("Drafts")),
         h("p", {class: "muted"}, T("Drafts made from the site's data. Nothing is done until a person approves; nothing is written to equipment.")),
-        h("p", {class: "muted", id: "dr-model"}, s.model_ready ? `${T("Rewritten by")} ${s.model}${s.polish ? "" : ` (${T("off")})`}` : T("No language model: the drafts are written by rules."))),
+        h("p", {class: "muted keep", id: "dr-model"}, s.model_ready ? `${T("Rewritten by")} ${s.model}${s.polish ? "" : ` (${T("off")})`}` : T("No language model: the drafts are written by rules."))),
       rank >= 2 ? h("div", {class: "actions"},
         h("button", {type: "button", class: "btn", id: "dr-triage", onclick: () => make("triage")}, T("Triage the alarm burst")),
         area,

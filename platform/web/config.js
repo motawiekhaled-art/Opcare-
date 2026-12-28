@@ -231,7 +231,7 @@
         `Next: ${STEPS[st.step]}`) : h("button", {type: "button", class: "btn primary", id: "save", disabled: !st.check?.ok, onclick: save},
         st.mode === "edit" ? "Save changes" : "Create source"));
     root.replaceChildren(h("div", {class: "page-head"}, h("div", {}, h("h1", {}, title),
-      h("p", {class: "muted"}, st.mode === "edit" ? `${st.cfg.source_id} · revision ${st.cfg.revision}` : "Add a data source in four steps."))),
+      h("p", {class: st.mode === "edit" ? "muted keep" : "muted"}, st.mode === "edit" ? `${st.cfg.source_id} · revision ${st.cfg.revision}` : "Add a data source in four steps."))),
       tracker, h("div", {class: "panel editor-body"}, body), footer);
   }
   function maxReachable() {

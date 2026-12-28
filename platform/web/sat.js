@@ -74,7 +74,7 @@
     const g = d.status === "signed" || d.status === "issued" ? (await api(`/api/sat/${enc(sid)}/gate`)).data : null;
     const pdfName = {draft: "Download the protocol (PDF)", testing: "Download progress (PDF)", issued: "Download for signature (PDF)", signed: "Download the signed SAT (PDF)"}[d.status];
     const head = h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#sat", class: "small"}, "Site acceptance"), h("h1", {}, d.title),
-      h("p", {class: "muted"}, `${d.site} · ${d.client || ""} · ${T("revision")} ${d.revision} · `, h("strong", {id: "sat-status"}, T(d.status)), d.started ? ` · ${T("started")} ${d.started.slice(0, 16).replace("T", " ")}` : "")),
+      h("p", {class: "muted keep"}, `${d.site} · ${d.client || ""} · ${T("revision")} ${d.revision} · `, h("strong", {id: "sat-status"}, T(d.status)), d.started ? ` · ${T("started")} ${d.started.slice(0, 16).replace("T", " ")}` : "")),
       h("div", {class: "actions"},
         h("button", {class: "btn", id: "sat-pdf", onclick: async () => {
           const res = await fetch(`/api/sat/${enc(sid)}/pdf`, {headers: {"Authorization": `Bearer ${token()}`}}); if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }

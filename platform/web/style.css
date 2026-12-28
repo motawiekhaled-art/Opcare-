@@ -209,6 +209,14 @@ body.kiosk > main { margin-inline-start: 0; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .page-head h1 { margin: 0; font-size: 22px; color: var(--ink); }
 .page-head p { margin: 4px 0 0; }
+/* instructions behind a button (help.js) */
+.page-head h1 { display: inline-block; vertical-align: middle; }
+.ins-btn { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 10px; vertical-align: middle; min-height: 30px; padding: 3px 11px; border: 1px solid var(--blue-line); border-radius: 999px; background: #fff; color: var(--blue); font-size: 13px; font-weight: 600; cursor: pointer; }
+.ins-btn:hover, .ins-btn.on { background: var(--blue-soft); }
+.ins-panel { flex-basis: 100%; margin-top: 8px; padding: 10px 14px; background: var(--blue-soft); border: 1px solid var(--blue-line); border-radius: var(--radius); color: var(--text); line-height: 1.5; }
+.page-head .ins-panel p { margin: 0 0 6px; }
+.page-head .ins-panel p:last-child { margin-bottom: 0; }
+@media print { .ins-btn { display: none !important; } }
 a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 .btn.danger-ghost { color: var(--bad); }

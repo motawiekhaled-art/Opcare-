@@ -83,7 +83,7 @@
 
   async function oeePage(root) {
     if (!OV.lines.length) {
-      put(root, h("div", {class: "page-head"}, h("div", {}, h("h1", {}, "Production"), h("p", {class: "muted"}, "No production line is set up yet. An engineer defines a line: its running signal, its counters, its nameplate speed and its shifts."))),
+      put(root, h("div", {class: "page-head"}, h("div", {}, h("h1", {}, "Production"), h("p", {class: "muted keep"}, "No production line is set up yet. An engineer defines a line: its running signal, its counters, its nameplate speed and its shifts."))),
         h("p", {}, h("a", {class: "btn", href: `#production-log-${enc(OV.areas_all[0]?.area_id || "")}`}, "Shift logbook")));
       return;
     }

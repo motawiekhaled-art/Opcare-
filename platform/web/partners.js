@@ -55,7 +55,7 @@
     put(root, 
       pid ? h("p", {}, h("a", {href: "#partners"}, "← Partners")) : null,
       h("div", {class: "page-head"}, h("div", {}, h("h1", {translate: "no"}, d.partner.name),
-        h("p", {class: "muted"}, L().t("Partner tier: {t}", {t: L().t(d.partner.tier)}), d.partner.country ? ` · ${d.partner.country}` : ""))),
+        h("p", {class: "muted keep"}, L().t("Partner tier: {t}", {t: L().t(d.partner.tier)}), d.partner.country ? ` · ${d.partner.country}` : ""))),
       h("section", {class: "panel", id: "p-customers"}, h("h2", {}, `${L().t("Customers")} · ${d.customers.length}`),
         d.customers.length ? d.customers.map((c) => customerCard(c, admin)) : h("p", {class: "muted"}, "Opcare has not given you a customer yet.")),
       h("section", {class: "panel", id: "p-requests"}, h("h2", {}, `${L().t("Licence requests")} · ${d.licence_requests.length}`),

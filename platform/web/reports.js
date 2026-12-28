@@ -144,7 +144,7 @@
     put(root, 
       h("div", {class: "page-head"},
         h("div", {}, h("a", {href: "#reports", class: "small"}, "Reports"), h("h1", {translate: "no"}, pick(rep, "name")),
-          h("p", {class: "muted"}, PERIOD_TEXT[rep.period], " · ", h("span", {}, "times in"), " ", h("span", {translate: "no"}, st.timezone))),
+          h("p", {class: "muted keep"}, PERIOD_TEXT[rep.period], " · ", h("span", {}, "times in"), " ", h("span", {translate: "no"}, st.timezone))),
         can("engineer") ? h("div", {class: "actions"}, h("a", {class: "btn ghost", href: `#report-edit-${enc(rid)}`}, "Edit")) : null),
       h("div", {class: "panel report-toolbar"}, picker, files), out);
     async function show() {
@@ -172,7 +172,7 @@
     const d = r.data.doc;
     put(root, 
       h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#reports", class: "small"}, "Reports"), h("h1", {translate: "no"}, pick(d, "name")),
-        h("p", {class: "muted"}, h("span", {}, "Made"), " ", h("span", {translate: "no"}, new Date(r.data.created).toLocaleString(L().locale, {dateStyle: "medium", timeStyle: "short"})),
+        h("p", {class: "muted keep"}, h("span", {}, "Made"), " ", h("span", {translate: "no"}, new Date(r.data.created).toLocaleString(L().locale, {dateStyle: "medium", timeStyle: "short"})),
           " · ", r.data.trigger === "schedule" ? "on schedule" : "by hand")),
         h("div", {class: "actions"}, ["pdf", "xlsx"].map((f) => ["ar", "en"].map((lang) => h("button", {type: "button", class: "btn ghost small",
           onclick: () => download(`/api/report-runs/${enc(run)}/file?format=${f}&lang=${lang}`, `${d.report_id}-${d.period.from.slice(0, 10)}.${f}`)},
