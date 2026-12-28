@@ -40,7 +40,7 @@
     return list(root);
   }
 
-  const head = (title, sub) => h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#maintenance", class: "small"}, "Maintenance"), h("h1", {}, title), sub ? h("p", {class: "muted"}, sub) : null));
+  const head = (title, sub, keep) => h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#maintenance", class: "small"}, "Maintenance"), h("h1", {}, title), sub ? h("p", {class: keep ? "muted keep" : "muted"}, sub) : null));  // keep: facts, not instructions (stay visible)
 
   async function list(root) {
     const [r, wo] = await Promise.all([api("/api/predictive"), api("/api/work-orders?state=requested")]);
@@ -92,7 +92,7 @@
     if (aid === "backtest") return backtest(root);
     const r = await api(`/api/predictive/assets/${enc(aid)}`); if (!r.ok) throw new Error(msg(r));
     const a = r.data;
-    put(root, head(pick(a, "name") || a.asset_id, `${T(a.profile)} · ${T("failure rate of this type")}: ${a.failure_rate} ${T("per year")} · ${a.failures} ${T("failures recorded on this asset")}`),
+    put(root, head(pick(a, "name") || a.asset_id, `${T(a.profile)} · ${T("failure rate of this type")}: ${a.failure_rate} ${T("per year")} · ${a.failures} ${T("failures recorded on this asset")}`, true),
       h("section", {class: "panel", id: "pm-detail", "data-band": a.band},
         h("p", {}, h("span", {class: `chip pm-${a.band}`}, T(BAND[a.band])), " ", h("b", {translate: "no"}, riskPct(a.risk)), " ", T("risk of failure in the next 30 days"),
           a.health !== null && a.health !== undefined ? [" · ", T("health"), " ", h("b", {translate: "no"}, String(a.health))] : "",
@@ -113,7 +113,7 @@
     const b = r.data;
     if (!b || !b.score) return put(root, head("Failure risk: backtest"), h("section", {class: "panel"}, h("p", {class: "muted"}, "No backtest saved yet.")));
     const s = b.score;
-    put(root, head("Failure risk: backtest", `${T("Target")}: ≥ ${pct(b.targets.flagged)} ${T("of failures flagged at least")} ${b.targets.lead_days} ${T("days ahead")}; ≤ ${b.targets.false_per_asset_quarter} ${T("false flag per asset per quarter")}.`),
+    put(root, head("Failure risk: backtest", `${T("Target")}: ≥ ${pct(b.targets.flagged)} ${T("of failures flagged at least")} ${b.targets.lead_days} ${T("days ahead")}; ≤ ${b.targets.false_per_asset_quarter} ${T("false flag per asset per quarter")}.`, true),
       h("section", {class: "panel", id: "pm-backtest"},
         h("p", {}, h("span", {class: `chip ${b.passed ? "sat-pass" : "sat-fail"}`}, b.passed ? T("Meets target") : T("Below target")), " ",
           `${s.flagged}/${s.failures} ${T("failures flagged")} (${pct(s.flagged_share)}), ${T("median lead")} ${s.median_lead_days} ${T("days")}; ${s.false_flags} ${T("false flags")} / ${s.asset_quarters} ${T("asset-quarters")}`),

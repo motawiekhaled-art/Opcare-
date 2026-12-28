@@ -72,6 +72,13 @@ def test_web_demo_side_menu_in_a_browser(tmp_path):
                 hrefs = await page.evaluate("""() => [...document.querySelectorAll('#sidenav a')]
                     .filter((a) => !a.closest('.demo-off')).map((a) => a.getAttribute('href'))""")
                 assert "#live" in hrefs and "#board" not in hrefs
+                # the demo notice is one line; its instructions open from a button, closed at first
+                banner = await page.evaluate("""() => { const b = document.querySelector('.demo-banner .ins-btn');
+                    const p = document.querySelector('.demo-banner .ins-panel');
+                    return {btn: !!b, open: b && b.getAttribute('aria-expanded'), hidden: !!p && p.hidden} }""")
+                assert banner == {"btn": True, "open": "false", "hidden": True}, banner
+                await page.click(".demo-banner .ins-btn")
+                assert await page.is_visible(".demo-banner .ins-panel")
                 for h in hrefs:
                     await page.evaluate(f"location.hash = '{h}'")
                     await page.wait_for_timeout(250)

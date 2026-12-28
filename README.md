@@ -289,6 +289,12 @@ the technicians' app — the **Maintenance** tab.
   messages and residents' sign-in codes both use it. On the twin it is
   GC.32.
 
+- Instructions behind a button (`platform/web/help.js`): every page opens with its title, not a paragraph of how-to.
+  The explanation under a page's title is folded into a panel that an **Instructions** button (ⓘ) beside the title
+  opens and closes, closed by default and remembered per module in the browser. It works on every module without
+  changes to them; a paragraph that reports state (a report's period, the revision being edited) has class `keep` and
+  stays visible. The **?** button in the header still opens the manual for the page. On the twin it is GC.39.
+
 ## Production (Phase 4)
 
 `docs/production/oee-and-shift-logbook.md` covers the **Production** tab:

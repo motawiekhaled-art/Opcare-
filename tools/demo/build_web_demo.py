@@ -34,16 +34,19 @@ def _ntcip_table() -> dict:
         out[oid[len(ntcip.DEVICES) + 1:]] = [o.name, o.profile, o.unit, o.scale, miss, {str(k): v for k, v in o.enum.items()} if o.enum else None]
     return out
 
-BANNER = ('<div class="demo-banner" role="note"><span class="b-en"><strong>Interactive demo</strong> &middot; simulated devices run in your '
-          'browser; changes reset when you reload. Use the menu on the side (on the right in Arabic) to move around: '
+BANNER = ('<div class="demo-banner" role="note" data-help="demo"><span class="help-title"><strong><span class="b-en">Interactive demo</span><span class="b-ar" lang="ar">عرض تفاعلي</span></strong>'
+          '<span class="b-en"> &middot; simulated devices; changes reset when you reload.</span>'
+          '<span class="b-ar" lang="ar"> &middot; أجهزة محاكاة، وتعود التغييرات كما كانت عند إعادة التحميل.</span></span>'
+          '<span class="help-text"><span class="b-en">Use the menu on the side (on the right in Arabic) to move around: '
           '<b>Operate</b> for screens, live values and alarms; <b>Maintain</b> for work orders and failure risk; '
-          '<b>Energy and production</b>; <b>Analyse</b> for insights and the assistant; <b>Reporting</b>. To connect a device, open <a href="#new-source">+ New source</a> '
-          'and pick an industry and a protocol, for example Energy &amp; Utilities &rarr; Modbus TCP (pump station) '
-          '&rarr; &ldquo;Use these settings&rdquo;.</span>'
-          '<span class="b-ar" lang="ar"><strong>عرض تفاعلي</strong> &middot; الأجهزة المحاكاة تعمل في متصفحك، وتعود التغييرات '
-          'كما كانت عند إعادة التحميل. استخدم القائمة الجانبية للتنقل: <b>التشغيل</b> للشاشات والقيم الحية والإنذارات، '
-          '<b>الصيانة والاستلام</b> لأوامر العمل ومخاطر الأعطال، و<b>الطاقة والإنتاج</b>، و<b>التحليل</b> للرؤى والمساعد، و<b>التقارير</b>. ولربط جهاز افتح '
-          '<a href="#new-source">+ مصدر جديد</a> واختر القطاع والبروتوكول.</span></div>')
+          '<b>Energy and production</b>; <b>Analyse</b> for insights and the assistant; <b>Reporting</b>. To connect a device, '
+          'open <a href="#new-source">+ New source</a> and pick an industry and a protocol, for example Energy &amp; Utilities '
+          '&rarr; Modbus TCP (pump station) &rarr; &ldquo;Use these settings&rdquo;. Each page has its own '
+          '<b>Instructions</b> button beside its title.</span>'
+          '<span class="b-ar" lang="ar">استخدم القائمة الجانبية للتنقل: <b>التشغيل</b> للشاشات والقيم الحية والإنذارات، '
+          'و<b>الصيانة والاستلام</b> لأوامر العمل ومخاطر الأعطال، و<b>الطاقة والإنتاج</b>، و<b>التحليل</b> للرؤى والمساعد، '
+          'و<b>التقارير</b>. ولربط جهاز افتح <a href="#new-source">+ مصدر جديد</a> واختر القطاع والبروتوكول. ولكل صفحة زر '
+          '<b>التعليمات</b> بجانب عنوانها.</span></span></div>')
 # Menu entries whose pages need the real platform server: the in-browser stand-in (mock-backend.js) has no data for
 # them yet, so the demo leaves them out of the side menu rather than open a page that shows "No route".
 DEMO_NOT_SERVED = ["#commissioning", "#gate8", "#drafts", "#board", "#packs", "#tagmap", "#portfolio", "#training",
@@ -56,7 +59,9 @@ MENU_TRIM = ("(function () {\n"
              " if (!g.querySelector('.sn-items > li:not(.demo-off)')) g.classList.add('demo-off'); });\n"
              "})();")
 BANNER_CSS = """
-.demo-banner{background:#FFF7E0;color:#5A4300;border-bottom:1px solid #F0D58A;padding:8px 24px;font-size:13px;line-height:1.4;margin-inline-start:var(--nav-w)}
+.demo-banner{background:#FFF7E0;color:#5A4300;border-bottom:1px solid #F0D58A;padding:6px 24px;font-size:13px;line-height:1.4;margin-inline-start:var(--nav-w)}
+.demo-banner .ins-btn{min-height:26px;padding:1px 10px}
+.demo-banner .ins-panel{background:#fff;border-color:#F0D58A;color:#5A4300;margin-top:6px}
 @media (max-width:900px){.demo-banner{margin-inline-start:0}}
 .demo-banner a{color:#0B57B8}
 #sidenav .demo-off{display:none!important}
