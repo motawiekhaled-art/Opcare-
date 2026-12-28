@@ -51,12 +51,12 @@ def test_web_demo_side_menu_in_a_browser(tmp_path):
     out = tmp_path / "demo.html"
     out.write_text(_load().build(), encoding="utf-8")
 
-    async def sign_in(page):
-        if await page.is_visible("#login-user"):
-            await page.fill("#login-user", "admin")
-            await page.fill("#login-pass", "Opcare@2026")
-            await page.click("#login-form button[type=submit]")
-            await page.wait_for_function("() => document.getElementById('login').hidden")
+    async def sign_in(page):   # the demo always opens on its sign-in form (data lives in the page)
+        await page.wait_for_selector("#login-user", state="visible")
+        await page.fill("#login-user", "admin")
+        await page.fill("#login-pass", "Opcare@2026")
+        await page.click("#login-form button[type=submit]")
+        await page.wait_for_function("() => document.getElementById('login').hidden")
 
     async def run():
         async with pw.async_playwright() as p:
@@ -77,8 +77,8 @@ def test_web_demo_side_menu_in_a_browser(tmp_path):
                     await page.wait_for_timeout(250)
                     text = await page.evaluate("() => ([...document.querySelectorAll('main')].find((m) => !m.hidden) || {}).innerText || ''")
                     assert "No route" not in text, h
-                await page.click("#lang-btn")
-                await page.wait_for_load_state()
+                async with page.expect_navigation():   # the language button reloads the page
+                    await page.click("#lang-btn")
                 await sign_in(page)
                 await page.wait_for_function("() => document.documentElement.dir === 'rtl'")
                 box = await page.evaluate("() => document.getElementById('sidenav').getBoundingClientRect().toJSON()")
