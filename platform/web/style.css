@@ -209,6 +209,9 @@ body.kiosk > main { margin-inline-start: 0; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .page-head h1 { margin: 0; font-size: 22px; color: var(--ink); }
 .page-head p { margin: 4px 0 0; }
+/* no side menu while the sign-in screen shows (sidenav.js sets body.signed-out) */
+body.signed-out .sidenav, body.signed-out .nav-backdrop, body.signed-out #nav-toggle { display: none !important; }
+body.signed-out main, body.signed-out .demo-banner { margin-inline-start: 0; }
 /* instructions behind a button (help.js) */
 .page-head h1 { display: inline-block; vertical-align: middle; }
 .ins-btn { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 10px; vertical-align: middle; min-height: 30px; padding: 3px 11px; border: 1px solid var(--blue-line); border-radius: 999px; background: #fff; color: var(--blue); font-size: 13px; font-weight: 600; cursor: pointer; }

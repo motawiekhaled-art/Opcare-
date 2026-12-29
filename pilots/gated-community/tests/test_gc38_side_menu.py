@@ -3,7 +3,8 @@
 The menu is a tree grouped by job, on the right in Arabic (left in English). On the twin, a compound operator:
 1. signs in in Arabic and sees the menu on the right, without the groups an operator may not open (Administration);
 2. finds Maintenance by typing in the menu's search, opens it with Enter, then its Failure risk sub-page;
-3. on a phone, opens the menu from the right, picks Alarms, and the drawer closes on the alarm list.
+3. on a phone, opens the menu from the right, picks Alarms, and the drawer closes on the alarm list;
+4. before signing in and after signing out, the sign-in screen shows no menu (desk and phone).
 Screenshots: pilots/gated-community/out/menu/ (not committed).
 
 Run from the repository root:  python -m pytest pilots -q
@@ -39,8 +40,13 @@ def test_operator_finds_pages_through_the_side_menu(gc):
     pw = pytest.importorskip("playwright.async_api")
     OUT.mkdir(parents=True, exist_ok=True)
 
+    async def no_menu(pg):
+        await pg.wait_for_selector("#login-user", state="visible")
+        assert not await pg.is_visible("#sidenav") and not await pg.is_visible("#nav-toggle")
+
     async def sign_in(pg):
         await pg.goto(p.base + "/?lang=ar")
+        await no_menu(pg)
         await pg.fill("#login-user", "operator1")
         await pg.fill("#login-pass", PASSWORD)
         await pg.click("#login-btn")
@@ -84,6 +90,15 @@ def test_operator_finds_pages_through_the_side_menu(gc):
             await ph.click("#tab-alarms")
             await ph.wait_for_function("location.hash === '#alarms' && !document.body.classList.contains('nav-open')")
             await ph.wait_for_selector("#view-alarms:not([hidden])")
+
+            # 4 signing out: the sign-in screen again, without the menu; signing back in brings it back
+            await pg.click("#signout")
+            await no_menu(pg)
+            await pg.screenshot(path=str(OUT / "signed-out.png"))
+            await pg.fill("#login-user", "operator1")
+            await pg.fill("#login-pass", PASSWORD)
+            await pg.click("#login-btn")
+            await pg.wait_for_selector("#sidenav", state="visible")
             assert errors == [], errors
             await browser.close()
 
