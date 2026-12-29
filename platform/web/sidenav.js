@@ -146,6 +146,16 @@
   window.addEventListener("resize", place);
   window.addEventListener("scroll", place, {passive: true});
   new MutationObserver(place).observe($("licence-banner") || document.body, {attributes: true, attributeFilter: ["hidden"]});
+  // no menu before sign-in: while the sign-in screen shows, the menu (and the phone's menu button) are hidden, so
+  // the page shows only the sign-in card and does not list the modules to someone who has not signed in
+  const login = $("login");
+  const signedOut = () => {
+    const out = !!login && !login.hidden;
+    document.body.classList.toggle("signed-out", out);
+    if (out && document.body.classList.contains("nav-open")) closeDrawer();
+  };
+  if (login) new MutationObserver(signedOut).observe(login, {attributes: true, attributeFilter: ["hidden"]});
+  signedOut();
   place();
   permit();
 })();

@@ -209,6 +209,9 @@ body.kiosk > main { margin-inline-start: 0; }
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
 .page-head h1 { margin: 0; font-size: 22px; color: var(--ink); }
 .page-head p { margin: 4px 0 0; }
+/* no side menu while the sign-in screen shows (sidenav.js sets body.signed-out) */
+body.signed-out .sidenav, body.signed-out .nav-backdrop, body.signed-out #nav-toggle { display: none !important; }
+body.signed-out main, body.signed-out .demo-banner { margin-inline-start: 0; }
 /* instructions behind a button (help.js) */
 .page-head h1 { display: inline-block; vertical-align: middle; }
 .page-head > div > a.small { display: block; width: fit-content; }   /* the breadcrumb stays above the title */
