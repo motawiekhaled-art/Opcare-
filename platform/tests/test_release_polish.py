@@ -103,6 +103,7 @@ def test_welcome_letter_and_fallback_in_a_browser(tmp_path):
             await pg.fill("#res-welcome-site", sites[0] if sites else "")
             for lang in ("en", "ar"):
                 async with pg.expect_download() as dl:
+                    await pg.click("#res-welcome-export")   # the file is in the Export menu
                     await pg.click(f"#res-welcome-{lang}")
                 path = tmp_path / f"w-{lang}.pdf"
                 await (await dl.value).save_as(path)

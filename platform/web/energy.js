@@ -434,11 +434,8 @@
       figs, notes.length ? h("ul", {class: "small"}, notes) : null,
       cumChart(sv),
       h("div", {class: "toolbar"},
-        h("button", {type: "button", class: "btn", id: "workbook", onclick: async () => {
-          const res = await fetch(`/api/energy/baselines/${enc(b.baseline_id)}/workbook?from=${sv.from}&to=${sv.to}`, {headers: {"Authorization": `Bearer ${token()}`}});
-          if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
-          const a = h("a", {href: URL.createObjectURL(await res.blob()), download: `savings-${b.baseline_id}-${sv.from}-${sv.to}.xlsx`}); document.body.append(a); a.click(); a.remove();
-        }}, "Engineer's workbook (Excel)"),
+        window.OpcareShare.menu({id: "savings-export", files: [{id: "workbook", format: "xlsx", label: "Engineer's workbook (Excel)",
+          url: `/api/energy/baselines/${enc(b.baseline_id)}/workbook?from=${sv.from}&to=${sv.to}`, name: `savings-${b.baseline_id}-${sv.from}-${sv.to}.xlsx`}]}),
         can("engineer") ? h("a", {class: "btn", href: `#energy-baseline-${enc(b.baseline_id)}`}, "Edit the baseline") : null),
       h("details", {}, h("summary", {}, "Interval by interval"), h("div", {class: "table-wrap"}, h("table", {class: "grid compact", id: "savings-table"},
         h("thead", {}, h("tr", {}, [L().t("From"), ...names, L().t("Adjusted baseline"), L().t("Metered"), L().t("Savings"), L().t("Cumulative")].map((x) => h("th", {scope: "col"}, x)))),
@@ -574,11 +571,8 @@
       h("label", {class: "field"}, h("span", {}, "From"), h("input", {type: "date", id: "co2-from", value: q.from, onchange: (e) => { q.from = e.target.value; }})),
       h("label", {class: "field"}, h("span", {}, "to (not included)"), h("input", {type: "date", id: "co2-to", value: q.to, onchange: (e) => { q.to = e.target.value; }})),
       h("button", {type: "submit", class: "btn primary"}, "Show"),
-      I ? h("button", {type: "button", class: "btn", id: "co2-worksheet", onclick: async () => {
-        const res = await fetch(`/api/energy/carbon/worksheet?from=${q.from}&to=${q.to}`, {headers: {"Authorization": `Bearer ${token()}`}});
-        if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
-        const a = h("a", {href: URL.createObjectURL(await res.blob()), download: `ghg-inventory-${q.from}-${q.to}.xlsx`}); document.body.append(a); a.click(); a.remove();
-      }}, "GHG worksheet (Excel)") : null);
+      I ? window.OpcareShare.menu({id: "co2-export", files: [{id: "co2-worksheet", format: "xlsx", label: "GHG worksheet (Excel)",
+        url: () => `/api/energy/carbon/worksheet?from=${q.from}&to=${q.to}`, name: () => `ghg-inventory-${q.from}-${q.to}.xlsx`}]}) : null);
     const t = I?.totals;
     const cards = t ? h("div", {class: "report-figs", id: "co2-totals"},
       [["Scope 1", t.scope1, "co2-s1"], ["Scope 2, location-based", t.scope2_location, "co2-s2l"], ["Scope 2, market-based", t.scope2_market, "co2-s2m"],

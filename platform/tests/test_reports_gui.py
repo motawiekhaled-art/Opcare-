@@ -41,6 +41,7 @@ def test_reports_page_in_arabic_downloads_and_the_editor(tmp_path):
             assert left == set(), f"English left on the report page: {left}"
             await pg.screenshot(path="/tmp/report-ar.png", full_page=True)
             async with pg.expect_download() as dl:
+                await pg.click("#report-export")   # the file is in the Export menu
                 await pg.click("[data-file='pdf-ar']")
             path = tmp_path / "r.pdf"
             await (await dl.value).save_as(path)

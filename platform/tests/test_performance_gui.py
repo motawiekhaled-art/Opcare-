@@ -44,6 +44,7 @@ def test_performance_page_in_arabic_and_the_baseline_editor(tmp_path):
             shown = (await pg.inner_text("#savings-total")).replace(",", "")
             assert abs(float(shown) - sv["savings"]) < 1, (shown, sv["savings"])
             async with pg.expect_download() as dl:
+                await pg.click("#savings-export")   # the file is in the Export menu
                 await pg.click("#workbook")
             path = tmp_path / "wb.xlsx"
             await (await dl.value).save_as(path)

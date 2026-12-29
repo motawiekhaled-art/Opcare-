@@ -71,8 +71,9 @@ def test_carbon_page_in_arabic_entry_factor_and_worksheet(tmp_path):
             await pg.fill("#co2-from", str(f))
             await pg.fill("#co2-to", str(t))
             await pg.click("#co2-period button[type=submit]")
-            await pg.wait_for_selector("#co2-worksheet")
+            await pg.wait_for_selector("#co2-export")
             async with pg.expect_download() as dl:
+                await pg.click("#co2-export")   # the file is in the Export menu
                 await pg.click("#co2-worksheet")
             path = tmp_path / "ghg.xlsx"
             await (await dl.value).save_as(path)

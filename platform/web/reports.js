@@ -129,17 +129,17 @@
       rep.period === "shift" ? h("label", {class: "field"}, h("span", {}, "Shift"), h("select", {id: "report-shift", onchange: (e) => { p.shift = Number(e.target.value); }},
         rep.shifts.map((sh, i) => h("option", {value: i, selected: i === p.shift ? true : undefined, translate: "no"}, `${pick(sh, "name")} ${sh.from}–${sh.to}`)))) : null,
       h("button", {type: "submit", class: "btn primary", id: "report-show"}, "Show"));
-    const files = h("div", {class: "actions report-files"},
-      ["pdf", "xlsx"].map((fmtx) => ["ar", "en"].map((lang) => h("button", {type: "button", class: "btn ghost small", "data-file": `${fmtx}-${lang}`,
-        onclick: () => download(`/api/reports/${enc(rid)}/file?format=${fmtx}&lang=${lang}&${q()}`, `${rid}-${(p.day || p.month)}.${fmtx}`)},
-        fileLabel(fmtx, lang)))),
-      can("engineer") && (rep.delivery.people.length || rep.delivery.rotas.length) ? h("button", {type: "button", class: "btn", id: "report-send", onclick: async () => {
+    const sendable = can("engineer") && (rep.delivery.people.length || rep.delivery.rotas.length);
+    const files = h("div", {class: "actions report-files"}, window.OpcareShare.menu({id: "report-export",
+      files: ["pdf", "xlsx"].flatMap((fmtx) => ["en", "ar"].map((lang) => ({format: fmtx, lang,
+        url: () => `/api/reports/${enc(rid)}/file?format=${fmtx}&lang=${lang}&${q()}`, name: () => `${rid}-${(p.day || p.month)}-${lang}.${fmtx}`}))),
+      send: sendable ? {id: "report-send", label: "Send by e-mail now", run: async () => {
         const body = rep.period === "month" ? {month: p.month} : {day: p.day, shift: p.shift};
         const s = await api(`/api/reports/${enc(rid)}/send`, "POST", body);
         if (!s.ok) { toast(msg(s), "error"); return; }
         const n = s.data.delivery.filter((d) => d.status === "queued").length;
         toast(L().t("Sent to {n} address(es).", {n}));
-      }}, "Send now") : null);
+      }} : null}));
     const out = h("div", {id: "report-doc"}, h("p", {class: "muted"}, "Loading…"));
     put(root, 
       h("div", {class: "page-head"},
@@ -156,16 +156,6 @@
     }
     await show();
   }
-  const fileLabel = (f, lang) => [f === "pdf" ? h("span", {translate: "no"}, "PDF") : h("span", {}, "Excel"), h("span", {translate: "no"}, " · "),
-    h("span", {translate: "no", lang}, lang === "ar" ? "عربي" : "English")];
-  async function download(url, name) {
-    const res = await fetch(url, {headers: {"Authorization": `Bearer ${token()}`}});
-    if (!res.ok) { let m = `HTTP ${res.status}`; try { m = (await res.json()).error.message; } catch (e) { /* */ } toast(m, "error"); return; }
-    const blob = await res.blob();
-    const a = h("a", {href: URL.createObjectURL(blob), download: name});
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  }
   async function showRun(root, run) {
     const r = await api(`/api/report-runs/${enc(run)}`);
     if (!r.ok) throw new Error(msg(r));
@@ -174,9 +164,8 @@
       h("div", {class: "page-head"}, h("div", {}, h("a", {href: "#reports", class: "small"}, "Reports"), h("h1", {translate: "no"}, pick(d, "name")),
         h("p", {class: "muted keep"}, h("span", {}, "Made"), " ", h("span", {translate: "no"}, new Date(r.data.created).toLocaleString(L().locale, {dateStyle: "medium", timeStyle: "short"})),
           " · ", r.data.trigger === "schedule" ? "on schedule" : "by hand")),
-        h("div", {class: "actions"}, ["pdf", "xlsx"].map((f) => ["ar", "en"].map((lang) => h("button", {type: "button", class: "btn ghost small",
-          onclick: () => download(`/api/report-runs/${enc(run)}/file?format=${f}&lang=${lang}`, `${d.report_id}-${d.period.from.slice(0, 10)}.${f}`)},
-          fileLabel(f, lang)))))),
+        h("div", {class: "actions"}, window.OpcareShare.menu({id: "run-export", files: ["pdf", "xlsx"].flatMap((f) => ["en", "ar"].map((lang) => ({format: f, lang,
+          url: `/api/report-runs/${enc(run)}/file?format=${f}&lang=${lang}`, name: `${d.report_id}-${d.period.from.slice(0, 10)}-${lang}.${f}`})))}))),
       render(d),
       can("engineer") ? await askAcceptance(run) : null,
       r.data.delivery.length ? h("section", {class: "panel"}, h("h2", {}, "Sent to"), h("ul", {class: "plain"}, r.data.delivery.map((x) =>

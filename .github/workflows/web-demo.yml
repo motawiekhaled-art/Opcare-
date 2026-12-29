@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["platform/web/**", "platform/daq_platform/catalog.py", "tools/demo/build_web_demo.py", "tools/demo/web/**"]
+    paths: ["platform/web/**", "platform/daq_platform/catalog.py", "platform/daq_platform/manuals.py", "docs/manuals/**", "tools/demo/build_web_demo.py", "tools/demo/web/**"]
 
 permissions:
   contents: read

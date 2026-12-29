@@ -36,12 +36,7 @@
   const st = {site: null, month: null};
   let shown = 0;     // the newest route() call; an older one that finishes later must not paint over it
 
-  async function download(path, name) {
-    const res = await fetch(path, {headers: {"Authorization": `Bearer ${token()}`}});
-    if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
-    const url = URL.createObjectURL(await res.blob());
-    const a = h("a", {href: url, download: name}); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-  }
+
 
   async function sites() {
     const r = await api("/api/assets");
@@ -59,8 +54,8 @@
     const siteSel = h("select", {id: "board-site", onchange: (e) => { if (e.target.value === st.site) return; st.site = e.target.value; route(); }}, list.map((x) => h("option", {value: x.id, selected: x.id === st.site ? true : undefined}, x.name || x.id)));
     const month = h("input", {type: "month", id: "board-month", value: st.month, onchange: (e) => { if (!e.target.value || e.target.value === st.month) return; st.month = e.target.value; route(); }});
     const head = h("div", {class: "p-row"}, h("label", {class: "field"}, h("span", {}, T("Compound")), siteSel), h("label", {class: "field"}, h("span", {}, T("Month")), month),
-      h("button", {type: "button", class: "btn", id: "board-pack-en", onclick: () => download(`/api/board/${encodeURIComponent(st.site)}/pack?month=${st.month}&lang=en`, `board-pack-${st.site}-${st.month}-en.pdf`)}, "Board pack (English)"),
-      h("button", {type: "button", class: "btn", id: "board-pack-ar", onclick: () => download(`/api/board/${encodeURIComponent(st.site)}/pack?month=${st.month}&lang=ar`, `board-pack-${st.site}-${st.month}-ar.pdf`)}, "Board pack (Arabic)"));
+      window.OpcareShare.menu({id: "board-export", files: ["en", "ar"].map((lang) => ({id: `board-pack-${lang}`, format: "pdf", lang,
+        url: `/api/board/${encodeURIComponent(st.site)}/pack?month=${st.month}&lang=${lang}`, name: `board-pack-${st.site}-${st.month}-${lang}.pdf`}))}));
     if (!st.site) { root.replaceChildren(h("h1", {}, "Board"), h("p", {class: "muted"}, "No compound on this server yet.")); return; }
     const r = await api(`/api/board/${encodeURIComponent(st.site)}?month=${st.month}`);
     if (mine !== shown) return;

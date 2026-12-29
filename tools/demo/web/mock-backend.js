@@ -6765,6 +6765,7 @@
     }
     const acc = await accountsApi(method, p, body, who, token);
     if (acc) return acc;
+    if (p === "/api/docs" || p.startsWith("/api/docs/") || p.startsWith("/api/docs-pdf/")) return docsApi(p, url);
     if (p.startsWith("/api/alarm")) { const r = await alarmsApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/notify")) { const r = await notifyApi(method, p, body, who, url); if (r) return r; }
     if (p.startsWith("/api/screens") || p === "/api/values") { const r = await screensApi(method, p, body, who, url); if (r) return r; }
@@ -6863,6 +6864,9 @@
     if (p === "/api/events") return json(events.slice(0, Number(url.searchParams.get("limit") || 100)));
     if (p === "/api/audit") return json(audit);
     if (p === "/api/stats") return json({ingest: {}, sequences: {}, live_clients: streams.size});
+    // report files (PDF, Excel, Word) are made by the platform's own report engine, not in the browser
+    if (method === "GET" && /\/(file|pack|pdf|xlsx|workbook|worksheet|welcome)$|\.(pdf|xlsx|docx)$/.test(p))
+      return err(501, "NOT_AVAILABLE", "In this browser demo the PDF, Excel and Word files are not made (the platform makes them): use Print instead");
     return err(404, "NOT_FOUND", `no route ${method} ${p}`);
   }
 
@@ -6953,6 +6957,40 @@
       return w.error ? json({...res, ok: false, error: w.error}, 502) : json({...res, ok: true, result: w.result});
     }
     return json({...res, ok: false, error: {code: "OP_UNSUPPORTED", message: "browse is not supported by the modbus connector"}}, 502);
+  }
+
+  // ------------------------------------------------------------------ the manuals behind the "?" button
+  // Built into the page by build_web_demo.py from docs/manuals with the platform's own code (daq_platform.manuals).
+  let docsData = null;
+  const docs = () => docsData || (docsData = JSON.parse(document.getElementById("demo-docs")?.textContent || '{"manuals":[],"chapters":{},"search":[]}'));
+  function docsApi(p, url) {
+    let m;
+    if (p === "/api/docs") return json({manuals: docs().manuals});
+    if (p === "/api/docs/search") {                      // the same rules as Library.search on the platform
+      const lang = url.searchParams.get("lang") === "ar" ? "ar" : "en";
+      const words = String(url.searchParams.get("q") || "").slice(0, 200).toLowerCase().trim().split(/\s+/).filter((w) => w.length > 1).slice(0, 6);
+      if (!words.length) return json({hits: []});
+      const hits = [];
+      for (const [manual, lg, chapter, chapterTitle, section, sectionTitle, text, heading] of docs().search) {
+        if (lg !== lang) continue;
+        const low = text.toLowerCase();
+        if (!words.every((w) => low.includes(w))) continue;
+        const k = low.indexOf(words[0]);
+        hits.push({manual, chapter, chapter_title: chapterTitle, section, section_title: sectionTitle,
+          excerpt: (k > 60 ? "…" : "") + text.slice(Math.max(0, k - 60), k + 140) + (k + 140 < text.length ? "…" : ""),
+          score: (heading ? 3 : 1) * words.reduce((n, w) => n + low.split(w).length - 1, 0)});
+      }
+      hits.sort((a, b) => b.score - a.score);
+      const seen = new Set(), out = [];
+      for (const x of hits) { const key = `${x.manual}|${x.chapter}|${x.section}`; if (!seen.has(key)) { seen.add(key); out.push(x); } }
+      return json({hits: out.slice(0, 30)});
+    }
+    if ((m = p.match(/^\/api\/docs\/([\w-]+)\/(en|ar)\/([\w-]+)$/))) {
+      const ch = docs().chapters[`${m[1]}/${m[2]}/${m[3]}`];
+      return ch ? json(ch) : err(404, "NOT_FOUND", "no such chapter");
+    }
+    if (p.startsWith("/api/docs-pdf/")) return err(501, "NOT_AVAILABLE", "The manual's PDF is made by the platform; in this browser demo read the manual here");
+    return err(404, "NOT_FOUND", "no such manual");
   }
 
   const realFetch = window.fetch.bind(window);

@@ -190,12 +190,7 @@
     put(root, head("benefit"),
       h("section", {class: "panel", id: "bn-month"},
         h("div", {class: "row"}, h("a", {href: `#insights-benefit=${prev}`, class: "btn small"}, "‹"), h("h2", {translate: "no"}, b.month), h("a", {href: `#insights-benefit=${next}`, class: "btn small"}, "›"),
-          h("a", {class: "btn small", id: "bn-pdf", href: "#", onclick: async (e) => {
-            e.preventDefault();
-            const res = await fetch(`/api/benefit/report.pdf?month=${enc(b.month)}`, {headers: {"Authorization": `Bearer ${token()}`}});
-            if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
-            const url = URL.createObjectURL(await res.blob()); const x = document.createElement("a"); x.href = url; x.download = `benefit-${b.month}.pdf`; x.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
-          }}, "Monthly report (PDF)")),
+          window.OpcareShare.menu({id: "bn-export", files: [{id: "bn-pdf", format: "pdf", label: "Monthly report (PDF)", url: `/api/benefit/report.pdf?month=${enc(b.month)}`, name: `benefit-${b.month}.pdf`}]})),
         h("h3", {}, "Water: villa leaks found by the leak model"),
         h("div", {class: "kpis"}, fig(T("Leaks found"), n(w.leaks_found), "bn-leaks"), fig(T("Fixed"), n(w.fixed)), fig(T("Water saved"), n(w.saved_m3, " m³"), "bn-saved"),
           fig(T("Money saved"), w.saved_money === null ? "—" : `${n(w.saved_money)} ${w.currency}`), fig(T("Median time to find"), n(w.median_found_hours, " h"))),

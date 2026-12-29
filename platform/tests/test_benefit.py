@@ -119,6 +119,7 @@ async def _gui():
         await pg.wait_for_selector("#bn-signatures")
         assert "Khaled Motawie (CEO)" in await pg.inner_text("#bn-signatures")
         async with pg.expect_download() as dl:
+            await pg.click("#bn-export")   # the file is in the Export menu
             await pg.click("#bn-pdf")
         assert (await dl.value).suggested_filename.startswith("benefit-")
         await b.close()

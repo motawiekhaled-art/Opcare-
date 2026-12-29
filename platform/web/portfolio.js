@@ -33,12 +33,7 @@
   const when = (ms) => ms ? new Date(ms).toLocaleString(L().locale) : "—";
   const enc = encodeURIComponent;
   const fmt = (v) => v === null || v === undefined ? "—" : typeof v === "number" ? (Number.isInteger(v) ? v.toLocaleString(L().locale) : v.toLocaleString(L().locale, {maximumFractionDigits: 1})) : String(v);
-  async function download(path, name) {
-    const res = await fetch(path, {headers: {"Authorization": `Bearer ${token()}`}});
-    if (!res.ok) { toast(`HTTP ${res.status}`, "error"); return; }
-    const url = URL.createObjectURL(await res.blob());
-    const a = h("a", {href: url, download: name}); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-  }
+
 
   async function route() {
     const root = $("view-portfolio");
@@ -51,8 +46,8 @@
     const parts = [h("div", {class: "page-head"}, h("div", {}, h("h1", {}, "Portfolio"),
         h("p", {class: "muted"}, "Every compound in one view: the ones this server runs and the ones that link in from their own servers.")),
         h("div", {class: "actions"},
-          h("button", {type: "button", class: "btn", id: "pf-pdf-en", onclick: () => download(`/api/portfolio/month?month=${mo}&format=pdf&lang=en`, `portfolio-${mo}-en.pdf`)}, `${T("Monthly report")} ${mo} (EN)`),
-          h("button", {type: "button", class: "btn", id: "pf-pdf-ar", onclick: () => download(`/api/portfolio/month?month=${mo}&format=pdf&lang=ar`, `portfolio-${mo}-ar.pdf`)}, `${T("Monthly report")} ${mo} (ع)`))),
+          window.OpcareShare.menu({id: "pf-export", label: `${T("Monthly report")} ${mo}`, files: ["en", "ar"].map((lang) => ({id: `pf-pdf-${lang}`, format: "pdf", lang,
+            url: `/api/portfolio/month?month=${mo}&format=pdf&lang=${lang}`, name: `portfolio-${mo}-${lang}.pdf`}))}))),
       sitesPanel(v.data), alarmsPanel(v.data)];
     if (staffAdmin) {
       const [ms, ls, rs] = await Promise.all([api("/api/portfolio/members"), api("/api/portfolio/links"), api("/api/portfolio/reports")]);

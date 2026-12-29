@@ -164,6 +164,7 @@ def test_board_page_in_the_browser():
             await pg.wait_for_selector("#board-expenses [data-expense]")
             assert "4,200" in await pg.inner_text("#board-budget [data-cat='maintenance']")
             async with pg.expect_download() as d:
+                await pg.click("#board-export")   # the file is in the Export menu
                 await pg.click("#board-pack-ar")
             assert open(await (await d.value).path(), "rb").read(4) == b"%PDF"
             # a viewer sees the board, without the admin forms

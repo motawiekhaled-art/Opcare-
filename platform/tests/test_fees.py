@@ -153,6 +153,7 @@ def test_fees_panel_in_the_browser():
             await pg.wait_for_selector("#col-summary")
             assert "600.00" in await pg.inner_text("#col-summary")
             async with pg.expect_download() as d:
+                await pg.click("#col-export")   # the file is in the Export menu
                 await pg.click("#col-xlsx")
             path = await (await d.value).path()
             assert open(path, "rb").read(2) == b"PK"
