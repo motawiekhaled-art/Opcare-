@@ -87,6 +87,20 @@ in under 2 s), retention settings; calculated tags (efficiency, totals, conditio
 Roadmap: pilot site sign-off (Phase 1 gate), alarms and notifications, operator screens, reports, the container-based
 production edge agent, other connectors, `video/`.
 
+## Business-complex sample (demos, tutorials, offers)
+
+`python pilots/business-park/run.py [--port 8090] [--days 62]` starts a complete sample for a fictional client,
+"Delta Properties (sample client)", built from the Buildings industry pack:
+
+- **Sites:** Delta Towers (2 office towers), Delta Business Park (3 buildings) and Delta Mall.
+- **Data:** 18 sources and 1,380 tags fed live, plus 62 days of history.
+- **Activity:** faults and alarms, a month of maintenance with breakdowns, energy meters, tariffs and bills, carbon,
+  insights, AI drafts and six users.
+
+Sign in at http://127.0.0.1:8090 as `admin` / `Opcare@2026`. It uses the development licence, so a "Development licence"
+notice is shown. The screenshots in the user tutorial come from this sample. Its tests are in
+`pilots/business-park/tests`.
+
 ## Pilot at a customer (Gate 2)
 
 `docs/pilot/gate2-pilot-kit.md`: how the 30-day pilot is measured (built into the platform: Reports › Pilot monitoring),

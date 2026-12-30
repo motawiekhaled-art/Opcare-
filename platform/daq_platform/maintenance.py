@@ -177,7 +177,9 @@ class MaintenanceService:
                 # when it will be due at the recent pace
                 days = max((now - since) / DAY, 1e-9)
                 pace = used / days
-                r["next_due"] = ms_to_iso(now + int(max(every - used, 0) / pace * DAY)) if pace > 0 else None
+                ahead = max(every - used, 0) / pace if pace > 0 else None      # days
+                # a machine that hardly runs (a standby generator) has no foreseeable date: none rather than year 15000
+                r["next_due"] = ms_to_iso(now + int(ahead * DAY)) if ahead is not None and ahead <= 36_500 else None
             else:
                 # only what was measured since the plan was last done (a bearing replaced starts afresh)
                 agg = (await rep.aggregate([tag], max(now - int(tr["window_hours"] * HOUR), since), now)).get(tag) or {} if now > since else {}
