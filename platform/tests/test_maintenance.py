@@ -123,3 +123,19 @@ def test_triggers_fire_on_simulated_wear_and_work_orders_close_the_loop():
             await s.platform.maintenance.load()
             assert set(s.platform.maintenance.plans) == {p["plan_id"] for p in PLANS} and s.platform.maintenance.state["pump-service|p1"]["work_order"] == w["wo_id"]
     asyncio.run(scenario())
+
+
+def test_a_machine_that_hardly_runs_has_no_due_date_instead_of_an_error():
+    """A run-hours plan on equipment that barely runs (a standby generator): at its pace the next service is centuries
+    away. The due list says no date rather than failing (it used to raise 'year 15546 is out of range')."""
+    async def scenario():
+        async with Stack() as s:
+            await scenario_setup(s)
+            plan = {**PLANS[0], "plan_id": "overhaul", "name": "Overhaul", "triggers": [{"kind": "run_hours", "role": "running", "every": 50_000_000}]}
+            assert (await s.call("PUT", "/api/maintenance/plans/overhaul", body=plan))[0] == 200
+            st, due = await s.call("GET", "/api/maintenance/due", token="t-view")
+            assert st == 200, due
+            row = next(r for r in due["due"] if (r["plan_id"], r["asset_id"]) == ("overhaul", "p1"))
+            assert row["triggers"][0]["status"] == "ok" and row["triggers"][0]["next_due"] is None
+            assert (await s.call("POST", "/api/maintenance/check"))[0] == 200
+    asyncio.run(scenario())
